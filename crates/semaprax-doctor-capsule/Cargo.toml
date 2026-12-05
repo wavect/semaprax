@@ -8,10 +8,10 @@ description = "Pure canonical codec for release-signed SEMAPRAX doctor capsules"
 license = "Apache-2.0"
 
 [dependencies]
-ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
-ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc"] }
 
 [lints.rust]
 unsafe_code = "forbid"

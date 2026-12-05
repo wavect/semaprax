@@ -587,7 +587,7 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "0bcf9c75e7206b5e2d91cc4b761a28e6b4142ec845dd66c255bb71c2d9d4bf0d";
+    const ACTUAL_SHA: &str = "da7b3dd5f79d03bc58040b682b209f6fa719a268602fd8d785be7215e85cfd75";
     const PRIOR: &str = include_str!("../../e/1c47ed1ea0c9d9ba7a496cf2256f24d7a2d7656810e1275448718e4fad2a4ef6");
     const PRIOR_SHA: &str = "1c47ed1ea0c9d9ba7a496cf2256f24d7a2d7656810e1275448718e4fad2a4ef6";
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -606,7 +606,12 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
         (2498, 2572, "tokio = { version = \"=1.54.1\", features = [\"rt\", \"net\", \"time\", \"sync\"] }\n", "tokio = { version = \"=1.53.3\", features = [\"rt\", \"net\", \"time\", \"sync\"] }\n"),
         (3343, 3447, "rustix = { version = \"=1.1.6\", default-features = false, features = [\"fs\", \"process\", \"std\", \"stdio\"] }\n", "rustix = { version = \"=1.1.5\", default-features = false, features = [\"fs\", \"process\", \"std\", \"stdio\"] }\n"),
     ];
-    let mut restored = ACTUAL.to_owned();
+    const PREVIOUS_CURRENT: &str = include_str!("../../e/0bcf9c75e7206b5e2d91cc4b761a28e6b4142ec845dd66c255bb71c2d9d4bf0d");
+    let after = r#"ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc"] }"#;
+    let before = r#"ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std"] }"#;
+    assert_eq!(ACTUAL.matches(after).count(), 1);
+    let mut restored = ACTUAL.replacen(after, before, 1);
+    assert_eq!(restored, PREVIOUS_CURRENT);
     for (lo, hi, after, before) in edits.into_iter().rev() {
         assert_eq!(restored.get(lo..hi), Some(after));
         restored.replace_range(lo..hi, before);
@@ -620,6 +625,14 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
         prior_row["sha256"] = PRIOR_SHA.into();
         assert_eq!(current_source_before_current1042(SOURCE, &prior_row), PRIOR);
         ACTUAL.to_owned()
+    } else if row["length"].as_u64() == Some(PREVIOUS_CURRENT.len() as u64)
+        && row["sha256"].as_str() == Some("0bcf9c75e7206b5e2d91cc4b761a28e6b4142ec845dd66c255bb71c2d9d4bf0d")
+    {
+        let mut prior_row = row.clone();
+        prior_row["length"] = (PRIOR.len() as u64).into();
+        prior_row["sha256"] = PRIOR_SHA.into();
+        assert_eq!(current_source_before_current1042(SOURCE, &prior_row), PRIOR);
+        PREVIOUS_CURRENT.to_owned()
     } else {
         current_source_before_current1042(SOURCE, row)
     };

@@ -27,16 +27,18 @@ fn selected_session_complete_source_inverses_and_old_layout_definitions_stay_bou
     assert_eq!(rows.as_array().unwrap().len(), files.len());
     for ((path, current, old), row) in files.into_iter().zip(rows.as_array().unwrap()) {
         assert_eq!(row["source"].as_str().unwrap(), path);
-        let stage =
-            if path == "src/cleanup_plan/replay/selected_entry/tests/session_errors/source.rs" {
-                Some(crate::source_reflows::original_fixture_source(
-                    path,
-                    "2507012ec4955b6d6ad7de9147346da37bcb1f57b5ef859cdd0cf61fad010e0b",
-                    current,
-                ))
-            } else {
-                None
-            };
+        let checkpoint = match path {
+            "src/cleanup_plan/replay/selected_owner.rs" => {
+                Some("849ba043b4f2037e273c96fa019e42109b3d6e4983c8c1ce66a645f62f394052")
+            }
+            "src/cleanup_plan/replay/selected_entry/tests/session_errors/source.rs" => {
+                Some("2507012ec4955b6d6ad7de9147346da37bcb1f57b5ef859cdd0cf61fad010e0b")
+            }
+            _ => None,
+        };
+        let stage = checkpoint.map(|expected| {
+            crate::source_reflows::original_fixture_source(path, expected, current)
+        });
         let mut restored = stage.as_deref().unwrap_or(current).to_owned();
         for edit in row["edits"].as_array().unwrap() {
             let new = edit["new"].as_str().unwrap();

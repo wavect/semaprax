@@ -645,6 +645,7 @@ pub(super) fn main043_raw_metadata(fixture: super::main043_custody::Fixture) -> 
     .unwrap();
     let replay_successor: serde_json::Value = serde_json::from_str(&replay_successor).unwrap();
     let successors = [successor, replay_successor];
+    let compact_selected = (name == "Selected").then(membership::selected_compact_packet);
     for patch in spec["rows"].as_array().unwrap() {
         let index = usize::try_from(patch["row"].as_u64().unwrap()).unwrap();
         assert!(seen.insert(index));
@@ -754,7 +755,7 @@ pub(super) fn main043_raw_metadata(fixture: super::main043_custody::Fixture) -> 
             current, expected,
             "whole independently sealed previous RAW image"
         );
-        if name == "ExitDirectory" {
+        if name == "ExitDirectory" || compact_selected.is_some() {
             // Replay every unchanged intermediate inverse before composing its
             // exact source-to-checkpoint step. The original rows remain below;
             // repeated full intermediate images need not inflate the wire data.
@@ -781,10 +782,14 @@ pub(super) fn main043_raw_metadata(fixture: super::main043_custody::Fixture) -> 
                 replayed, expected,
                 "all original intermediate RAW steps executed"
             );
-            let mut composed = serde_json::Map::new();
-            composed.insert(key.to_owned(), latest.into());
-            composed.insert("before".to_owned(), expected.into());
-            let composed = vec![serde_json::Value::Object(composed)];
+            let composed = if let Some(packet) = &compact_selected {
+                membership::compact_selected_edits(packet, source, &latest, expected, key)
+            } else {
+                let mut composed = serde_json::Map::new();
+                composed.insert(key.to_owned(), latest.into());
+                composed.insert("before".to_owned(), expected.into());
+                vec![serde_json::Value::Object(composed)]
+            };
             if serde_json::to_string(&composed).unwrap().len()
                 < serde_json::to_string(&outer).unwrap().len()
             {

@@ -1137,3 +1137,58 @@ pub(super) fn selected_raw_predecessor(source: &str, raw: &str) -> Option<String
     );
     Some(previous)
 }
+
+// Compact publication follows the independently replayed full RAW chain.
+pub(super) fn selected_compact_packet() -> serde_json::Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("docs/evidence/source-coverage-254-20261024/selected-compacted-raw.json");
+    let raw = super::main043_raw_file(
+        &path,
+        792549,
+        "03acaf1616a8f9799e2cb00d2a5666a2741cd6d282c7d0cfc0bb81513ab9e513",
+    )
+    .unwrap();
+    let packet: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(packet.as_array().unwrap().len(), 14);
+    packet
+}
+
+pub(super) fn compact_selected_edits(
+    packet: &serde_json::Value,
+    source: &str,
+    latest: &str,
+    expected: &str,
+    key: &str,
+) -> Vec<serde_json::Value> {
+    let mut rows = packet
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["source"] == source);
+    let row = rows.next().unwrap();
+    assert!(rows.next().is_none());
+    assert_eq!(super::digest_hex(latest.as_bytes()), row["sha256"]);
+    assert_eq!(
+        super::digest_hex(expected.as_bytes()),
+        row["previous_sha256"]
+    );
+    let mut restored = latest.to_owned();
+    let edits = row["inverse"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pair| {
+            let after = pair[0].as_str().unwrap();
+            let before = pair[1].as_str().unwrap();
+            assert!(!after.is_empty());
+            assert_eq!(restored.matches(after).count(), 1);
+            restored = restored.replacen(after, before, 1);
+            let mut row = serde_json::Map::new();
+            row.insert(key.to_owned(), after.into());
+            row.insert("before".to_owned(), before.into());
+            serde_json::Value::Object(row)
+        })
+        .collect();
+    assert_eq!(restored, expected);
+    edits
+}

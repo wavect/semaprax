@@ -66,35 +66,35 @@ fn checked_nested_guards_keep_full_old_observations_work_and_result_failures() {
             work.continuations = Some(&mut storage);
             ENTRY_COUNT.with(|count| count.set(0));
             let after = expression_skeleton(&program, function, &function.body, &mut work);
-            let verdict = after.is_ok();
-            match (before, after) {
-                (Ok(old), Ok(new)) => {
-                    assert_eq!(old.len(), new.len());
-                    for (old, new) in old.iter().zip(&new) {
-                        assert_eq!(
-                            observation_sequences(&old.observations),
-                            observation_sequences(&new.observations)
-                        );
-                        assert_eq!(old.owned_source, new.owned_source);
-                        assert_eq!(
-                            (old.failed, old.residual, &old.continuation),
-                            (new.failed, new.residual, &new.continuation)
-                        );
-                    }
-                }
-                (Err(old), Err(new)) => assert_eq!(old, new),
-                _ => panic!("old/new result diverged"),
-            }
+            let normalize = |result: Result<Vec<ExprSkeletonPath>, Diagnostic>| {
+                result.map(|paths| {
+                    paths
+                        .into_iter()
+                        .map(|path| {
+                            (
+                                observation_sequences(&path.observations),
+                                path.owned_source,
+                                path.failed,
+                                path.residual,
+                                path.continuation,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+            };
+            let after = normalize(after);
+            assert_eq!(normalize(before), after);
+            let succeeded = after.is_ok();
             // Relocation debits no work on any backing, so the general
             // account is exact on both payer routes.
             assert_eq!(before_budget.remaining, work.budget.remaining);
             assert_eq!(before_budget.skeleton_spent, work.budget.skeleton_spent);
             // A paying refusal also zeroes `remaining` (sticky failure), so the
-            // cross-route comparison reads it only on success.
+            // free-work comparison reads it only on success.
             let observed = (
-                verdict,
+                after,
                 work.budget.skeleton_spent,
-                verdict.then_some(work.budget.remaining),
+                succeeded.then_some(work.budget.remaining),
             );
             drop(work);
             empty(&storage);
@@ -131,11 +131,23 @@ fn checked_nested_guards_keep_full_old_observations_work_and_result_failures() {
             observed
         };
         for limit in [1, 8, 64, 512, MAX_REPLAY_WORK_UNITS] {
-            let unobserved = run(false, limit);
-            let (paying, refused, _) =
-                crate::bounded_output::with_limit_usage(usize::MAX, || run(true, limit));
-            assert!(!refused);
-            // The verdict and observable work do not depend on the payer.
+            let run_both = || {
+                let unobserved = run(false, limit);
+                let (paying, refused, _) =
+                    crate::bounded_output::with_limit_usage(usize::MAX, || run(true, limit));
+                assert!(!refused);
+                (unobserved, paying)
+            };
+            let (unobserved, paying) = run_both();
+            assert_eq!((&unobserved.0, unobserved.1), (&paying.0, paying.1));
+
+            // The shipping Legacy route also shares histories across nested
+            // call arguments. Its ordinary validation and destruction work
+            // differs from the paying route even with the same frame backing.
+            // Compare both backings on the same retained sequence algorithm
+            // to check that changing frame storage cannot change free work.
+            let (unobserved, paying) =
+                ordinary_plan_history::completed_fork::emission::with_before(run_both);
             assert_eq!(unobserved, paying, "limit={limit}");
         }
         // Old one-slot/local-nested dispatch is retained as a whole ordinary

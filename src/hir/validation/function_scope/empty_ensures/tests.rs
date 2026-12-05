@@ -131,7 +131,23 @@ fn unused_result_carrier_is_removed_with_exact_short_zero_and_complete_drop() {
                 assert!(paid < old_paid);
             } else {
                 assert_eq!(actual, old);
-                assert_eq!(paid, old_paid);
+                // Both receivers keep the result scope. The historical driver
+                // wraps each expression, while the current driver wraps the
+                // function and forwards the frame owner through each phase.
+                let debit = |charge: fn() -> Result<(), Diagnostic>| {
+                    let (result, refused, bytes) =
+                        crate::bounded_output::with_limit_usage(usize::MAX, charge);
+                    result.unwrap();
+                    assert!(!refused);
+                    bytes
+                };
+                let argument = debit(frame_reuse::argument);
+                let contracts = function.requires.len() + function.ensures.len();
+                let old_transport =
+                    (1 + contracts) * (debit(frame_reuse::fresh_expression_transport) + argument);
+                let current_transport =
+                    debit(frame_reuse::fresh_function_transport) + (4 + contracts) * argument;
+                assert_eq!(paid + old_transport, old_paid + current_transport);
             }
             assert!(paid > 0);
             let (success, exact, refused, exact_paid, receipt) =

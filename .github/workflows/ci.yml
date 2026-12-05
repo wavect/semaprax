@@ -398,14 +398,13 @@ jobs:
           for /f "usebackq tokens=*" %%i in (`rustup which rustc`) do set "RUSTC=%%i"
           for /f "usebackq tokens=*" %%i in (`rustup which cargo`) do set "CARGO=%%i"
           for /f "tokens=*" %%i in ('where clang.exe') do if not defined CC set "CC=%%i"
-          for /f "tokens=*" %%i in ('where llvm-ar.exe') do if not defined AR set "AR=%%i"
-          if not defined AR for /f "tokens=*" %%i in ('where ar.exe') do if not defined AR set "AR=%%i"
           if not defined RUSTC exit /b 1
           if not defined CARGO exit /b 1
           if not defined CC exit /b 1
           if not defined CXX exit /b 1
           if not exist "%CXX%" exit /b 1
-          if not defined AR exit /b 1
+          for %%i in ("%CXX%") do set "AR=%%~dpillvm-ar.exe"
+          if not exist "%AR%" exit /b 1
           if not defined SPX_PG_TSC exit /b 1
           if not exist "%SPX_PG_TSC%" exit /b 1
           for /f "tokens=*" %%i in ('call "%SPX_PG_TSC%" --version') do set "TSC_VERSION=%%i"

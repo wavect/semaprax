@@ -1,0 +1,22 @@
+name: Windows C++ compiler probe
+on:
+  push:
+    branches: [codex/ci-windows-clangxx-20261205]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - run: git config --system core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          lfs: false
+          sparse-checkout: scripts
+      - shell: pwsh
+        run: ./scripts/ci-install-windows-clangxx.ps1
+      - shell: pwsh
+        run: |
+          if ($env:CXX -ne $env:CLANGXX) { throw 'C++ toolchain bindings disagree' }
+          & $env:CXX --version

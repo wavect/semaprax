@@ -16,7 +16,8 @@ from agent import pilot_linux_host as h
 
 
 def pins():
-    return {"schema": h.SCHEMA, "profile": h.PROFILE, "container_path": "/usr/bin/false",
+    return {"schema": h.SCHEMA, "profile": h.PROFILE,
+            "container_path": str(pathlib.Path(sys.executable).resolve()),
             "container_sha256": "1" * 64, "image": "docker.io/library/rust@sha256:" + "2" * 64,
             "arm64_manifest_sha256": "3" * 64, "kernel_release": "6.18.35", "node_binary_sha256": "4" * 64,
             "launcher_sha256": "5" * 64, "launcher_source_sha256": h.p.digest(h.LAUNCHER_SOURCE.read_bytes()),

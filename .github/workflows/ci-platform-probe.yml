@@ -8,24 +8,22 @@ jobs:
   linux-packaging-host:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+          filter: blob:none
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
       - name: Inspect the fixed packaging utilities
         run: |
           for utility in /usr/bin/env /bin/mkdir /bin/cp /bin/chmod /usr/bin/touch /bin/pwd /usr/bin/tar /usr/bin/gzip /usr/bin/coreutils /usr/lib/cargo/bin/coreutils; do
             ls -ld "$utility" || true
             realpath -e "$utility" || true
           done
-  windows-llvm-host:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          sparse-checkout: scripts
-      - name: Install the pinned C++ compiler
-        shell: pwsh
-        run: ./scripts/ci-install-windows-clangxx.ps1
-      - name: Resolve and run the sibling archiver
-        shell: cmd
-        run: |
-          for %%i in ("%CXX%") do set "AR=%%~dpillvm-ar.exe"
-          if not exist "%AR%" exit /b 1
-          "%AR%" --version || exit /b 1
+      - name: Execute the complete Linux release packaging test
+        env:
+          CARGO_BUILD_JOBS: 1
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_INCREMENTAL: 0
+        run: cargo test --locked -p semaprax-doctor-release --test release packaging_script_replays_staged_and_independently_unpacked_bytes_no_clobber

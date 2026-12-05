@@ -14,18 +14,28 @@ fail() {
 # paths whose files and ancestor directories cannot change until completion.
 # The checks below reject lexical indirection and accidental substitutions;
 # they are not a proof of that external immutability precondition.
-clean_env_tool=/usr/bin/env
-mkdir_tool=/bin/mkdir
-copy_tool=/bin/cp
-chmod_tool=/bin/chmod
-touch_tool=/usr/bin/touch
-pwd_tool=/bin/pwd
+# Ubuntu 26.04 installs fixed system entry points as symlinks. Use the known
+# package-owned executables on that layout and still check the chosen file.
+fixed_tool() {
+    if [ -L "$1" ]; then
+        printf '%s\n' "$2"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+clean_env_tool=$(fixed_tool /usr/bin/env /usr/lib/cargo/bin/coreutils/env)
+mkdir_tool=$(fixed_tool /bin/mkdir /usr/lib/cargo/bin/coreutils/mkdir)
+copy_tool=$(fixed_tool /bin/cp /usr/bin/gnucp)
+chmod_tool=$(fixed_tool /bin/chmod /usr/lib/cargo/bin/coreutils/chmod)
+touch_tool=$(fixed_tool /usr/bin/touch /usr/lib/cargo/bin/coreutils/touch)
+pwd_tool=$(fixed_tool /bin/pwd /usr/lib/cargo/bin/coreutils/pwd)
 
 require_tool() {
     admitted_tool=$1
     case "$admitted_tool" in /*) ;; *) fail "tool path must be absolute" ;; esac
     [ -f "$admitted_tool" ] && [ ! -L "$admitted_tool" ] && [ -x "$admitted_tool" ] \
-        || fail "tool must be one physical executable"
+        || fail "tool must be one physical executable: $admitted_tool"
 }
 
 for fixed_tool in \

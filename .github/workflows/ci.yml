@@ -2011,6 +2011,8 @@ jobs:
       CARGO_PROFILE_TEST_OPT_LEVEL: "1"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "1"
+      # Rust sends exact UTF-8 JSON to the Python parity helpers through pipes.
+      PYTHONIOENCODING: utf-8
     strategy:
       fail-fast: false
       matrix:

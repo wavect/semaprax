@@ -5,25 +5,88 @@ on:
 permissions:
   contents: read
 jobs:
-  linux-packaging-host:
-    runs-on: ubuntu-latest
+  windows-consumer-toolchains:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 1
-          filter: blob:none
+          sparse-checkout: |
+            scripts
+            platform-tests/wasm-scalar-browser-v1
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.97.1
-      - name: Inspect the fixed packaging utilities
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Install the repository-pinned TypeScript compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        working-directory: platform-tests/wasm-scalar-browser-v1
         run: |
-          for utility in /usr/bin/env /bin/mkdir /bin/cp /bin/chmod /usr/bin/touch /bin/pwd /usr/bin/tar /usr/bin/gzip /usr/bin/coreutils /usr/lib/cargo/bin/coreutils; do
-            ls -ld "$utility" || true
-            realpath -e "$utility" || true
-          done
-      - name: Execute the complete Linux release packaging test
-        env:
-          CARGO_BUILD_JOBS: 1
-          CARGO_PROFILE_TEST_DEBUG: 0
-          CARGO_INCREMENTAL: 0
-        run: cargo test --locked -p semaprax-doctor-release --test release packaging_script_replays_staged_and_independently_unpacked_bytes_no_clobber
+          call npm ci --ignore-scripts
+          if errorlevel 1 exit /b 1
+          if not exist "%CD%\node_modules\.bin\tsc.cmd" exit /b 1
+          for /f "tokens=*" %%i in ('call "%CD%\node_modules\.bin\tsc.cmd" --version') do set "TSC_VERSION=%%i"
+          if not "%TSC_VERSION%"=="Version 5.8.3" exit /b 1
+          echo TSC=%CD%\node_modules\.bin\tsc.cmd>>"%GITHUB_ENV%"
+          echo SPX_PG_TSC=%CD%\node_modules\.bin\tsc.cmd>>"%GITHUB_ENV%"
+      - name: Provision pinned Clang for Windows C++ consumers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci-install-windows-clangxx.ps1
+      - name: Resolve the consumer toolchains this host really has (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          set "RUSTC="
+          set "CARGO="
+          set "CC="
+          set "AR="
+          set "NODE="
+          for /f "usebackq tokens=*" %%i in (`rustup which rustc`) do set "RUSTC=%%i"
+          for /f "usebackq tokens=*" %%i in (`rustup which cargo`) do set "CARGO=%%i"
+          if not defined RUSTC exit /b 1
+          if not defined CARGO exit /b 1
+          if not defined CXX exit /b 1
+          if not exist "%CXX%" exit /b 1
+          for %%i in ("%CXX%") do (
+            set "CC=%%~dpiclang.exe"
+            set "AR=%%~dpillvm-ar.exe"
+          )
+          if not exist "%CC%" (
+            echo Pinned Clang C driver is missing at "%CC%".
+            exit /b 1
+          )
+          if not exist "%AR%" (
+            echo Pinned LLVM archiver is missing at "%AR%".
+            exit /b 1
+          )
+          if not defined SPX_PG_TSC exit /b 1
+          if not exist "%SPX_PG_TSC%" exit /b 1
+          for /f "tokens=*" %%i in ('call "%SPX_PG_TSC%" --version') do set "TSC_VERSION=%%i"
+          if not "%TSC_VERSION%"=="Version 5.8.3" exit /b 1
+          echo RUSTC=%RUSTC%>>"%GITHUB_ENV%"
+          echo CARGO=%CARGO%>>"%GITHUB_ENV%"
+          echo CC=%CC%>>"%GITHUB_ENV%"
+          echo CXX=%CXX%>>"%GITHUB_ENV%"
+          echo AR=%AR%>>"%GITHUB_ENV%"
+          echo TSC=%SPX_PG_TSC%>>"%GITHUB_ENV%"
+          rustc --version --verbose || exit /b 1
+          cargo --version || exit /b 1
+          echo runner_os=%RUNNER_OS% runner_arch=%RUNNER_ARCH% machine=%PROCESSOR_ARCHITECTURE%
+          echo rustc_path=%RUSTC%
+          echo cargo_path=%CARGO%
+          echo clang_path=%CC%
+          echo clangxx_path=%CXX%
+          echo archiver_path=%AR%
+          for /f "tokens=*" %%i in ('where node.exe') do if not defined NODE set "NODE=%%i"
+          if not defined NODE exit /b 1
+          echo node_path=%NODE%
+          echo tsc_path=%SPX_PG_TSC%
+          "%CC%" --version || exit /b 1
+          "%CXX%" --version || exit /b 1
+          "%AR%" --version || exit /b 1
+          node --version || exit /b 1
+          node -p "process.arch" || exit /b 1
+          call "%SPX_PG_TSC%" --version || exit /b 1

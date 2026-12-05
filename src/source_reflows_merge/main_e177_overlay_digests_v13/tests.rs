@@ -121,7 +121,7 @@ from pathlib import Path
 import runpy,sys,json
 root=Path(sys.argv[1])
 n=runpy.run_path(str(root/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py'),run_name='v13_owning_parity')
-v=json.load(sys.stdin)
+v=json.load(sys.stdin.buffer)
 encoded=n['encode_v13_digest_table'](v['full'])
 refused=[]
 for bad in v['hostile']:
@@ -642,7 +642,7 @@ from pathlib import Path
 import runpy,sys,json
 root=Path(sys.argv[1])
 n=runpy.run_path(str(root/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py'),run_name='v14_owning_parity')
-full=json.load(sys.stdin)
+full=json.load(sys.stdin.buffer)
 encoded=n['encode_v14'](full)
 v13=n['expand_v14_pin_tails'](encoded)
 v12=n['_expand_v13_logical_digest_table'](v13)
@@ -829,7 +829,7 @@ fn python_v15(full: &Value) -> Value {
 import json,runpy,sys
 from pathlib import Path
 root=Path(sys.argv[1]);n=runpy.run_path(str(root/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py'),run_name='v15_owning_parity')
-full=json.load(sys.stdin);encoded=n['encode_v15'](full);v14=n['expand_v15_source_paths'](encoded);v13=n['_expand_v14_logical_pin_tails'](v14);v12=n['_expand_v13_logical_digest_table'](v13)
+full=json.load(sys.stdin.buffer);encoded=n['encode_v15'](full);v14=n['expand_v15_source_paths'](encoded);v13=n['_expand_v14_logical_pin_tails'](v14);v12=n['_expand_v13_logical_digest_table'](v13)
 sys.stdout.buffer.write(n['canonical']({'encoded':encoded,'v14':v14,'v13':v13,'v12':v12,'logical':n['_expand_v12_logical_view_labels'](v12)}))
 "#]).arg(env!("CARGO_MANIFEST_DIR")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     child
@@ -1022,7 +1022,7 @@ fn python_v16(full: &Value) -> Value {
 import json,runpy,sys
 from pathlib import Path
 n=runpy.run_path(str(Path(sys.argv[1])/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py'),run_name='v16_owning_parity')
-full=json.load(sys.stdin);wire=n['encode_v16'](full);v15=n['expand_v16_source_rows'](wire)
+full=json.load(sys.stdin.buffer);wire=n['encode_v16'](full);v15=n['expand_v16_source_rows'](wire)
 sys.stdout.buffer.write(n['canonical']({'encoded':wire,'v15':v15}))
 "#]).arg(env!("CARGO_MANIFEST_DIR")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     child
@@ -1243,7 +1243,7 @@ fn python_v17(full: &Value) -> Value {
 import json,runpy,sys
 from pathlib import Path
 n=runpy.run_path(str(Path(sys.argv[1])/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py'),run_name='v17_owning_parity')
-full=json.load(sys.stdin);wire=n['encode_v17'](full);v15=n['expand_v17_source_rows'](wire)
+full=json.load(sys.stdin.buffer);wire=n['encode_v17'](full);v15=n['expand_v17_source_rows'](wire)
 sys.stdout.buffer.write(n['canonical']({'encoded':wire,'v15':v15}))
 "#]).arg(env!("CARGO_MANIFEST_DIR")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     child
@@ -1294,7 +1294,7 @@ fn python_v18(full: &Value, hostile: &[Value]) -> Value {
 import json,runpy,sys
 from pathlib import Path
 n=runpy.run_path(str(Path(sys.argv[1])/'docs/evidence/finite-source-overlay-v2-20261018/overlay_page.py'),run_name='v18_owning_parity')
-value=json.load(sys.stdin);wire=n['encode_v18'](value['full']);v15=n['expand_v18_fragment_refs'](wire)
+value=json.load(sys.stdin.buffer);wire=n['encode_v18'](value['full']);v15=n['expand_v18_fragment_refs'](wire)
 refused=[]
 for bad in value['hostile']:
  try:n['expand_v18_fragment_refs'](bad)

@@ -382,6 +382,10 @@ jobs:
           node --version
           node -p 'process.arch'
           "$tsc_path" --version
+      - name: Provision pinned Clang for Windows C++ consumers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci-install-windows-clangxx.ps1
       - name: Resolve the consumer toolchains this host really has (Windows)
         if: runner.os == 'Windows'
         shell: cmd
@@ -389,19 +393,18 @@ jobs:
           set "RUSTC="
           set "CARGO="
           set "CC="
-          set "CXX="
           set "AR="
           set "NODE="
           for /f "usebackq tokens=*" %%i in (`rustup which rustc`) do set "RUSTC=%%i"
           for /f "usebackq tokens=*" %%i in (`rustup which cargo`) do set "CARGO=%%i"
           for /f "tokens=*" %%i in ('where clang.exe') do if not defined CC set "CC=%%i"
-          for /f "tokens=*" %%i in ('where clang++.exe') do if not defined CXX set "CXX=%%i"
           for /f "tokens=*" %%i in ('where llvm-ar.exe') do if not defined AR set "AR=%%i"
           if not defined AR for /f "tokens=*" %%i in ('where ar.exe') do if not defined AR set "AR=%%i"
           if not defined RUSTC exit /b 1
           if not defined CARGO exit /b 1
           if not defined CC exit /b 1
           if not defined CXX exit /b 1
+          if not exist "%CXX%" exit /b 1
           if not defined AR exit /b 1
           if not defined SPX_PG_TSC exit /b 1
           if not exist "%SPX_PG_TSC%" exit /b 1
@@ -2132,6 +2135,10 @@ jobs:
           $clang = (Get-Command clang.exe -ErrorAction Stop).Source
           if (-not [System.IO.Path]::IsPathFullyQualified($clang)) { throw "clang path is not absolute" }
           "CLANG=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Provision pinned Clang for Windows C++ integration tests
+        if: runner.os == 'Windows' && startsWith(matrix.shard, 'integration-')
+        shell: pwsh
+        run: ./scripts/ci-install-windows-clangxx.ps1
       - name: Provision the native HTTPS development interface (Linux)
         timeout-minutes: 10
         if: runner.os == 'Linux'

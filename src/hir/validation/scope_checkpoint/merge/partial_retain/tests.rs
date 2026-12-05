@@ -653,7 +653,9 @@ fn whole_immediate_paid_receiver_generic_builder_and_source_inverses_are_exact()
         )
         .replacen("use super::*;\n", "use super::*;\nmod moved_direct;\n", 1);
     prior.push_str("\n#[cfg(test)]\nmod saved;\n#[cfg(test)]\nmod tests;\n");
-    assert_eq!(prior, original);
+    let retained_lint = "#[allow(\n    dead_code,\n    reason = \"Retain the complete historical checkpoint receiver.\"\n)]\n";
+    assert_eq!(prior.matches(retained_lint).count(), 3);
+    assert_eq!(prior.replace(retained_lint, ""), original);
     let generic = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/hir/validation/branch_merge.rs"

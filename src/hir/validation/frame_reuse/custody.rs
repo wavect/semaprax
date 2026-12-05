@@ -90,7 +90,7 @@ fn complete_immediate_function_and_contract_receivers_keep_original_body_hashes(
     let function = include_str!("function_before.rs")
         .replace("#[rustfmt::skip]\n", "")
         .replace(
-            "use super::super::*;\nuse super::super::function_scope::lifecycle;",
+            "use super::super::function_scope::lifecycle;\nuse super::super::*;",
             "use super::*;",
         )
         .replace(

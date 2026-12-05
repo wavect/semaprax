@@ -316,7 +316,9 @@ fn full_original_merge_payer_and_generic_producers_remain_source_bound() {
         .split("use super::super::*;\n")
         .nth(1)
         .unwrap();
-    assert_eq!(executable, old);
+    let retained_lint = "#[allow(\n    dead_code,\n    reason = \"Retain the complete historical checkpoint receiver.\"\n)]\n";
+    assert_eq!(executable.matches(retained_lint).count(), 2);
+    assert_eq!(executable.replace(retained_lint, ""), old);
     let mut drift = current.to_vec();
     drift.push(b' ');
     assert!(std::panic::catch_unwind(|| restore(&drift)).is_err());

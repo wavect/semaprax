@@ -1,0 +1,40 @@
+{
+  "schema": "semaprax.browser-complete-source-bridge.v1",
+  "rows": [
+    {
+      "source": "tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs",
+      "current_sha256": "3675f82ea61a849a9ef336f9ea1af648c03a64a603c065f5c41dcaefcbc25399",
+      "previous_sha256": "92c81f89e21b85504a964e486657bd2bb626ab821facb63f2cf2e657f2215673",
+      "inverse": [
+        {
+          "current": "];\n\nconst HOSTED_D18: [&str; 2] = [\n    include_str!(\n        \"../../../docs/evidence/browser-web-current-d18b9ce-20261116/calculator-baseline.json\"\n",
+          "previous": "];\n\n// These are the ordinary authenticated Project graphs shared by current Web builds.\npub(super) const HOSTED_CURRENT: [&str; 2] = [\n    include_str!(\n        \"../../../docs/evidence/browser-web-current-d18b9ce-20261116/calculator-baseline.json\"\n"
+        },
+        {
+          "current": "    include_str!(\n        \"../../../docs/evidence/browser-web-current-d18b9ce-20261116/native-calculator-renamed.json\"\n    ),\n];\n\n// Complete ordinary Project graphs captured by the pinned Rust CI toolchain.\npub(super) const HOSTED_CURRENT: [&str; 2] = [\n    include_str!(\n        \"../../../docs/evidence/browser-calculator-profiles-20261205/calculator-baseline.json\"\n    ),\n    include_str!(\n        \"../../../docs/evidence/browser-calculator-profiles-20261205/calculator-renamed.json\"\n    ),\n];\n",
+          "previous": "    include_str!(\n        \"../../../docs/evidence/browser-web-current-d18b9ce-20261116/native-calculator-renamed.json\"\n    ),\n];\n"
+        },
+        {
+          "current": "pub(super) fn latest_previous(graph: &str, role: &str) -> Option<&'static str> {\n    if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, NATIVE_CURRENT) {\n        let previous = wire(HOSTED_D18[index]);\n        assert_eq!(restore_bill(graph, previous), previous);\n        assert_eq!(pinned(previous, role), previous);\n        return Some(previous);\n    }\n    if let Some(index) = profile_role(graph, role, HOSTED_D18, HOSTED_D18) {\n        let previous = wire(HOSTED_PREVIOUS_CURRENT[index]);\n        assert_eq!(restore_bill(graph, previous), previous);\n",
+          "previous": "pub(super) fn latest_previous(graph: &str, role: &str) -> Option<&'static str> {\n    if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, NATIVE_CURRENT) {\n        let previous = wire(HOSTED_PREVIOUS_CURRENT[index]);\n        assert_eq!(restore_bill(graph, previous), previous);\n"
+        },
+        {
+          "current": "        .chain(HOSTED_PREVIOUS_CURRENT)\n        .chain(NATIVE_PREVIOUS_CURRENT)\n        .chain(HOSTED_D18)\n        .chain(HOSTED_CURRENT)\n        .chain(NATIVE_CURRENT)\n",
+          "previous": "        .chain(HOSTED_PREVIOUS_CURRENT)\n        .chain(NATIVE_PREVIOUS_CURRENT)\n        .chain(HOSTED_CURRENT)\n        .chain(NATIVE_CURRENT)\n"
+        },
+        {
+          "current": "        assert!(latest_previous(graph, role).is_some());\n        return wire(HOSTED_CURRENT[index]);\n    }\n    if let Some(index) = profile_role(graph, role, HOSTED_D18, HOSTED_D18) {\n        assert!(latest_previous(graph, role).is_some());\n        return wire(HOSTED_D18[index]);\n    }\n    if let Some(index) = profile_role(\n",
+          "previous": "        assert!(latest_previous(graph, role).is_some());\n        return wire(HOSTED_CURRENT[index]);\n    }\n    if let Some(index) = profile_role(\n"
+        },
+        {
+          "current": "\nfn before_current_capture(source: &str, current: &str) -> Option<String> {\n    let previous = restore_capture(\n        include_str!(\n            \"../../../docs/evidence/browser-calculator-profiles-20261205/source-inverses.json\"\n        ),\n        source,\n        current,\n    );\n    let previous =\n        before_funding_capture(source, previous.as_deref().unwrap_or(current)).or(previous);\n    let previous = restore_capture(\n        include_str!(\n",
+          "previous": "\nfn before_current_capture(source: &str, current: &str) -> Option<String> {\n    let previous = before_funding_capture(source, current);\n    let previous = restore_capture(\n        include_str!(\n"
+        },
+        {
+          "current": "fn latest_profiles_preserve_complete_predecessors_and_refuse_every_semantic_drift() {\n    for (hosted, native, previous) in [\n        (HOSTED_CURRENT, NATIVE_CURRENT, HOSTED_D18),\n        (HOSTED_D18, HOSTED_D18, HOSTED_PREVIOUS_CURRENT),\n        (\n            HOSTED_PREVIOUS_CURRENT,\n",
+          "previous": "fn latest_profiles_preserve_complete_predecessors_and_refuse_every_semantic_drift() {\n    for (hosted, native, previous) in [\n        (HOSTED_CURRENT, NATIVE_CURRENT, HOSTED_PREVIOUS_CURRENT),\n        (\n            HOSTED_PREVIOUS_CURRENT,\n"
+        }
+      ]
+    }
+  ]
+}

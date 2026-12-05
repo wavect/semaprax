@@ -31,8 +31,7 @@ const NATIVE_PREVIOUS_CURRENT: [&str; 2] = [
     ),
 ];
 
-// These are the ordinary authenticated Project graphs shared by current Web builds.
-pub(super) const HOSTED_CURRENT: [&str; 2] = [
+const HOSTED_D18: [&str; 2] = [
     include_str!(
         "../../../docs/evidence/browser-web-current-d18b9ce-20261116/calculator-baseline.json"
     ),
@@ -46,6 +45,16 @@ const NATIVE_CURRENT: [&str; 2] = [
     ),
     include_str!(
         "../../../docs/evidence/browser-web-current-d18b9ce-20261116/native-calculator-renamed.json"
+    ),
+];
+
+// Complete ordinary Project graphs captured by the pinned Rust CI toolchain.
+pub(super) const HOSTED_CURRENT: [&str; 2] = [
+    include_str!(
+        "../../../docs/evidence/browser-calculator-profiles-20261205/calculator-baseline.json"
+    ),
+    include_str!(
+        "../../../docs/evidence/browser-calculator-profiles-20261205/calculator-renamed.json"
     ),
 ];
 
@@ -76,6 +85,12 @@ fn profile_role(
 
 pub(super) fn latest_previous(graph: &str, role: &str) -> Option<&'static str> {
     if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, NATIVE_CURRENT) {
+        let previous = wire(HOSTED_D18[index]);
+        assert_eq!(restore_bill(graph, previous), previous);
+        assert_eq!(pinned(previous, role), previous);
+        return Some(previous);
+    }
+    if let Some(index) = profile_role(graph, role, HOSTED_D18, HOSTED_D18) {
         let previous = wire(HOSTED_PREVIOUS_CURRENT[index]);
         assert_eq!(restore_bill(graph, previous), previous);
         assert_eq!(pinned(previous, role), previous);
@@ -174,6 +189,7 @@ pub(super) fn recognizes(graph: &str) -> bool {
         .chain(NATIVE_E127)
         .chain(HOSTED_PREVIOUS_CURRENT)
         .chain(NATIVE_PREVIOUS_CURRENT)
+        .chain(HOSTED_D18)
         .chain(HOSTED_CURRENT)
         .chain(NATIVE_CURRENT)
         .any(|text| graph == wire(text))
@@ -214,6 +230,10 @@ pub(super) fn pinned(graph: &str, role: &str) -> &'static str {
     if let Some(index) = profile_role(graph, role, HOSTED_CURRENT, NATIVE_CURRENT) {
         assert!(latest_previous(graph, role).is_some());
         return wire(HOSTED_CURRENT[index]);
+    }
+    if let Some(index) = profile_role(graph, role, HOSTED_D18, HOSTED_D18) {
+        assert!(latest_previous(graph, role).is_some());
+        return wire(HOSTED_D18[index]);
     }
     if let Some(index) = profile_role(
         graph,
@@ -329,7 +349,15 @@ fn before_funding_capture(source: &str, current: &str) -> Option<String> {
 }
 
 fn before_current_capture(source: &str, current: &str) -> Option<String> {
-    let previous = before_funding_capture(source, current);
+    let previous = restore_capture(
+        include_str!(
+            "../../../docs/evidence/browser-calculator-profiles-20261205/source-inverses.json"
+        ),
+        source,
+        current,
+    );
+    let previous =
+        before_funding_capture(source, previous.as_deref().unwrap_or(current)).or(previous);
     let previous = restore_capture(
         include_str!(
             "../../../docs/evidence/browser-web-ordinary-347f-20261116/source-inverses.json"
@@ -762,7 +790,8 @@ mod tests {
 #[test]
 fn latest_profiles_preserve_complete_predecessors_and_refuse_every_semantic_drift() {
     for (hosted, native, previous) in [
-        (HOSTED_CURRENT, NATIVE_CURRENT, HOSTED_PREVIOUS_CURRENT),
+        (HOSTED_CURRENT, NATIVE_CURRENT, HOSTED_D18),
+        (HOSTED_D18, HOSTED_D18, HOSTED_PREVIOUS_CURRENT),
         (
             HOSTED_PREVIOUS_CURRENT,
             NATIVE_PREVIOUS_CURRENT,

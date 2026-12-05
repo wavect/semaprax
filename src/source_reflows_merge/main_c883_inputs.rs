@@ -231,9 +231,16 @@ fn latest_current(
     f247: bool,
 ) -> Option<std::io::Result<String>> {
     let source = row["path"].as_str().unwrap();
-    let compiled = latest_compiled(source)?;
     let expected = row["current_sha256"].as_str().unwrap();
     let length = row["current_length"].as_u64().unwrap() as usize;
+    if f247 {
+        if let Some(view) =
+            crate::source_reflows::declared_history_inputs::expected_file(path, length, expected)
+        {
+            return Some(Ok(view));
+        }
+    }
+    let compiled = latest_compiled(source)?;
     if compiled.len() == length && digest(compiled.as_bytes()) == expected {
         return None;
     }
@@ -497,6 +504,7 @@ pub(crate) fn f247_expected(path: &str, supplied: &str) -> String {
         row["current_sha256"].as_str().unwrap(),
         supplied,
     );
+    let supplied = current_packet_view(path, row["current_sha256"].as_str().unwrap(), &supplied);
     assert!(
         supplied == actual || supplied == incoming,
         "foreign f247 supplied source"

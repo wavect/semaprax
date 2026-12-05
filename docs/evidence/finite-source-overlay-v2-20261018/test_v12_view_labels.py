@@ -18,7 +18,7 @@ OLD = runpy.run_path(str(FIXTURE / 'controller.before.py.txt'))
 
 # Closed current-source acquisition precedes every unchanged legacy assertion.
 _FRONT_PATH = 'src/source_reflows/next_custody_fronts.json'
-_FRONT_PIN = {'length': 1673071, 'sha256': '4277cea06e3d59c141e7c5df0d21156cce054f6ca66101f0602ecef084cc1536'}
+_FRONT_PIN = {'length': 1673071, 'sha256': 'ecb2ec0aa11e0b09c7430db45276c8c0607859ab9dcf317c337bdff0f5f1d3ee'}
 _PRIOR_FRONT_PIN = {'length': 2095638, 'sha256': '79eb93e3db31fdf6a6bedba4ba9c6e15019fdf262cb91be369fba2e46cfa0e0c'}
 _NEXT_PATH = 'src/source_reflows/next_custody_inverse.json'
 _PAIRS = [

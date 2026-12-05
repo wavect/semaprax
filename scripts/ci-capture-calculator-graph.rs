@@ -1,6 +1,15 @@
 use std::{env, fs, path::Path};
 
 fn main() {
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(capture)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn capture() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let target = env::var_os("SEMAPRAX_GRAPH_CAPTURE").expect("absolute capture directory");
     let target = Path::new(&target);

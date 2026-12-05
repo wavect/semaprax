@@ -522,5 +522,38 @@
         ""
       ]
     ]
+  },
+  "tests/workspace/semantic_change.rs": {
+    "sha256": "42630d46c99511c82201bc99014396b9b5619b850a79fe149b64cbdd20beadc7",
+    "length": 32320,
+    "prior": "9aa8d3f413bed41f6cbd924478229adf551ccf49b46c7deac30d31e9e81efec2",
+    "prior_length": 32088,
+    "inverse": [
+      [
+        6872,
+        "#[path = \"semantic_change/windows_wire.rs\"]\nmod windows_wire;\n\nfn expected_change_wire(macos: &'static str, portable: &'static str) -> &'static str {\n    if cfg!(windows) {\n        windows_wire::pin(portable)\n    } else {\n        super::pin_capture::native_wire_pin(macos, portable)\n    }\n}\n\n",
+        ""
+      ],
+      [
+        8185,
+        "expected_change_wire",
+        "super::pin_capture::native_wire_pin"
+      ],
+      [
+        8585,
+        "expected_change_wire",
+        "super::pin_capture::native_wire_pin"
+      ],
+      [
+        17709,
+        "expected_change_wire",
+        "super::pin_capture::native_wire_pin"
+      ],
+      [
+        26380,
+        "expected_change_wire",
+        "super::pin_capture::native_wire_pin"
+      ]
+    ]
   }
 }

@@ -873,7 +873,7 @@ fn current_source_predecessor<'a>(source: &str, compiled: &'a str) -> std::borro
         env!("CARGO_MANIFEST_DIR"),
         "/docs/evidence/ci-unregistered-inputs-20261105/current-source-inverses.json"
     ));
-    const SHA: &str = "e6d76b532f5a7f7460726e1806075c850cdaf3cf75c4972a5ccbd3b78a5f0f61";
+    const SHA: &str = "eec44967fea7a8eb256988bb4a44edfc5913e5a79d51696194bb1b99e48e99f2";
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let read = |path: &std::path::Path, len, sha| reader::read(path, len, sha, 2_097_152).unwrap();
     assert_eq!(read(&root.join(PATH), DATA.len(), SHA), DATA);

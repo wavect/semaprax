@@ -205,6 +205,17 @@ fn raw_sources(root: &Path) -> Vec<Vec<u8>> {
         .collect()
 }
 
+#[path = "semantic_change/windows_wire.rs"]
+mod windows_wire;
+
+fn expected_change_wire(macos: &'static str, portable: &'static str) -> &'static str {
+    if cfg!(windows) {
+        windows_wire::pin(portable)
+    } else {
+        super::pin_capture::native_wire_pin(macos, portable)
+    }
+}
+
 #[test]
 fn public_api_cli_kat_parity_and_opaque_getters() {
     let fixture = Fixture::new("api-cli");
@@ -223,7 +234,7 @@ fn public_api_cli_kat_parity_and_opaque_getters() {
         raw_sha(&preview),
         // Parsed artifact fields and digest-reference parity below independently
         // bind this re-pinned whole-document digest.
-        super::pin_capture::native_wire_pin(
+        expected_change_wire(
             "sha256:55c93db0af71880fb640b7684aa21d43dc3f5d9a2dbf393b3391e9d6467536ba",
             "sha256:11649876fb92a9fbb67bdfe08818c5bb020af8f015efea4b86c1458878f255c0"
         )
@@ -232,7 +243,7 @@ fn public_api_cli_kat_parity_and_opaque_getters() {
         raw_sha(&evidence),
         // Parsed artifact fields and digest-reference parity below independently
         // bind this re-pinned whole-document digest.
-        super::pin_capture::native_wire_pin(
+        expected_change_wire(
             "sha256:c17632b3b6c8def49caef0150dfd2621455abc2be9baf8e84acb9f5b3dc87f14",
             "sha256:0b26819baad36c2df5b437906fd5221c77bdcb902bdda434800d13e322574a7b"
         )
@@ -466,7 +477,7 @@ fn verification_receipt_api_cli_kat_shared_lock_and_no_write() {
         raw_sha(&receipt),
         // Full a64/current captures reproduce every old byte after restoring only
         // measured graph builder charges and authenticated digest bindings.
-        super::pin_capture::native_wire_pin(
+        expected_change_wire(
             "sha256:29cc4fdc7542cbbecae80432d6a75aca3ccf5bf838c21ff421b7ee208f65b548",
             "sha256:d0c18e42c83027d031e4c92903ac27430b5aeb114814e21800b005e4982e616c"
         )
@@ -682,7 +693,7 @@ fn application_receipt_api_cli_kat_fixed_point_and_raw_no_write() {
         raw_sha(&receipt),
         // Full a64/current captures reproduce every old byte after restoring only
         // measured graph builder charges and authenticated digest bindings.
-        super::pin_capture::native_wire_pin(
+        expected_change_wire(
             "sha256:701af5dc988316d5250661f382af3a50f984c1f87684f4842a5de83695cd3340",
             "sha256:89fcd7d1c868cd3e5f07fb3e7486c9ee17247ef03ac7a2004a29bb4491d5e544"
         )

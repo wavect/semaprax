@@ -409,7 +409,7 @@ pub(crate) fn receiver_fixture_entry(
         (ReceiverFixture::LexicalOperands, "src/cleanup_plan/replay/expression_facts/receiving/directory.rs") => "d161622003e500b3b9197c0f463b88eee388d9447c5a87ba75f464d3aa2a59cc",
         _ => return current.to_owned(),
     };
-    let entry = main_e177_final_inputs::value_direct(source, expected, current);
+    let entry = constructor_stage::receiver_value(source, expected, current);
     assert_eq!(
         source_sha(&entry),
         expected,

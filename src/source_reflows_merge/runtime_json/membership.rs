@@ -1101,6 +1101,15 @@ pub(super) fn selected_raw_predecessor(source: &str, raw: &str) -> Option<String
         "src/cleanup_plan/replay/selected_entry/tests/session_errors.rs" => {
             Some("ace17b7f4e44235a0e058e169934da367fa1d4f96f8cddcfa19200eea9fa9552")
         }
+        "src/cleanup_plan/replay/selected_context.rs" => {
+            Some("98777200528b6dad5a6c49ccc761c7b5e5bddb26a64b1cffae0e31ba2ff2290d")
+        }
+        "src/cleanup_plan/replay/selected_owner/paid.rs" => {
+            Some("328ed1b055f8d73185ee2137eb6da0fa59d3bce73e6ddb8a17de71dcae6160c6")
+        }
+        "src/cleanup_plan/replay/selected_profile/paid.rs" => {
+            Some("03f11956c2e39a3b58f429d48ad439fcaa1c1390520a5c1cd179ec148479596f")
+        }
         _ => None,
     }?;
     let (_, compiled, _) = super::main043_raw_subject(source);
@@ -1118,7 +1127,7 @@ pub(super) fn selected_raw_predecessor(source: &str, raw: &str) -> Option<String
         physical, compiled,
         "complete latest physical/compiled selected RAW source"
     );
-    let previous = super::super::main_e177_final_inputs::value_direct(source, expected, raw);
+    let previous = super::super::constructor_stage::receiver_value(source, expected, raw);
     assert_eq!(
         format!(
             "{:x}",

@@ -1,0 +1,83 @@
+name: Linux lifecycle probe
+on:
+  push:
+    branches: [codex/ci-lifecycle-20261206]
+permissions:
+  contents: read
+jobs:
+  agent-proposal-clients:
+    name: AGENT-06 lifecycle and clients (${{ matrix.os }}, ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        # `lifecycle` runs the generated clients and the bounded --lib checks;
+        # `revisions` runs the agent_runtime_v1 execution-revision corpus. The
+        # two halves were one job that reached the six-hour ceiling.
+        part: [lifecycle]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      # The Linux compiler test build can exceed the runner's RAM at opt-level 1.
+      CARGO_PROFILE_TEST_OPT_LEVEL: ${{ matrix.os == 'ubuntu-24.04' && matrix.part == 'lifecycle' && '0' || '1' }}
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: ${{ matrix.os == 'ubuntu-24.04' && matrix.part == 'lifecycle' && '64' || '16' }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+      CARGO_TARGET_DIR: target/agent-proposal-clients
+    steps:
+      - name: Allow Windows to check out long evidence paths
+        shell: bash
+        run: |
+          # Keep the Windows checkout itself from failing on retained evidence paths.
+          # The guard stays inside the step so workflow contracts that count
+          # Windows-gated steps are unaffected.
+          if [ "$RUNNER_OS" = Windows ]; then
+            git config --system core.longpaths true
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          fetch-tags: false
+          lfs: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.97.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Provision locked dependencies
+        run: |
+          cargo fetch --locked
+          npm ci --ignore-scripts --prefix platform-tests/wasm-scalar-browser-v1
+      - name: Provision swap for the Linux lifecycle test compile
+        if: runner.os == 'Linux' && matrix.part == 'lifecycle'
+        run: bash scripts/ci-linux-build-swap.sh
+      - name: Compile and execute every generated client
+        if: matrix.part == 'lifecycle'
+        run: python scripts/agent-proposal-clients.py
+      - name: Check bounded iterative lifecycle and retained Copy records
+        if: matrix.part == 'lifecycle'
+        run: |
+          cargo test --locked --offline -p semaprax --lib agent_lifecycle::iterative::
+          cargo test --locked --offline -p semaprax --lib agent_runtime_v2::checkpoint::tests
+          cargo test --locked --offline -p semaprax --lib execution_revision::typed::migration
+          cargo test --locked --offline -p semaprax --lib retained_copy_record_calls_return_exact_fields_and_reject_forged_values
+      - name: Check retained Project and iterative runtime root association
+        if: runner.os != 'Windows' && matrix.part == 'revisions'
+        run: |
+          cargo test --locked --offline -p semaprax --test agent_runtime_v1 execution_revision::
+      - name: Check typed execution revisions on Windows
+        if: runner.os == 'Windows' && matrix.part == 'revisions'
+        shell: pwsh
+        run: |
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          $node = (Get-Command node.exe -ErrorAction Stop).Source
+          "SEMAPRAX_TEST_NATIVE_STAGE_CLANG=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SEMAPRAX_TEST_WASM_STAGE_NODE=$node" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $env:SEMAPRAX_TEST_NATIVE_STAGE_CLANG = $clang
+          $env:SEMAPRAX_TEST_WASM_STAGE_NODE = $node
+          $env:LINK = '/STACK:8388608'
+          cargo test --locked --offline -p semaprax --all-features --test agent_runtime_v1 execution_revision::typed:: -- --test-threads=2

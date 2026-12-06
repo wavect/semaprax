@@ -1,0 +1,132 @@
+name: Kernel-0 CI probe
+on:
+  push:
+    branches: [codex/kernel0-ci-20261206]
+permissions:
+  contents: read
+jobs:
+  kernel0-lean-proof-gate:
+    # Quoted: an unquoted `#` after a space starts a YAML comment, which
+    # silently truncated this job's predecessor name at `(issue `.
+    name: "Lean proof and obligation-export kernel gate (issues #186, #188)"
+    # Hosted, and a release blocker. Both Lean artifacts are re-checked here
+    # by the pinned kernel itself, not merely by their toolchain-free source
+    # scans: `proofs/kernel0-lean/Kernel0.lean` (issue #188) is rebuilt cold
+    # and its `#print axioms` sets re-audited, and the generated obligation
+    # export under `src/proof_export` (issue #186) is fed to the same kernel
+    # with a seeded `sorry` that must be refused.
+    #
+    # On AGENTS.md's "no build-time network access": provisioning a pinned
+    # toolchain in a setup step is the same act this workflow already
+    # performs for Rust (`rustup toolchain install "1.88"`), Node
+    # (`actions/setup-node`) and TypeScript (`npm install -g
+    # typescript@5.8.3`). What the invariant forbids is a *build* reaching
+    # the network, and no build here does:
+    # `proofs/kernel0-lean/lake-manifest.json` declares `"packages": []`, so
+    # `lake build` resolves no dependency and contacts nothing. The elan
+    # archive is pinned by release tag and checked against a recorded sha256
+    # before it is unpacked; an unpinned `curl | sh` installer would not be
+    # admissible here.
+    #
+    # Both gates run with `--require-kernel`, which converts their
+    # skip-when-absent path into a hard failure. Without it, a provisioning
+    # regression would leave this job green while checking nothing -- a
+    # skipped kernel reported as a pass is exactly the false green that kept
+    # this evidence local until now, and it is the reason the flag exists.
+    runs-on: ubuntu-24.04
+    # The two v0.6.0 tag runs reached 120 and 240 minutes respectively while
+    # the same complete differential selector was still running. Keep every
+    # selector and sample intact, compile tests at modest optimization, and
+    # bound the lane at the hosted runner's six-hour job limit.
+    timeout-minutes: 360
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      PYTHONUNBUFFERED: "1"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+      # Pinned by tag *and* by content digest. The tag alone is mutable.
+      ELAN_RELEASE: v4.2.4
+      ELAN_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          fetch-tags: false
+          lfs: false
+      - name: Provision the pinned Lean toolchain
+        run: |
+          set -euo pipefail
+          # `proofs/kernel0-lean/lean-toolchain` is the single source of the
+          # Lean pin: this step, `scripts/lean-export-gate.py`, and
+          # `proof_export`'s own PINNED_TOOLCHAIN constant all read it, so a
+          # toolchain bump cannot land in one place and not the others.
+          toolchain="$(cat proofs/kernel0-lean/lean-toolchain)"
+          archive="$RUNNER_TEMP/elan.tar.gz"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+            --location --output "$archive" \
+            "https://github.com/leanprover/elan/releases/download/$ELAN_RELEASE/elan-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$ELAN_SHA256  $archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/elan-unpack"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/elan-unpack"
+          "$RUNNER_TEMP/elan-unpack/elan-init" -y --no-modify-path \
+            --default-toolchain "$toolchain"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Confirm the provisioned kernel is the pinned one
+        run: |
+          set -euo pipefail
+          # Fail here, loudly, rather than let either gate discover a version
+          # mismatch and describe it in its own words. The gates check this
+          # too; a provisioning step that silently installed something else
+          # should not reach them.
+          toolchain="$(cat proofs/kernel0-lean/lean-toolchain)"
+          want="${toolchain#*:}"
+          # Elan downloads lazily. Retry transient release-server failures
+          # before the proof gates; exhausting all attempts still fails CI.
+          for attempt in 1 2 3; do
+            if elan toolchain install "$toolchain"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
+          lean --version
+          lake --version
+          lean --version | grep -F "${want#v}"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.97.1
+      - name: Fetch the locked Rust fixture dependencies
+        run: cargo fetch --locked
+      - name: Compile the Rust proof fixture and differential test binary
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          free -h
+          df -h .
+          cargo test --locked -p semaprax --lib --no-run
+      - name: "Re-check the Kernel-0 Lean proof, build and axiom audit included (issue #188)"
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: python3 scripts/kernel0-lean-gate.py --require-kernel
+      - name: "Re-check the generated obligation export against the pinned kernel (issue #186)"
+        run: python3 scripts/lean-export-gate.py --require-kernel
+      - name: "Run the Kernel-0 cross-backend differential corpus for real (issue #188)"
+        env:
+          # Without this the lane gates itself on a local clang/node and
+          # skips quietly. Nothing set it on any workflow, so since it
+          # landed it had never run on a runner while its step still
+          # reported success -- a lane that passes by returning early is
+          # the same blackout as no CI selector at all. ubuntu-24.04 ships
+          # both tools, so demanding the real run costs nothing but time.
+          SEMAPRAX_REQUIRE_KERNEL_ZERO_CROSS_BACKEND: "1"
+        run: |
+          set -euo pipefail
+          clang --version
+          node --version
+          cargo test --locked --offline -p semaprax --lib kernel_zero::differential -- --nocapture

@@ -1,0 +1,253 @@
+name: Linux unit shard probe
+on:
+  push:
+    branches: [codex/ci-linux-unit-20261206]
+permissions:
+  contents: read
+jobs:
+  verify-tests:
+    name: Rust tests ${{ matrix.os }} (${{ matrix.shard }})
+    timeout-minutes: 360
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+      # Rust sends exact UTF-8 JSON to the Python parity helpers through pipes.
+      PYTHONIOENCODING: utf-8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        shard: [unit, unit-heavy, unit-live, unit-projection]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Allow Windows to check out long evidence paths
+        shell: bash
+        run: |
+          # Guarded here rather than with a step-level runner condition:
+          # tests/native_rust_interop_ci_contract.rs pins the exact number of
+          # Windows-gated steps in the Public SDK job, and this one is
+          # incidental to that contract's subject.
+          if [ "$RUNNER_OS" = Windows ]; then
+            git config --system core.longpaths true
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          fetch-tags: false
+          lfs: false
+      - name: Use a physical temporary directory on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd "${RUNNER_TEMP:?}"
+          printf 'TMPDIR=%s\n' "$(pwd -P)" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.97.1
+          components: clippy
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install TypeScript compiler for cross-language suite
+        run: npm install -g typescript@5.8.3
+      - name: Resolve the real held rustc image (Unix)
+        if: runner.os != 'Windows'
+        run: echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
+      - name: Resolve the held Clang and deterministic archiver images (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang_path="$(command -v clang)"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            # The held builder uses the Command Line Tools SDK explicitly.
+            # Select that installation's driver and companion linker together.
+            clang_path=/Library/Developer/CommandLineTools/usr/bin/clang
+            test -x "$clang_path"
+            test -d /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+            export DEVELOPER_DIR=/Library/Developer/CommandLineTools
+            export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+            echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
+          elif [[ "$RUNNER_OS" == "Linux" ]]; then
+            clang_path="$(readlink -f "$clang_path")"
+          fi
+          test -x "$clang_path"
+          echo "CLANG=$clang_path" >> "$GITHUB_ENV"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            archiver_path=/usr/bin/libtool
+          else
+            archiver_path="$(readlink -f /usr/bin/ar)"
+          fi
+          test -x "$archiver_path"
+          echo "SEMAPRAX_ARCHIVER=$archiver_path" >> "$GITHUB_ENV"
+      - name: Resolve the real held rustc image (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "RUSTC=$(rustup which rustc)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Keep Windows compiler and test artifacts compact
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "CARGO_PROFILE_DEV_DEBUG=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CARGO_PROFILE_TEST_DEBUG=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CARGO_INCREMENTAL=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Resolve the authenticated Windows SDK and MSVC environment
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
+          if not defined VSINSTALL exit /b 1
+          call "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" -no_logo -arch=x64 -host_arch=x64
+          if not defined VCToolsInstallDir exit /b 1
+          set "SEMAPRAX_VCTOOLS=%VCToolsInstallDir%"
+          if "%SEMAPRAX_VCTOOLS:~-1%"=="\" set "SEMAPRAX_VCTOOLS=%SEMAPRAX_VCTOOLS:~0,-1%"
+          set "SEMAPRAX_LINKER=%SEMAPRAX_VCTOOLS%\bin\Hostx64\x64\link.exe"
+          set "SEMAPRAX_ARCHIVER=%SEMAPRAX_VCTOOLS%\bin\Hostx64\x64\lib.exe"
+          if not exist "%SEMAPRAX_VCTOOLS%" exit /b 1
+          if not exist "%SEMAPRAX_LINKER%" exit /b 1
+          if not exist "%SEMAPRAX_ARCHIVER%" exit /b 1
+          echo INCLUDE=%INCLUDE%>>"%GITHUB_ENV%"
+          echo LIB=%LIB%>>"%GITHUB_ENV%"
+          echo SEMAPRAX_VCTOOLS=%SEMAPRAX_VCTOOLS%>>"%GITHUB_ENV%"
+          echo SEMAPRAX_LINKER=%SEMAPRAX_LINKER%>>"%GITHUB_ENV%"
+          echo SEMAPRAX_ARCHIVER=%SEMAPRAX_ARCHIVER%>>"%GITHUB_ENV%"
+          echo CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=%SEMAPRAX_LINKER%>>"%GITHUB_ENV%"
+          echo LINK=>>"%GITHUB_ENV%"
+          echo _LINK_=>>"%GITHUB_ENV%"
+      - name: Provision pinned Clang for Windows test consumers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci-install-windows-clangxx.ps1
+      - name: Provision the native HTTPS development interface (Linux)
+        timeout-minutes: 25
+        if: runner.os == 'Linux'
+        run: |
+          if ! dpkg-query -W -f='${db:Status-Status}' libcurl4-openssl-dev 2>/dev/null | grep -qx installed; then
+            sudo python3 scripts/ci-configure-apt.py
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          fi
+      - name: Fetch the complete locked workspace dependency closure
+        run: cargo fetch --locked
+      - name: Fetch the standalone owned-data Rust setup dependency closure
+        run: cargo fetch --locked --manifest-path examples/owned-data-rust/Cargo.toml
+      - name: Fetch locked dependencies for generated Rust consumers
+        run: cargo fetch --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml
+      - name: Fetch the frozen registry SDK dependency closure
+        run: python3 scripts/ci-fetch-registry-sdk.py
+      - name: Fetch standalone lockfile-check dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan_args=(--plan-only)
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            plan_args+=(--exclude-package semaprax-native-rust-interop --exclude-package semaprax-harness)
+          fi
+          plan_json="$(python3 scripts/ci-msrv.py "${plan_args[@]}")"
+          if python3 -c 'import json,sys; p=json.load(sys.stdin); s=next((x for x in p["shards"] if x["name"]==sys.argv[1]), {"targets":[]}); sys.exit(0 if any(t["name"]=="standalone_lockfiles" for t in s["targets"]) else 1)' '${{ matrix.shard }}' <<<"$plan_json"; then
+            cargo fetch --locked --manifest-path examples/calculator-rust/Cargo.toml
+            cargo fetch --locked --manifest-path examples/embedding-api/Cargo.toml
+            cargo fetch --locked --manifest-path crates/semaprax-native-rust-interop-builder/src/public_sdk/fixtures/ri09-reqwest/Cargo.toml
+            cargo fetch --locked --manifest-path platform-tests/component-runtime/Cargo.toml
+            cargo fetch --locked --manifest-path platform-tests/public-scalar-wit-interface/Cargo.toml
+          fi
+          # The shard planner moves test targets between shards as the suite
+          # grows, so the static reference service is built for whichever
+          # shard actually runs semaprax-native-host's runtime_host target.
+          if python3 -c 'import json,sys; p=json.load(sys.stdin); s=next((x for x in p["shards"] if x["name"]==sys.argv[1]), {"targets":[]}); sys.exit(0 if any(t["name"]=="runtime_host" for t in s["targets"]) else 1)' '${{ matrix.shard }}' <<<"$plan_json"; then
+            echo "SEMAPRAX_SHARD_RUNS_REFERENCE_SERVICE=1" >> "$GITHUB_ENV"
+          fi
+      - name: Build the static Linux reference service for its packaging acceptance
+        if: runner.os == 'Linux' && env.SEMAPRAX_SHARD_RUNS_REFERENCE_SERVICE == '1'
+        shell: bash
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_NET_OFFLINE: "true"
+          RUSTFLAGS: -C relocation-model=static
+        run: |
+          set -euo pipefail
+          sudo python3 scripts/ci-configure-apt.py
+          if ! sudo apt-get install --yes --no-install-recommends musl-tools; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends musl-tools
+          fi
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --target x86_64-unknown-linux-musl \
+            -p semaprax-native-host --bin semaprax-reference-service
+          executable="$PWD/target/x86_64-unknown-linux-musl/debug/semaprax-reference-service"
+          test -x "$executable"
+          readelf -h "$executable" | grep -Eq '^[[:space:]]*Type:[[:space:]]+EXEC[[:space:]]+'
+          if readelf -l "$executable" | grep -q INTERP; then
+            echo 'reference service unexpectedly has a dynamic interpreter' >&2
+            exit 1
+          fi
+          echo "SEMAPRAX_TEST_REFERENCE_SERVICE_STATIC_EXECUTABLE=$executable" >> "$GITHUB_ENV"
+      - name: Use the low-memory profile for Linux workspace unit tests
+        if: runner.os == 'Linux' && startsWith(matrix.shard, 'unit')
+        run: |
+          bash scripts/ci-linux-build-swap.sh
+          echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_TEST_OPT_LEVEL=0" >> "$GITHUB_ENV"
+      - name: Test the complete workspace target shard (Unix)
+        id: workspace_target_shard_unix
+        if: runner.os != 'Windows'
+        env:
+          SEMAPRAX_REQUIRE_KERNEL_ZERO_RUNG_TWO_TARGETS: "1"
+          SEMAPRAX_REQUIRE_RESUMABLE_BACKENDS: "1"
+        run: python3 scripts/ci-msrv.py --label "Rust $RUNNER_OS" --shard "${{ matrix.shard }}" --nocapture
+      - name: Capture task-service frontend bytes after a failed owning shard
+        if: failure() && runner.os != 'Windows' && matrix.shard == 'integration-0' && steps.workspace_target_shard_unix.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p semaprax --all-features --test useful_data \
+            task_service_project::task_service_frontend_byte_audit -- \
+            --exact --ignored --nocapture
+      - name: Capture the unchanged native preparation ledger after the heavy shard fails
+        if: failure() && runner.os == 'Linux' && matrix.shard == 'unit-heavy' && steps.workspace_target_shard_unix.outcome == 'failure'
+        timeout-minutes: 20
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: "1"
+          SEMAPRAX_REQUIRE_KERNEL_ZERO_RUNG_TWO_TARGETS: "1"
+          SEMAPRAX_REQUIRE_RESUMABLE_BACKENDS: "1"
+        run: |
+          set -euo pipefail
+          python3 scripts/ci-msrv.py checked --label "unchanged native preparation ledger" \
+            --package semaprax --lib --all-features --offline \
+            --exact workspace_graph::tests::codec808_frontier::primitive_string_codec_actual_preparation_reports_existing_first_operation_without_replacing_failure \
+            --nocapture --test-threads 1
+      - name: Trace the unchanged low-stack case after the Linux unit shard fails
+        if: failure() && runner.os == 'Linux' && matrix.shard == 'unit' && steps.workspace_target_shard_unix.outcome == 'failure'
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gdb >/dev/null; then
+            sudo python3 scripts/ci-configure-apt.py
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends gdb
+          fi
+          python3 -m unittest discover -s scripts/tests -p test_ci_low_stack_trace.py
+          python3 scripts/ci-low-stack-trace.py
+      - name: Capture complete private-layout cache wires after the owning shard fails
+        if: failure() && runner.os == 'Linux' && matrix.shard == 'integration-4' && steps.workspace_target_shard_unix.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline -p semaprax --all-features --test semantic_cache_store_cli_v1 \
+            application_profiles::private_layout_cold_warm_image_wire_audit -- \
+            --exact --ignored --nocapture --test-threads=1
+      - name: Test the complete workspace target shard without duplicate Windows native interop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $split = @()
+          if ('${{ matrix.shard }}' -eq 'integration-3') { $split = @('--split-windows-agent-runtime') }
+          python3 scripts/ci-msrv.py --label "Rust Windows" --shard "${{ matrix.shard }}" --exclude-package semaprax-native-rust-interop --exclude-package semaprax-harness --nocapture @split

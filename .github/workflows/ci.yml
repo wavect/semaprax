@@ -993,6 +993,8 @@ jobs:
           rust-version: 1.97.1
           manifest-path: platform-tests/component-runtime/Cargo.toml
           arguments: --config platform-tests/component-runtime/deny.toml --all-features --locked
+      - name: Provision swap for the Component runtime build
+        run: bash scripts/ci-linux-build-swap.sh
       - name: Fetch dependencies, then execute every v3/v4/v5/v6/v7/v8/v9/v10 Component gate offline
         id: component_gates
         run: scripts/component-runtime-v3.sh
@@ -2232,11 +2234,15 @@ jobs:
             exit 1
           fi
           echo "SEMAPRAX_TEST_REFERENCE_SERVICE_STATIC_EXECUTABLE=$executable" >> "$GITHUB_ENV"
-      - name: Bound LLVM module size for the Linux workspace unit tests
-        if: runner.os == 'Linux' && startsWith(matrix.shard, 'unit') && matrix.shard != 'unit-heavy'
+      - name: Reserve compile headroom for Linux workspace unit tests
+        if: runner.os == 'Linux' && startsWith(matrix.shard, 'unit')
         run: |
           bash scripts/ci-linux-build-swap.sh
           echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
+      - name: Use the low-memory profile for Linux replay and projection shards
+        # The general and live-invocation unit shards need optimized stack frames.
+        if: runner.os == 'Linux' && (matrix.shard == 'unit-heavy' || matrix.shard == 'unit-projection')
+        run: echo "CARGO_PROFILE_TEST_OPT_LEVEL=0" >> "$GITHUB_ENV"
       - name: Test the complete workspace target shard (Unix)
         id: workspace_target_shard_unix
         if: runner.os != 'Windows'

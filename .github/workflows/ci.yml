@@ -2232,7 +2232,7 @@ jobs:
           fi
           echo "SEMAPRAX_TEST_REFERENCE_SERVICE_STATIC_EXECUTABLE=$executable" >> "$GITHUB_ENV"
       - name: Bound LLVM module size for the Linux workspace unit tests
-        if: runner.os == 'Linux' && matrix.shard == 'unit'
+        if: runner.os == 'Linux' && startsWith(matrix.shard, 'unit') && matrix.shard != 'unit-heavy'
         run: |
           bash scripts/ci-linux-build-swap.sh
           echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"

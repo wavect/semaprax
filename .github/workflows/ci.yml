@@ -78,6 +78,9 @@ jobs:
         run: python scripts/agent-proposal-clients.py
       - name: Check bounded iterative lifecycle and retained Copy records
         if: matrix.part == 'lifecycle'
+        env:
+          # Divide the large library test compile into smaller LLVM modules on Linux.
+          CARGO_PROFILE_TEST_CODEGEN_UNITS: ${{ runner.os == 'Linux' && '64' || '16' }}
         run: |
           cargo test --locked --offline -p semaprax --lib agent_lifecycle::iterative::
           cargo test --locked --offline -p semaprax --lib agent_runtime_v2::checkpoint::tests
@@ -831,6 +834,8 @@ jobs:
     timeout-minutes: 360
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      PYTHONUNBUFFERED: "1"
       CARGO_PROFILE_TEST_OPT_LEVEL: "1"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "1"
@@ -885,13 +890,25 @@ jobs:
           lean --version
           lake --version
           lean --version | grep -F "${want#v}"
-      - name: "Re-check the Kernel-0 Lean proof, build and axiom audit included (issue #188)"
-        run: python3 scripts/kernel0-lean-gate.py --require-kernel
-      - name: "Re-check the generated obligation export against the pinned kernel (issue #186)"
-        run: python3 scripts/lean-export-gate.py --require-kernel
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: 1.97.1
+      - name: Fetch the locked Rust fixture dependencies
+        run: cargo fetch --locked
+      - name: Compile the Rust proof fixture and differential test binary
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          free -h
+          df -h .
+          cargo test --locked -p semaprax --lib --no-run
+      - name: "Re-check the Kernel-0 Lean proof, build and axiom audit included (issue #188)"
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: python3 scripts/kernel0-lean-gate.py --require-kernel
+      - name: "Re-check the generated obligation export against the pinned kernel (issue #186)"
+        run: python3 scripts/lean-export-gate.py --require-kernel
       - name: "Run the Kernel-0 cross-backend differential corpus for real (issue #188)"
         env:
           # Without this the lane gates itself on a local clang/node and
@@ -905,7 +922,7 @@ jobs:
           set -euo pipefail
           clang --version
           node --version
-          cargo test --locked -p semaprax --lib kernel_zero::differential -- --nocapture
+          cargo test --locked --offline -p semaprax --lib kernel_zero::differential -- --nocapture
 
   supply-chain:
     name: Dependency policy
@@ -2209,6 +2226,9 @@ jobs:
             exit 1
           fi
           echo "SEMAPRAX_TEST_REFERENCE_SERVICE_STATIC_EXECUTABLE=$executable" >> "$GITHUB_ENV"
+      - name: Bound LLVM module size for the Linux workspace unit tests
+        if: runner.os == 'Linux' && matrix.shard == 'unit'
+        run: echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
       - name: Test the complete workspace target shard (Unix)
         id: workspace_target_shard_unix
         if: runner.os != 'Windows'

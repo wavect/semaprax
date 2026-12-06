@@ -1,4 +1,5 @@
-* text=auto
+# Exact-source tests consume tracked text across operating systems.
+* text=auto eol=lf
 *.rs text eol=lf
 *.spx text eol=lf linguist-language=Rust
 *.spatch text eol=lf

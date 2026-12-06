@@ -463,6 +463,8 @@ jobs:
           rustup which cargo --toolchain "1.88"
       - name: Fetch locked workspace dependencies
         run: cargo fetch --locked
+      - name: Fetch locked dependencies for generated Rust consumers
+        run: cargo fetch --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml
       - name: Grammar, template identities and compatibility rules
         shell: bash
         run: |
@@ -1602,24 +1604,25 @@ jobs:
           echo CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=%SEMAPRAX_LINKER%>>"%GITHUB_ENV%"
           echo LINK=>>"%GITHUB_ENV%"
           echo _LINK_=>>"%GITHUB_ENV%"
-      - name: Resolve the held Clang image (Windows)
+      - name: Provision pinned Clang for Windows test consumers
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
-          if (-not [System.IO.Path]::IsPathFullyQualified($clang)) { throw "clang path is not absolute" }
-          "CLANG=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        run: ./scripts/ci-install-windows-clangxx.ps1
       - name: Provision the native HTTPS development interface (Linux)
-        timeout-minutes: 10
+        timeout-minutes: 25
         if: runner.os == 'Linux'
         run: |
-          sudo python3 scripts/ci-configure-apt.py
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          if ! dpkg-query -W -f='${db:Status-Status}' libcurl4-openssl-dev 2>/dev/null | grep -qx installed; then
+            sudo python3 scripts/ci-configure-apt.py
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          fi
       - name: Fetch the complete locked workspace dependency closure
         run: cargo fetch --locked
       - name: Fetch the standalone owned-data Rust setup dependency closure
         run: cargo fetch --locked --manifest-path examples/owned-data-rust/Cargo.toml
+      - name: Fetch locked dependencies for generated Rust consumers
+        run: cargo fetch --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml
       - name: Fetch the frozen registry SDK dependency closure
         run: python3 scripts/ci-fetch-registry-sdk.py
       - name: Require nested generic-owned relay and forwarding on every internal backend
@@ -1919,24 +1922,25 @@ jobs:
           echo CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=%SEMAPRAX_LINKER%>>"%GITHUB_ENV%"
           echo LINK=>>"%GITHUB_ENV%"
           echo _LINK_=>>"%GITHUB_ENV%"
-      - name: Resolve the held Clang image (Windows)
+      - name: Provision pinned Clang for Windows test consumers
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
-          if (-not [System.IO.Path]::IsPathFullyQualified($clang)) { throw "clang path is not absolute" }
-          "CLANG=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        run: ./scripts/ci-install-windows-clangxx.ps1
       - name: Provision the native HTTPS development interface (Linux)
-        timeout-minutes: 10
+        timeout-minutes: 25
         if: runner.os == 'Linux'
         run: |
-          sudo python3 scripts/ci-configure-apt.py
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          if ! dpkg-query -W -f='${db:Status-Status}' libcurl4-openssl-dev 2>/dev/null | grep -qx installed; then
+            sudo python3 scripts/ci-configure-apt.py
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          fi
       - name: Fetch the complete locked workspace dependency closure
         run: cargo fetch --locked
       - name: Fetch the standalone owned-data Rust setup dependency closure
         run: cargo fetch --locked --manifest-path examples/owned-data-rust/Cargo.toml
+      - name: Fetch locked dependencies for generated Rust consumers
+        run: cargo fetch --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml
       - name: Fetch the frozen registry SDK dependency closure
         run: python3 scripts/ci-fetch-registry-sdk.py
       - run: cargo fmt --all --check
@@ -2137,28 +2141,25 @@ jobs:
           echo CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=%SEMAPRAX_LINKER%>>"%GITHUB_ENV%"
           echo LINK=>>"%GITHUB_ENV%"
           echo _LINK_=>>"%GITHUB_ENV%"
-      - name: Resolve the held Clang image (Windows)
+      - name: Provision pinned Clang for Windows test consumers
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
-          if (-not [System.IO.Path]::IsPathFullyQualified($clang)) { throw "clang path is not absolute" }
-          "CLANG=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Provision pinned Clang for Windows C++ integration tests
-        if: runner.os == 'Windows' && startsWith(matrix.shard, 'integration-')
         shell: pwsh
         run: ./scripts/ci-install-windows-clangxx.ps1
       - name: Provision the native HTTPS development interface (Linux)
-        timeout-minutes: 10
+        timeout-minutes: 25
         if: runner.os == 'Linux'
         run: |
-          sudo python3 scripts/ci-configure-apt.py
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          if ! dpkg-query -W -f='${db:Status-Status}' libcurl4-openssl-dev 2>/dev/null | grep -qx installed; then
+            sudo python3 scripts/ci-configure-apt.py
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          fi
       - name: Fetch the complete locked workspace dependency closure
         run: cargo fetch --locked
       - name: Fetch the standalone owned-data Rust setup dependency closure
         run: cargo fetch --locked --manifest-path examples/owned-data-rust/Cargo.toml
+      - name: Fetch locked dependencies for generated Rust consumers
+        run: cargo fetch --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml
       - name: Fetch the frozen registry SDK dependency closure
         run: python3 scripts/ci-fetch-registry-sdk.py
       - name: Fetch standalone lockfile-check dependencies
@@ -2192,7 +2193,11 @@ jobs:
           RUSTFLAGS: -C relocation-model=static
         run: |
           set -euo pipefail
-          sudo apt-get install --yes --no-install-recommends musl-tools
+          sudo python3 scripts/ci-configure-apt.py
+          if ! sudo apt-get install --yes --no-install-recommends musl-tools; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends musl-tools
+          fi
           rustup target add x86_64-unknown-linux-musl
           cargo build --locked --target x86_64-unknown-linux-musl \
             -p semaprax-native-host --bin semaprax-reference-service
@@ -2924,11 +2929,13 @@ jobs:
         shell: bash
         run: echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
       - name: Provision the native HTTPS development interface (Linux)
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: |
-          sudo python3 scripts/ci-configure-apt.py
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          if ! dpkg-query -W -f='${db:Status-Status}' libcurl4-openssl-dev 2>/dev/null | grep -qx installed; then
+            sudo python3 scripts/ci-configure-apt.py
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev
+          fi
       - name: Fetch the complete locked workspace dependency closure
         run: cargo fetch --locked
       - name: Check every workspace target once on the minimum toolchain

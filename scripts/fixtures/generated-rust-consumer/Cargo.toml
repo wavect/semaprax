@@ -1,0 +1,15 @@
+[package]
+name = "semaprax-ci-generated-rust-consumer"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[workspace]
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+# Mirrors the generated consumer's sha2 dependency.
+sha2 = "=0.10.9"

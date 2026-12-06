@@ -6,7 +6,9 @@ from pathlib import Path
 import re
 
 
-AZURE_MIRROR = re.compile(r"\bhttps?://azure\.archive\.ubuntu\.com/ubuntu(?=/|\s|$)")
+UBUNTU_MIRRORS = re.compile(
+    r"\bhttps?://(?:azure\.archive|security)\.ubuntu\.com/ubuntu(?=/|\s|$)"
+)
 NETWORK_CONFIG = '''Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
 Acquire::Retries "2";
@@ -22,10 +24,10 @@ def configure(root):
         if not path.is_file():
             continue
         before = path.read_text(encoding="utf-8")
-        after = AZURE_MIRROR.sub("https://archive.ubuntu.com/ubuntu", before)
+        after = UBUNTU_MIRRORS.sub("https://archive.ubuntu.com/ubuntu", before)
         if after != before:
             path.write_text(after, encoding="utf-8")
-            print(f"Replaced Azure Ubuntu mirror in {path}")
+            print(f"Selected Ubuntu archive mirror in {path}")
     config = root / "apt.conf.d" / "99-semaprax-ci-network"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(NETWORK_CONFIG, encoding="utf-8")

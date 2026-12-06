@@ -1,7 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
-# The hosted LLVM 20 driver cannot use the current MSVC C++ headers.
-# Keep the new compiler scoped to C++ consumers so the C toolchain stays pinned.
+# Use the same verified LLVM installation for the C and C++ test drivers.
 $version = '22.1.8'
 $asset = "LLVM-$version-win64.exe"
 $sha256 = '16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c'
@@ -17,7 +16,13 @@ $install = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination"
 if ($install.ExitCode -ne 0) {
     throw "LLVM installer exited with code $($install.ExitCode)"
 }
-$clangxx = Join-Path $destination 'bin/clang++.exe'
+$bin = Join-Path $destination 'bin'
+$clang = Join-Path $bin 'clang.exe'
+$clangxx = Join-Path $bin 'clang++.exe'
+$clangBanner = & $clang --version
+if ($LASTEXITCODE -ne 0 -or $clangBanner[0] -notmatch "^clang version $([regex]::Escape($version))\b") {
+    throw "LLVM $version C compiler identity was not found at $clang"
+}
 $banner = & $clangxx --version
 if ($LASTEXITCODE -ne 0 -or $banner[0] -notmatch "^clang version $([regex]::Escape($version))\b") {
     throw "LLVM $version compiler identity was not found at $clangxx"
@@ -39,5 +44,7 @@ if ($LASTEXITCODE -ne 0) {
     throw 'The Windows C++ toolchain probe could not run'
 }
 
+$bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+"CLANG=$clang" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 "CXX=$clangxx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 "CLANGXX=$clangxx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append

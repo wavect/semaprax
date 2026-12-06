@@ -76,6 +76,9 @@ jobs:
       - name: Compile and execute every generated client
         if: matrix.part == 'lifecycle'
         run: python scripts/agent-proposal-clients.py
+      - name: Provision swap for the Linux lifecycle test compile
+        if: runner.os == 'Linux' && matrix.part == 'lifecycle'
+        run: bash scripts/ci-linux-build-swap.sh
       - name: Check bounded iterative lifecycle and retained Copy records
         if: matrix.part == 'lifecycle'
         env:
@@ -829,14 +832,14 @@ jobs:
     runs-on: ubuntu-24.04
     # The two v0.6.0 tag runs reached 120 and 240 minutes respectively while
     # the same complete differential selector was still running. Keep every
-    # selector and sample intact, compile tests at modest optimization, and
+    # selector and sample intact, use a low-memory test profile, and
     # bound the lane at the hosted runner's six-hour job limit.
     timeout-minutes: 360
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
       PYTHONUNBUFFERED: "1"
-      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "1"
       # Pinned by tag *and* by content digest. The tag alone is mutable.
@@ -895,6 +898,8 @@ jobs:
           toolchain: 1.97.1
       - name: Fetch the locked Rust fixture dependencies
         run: cargo fetch --locked
+      - name: Provision swap for the Rust proof fixture compile
+        run: bash scripts/ci-linux-build-swap.sh
       - name: Compile the Rust proof fixture and differential test binary
         env:
           CARGO_NET_OFFLINE: "true"
@@ -902,7 +907,7 @@ jobs:
           set -euo pipefail
           free -h
           df -h .
-          cargo test --locked -p semaprax --lib --no-run
+          /usr/bin/time -v cargo test --locked -p semaprax --lib --no-run
       - name: "Re-check the Kernel-0 Lean proof, build and axiom audit included (issue #188)"
         env:
           CARGO_NET_OFFLINE: "true"
@@ -2228,7 +2233,9 @@ jobs:
           echo "SEMAPRAX_TEST_REFERENCE_SERVICE_STATIC_EXECUTABLE=$executable" >> "$GITHUB_ENV"
       - name: Bound LLVM module size for the Linux workspace unit tests
         if: runner.os == 'Linux' && matrix.shard == 'unit'
-        run: echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
+        run: |
+          bash scripts/ci-linux-build-swap.sh
+          echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
       - name: Test the complete workspace target shard (Unix)
         id: workspace_target_shard_unix
         if: runner.os != 'Windows'

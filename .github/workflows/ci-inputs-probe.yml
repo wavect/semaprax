@@ -1,0 +1,58 @@
+name: CI inputs probe
+on:
+  push:
+    branches: [codex/ci-inputs-20261206]
+permissions:
+  contents: read
+jobs:
+  windows-clang:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: scripts
+      - name: Provision the same pinned LLVM as CI
+        run: ./scripts/ci-install-windows-clangxx.ps1
+      - name: Compile and run C through both compiler lookups
+        run: |
+          if ((Get-Command clang.exe -ErrorAction Stop).Source -ne $env:CLANG) {
+            throw 'The path lookup and pinned CLANG environment disagree'
+          }
+          $source = Join-Path $env:RUNNER_TEMP probe.c
+          $program = Join-Path $env:RUNNER_TEMP probe.exe
+          'int main(void) { return 0; }' | Set-Content -LiteralPath $source -Encoding ascii
+          foreach ($compiler in @('clang.exe', $env:CLANG)) {
+            & $compiler -std=c11 -Wall -Wextra -Werror $source -o $program
+            if ($LASTEXITCODE -ne 0) { throw "C compilation failed through $compiler" }
+            & $program
+            if ($LASTEXITCODE -ne 0) { throw "C executable failed through $compiler" }
+          }
+  ubuntu-inputs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: scripts
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.97.1
+      - name: Verify the generated consumer closure from a fresh Cargo cache
+        run: |
+          set -euo pipefail
+          export CARGO_HOME="$RUNNER_TEMP/fresh-cargo-cache"
+          cp -R scripts/fixtures/generated-rust-consumer "$RUNNER_TEMP/consumer"
+          manifest="$RUNNER_TEMP/consumer/Cargo.toml"
+          cargo fetch --locked --manifest-path "$manifest"
+          rm "$RUNNER_TEMP/consumer/Cargo.lock"
+          cargo generate-lockfile --offline --manifest-path "$manifest"
+          cargo check --offline --locked --manifest-path "$manifest"
+      - name: Provision HTTPS and musl development packages
+        run: |
+          set -euo pipefail
+          sudo python3 scripts/ci-configure-apt.py
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libcurl4-openssl-dev musl-tools
+          pkg-config --modversion libcurl
+          musl-gcc --version

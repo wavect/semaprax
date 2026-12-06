@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Provision the frozen registry SDK closure before its offline physical test."""
+"""Provision the frozen URL closure for offline registry and borrowed SDK tests."""
 
 import argparse
 import os
 from pathlib import Path
-import platform
 import subprocess
-import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,8 +17,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="verify the provisioned cache without network")
     arguments = parser.parse_args()
-    if sys.platform != "darwin" or platform.machine() not in ("arm64", "aarch64"):
-        return
     lock = (ROOT / "crates/semaprax-toolchain/src/fixtures/ri06-url-2.5.8.Cargo.lock").read_bytes()
     # This is a dependency-provisioning step, never a build or a lock update.
     with tempfile.TemporaryDirectory(prefix="semaprax-registry-sdk-fetch-", dir=os.environ.get("RUNNER_TEMP")) as directory:

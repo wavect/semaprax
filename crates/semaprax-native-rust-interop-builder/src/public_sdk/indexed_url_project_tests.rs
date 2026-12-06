@@ -43,7 +43,7 @@ fn indexed_real_url_project_executes_receiver_tied_view_and_cleanup() {
     let root = std::fs::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!(
-            "semaprax-indexed-real-url-project-{}",
+            "semaprax-indexed-real-url project-{}",
             std::process::id()
         ));
     struct Cleanup {
@@ -223,6 +223,8 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
     )
     .unwrap();
     let object = sdk.join("url_project.o");
+    // Cargo must pass the object path as one argument, including any spaces.
+    let link_object_flag = format!("-Clink-arg={}", object.display());
     let clang = std::env::var("CLANG").expect("explicit CLANG for native Url Project");
     let compiled = Command::new(&clang)
         .args(["-std=c11", "-O0", "-c"])
@@ -240,7 +242,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
         .env("CARGO_TARGET_DIR", &target)
-        .env("RUSTFLAGS", format!("-C link-arg={}", object.display()))
+        .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0")
         .env("CARGO_BUILD_JOBS", "1")
@@ -263,7 +265,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
         std::fs::write(sdk.join("src/main.rs"), format!("fn refuse(c:u64,o:ri06_url_owner::SpxOwner){{{body}}}fn main(){{}}\n")).unwrap();
         let negative = Command::new(&cargo).args(["check", "--locked", "--offline", "--quiet"])
             .current_dir(&sdk).env("CARGO_TARGET_DIR", &target)
-            .env("RUSTFLAGS", format!("-C link-arg={}", object.display()))
+            .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
             .env("CARGO_INCREMENTAL", "0").env("CARGO_PROFILE_DEV_DEBUG", "0")
             .env("CARGO_BUILD_JOBS", "1").output().unwrap();
         let errors = String::from_utf8_lossy(&negative.stderr);
@@ -283,7 +285,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
             .args(["run", "--locked", "--offline", "--quiet"])
             .current_dir(&sdk)
             .env("CARGO_TARGET_DIR", &target)
-            .env("RUSTFLAGS", format!("-C link-arg={}", object.display()))
+            .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
             .env("CARGO_INCREMENTAL", "0")
             .env("CARGO_PROFILE_DEV_DEBUG", "0")
             .env("CARGO_BUILD_JOBS", "1")
@@ -338,7 +340,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
         .env("CARGO_TARGET_DIR", &target)
-        .env("RUSTFLAGS", format!("-C link-arg={}", object.display()))
+        .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_BUILD_JOBS", "1")
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0")
@@ -381,7 +383,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
         .env("CARGO_TARGET_DIR", &target)
-        .env("RUSTFLAGS", format!("-C link-arg={}", object.display()))
+        .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_BUILD_JOBS", "1")
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0")
@@ -427,7 +429,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
         .env("CARGO_TARGET_DIR", &target)
-        .env("RUSTFLAGS", format!("-C link-arg={}", object.display()))
+        .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_BUILD_JOBS", "1")
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0")

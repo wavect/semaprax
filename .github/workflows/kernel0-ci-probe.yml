@@ -5,6 +5,25 @@ on:
 permissions:
   contents: read
 jobs:
+  ubuntu-memory:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the hosted memory and ephemeral filesystems
+        run: |
+          free -h
+          df -h /mnt "$RUNNER_TEMP"
+          findmnt -T /mnt
+          swapon --show
+          cat /sys/fs/cgroup/memory.max
+      - name: Confirm that the hosted VM can enable swap
+        run: |
+          set -euo pipefail
+          swap="$(sudo mktemp /mnt/semaprax-test-swap.XXXXXX)"
+          trap 'sudo swapoff "$swap" 2>/dev/null || true; sudo rm -f "$swap"' EXIT
+          sudo fallocate -l 128M "$swap"
+          sudo mkswap "$swap"
+          sudo swapon "$swap"
+          swapon --show
   kernel0-lean-proof-gate:
     # Quoted: an unquoted `#` after a space starts a YAML comment, which
     # silently truncated this job's predecessor name at `(issue `.
@@ -43,7 +62,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
       PYTHONUNBUFFERED: "1"
-      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "1"
       # Pinned by tag *and* by content digest. The tag alone is mutable.
@@ -102,6 +121,14 @@ jobs:
           toolchain: 1.97.1
       - name: Fetch the locked Rust fixture dependencies
         run: cargo fetch --locked
+      - name: Reserve swap on the ephemeral runner disk
+        run: |
+          set -euo pipefail
+          swap="$(sudo mktemp /mnt/semaprax-test-swap.XXXXXX)"
+          sudo fallocate -l 8G "$swap"
+          sudo mkswap "$swap"
+          sudo swapon "$swap"
+          free -h
       - name: Compile the Rust proof fixture and differential test binary
         env:
           CARGO_NET_OFFLINE: "true"
@@ -109,7 +136,7 @@ jobs:
           set -euo pipefail
           free -h
           df -h .
-          cargo test --locked -p semaprax --lib --no-run
+          /usr/bin/time -v cargo test --locked -p semaprax --lib --no-run
       - name: "Re-check the Kernel-0 Lean proof, build and axiom audit included (issue #188)"
         env:
           CARGO_NET_OFFLINE: "true"

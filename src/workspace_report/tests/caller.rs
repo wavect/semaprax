@@ -104,7 +104,7 @@ fn complete_prior_report_receiver_and_legacy_move_are_independent() {
 fn all_original_filesystem_preparers_remain_complete_independent_receivers() {
     for (current, old) in [
         (include_str!("../../semantic_workspace_change.rs"), include_str!("../../../docs/evidence/replay-report-caller/src__semantic_workspace_change.rs.before")),
-        (include_str!("../../semantic_workspace_operations.rs"), include_str!("../../../docs/evidence/replay-report-caller/src__semantic_workspace_operations.rs.before")),
+        (crate::source_reflows::original_fixture_source("src/semantic_workspace_operations.rs", "2ab0abfeade18ff756ddec9b1f63c186b70a513b7dbdf736d8d8fe3acf5e56c1", include_str!("../../semantic_workspace_operations.rs")).as_str(), include_str!("../../../docs/evidence/replay-report-caller/src__semantic_workspace_operations.rs.before")),
         (crate::source_reflows::original_fixture_source("src/semantic_workspace_structural_change.rs", "178a0782e66f5ff32e91f2b9e96d73b391109f61c900646970f7d67fa9902734", include_str!("../../semantic_workspace_structural_change.rs")).as_str(), include_str!("../../../docs/evidence/replay-report-caller/src__semantic_workspace_structural_change.rs.before")),
     ] {
         assert!(current == format!("{old}pub mod reporting;\n") || current == format!("{old}\npub mod reporting;\n"));

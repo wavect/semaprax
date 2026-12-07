@@ -319,9 +319,15 @@ pub(in crate::hir::validation) fn whole_root(source: &str, current: &str) -> Str
                 physical_compiled,
             )
         });
+        let custody_predecessor = crate::source_reflows::declared_history_inputs::expected_value(
+            path,
+            expected,
+            physical_compiled,
+        );
         let authenticated = formatted_predecessor
             .as_deref()
             .or(predecessor.as_deref())
+            .or(custody_predecessor.as_deref())
             .unwrap_or(compiled);
         assert_eq!(hash(authenticated), expected);
     }

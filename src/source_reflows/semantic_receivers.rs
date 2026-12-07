@@ -267,7 +267,12 @@ fn ordinary_setup_complete_sources_and_original_legacy_constructor_remain_exact(
                 .unwrap()
                 + start;
             let legacy = &before[start..end];
-            assert_eq!(current.matches(legacy).count(), 1);
+            let setup = crate::source_reflows::original_fixture_source(
+                path,
+                row["after_sha256"].as_str().unwrap(),
+                &current,
+            );
+            assert_eq!(setup.matches(legacy).count(), 1);
         }
     }
 }

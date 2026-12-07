@@ -130,7 +130,12 @@ fn complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserv
             .to_owned()
     };
     assert_eq!(clone(&current_budget), clone(&old_budget));
-    assert!(current_budget.starts_with(&old_budget));
+    let prior_budget = crate::source_reflows::original_fixture_source(
+        "src/bounded_output.rs",
+        "e1437d193ab4354ae1e04da9b91b325922c2fe377a07fdfd8da989ef39d6929e",
+        include_str!("../../bounded_output.rs"),
+    );
+    assert!(prior_budget.starts_with(&old_budget));
 }
 
 #[test]

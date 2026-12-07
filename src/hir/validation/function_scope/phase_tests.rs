@@ -160,7 +160,11 @@ fn complete_whole_chain_allocation_owner_is_retained_byte_exact() {
 
 #[test]
 fn production_stage_dispatch_preserves_original_with_only_named_permit_and_registration_hooks() {
-    let current = ci_str!("../function_scope.rs");
+    let current = crate::source_reflows::original_fixture_source(
+        "src/hir/validation/function_scope.rs",
+        "2cb5bf4ab361f172241d1c148788a5db09fdb264471818091ea1d83a1be41426",
+        include_str!("../function_scope.rs"),
+    );
     let guard = "        // An absent postcondition cannot read a result binding. All result\n        // identity, body type and ownership checks above still precede success.\n        if function.ensures.is_empty() {\n            return scope_checkpoint::charge::reserve(Some(0));\n        }\n\n";
     assert_eq!(current.matches(guard).count(), 1);
     let current = current

@@ -22,6 +22,11 @@ SHARDS = (
     "integration-5",
 )
 HEAVY_UNIT_SHARD = "unit-heavy"
+WINDOWS_HISTORY_SHARD = "unit-history"
+WINDOWS_HISTORY_CASE = (
+    "source_reflows_merge::main_e177_final_inputs::"
+    "latest_main_and_afa_complete_views_preserve_all_prior_controls_and_refuse_wrong_stages"
+)
 LIVE_UNIT_SHARD = "unit-live"
 LIVE_UNIT_FILTER = "live_invocation::"
 PROJECTION_UNIT_SHARD = "unit-projection"
@@ -522,7 +527,10 @@ def main(argv=None):
     if argv[:1] == ["checked"]:
         return checked_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shard", choices=(*SHARDS, HEAVY_UNIT_SHARD, PROJECTION_UNIT_SHARD, LIVE_UNIT_SHARD))
+    parser.add_argument(
+        "--shard",
+        choices=(*SHARDS, HEAVY_UNIT_SHARD, PROJECTION_UNIT_SHARD, LIVE_UNIT_SHARD, WINDOWS_HISTORY_SHARD),
+    )
     parser.add_argument("--repair-shard", metavar="INDEX/COUNT")
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--exclude-package", action="append", default=[])
@@ -546,6 +554,14 @@ def main(argv=None):
         print(json.dumps(selected_plan, sort_keys=True))
         return 0
     shard = next((shard for shard in selected_plan["shards"] if shard["name"] == args.shard), None)
+    if args.shard == WINDOWS_HISTORY_SHARD:
+        if os.name != "nt" or args.label != "Rust Windows" or args.split_windows_agent_runtime:
+            raise ValueError("the history unit shard is only part of Windows CI")
+        return run_checked_selection(
+            HEAVY_UNIT_TEST, cargo_env, exact=[WINDOWS_HISTORY_CASE],
+            harness=["--nocapture"] if args.nocapture else [],
+            label=f"{args.label} {args.shard}",
+        )
     if args.shard == LIVE_UNIT_SHARD:
         if args.split_windows_agent_runtime:
             raise ValueError("agent runtime split does not apply to live unit tests")
@@ -612,6 +628,9 @@ def main(argv=None):
             test_arguments.extend(("--skip", test_filter))
         test_arguments.extend(("--skip", PROJECTION_UNIT_FILTER))
         test_arguments.extend(("--skip", LIVE_UNIT_FILTER))
+        if os.name == "nt" and args.label == "Rust Windows":
+            # This whole-file audit alone took over 90 minutes on Windows.
+            test_arguments.extend(("--skip", WINDOWS_HISTORY_CASE))
     if os.name == "nt" and args.label == "Rust Windows" and args.shard.startswith("integration-"):
         # C ABI fixtures allocate a 1 MiB aligned context on the stack, which
         # leaves no headroom under the Windows linker's 1 MiB default stack

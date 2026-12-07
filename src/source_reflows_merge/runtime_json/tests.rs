@@ -610,6 +610,7 @@ fn complete_receiver_entry_glue(source: &str, current: &str) -> String {
 #[rustfmt::skip]
 fn complete_receiver_followup_glue(source: &str, current: &str) -> String {
     let expected = match source {
+        "src/workspace_graph/expected_projection/private_layout/registry/scratch_tests.rs" => "a7e146f89c90b1cacb07a39971e7d51fe1eb32b8753305d092b6aee71627c890",
         "src/cleanup_plan/replay/lexical_replay/operand_tests/source.rs" => "8d7ce550bcd6f49d491d9a5ea286b209e71307f23bf558f77ec9120e43bdb16a",
         "src/workspace_graph/cold_canonical/tests.rs" => "9f86fbb6c40d5285d13ad2b90eb09860ecbb8292b94aa368a890b7c3e9d71cc6",
         _ => "6722b6fe25b841006719f47afeb6610d1880fc5edd6f7a7237dfda7a3f16abb5",
@@ -1014,7 +1015,10 @@ fn three_runtime_packets_keep_whole_consumers_and_refuse_each_fresh_hostile_read
         (
             "src/workspace_graph/constructor_failure/report.rs",
             "fc2eb1ecc98cc13b6df906a1e2f59f09d198cf958a4c7ff3472e0aae1a866a84",
-            include_str!("../../workspace_graph/constructor_failure/report.rs"),
+            super::super::constructor_stage::report947_compiled(
+                "src/workspace_graph/constructor_failure/report.rs",
+                include_str!("../../workspace_graph/constructor_failure/report.rs"),
+            ),
         ),
         (
             "src/workspace_graph/constructor_failure/receiving/typed/tests.rs",
@@ -1074,7 +1078,11 @@ fn three_runtime_packets_keep_whole_consumers_and_refuse_each_fresh_hostile_read
         }
     }
     let attempt = include_str!("../../workspace_graph/constructor_failure/attempt.rs");
-    let old_attempt = super::super::constructor825_attempt_before(attempt);
+    let checkpoint = super::super::constructor_stage::report947_compiled(
+        "src/workspace_graph/constructor_failure/attempt.rs",
+        attempt,
+    );
+    let old_attempt = super::super::constructor825_attempt_before(checkpoint);
     let prior = super::super::setup_typed_input(
         "src/workspace_graph/constructor_failure/attempt.rs",
         attempt,

@@ -156,9 +156,17 @@ fn public_api_cli_getters_kats_and_no_write_are_exact() {
         bundle.derivation_digest(),
         // Parsed derivation fields and fixed-point replay independently bind
         // this re-pinned whole-document digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:0db2a5420fe0e0ebaa4db06a16142504df48bcf0c9990f7fda9d8b55ef433dd7",
             "sha256:cb4cfb4b54025e199da0aab41389e2c698ab80bff9e56489940e12e214b2190e",
+            "sha256:39688946e135b4b0dd2154fd6ddbc64af1a8b3c982860cd63a63edbbec4f70dc",
+            concat!(
+                "semaprax.semantic-workspace-operations-derivation.artifact-digest.v1\0",
+                include_str!(
+                    "../../docs/evidence/reporting-wire-x86-20261207/operations/derivation.json"
+                )
+            )
+            .as_bytes(),
         )
     );
     assert!(bundle.derivation().ends_with('\n'));
@@ -311,9 +319,17 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
         bundle.derivation_digest(),
         // Parsed derivation fields and fixed-point replay independently bind
         // this re-pinned whole-document digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:0db2a5420fe0e0ebaa4db06a16142504df48bcf0c9990f7fda9d8b55ef433dd7",
             "sha256:cb4cfb4b54025e199da0aab41389e2c698ab80bff9e56489940e12e214b2190e",
+            "sha256:39688946e135b4b0dd2154fd6ddbc64af1a8b3c982860cd63a63edbbec4f70dc",
+            concat!(
+                "semaprax.semantic-workspace-operations-derivation.artifact-digest.v1\0",
+                include_str!(
+                    "../../docs/evidence/reporting-wire-x86-20261207/operations/derivation.json"
+                )
+            )
+            .as_bytes(),
         )
     );
     assert_eq!(
@@ -324,18 +340,26 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
         raw_sha256(bundle.workspace_change_evidence().as_bytes()),
         // Evidence reference and replay assertions independently bind this
         // re-pinned whole-document digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:b6ef2b450daa6c9a09e730e28a3079976f00fa9b37b2a6abe26e17fa91f81138",
             "sha256:14c2cfca49446f591a3fa98fedd33a4e5ed10eb8f71a99645a06a59822bd566a",
+            "sha256:67ad4fd2289ba73bae256f992752178c36c8955e2619fb76676b475f900426f2",
+            include_bytes!(
+                "../../docs/evidence/reporting-wire-x86-20261207/operations/child-evidence.json"
+            ),
         )
     );
     assert_eq!(
         raw_sha256(bundle.operations_evidence().as_bytes()),
         // Evidence reference and replay assertions independently bind this
         // re-pinned whole-document digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:d675be31765bba093f04c3b0a89216a4ad9e1472bfffa63574b003d2e94f78bb",
             "sha256:b5d1f25cef9e0a2b2d315c254c732f6847a9578b10b30e8697cb4d6792e94b68",
+            "sha256:739a7f7cc4a5f9c7698404d84d4081f51e7f4673161d8766217e40116ce8e59d",
+            include_bytes!(
+                "../../docs/evidence/reporting-wire-x86-20261207/operations/evidence.json"
+            ),
         )
     );
     assert!(bundle
@@ -363,9 +387,13 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
     assert_eq!(
         raw_sha256(verification.as_bytes()),
         // Parsed receipt fields independently bind this re-pinned digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:6d2fa7c230113135205b36e9fa1bf873e0020ff061b22795d21dad70060d65c7",
             "sha256:fa792d1b1297a76d886b1d6d145d6608c7234ff189d36d959563be3f6c4de67a",
+            "sha256:abcf11e367dc948ce4bc0a964c54944cb0d8cd8ab03869427a736dc58c73a051",
+            include_bytes!(
+                "../../docs/evidence/reporting-wire-x86-20261207/operations/verification.json"
+            ),
         )
     );
     let cli_verify = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -396,9 +424,13 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
     assert_eq!(
         raw_sha256(application.as_bytes()),
         // Parsed receipt fields independently bind this re-pinned digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:2b21276016d0af2f15503b82d42a8ec9e462590597fed808d2273f7131ccc049",
             "sha256:cce730f3d5fdecc08f6d62c519c981590269a317e257593c53cb3179a03dd017",
+            "sha256:8766385a540b1047ede2acb20ebcfd261b0b90f6ccb188ecf09540bb971ac30e",
+            include_bytes!(
+                "../../docs/evidence/reporting-wire-x86-20261207/operations/application.json"
+            ),
         )
     );
     apply_fixture.assert_exclusive_reacquire();

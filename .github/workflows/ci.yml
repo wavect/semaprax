@@ -2067,6 +2067,8 @@ jobs:
             shard: unit-live
           - os: windows-latest
             shard: unit-live
+          - os: windows-latest
+            shard: unit-history
     runs-on: ${{ matrix.os }}
     steps:
       - name: Allow Windows to check out long evidence paths

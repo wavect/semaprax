@@ -1381,6 +1381,16 @@ pub(crate) fn receiver_fixture_source_before(source: &str, current: &str) -> Str
 // compiled consumer before reconstructing its complete runtime-source stage;
 // every original transport inverse and historical assertion still follows.
 fn embedded_acquisition_source_before(source: &str, current: &str) -> Option<String> {
+    let declared = (source == "src/diagnostic/writer/tests.rs")
+        .then(|| {
+            super::main_e177_final_inputs::declared_history_inputs::expected_value(
+                source,
+                "9bb4d37ef018992338459d905c75581f7e42148750880dfc8bf686f3fb6764f0",
+                current,
+            )
+        })
+        .flatten();
+    let current = declared.as_deref().unwrap_or(current);
     let (length, sha, old_length, old_sha, embedded, runtime): (
         usize,
         [u8; 32],

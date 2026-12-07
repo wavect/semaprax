@@ -504,6 +504,50 @@ def refresh_strict_module_pins(repo, guard, updates):
     return repo.write(GUARD, raw)
 
 
+def partitioned_zopfli(raw, split):
+    """Write two DEFLATE parts with one sliding window and one zlib wrapper."""
+    import ctypes as c
+    import struct
+    import zlib
+    from zopfli import zopfli as extension
+
+    # The pinned Zopfli build exports the C options and streaming encoder.
+    native = c.CDLL(extension.__file__)
+    runtime = c.CDLL('ucrtbase' if sys.platform == 'win32' else None)
+    runtime.free.argtypes = [c.c_void_p]
+    runtime.free.restype = None
+
+    class Options(c.Structure):
+        _fields_ = [(field, c.c_int) for field in (
+            'verbose', 'verbose_more', 'numiterations', 'blocksplitting',
+            'blocksplittinglast', 'blocksplittingmax',
+        )]
+
+    native.ZopfliInitOptions.argtypes = [c.POINTER(Options)]
+    native.ZopfliInitOptions.restype = None
+    deflate = native.ZopfliDeflatePart
+    deflate.argtypes = [
+        c.POINTER(Options), c.c_int, c.c_int, c.c_char_p, c.c_size_t, c.c_size_t,
+        c.POINTER(c.c_ubyte), c.POINTER(c.c_void_p), c.POINTER(c.c_size_t),
+    ]
+    deflate.restype = None
+    options = Options()
+    native.ZopfliInitOptions(c.byref(options))
+    options.numiterations, options.blocksplittingmax = 180, 0
+    output, size, bit = c.c_void_p(), c.c_size_t(), c.c_ubyte()
+    try:
+        for start, end in ((0, split), (split, len(raw))):
+            deflate(
+                c.byref(options), 2, end == len(raw), raw, start, end,
+                c.byref(bit), c.byref(output), c.byref(size),
+            )
+        data = b'\x78\xda' + c.string_at(output, size.value) + struct.pack('>I', zlib.adler32(raw))
+    finally:
+        runtime.free(output)
+    assert zlib.decompress(data) == raw
+    return data
+
+
 def encode_overlay_page(overlay, page, schema):
     if schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
         return overlay['encode_compressed_page'](page, schema)
@@ -531,6 +575,15 @@ def encode_overlay_page(overlay, page, schema):
         compressed = compress(raw, numiterations=iterations, blocksplittingmax=split_limit)
         payload = encode(compressed).decode('ascii')
         wire = dict(schema=schema, length=len(raw), sha256=digest, payload=payload)
+        if len(overlay['canonical'](wire)) <= overlay['PAGE_CAP']:
+            assert overlay['expand_compressed_page'](wire) == page
+            return wire
+    # A forced block boundary improves compression of the large V23 inventory
+    # while preserving the same canonical JSON, DEFLATE codec and page cap.
+    if schema == overlay['V23_SCHEMA'] and len(raw) > 127_500:
+        packed = partitioned_zopfli(raw, 127_500)
+        wire = dict(schema=schema, length=len(raw), sha256=digest,
+                    payload=encode(packed).decode('ascii'))
         if len(overlay['canonical'](wire)) <= overlay['PAGE_CAP']:
             assert overlay['expand_compressed_page'](wire) == page
             return wire

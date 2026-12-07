@@ -645,6 +645,13 @@ pub(crate) fn compiled(source: &str) -> &'static str {
 "src/cleanup_plan/replay/structural_control/cfg/ordinary.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/structural_control/cfg/ordinary.rs")),
 "src/cleanup_plan/replay/structural_control/cfg.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/structural_control/cfg.rs")),
 "src/cleanup_plan/replay/structural_control.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/structural_control.rs")),
+"src/cleanup_plan/replay/sequence_prefix/shipping_tests.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/sequence_prefix/shipping_tests.rs")),
+"src/cleanup_plan/replay/paid_type_facts/inventory_nested/tests.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/paid_type_facts/inventory_nested/tests.rs")),
+"src/hir/validation/frame_reuse/custody.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/validation/frame_reuse/custody.rs")),
+"src/hir/validation/function_scope.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/validation/function_scope.rs")),
+"src/workspace_graph/expected_projection/private_layout/registry/scratch_tests.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/private_layout/registry/scratch_tests.rs")),
+"src/diagnostic/writer/tests.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/diagnostic/writer/tests.rs")),
+"src/semantic_workspace_operations.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/semantic_workspace_operations.rs")),
 _ => panic!("unknown declared current source"), }
 }
 
@@ -652,6 +659,13 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("src/cleanup_plan/replay/sequence_prefix/shipping_tests.rs", "d40e58b2b49d26942b7b30841bcd939c34e792fa0a10061dc326c7e72ac2e62c") => Some((44, 39)),
+        ("src/cleanup_plan/replay/paid_type_facts/inventory_nested/tests.rs", "e1ba007fc640da3aeec1e0aa812ae5441737d66d6f1164d80105c07e86e4effc") => Some((44, 40)),
+        ("src/hir/validation/frame_reuse/custody.rs", "2cf5ab2bc4bf5a0e09218b926209a109e4d3d132ea0d2d2198383f685fe65af2") => Some((44, 41)),
+        ("src/hir/validation/function_scope.rs", "2cb5bf4ab361f172241d1c148788a5db09fdb264471818091ea1d83a1be41426") => Some((44, 42)),
+        ("src/workspace_graph/expected_projection/private_layout/registry/scratch_tests.rs", "a7e146f89c90b1cacb07a39971e7d51fe1eb32b8753305d092b6aee71627c890") => Some((44, 43)),
+        ("src/diagnostic/writer/tests.rs", "9bb4d37ef018992338459d905c75581f7e42148750880dfc8bf686f3fb6764f0") => Some((44, 44)),
+        ("src/semantic_workspace_operations.rs", "2ab0abfeade18ff756ddec9b1f63c186b70a513b7dbdf736d8d8fe3acf5e56c1") => Some((44, 45)),
         ("src/hir.rs", "c1c11229c9dc431aea3939653a7ff611ed0207584ee26520c8a06506389f7797") => Some((45, 248)),
         ("tests/hir_module_boundaries.rs", "b527dea6360c310fe9ff019dbf5166f651b353a5a11ba2be7e58cb7210d0640f") => Some((31, 2)),
         ("crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs", "1593db2b5b16f88c509952eddf075e1b574a8c6352382bff4ca19e2478ea7517") => Some((28, 1)),

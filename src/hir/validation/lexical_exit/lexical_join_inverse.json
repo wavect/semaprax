@@ -29,8 +29,8 @@
     {
       "source": "src/hir/validation/frame_reuse/source_inverse.rs",
       "current": {
-        "length": 13756,
-        "sha256": "0a963af50647911a762ae4a6e1981a762945ba8357a0733d85c6d13f86de00a5"
+        "length": 13984,
+        "sha256": "90229befdcbfe84060c1bdc5af3f243c6924bba77b3ca78e1f220180e5c05082"
       },
       "before": {
         "length": 10055,

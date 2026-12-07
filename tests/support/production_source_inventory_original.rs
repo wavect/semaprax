@@ -587,7 +587,9 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "da7b3dd5f79d03bc58040b682b209f6fa719a268602fd8d785be7215e85cfd75";
+    const ACTUAL_SHA: &str = "de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e";
+    const PRE_SERDE_SHA: &str = "da7b3dd5f79d03bc58040b682b209f6fa719a268602fd8d785be7215e85cfd75";
+    const PRE_SERDE: &str = include_str!("../../e/da7b3dd5f79d03bc58040b682b209f6fa719a268602fd8d785be7215e85cfd75");
     const PRIOR: &str = include_str!("../../e/1c47ed1ea0c9d9ba7a496cf2256f24d7a2d7656810e1275448718e4fad2a4ef6");
     const PRIOR_SHA: &str = "1c47ed1ea0c9d9ba7a496cf2256f24d7a2d7656810e1275448718e4fad2a4ef6";
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -610,29 +612,32 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     let after = r#"ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc"] }"#;
     let before = r#"ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std"] }"#;
     assert_eq!(ACTUAL.matches(after).count(), 1);
-    let mut restored = ACTUAL.replacen(after, before, 1);
+    let serde_after = r#"serde_json = "=1.0.157""#;
+    let serde_before = r#"serde_json = "=1.0.154""#;
+    assert_eq!(ACTUAL.matches(serde_after).count(), 1);
+    assert_eq!(ACTUAL.replacen(serde_after, serde_before, 1), PRE_SERDE);
+    let mut restored = PRE_SERDE.replacen(after, before, 1);
     assert_eq!(restored, PREVIOUS_CURRENT);
     for (lo, hi, after, before) in edits.into_iter().rev() {
         assert_eq!(restored.get(lo..hi), Some(after));
         restored.replace_range(lo..hi, before);
     }
     assert_eq!(restored, PRIOR);
-    let result = if row["length"].as_u64() == Some(ACTUAL.len() as u64)
-        && row["sha256"].as_str() == Some(ACTUAL_SHA)
-    {
+    let known = [
+        (ACTUAL, ACTUAL_SHA),
+        (PRE_SERDE, PRE_SERDE_SHA),
+        (PREVIOUS_CURRENT, "0bcf9c75e7206b5e2d91cc4b761a28e6b4142ec845dd66c255bb71c2d9d4bf0d"),
+    ];
+    let selected = known.into_iter().find(|(source, digest)| {
+        row["length"].as_u64() == Some(source.len() as u64)
+            && row["sha256"].as_str() == Some(*digest)
+    });
+    let result = if let Some((source, _)) = selected {
         let mut prior_row = row.clone();
         prior_row["length"] = (PRIOR.len() as u64).into();
         prior_row["sha256"] = PRIOR_SHA.into();
         assert_eq!(current_source_before_current1042(SOURCE, &prior_row), PRIOR);
-        ACTUAL.to_owned()
-    } else if row["length"].as_u64() == Some(PREVIOUS_CURRENT.len() as u64)
-        && row["sha256"].as_str() == Some("0bcf9c75e7206b5e2d91cc4b761a28e6b4142ec845dd66c255bb71c2d9d4bf0d")
-    {
-        let mut prior_row = row.clone();
-        prior_row["length"] = (PRIOR.len() as u64).into();
-        prior_row["sha256"] = PRIOR_SHA.into();
-        assert_eq!(current_source_before_current1042(SOURCE, &prior_row), PRIOR);
-        PREVIOUS_CURRENT.to_owned()
+        source.to_owned()
     } else {
         current_source_before_current1042(SOURCE, row)
     };

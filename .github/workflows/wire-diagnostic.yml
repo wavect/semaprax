@@ -44,13 +44,8 @@ jobs:
           toolchain: 1.97.1
       - name: Fetch locked dependencies
         run: cargo fetch --locked
-      - name: Prepare separate data-capture fixtures while preserving original tests
-        run: python scripts/prepare-wire-diagnostic.py
-      - name: Build the original complete library harness
-        shell: bash
-        run: cargo test --locked --offline -p semaprax --lib --all-features --no-run --jobs 1 --config profile.test.package.semaprax.opt-level=0 --message-format=json > wire-build.jsonl
-      - name: Capture complete fixtures and original verdicts
-        run: python scripts/diagnostic-public-wires.py
+      - name: Capture whole public operations fixture
+        run: cargo test --locked --offline -p semaprax --test ci_operations_wire_receipts --config profile.test.package.semaprax.opt-level=0
       - name: Retain full wires and exact build provenance
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

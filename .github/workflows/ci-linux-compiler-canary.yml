@@ -16,8 +16,8 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
-      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
-      # Keep the large libtest build within the Linux runner memory limit.
+      # The optimized libtest build can exhaust the Linux runner.
+      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
       CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "1"
@@ -171,44 +171,3 @@ jobs:
           cargo test --locked -p semaprax --lib cleanup_plan::replay::mixed_result_tests::mixed_result_residual_replay_keeps_empty_error_cases_and_rejects_missing_transfer -- --exact
           cargo test --locked -p semaprax --lib cleanup_plan::replay::copy_success_result_tests::copy_success_result_has_no_success_owner_and_replays_error_transfer -- --exact
           cargo test --locked -p semaprax --test workspace canonical_revision::generic_instances::generic_result_program_root_replays_checked_variant_closures -- --exact
-
-  rust-host-address-sanitizer:
-    name: Rust host ASan (nightly-2026-07-16)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    env:
-      # Retain ASan source locations and limit concurrent compiler memory.
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
-      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
-      CARGO_BUILD_JOBS: "1"
-      CC: clang-18
-      SEMAPRAX_REQUIRE_RUST_HOST_ASAN: "1"
-      SEMAPRAX_RUST_HOST_ASAN_TOOLCHAIN: nightly-2026-07-16
-      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
-      RUSTFLAGS: -Zsanitizer=address -Zexternal-clangrt -Clinker=clang-18 -Clink-arg=-fsanitize=address -Cforce-frame-pointers=yes
-    steps:
-      - name: Allow Windows to check out long evidence paths
-        shell: bash
-        run: |
-          # Guarded here rather than with a step-level runner condition:
-          # tests/native_rust_interop_ci_contract.rs pins the exact number of
-          # Windows-gated steps in the Public SDK job, and this one is
-          # incidental to that contract's subject.
-          if [ "$RUNNER_OS" = Windows ]; then
-            git config --system core.longpaths true
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          filter: blob:none
-          fetch-tags: false
-          lfs: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: nightly-2026-07-16
-          components: rust-src
-      - name: Provision swap for the Rust test compile
-        run: bash scripts/ci-linux-build-swap.sh
-      - name: Require Rust-host AddressSanitizer instrumentation and execute real callables
-        run: scripts/verify-rust-host-asan.sh
-

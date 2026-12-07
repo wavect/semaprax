@@ -524,35 +524,181 @@
     ]
   },
   "tests/workspace/semantic_change.rs": {
-    "sha256": "42630d46c99511c82201bc99014396b9b5619b850a79fe149b64cbdd20beadc7",
-    "length": 32320,
+    "sha256": "6688ff12eaacf1c796fa6dac3245f489465151cbc797eb64f4d77ea7a14e0487",
+    "length": 32550,
     "prior": "9aa8d3f413bed41f6cbd924478229adf551ccf49b46c7deac30d31e9e81efec2",
     "prior_length": 32088,
     "inverse": [
       [
         6872,
-        "#[path = \"semantic_change/windows_wire.rs\"]\nmod windows_wire;\n\nfn expected_change_wire(macos: &'static str, portable: &'static str) -> &'static str {\n    if cfg!(windows) {\n        windows_wire::pin(portable)\n    } else {\n        super::pin_capture::native_wire_pin(macos, portable)\n    }\n}\n\n",
+        "#[path = \"semantic_change/windows_wire.rs\"]\nmod windows_wire;\n\nfn expected_change_wire(macos: &'static str, portable: &'static str) -> &'static str {\n    // Ubuntu x86_64 GNU emitted the same preview, verification and application bytes.\n    if cfg!(any(\n        windows,\n        all(\n            target_os = \"linux\",\n            target_arch = \"x86_64\",\n            target_env = \"gnu\"\n        )\n    )) {\n        windows_wire::pin(portable)\n    } else {\n        super::pin_capture::native_wire_pin(macos, portable)\n    }\n}\n\n",
         ""
       ],
       [
-        8185,
+        8415,
         "expected_change_wire",
         "super::pin_capture::native_wire_pin"
       ],
       [
-        8585,
+        8815,
         "expected_change_wire",
         "super::pin_capture::native_wire_pin"
       ],
       [
-        17709,
+        17939,
         "expected_change_wire",
         "super::pin_capture::native_wire_pin"
       ],
       [
-        26380,
+        26610,
         "expected_change_wire",
         "super::pin_capture::native_wire_pin"
+      ]
+    ]
+  },
+  "tests/workspace/semantic_operations.rs": {
+    "sha256": "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863",
+    "length": 23742,
+    "prior": "34fb84a034112b89d82a7f502911cc7d53241f868a85268f49a6d93411eaf4ab",
+    "prior_length": 21979,
+    "inverse": [
+      [
+        5920,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        6128,
+        "            \"sha256:39688946e135b4b0dd2154fd6ddbc64af1a8b3c982860cd63a63edbbec4f70dc\",\n            concat!(\n                \"semaprax.semantic-workspace-operations-derivation.artifact-digest.v1\\0\",\n                include_str!(\n                    \"../../docs/evidence/reporting-wire-x86-20261207/operations/derivation.json\"\n                )\n            )\n            .as_bytes(),\n",
+        ""
+      ],
+      [
+        12492,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        12700,
+        "            \"sha256:39688946e135b4b0dd2154fd6ddbc64af1a8b3c982860cd63a63edbbec4f70dc\",\n            concat!(\n                \"semaprax.semantic-workspace-operations-derivation.artifact-digest.v1\\0\",\n                include_str!(\n                    \"../../docs/evidence/reporting-wire-x86-20261207/operations/derivation.json\"\n                )\n            )\n            .as_bytes(),\n",
+        ""
+      ],
+      [
+        13484,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        13692,
+        "            \"sha256:67ad4fd2289ba73bae256f992752178c36c8955e2619fb76676b475f900426f2\",\n            include_bytes!(\n                \"../../docs/evidence/reporting-wire-x86-20261207/operations/child-evidence.json\"\n            ),\n",
+        ""
+      ],
+      [
+        14161,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        14369,
+        "            \"sha256:739a7f7cc4a5f9c7698404d84d4081f51e7f4673161d8766217e40116ce8e59d\",\n            include_bytes!(\n                \"../../docs/evidence/reporting-wire-x86-20261207/operations/evidence.json\"\n            ),\n",
+        ""
+      ],
+      [
+        15818,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        16026,
+        "            \"sha256:abcf11e367dc948ce4bc0a964c54944cb0d8cd8ab03869427a736dc58c73a051\",\n            include_bytes!(\n                \"../../docs/evidence/reporting-wire-x86-20261207/operations/verification.json\"\n            ),\n",
+        ""
+      ],
+      [
+        17369,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        17577,
+        "            \"sha256:8766385a540b1047ede2acb20ebcfd261b0b90f6ccb188ecf09540bb971ac30e\",\n            include_bytes!(\n                \"../../docs/evidence/reporting-wire-x86-20261207/operations/application.json\"\n            ),\n",
+        ""
+      ]
+    ]
+  },
+  "tests/workspace/semantic_structural_change.rs": {
+    "sha256": "233ee4d0773afcd7fa3c7d660499ace89985b748cfe68654e08c0c1cd4fa2a0b",
+    "length": 31507,
+    "prior": "c99b7481f4cf290000abb51613db73554a607bd2a4e1281cc5516848148236fb",
+    "prior_length": 29936,
+    "inverse": [
+      [
+        10551,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        10765,
+        ",\n                \"sha256:ac857c21c7cd3732c911050cd66ef6eda1b36e748094ac599c782f15f5261a92\",\n                include_bytes!(\"../../docs/evidence/reporting-wire-x86-20261207/structural-change/preview.json\"),",
+        ""
+      ],
+      [
+        11019,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        11233,
+        ",\n                \"sha256:c01f4588fdf8821fe9d508692f4ed06a19fcd1b767c367d8d9d4447df1fa229b\",\n                include_bytes!(\"../../docs/evidence/reporting-wire-x86-20261207/structural-change/context.json\"),",
+        ""
+      ],
+      [
+        11487,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        11701,
+        ",\n                \"sha256:5f48ada93cf279640a9e2165fb4300863e3c6c8dc01c61a894c9f3ba798a1777\",\n                include_bytes!(\"../../docs/evidence/reporting-wire-x86-20261207/structural-change/impact.json\"),",
+        ""
+      ],
+      [
+        11954,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        12168,
+        ",\n                \"sha256:d6f49c03a59ea972230143bc5699788642447760dcbf3fd529ed358dcf5788b2\",\n                include_bytes!(\"../../docs/evidence/reporting-wire-x86-20261207/structural-change/review.json\"),",
+        ""
+      ],
+      [
+        12421,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        12635,
+        ",\n                \"sha256:11243621ca6a4338caab1c667c8a98512361907f0613b71e2401ccc7c05d63f9\",\n                include_bytes!(\"../../docs/evidence/reporting-wire-x86-20261207/structural-change/evidence.json\"),",
+        ""
+      ],
+      [
+        15555,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        15761,
+        ",\n            \"sha256:d4ced370dad3e907e6f8aa385a8062b49ef07b57f55f7a42987632ffd64c71c0\",\n            include_bytes!(\"../../docs/evidence/reporting-wire-x86-20261207/structural-change/evidence-verification.json\"),",
+        ""
+      ],
+      [
+        24675,
+        "native_wire_pin_with_x86_capture",
+        "native_wire_pin"
+      ],
+      [
+        24881,
+        ",\n            \"sha256:d946b0815c06548c4db82285a907866b3a3d3b89d5bdaeca1a259a7e1e0129c5\",\n            include_bytes!(\"../../docs/evidence/reporting-wire-x86-20261207/structural-change/evidence-application.json\"),",
+        ""
       ]
     ]
   }

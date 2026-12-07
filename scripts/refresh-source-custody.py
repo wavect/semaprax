@@ -504,7 +504,7 @@ def refresh_strict_module_pins(repo, guard, updates):
     return repo.write(GUARD, raw)
 
 
-def partitioned_zopfli(raw, split):
+def partitioned_zopfli(raw, split, iterations):
     """Write two DEFLATE parts with one sliding window and one zlib wrapper."""
     import ctypes as c
     import struct
@@ -533,10 +533,12 @@ def partitioned_zopfli(raw, split):
     deflate.restype = None
     options = Options()
     native.ZopfliInitOptions(c.byref(options))
-    options.numiterations, options.blocksplittingmax = 180, 0
+    options.blocksplittingmax = 0
     output, size, bit = c.c_void_p(), c.c_size_t(), c.c_ubyte()
     try:
-        for start, end in ((0, split), (split, len(raw))):
+        parts = ((0, split), (split, len(raw)))
+        for (start, end), count in zip(parts, iterations, strict=True):
+            options.numiterations = count
             deflate(
                 c.byref(options), 2, end == len(raw), raw, start, end,
                 c.byref(bit), c.byref(output), c.byref(size),
@@ -581,12 +583,13 @@ def encode_overlay_page(overlay, page, schema):
     # A forced block boundary improves compression of the large V23 inventory
     # while preserving the same canonical JSON, DEFLATE codec and page cap.
     if schema == overlay['V23_SCHEMA'] and len(raw) > 127_500:
-        packed = partitioned_zopfli(raw, 127_500)
-        wire = dict(schema=schema, length=len(raw), sha256=digest,
-                    payload=encode(packed).decode('ascii'))
-        if len(overlay['canonical'](wire)) <= overlay['PAGE_CAP']:
-            assert overlay['expand_compressed_page'](wire) == page
-            return wire
+        for split, iterations in ((127_500, (180, 180)), (125_025, (220, 500))):
+            packed = partitioned_zopfli(raw, split, iterations)
+            wire = dict(schema=schema, length=len(raw), sha256=digest,
+                        payload=encode(packed).decode('ascii'))
+            if len(overlay['canonical'](wire)) <= overlay['PAGE_CAP']:
+                assert overlay['expand_compressed_page'](wire) == page
+                return wire
     raise AssertionError(f'{schema} compressed page exceeds its one-page cap')
 
 

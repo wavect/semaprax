@@ -160,11 +160,13 @@ pub(super) fn controls() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let scratch = Scratch(std::env::temp_dir().join(format!(
-        "semaprax-main7f8-reader-{}-{nonce}",
+    let thread = std::thread::current().id();
+    let scratch = std::env::temp_dir().join(format!(
+        "semaprax-main7f8-reader-{}-{thread:?}-{nonce}",
         std::process::id()
-    )));
-    std::fs::create_dir(&scratch.0).unwrap();
+    ));
+    std::fs::create_dir(&scratch).unwrap();
+    let scratch = Scratch(scratch);
     let path = scratch.0.join("control.json");
     std::fs::write(&path, bytes).unwrap();
     assert_eq!(read(&path, 2, &expected, 2), Ok("{}".to_owned()));

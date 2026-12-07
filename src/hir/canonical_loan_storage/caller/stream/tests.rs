@@ -684,6 +684,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         shared_plan_actual,
         &digest(shared_plan_actual.as_bytes()),
     );
+    #[rustfmt::skip]
     let cases: &[(&str, &str)] = &[
         ("docs/ARCHITECTURE.md", architecture_before),
         ("docs/SHARED-LOAN-PLAN-V1.md", shared_plan_before),
@@ -699,7 +700,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         ("src/loan_plan/paid_plan/retained.rs", include_str!("../../../../loan_plan/paid_plan/retained.rs")),
         ("src/loan_plan/canonical_sink.rs", include_str!("../../../../loan_plan/canonical_sink.rs")),
         ("src/hir/canonical_loan_storage/caller/stream.rs", stream_before_empty.as_ref()),
-        ("src/workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs", include_str!("../../../../workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs")),
+        ("src/workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs", { let reader_current = include_str!("../../../../workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs"); include!("reader_before_repair.rs") }),
         ("src/loan_plan/paid_materialize/owned_inputs_tests.rs", include_str!("../../../../loan_plan/paid_materialize/owned_inputs_tests.rs")),
     ];
     source_reader::controls();
@@ -730,7 +731,6 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         .unwrap(),
         historical
     );
-
     // Authenticate the entire preceding source contract and both old test
     // bodies, rather than relabeling their snapshots as current coverage.
     let history = &snapshot["retained_pre_admitted_fixtures"];
@@ -856,7 +856,6 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         retained, prior_snapshot,
         "all preceding unknown metadata remains whole"
     );
-
     let rows = snapshot["rows"].as_array().unwrap();
     assert_eq!(rows.len(), cases.len());
     for (row, (path, compiled)) in rows.iter().zip(cases) {
@@ -879,6 +878,9 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
             }
             "src/hir/canonical_loan_storage/caller/stream.rs" => {
                 "e/cf07788c9675cdaad420205cc55ae6920acb24ad554a6f9ffe4c51b6c8e4a9ea"
+            }
+            "src/workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs" => {
+                "e/fe37bda91ad45bd9b8d295733865ab90cd006fd9f2f55c4b61ee46d7291511cd"
             }
             _ => path,
         });
@@ -921,7 +923,6 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         .unwrap(),
         architecture_current
     );
-
     assert_eq!(
         source_reader::read(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -944,7 +945,6 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         .unwrap(),
         include_str!("../stream.rs")
     );
-
     assert_eq!(
         snapshot["immediate_owned_stage"]["commit"],
         "548dee26c5643d49307b0dd1fde60a36a6ac1434"

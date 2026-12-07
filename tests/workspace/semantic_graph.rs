@@ -171,7 +171,7 @@ fn capture_pin_candidates(wires: &[(&str, &[u8])]) {
             assert_merged_measured_host_history(name, previous.as_bytes());
         } else {
             assert_merged_measured_host_history(name, bytes);
-            if captured_wires::LINUX_GNU_ACTIVE {
+            if captured_wires::X86_64_CAPTURE_ACTIVE {
                 captured_wires::LINUX_GNU.assert_history(name, bytes);
             }
         }

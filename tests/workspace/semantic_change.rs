@@ -209,7 +209,15 @@ fn raw_sources(root: &Path) -> Vec<Vec<u8>> {
 mod windows_wire;
 
 fn expected_change_wire(macos: &'static str, portable: &'static str) -> &'static str {
-    if cfg!(windows) {
+    // Ubuntu x86_64 GNU emitted the same preview, verification and application bytes.
+    if cfg!(any(
+        windows,
+        all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            target_env = "gnu"
+        )
+    )) {
         windows_wire::pin(portable)
     } else {
         super::pin_capture::native_wire_pin(macos, portable)

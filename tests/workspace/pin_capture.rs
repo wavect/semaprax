@@ -83,6 +83,26 @@ pub(super) fn native_wire_pin(macos: &'static str, portable: &'static str) -> &'
     }
 }
 
+pub(super) fn native_wire_pin_with_x86_capture(
+    macos: &'static str,
+    portable: &'static str,
+    captured_sha: &'static str,
+    captured_bytes: &[u8],
+) -> &'static str {
+    assert_eq!(sha(captured_bytes), captured_sha);
+    if cfg!(all(
+        target_arch = "x86_64",
+        any(
+            all(target_os = "linux", target_env = "gnu"),
+            target_os = "windows"
+        )
+    )) {
+        captured_sha
+    } else {
+        native_wire_pin(macos, portable)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

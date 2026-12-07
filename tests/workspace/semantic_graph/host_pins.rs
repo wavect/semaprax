@@ -20,7 +20,7 @@ macro_rules! wire_pin {
         if captured_wires::MACOS_ACTIVE {
             let previous = OCT27B_MACOS_AARCH64_WIRES.expect("actual merged macOS KAT capture required");
             captured_wires::MACOS.current_pin($slot, previous[$slot])
-        } else if captured_wires::LINUX_GNU_ACTIVE {
+        } else if captured_wires::X86_64_CAPTURE_ACTIVE {
             captured_wires::LINUX_GNU.current_pin($slot, $portable)
         } else {
             $portable
@@ -31,7 +31,7 @@ macro_rules! graph_builder_bytes {
     () => {
         if captured_wires::MACOS_ACTIVE {
             captured_wires::MACOS.builder_bytes
-        } else if captured_wires::LINUX_GNU_ACTIVE {
+        } else if captured_wires::X86_64_CAPTURE_ACTIVE {
             captured_wires::LINUX_GNU.builder_bytes
         } else {
             732_542
@@ -46,7 +46,7 @@ macro_rules! wire_pins {
             std::array::from_fn(|index| {
                 captured_wires::MACOS.current_pin(index + 1, previous[index + 1])
             })
-        } else if captured_wires::LINUX_GNU_ACTIVE {
+        } else if captured_wires::X86_64_CAPTURE_ACTIVE {
             let previous = $portable;
             std::array::from_fn(|index| captured_wires::LINUX_GNU.current_pin(index + 1, previous[index]))
         } else {

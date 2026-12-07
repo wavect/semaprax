@@ -308,25 +308,35 @@ fn public_api_getters_cli_and_whole_document_kats_are_exact() {
         [
             // Field-level artifact assertions below independently bind these
             // re-pinned whole-document digests.
-            super::pin_capture::native_wire_pin(
+            super::pin_capture::native_wire_pin_with_x86_capture(
                 "sha256:b684001e6c8045b42fb69bfa7f4d62c0154eaadffae92fd0139340f461b2dca6",
-                "sha256:a421574b7eef8b4cb0b7595f37f73955f961e463c1d51762cccba7041362d50a"
+                "sha256:a421574b7eef8b4cb0b7595f37f73955f961e463c1d51762cccba7041362d50a",
+                "sha256:ac857c21c7cd3732c911050cd66ef6eda1b36e748094ac599c782f15f5261a92",
+                include_bytes!("../../docs/evidence/reporting-wire-x86-20261207/structural-change/preview.json"),
             ),
-            super::pin_capture::native_wire_pin(
+            super::pin_capture::native_wire_pin_with_x86_capture(
                 "sha256:c707884d3b79beb4387362355f53aaf599ee01f5e13b06bd15b430ac8b1c226e",
-                "sha256:2a56ce5c8c145544d85066549bef6979df34cae79ee0cc74ea96c9261e5d3879"
+                "sha256:2a56ce5c8c145544d85066549bef6979df34cae79ee0cc74ea96c9261e5d3879",
+                "sha256:c01f4588fdf8821fe9d508692f4ed06a19fcd1b767c367d8d9d4447df1fa229b",
+                include_bytes!("../../docs/evidence/reporting-wire-x86-20261207/structural-change/context.json"),
             ),
-            super::pin_capture::native_wire_pin(
+            super::pin_capture::native_wire_pin_with_x86_capture(
                 "sha256:b21f1b4b39ae21e4ac9e87bbc98d50b7185629c387efb8f0d7628d86b0fe6821",
-                "sha256:346cface9d29e75e55078198d3b2b5518f0d6c332500fe759be2c6041733265b"
+                "sha256:346cface9d29e75e55078198d3b2b5518f0d6c332500fe759be2c6041733265b",
+                "sha256:5f48ada93cf279640a9e2165fb4300863e3c6c8dc01c61a894c9f3ba798a1777",
+                include_bytes!("../../docs/evidence/reporting-wire-x86-20261207/structural-change/impact.json"),
             ),
-            super::pin_capture::native_wire_pin(
+            super::pin_capture::native_wire_pin_with_x86_capture(
                 "sha256:9716979215b19e3614dc7f0dfb8689035b94f930e3ad99d78fa077cb7eda09db",
-                "sha256:fbeed970b79c58c7ad6b00cd676816345d3db75c1082d55adea219324226efcf"
+                "sha256:fbeed970b79c58c7ad6b00cd676816345d3db75c1082d55adea219324226efcf",
+                "sha256:d6f49c03a59ea972230143bc5699788642447760dcbf3fd529ed358dcf5788b2",
+                include_bytes!("../../docs/evidence/reporting-wire-x86-20261207/structural-change/review.json"),
             ),
-            super::pin_capture::native_wire_pin(
+            super::pin_capture::native_wire_pin_with_x86_capture(
                 "sha256:6c5a19ca476a7dc7d9ac46d024d7df594cadb579a7a78b83ea75d6acab932308",
-                "sha256:3c489fad55ec3f5904ba7f92a852617cd2c03a547206d191187b49d0be3df505"
+                "sha256:3c489fad55ec3f5904ba7f92a852617cd2c03a547206d191187b49d0be3df505",
+                "sha256:11243621ca6a4338caab1c667c8a98512361907f0613b71e2401ccc7c05d63f9",
+                include_bytes!("../../docs/evidence/reporting-wire-x86-20261207/structural-change/evidence.json"),
             ),
         ]
     );
@@ -411,9 +421,11 @@ fn public_verification_receipt_is_exact_shared_locked_and_read_only() {
     assert_eq!(
         raw_sha(&receipt),
         // Parsed receipt fields independently bind this re-pinned digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:31f2cd70570922e175ba571d9a5539e5c44ca0e5f3c1018639a63bc7ae79081f",
-            "sha256:7dad65891e88bd093c31ad86f53366eea8de09a5353845101293b49e18559e29"
+            "sha256:7dad65891e88bd093c31ad86f53366eea8de09a5353845101293b49e18559e29",
+            "sha256:d4ced370dad3e907e6f8aa385a8062b49ef07b57f55f7a42987632ffd64c71c0",
+            include_bytes!("../../docs/evidence/reporting-wire-x86-20261207/structural-change/evidence-verification.json"),
         )
     );
     let value: serde_json::Value = serde_json::from_str(&receipt).unwrap();
@@ -639,9 +651,11 @@ fn public_application_receipt_api_cli_kat_and_candidate_inventory_are_exact() {
     assert_eq!(
         raw_sha(&receipt),
         // Parsed receipt fields independently bind this re-pinned digest.
-        super::pin_capture::native_wire_pin(
+        super::pin_capture::native_wire_pin_with_x86_capture(
             "sha256:d9750ce45b783ff17902e2251acb5e3cbb9a2b8e6e6ef1ee12be39ad5b1ecec5",
-            "sha256:2711730b19a006542f8a914a93edb37a0f39259e58ddeca51eacd19fad7a0659"
+            "sha256:2711730b19a006542f8a914a93edb37a0f39259e58ddeca51eacd19fad7a0659",
+            "sha256:d946b0815c06548c4db82285a907866b3a3d3b89d5bdaeca1a259a7e1e0129c5",
+            include_bytes!("../../docs/evidence/reporting-wire-x86-20261207/structural-change/evidence-application.json"),
         )
     );
     let value: serde_json::Value = serde_json::from_str(&receipt).unwrap();

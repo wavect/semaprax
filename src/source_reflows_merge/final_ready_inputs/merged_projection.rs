@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2367694;
+const CURRENT_LENGTH: usize = 2368748;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "35b55537aa6cdb18e33e9ffeeeddbe25df419553103299d0d52789404359745f";
+const CURRENT_SHA: &str = "3ba1791efe281653e478dffbb9f94226da071df6dfcbadec174218a2ecd00eab";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -14,7 +14,7 @@ const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3
 #[rustfmt::skip]
 const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("tests/wasm/scalar_browser_ci_contract/current_profiles573.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/wasm/scalar_browser_ci_contract/current_profiles573.rs")), 10600, "06638e2675d38575c33c43743a3a50ab6d6d6f6b9edf6a68dde51198a1078e69"),
-    ("tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs")), 31353, "92c81f89e21b85504a964e486657bd2bb626ab821facb63f2cf2e657f2215673"),
+    ("tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs")), 32407, "3675f82ea61a849a9ef336f9ea1af648c03a64a603c065f5c41dcaefcbc25399"),
     ("src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/ordinary_labels.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/ordinary_labels.rs")), 10570, "99bd84045f4423e206abc44257935150d225ec18abbd53bee583bd4613f24ec6"),
     ("src/cleanup_plan/replay/skeleton_work/enumerated_prefix/receiving_sort/before_frame_pricing.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/skeleton_work/enumerated_prefix/receiving_sort/before_frame_pricing.rs")), 15950, "e4ad639ff6378b8d37a89fdddd90798d5aa7bd420f5ea2755a76c904d1d46602"),
     ("src/cleanup_plan/replay/selected_owner/ordinary.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/selected_owner/ordinary.rs")), 4718, "fb794e530da2d722c135a4e2a9ac5bccd755bbd12fc0114f8ed9b6f5fd0e5eaf"),
@@ -892,12 +892,21 @@ pub(super) fn stages(
     );
     // Rebuild the last merged join, including the two members that changed
     // after it was sealed. Both were authenticated as current above.
+    let mut before_browser_refresh = String::new();
     let mut before_refresh = String::new();
     let mut superseded_current = String::new();
     let mut previous_merged = String::new();
     let mut prior_current = String::new();
     let mut immediate = String::new();
     for &(source, compiled, _, _) in CURRENT_PARTS {
+        if source == "tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs" {
+            before_browser_refresh.push_str(&read_superseded_current(
+                31353,
+                "92c81f89e21b85504a964e486657bd2bb626ab821facb63f2cf2e657f2215673",
+            ));
+        } else {
+            before_browser_refresh.push_str(compiled);
+        }
         match source {
             "tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs" => {
                 before_refresh.push_str(&read_superseded_current(
@@ -958,6 +967,17 @@ pub(super) fn stages(
             immediate.push_str(&prior);
         }
     }
+    assert_eq!(
+        (
+            before_browser_refresh.len(),
+            digest(&before_browser_refresh)
+        ),
+        (
+            2367694,
+            "35b55537aa6cdb18e33e9ffeeeddbe25df419553103299d0d52789404359745f".to_owned(),
+        ),
+        "entire merged join before the browser profile refresh"
+    );
     assert_eq!(
         (before_refresh.len(), digest(&before_refresh)),
         (

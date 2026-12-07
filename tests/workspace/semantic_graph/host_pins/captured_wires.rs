@@ -1,8 +1,10 @@
-// Exact captures from both captured hosts for the same public workspace fixtures.
-pub(super) const LINUX_GNU_ACTIVE: bool = cfg!(all(
-    target_os = "linux",
+// Ubuntu x86_64 GNU and Windows x86_64 produced identical public graph wires.
+pub(super) const X86_64_CAPTURE_ACTIVE: bool = cfg!(all(
     target_arch = "x86_64",
-    target_env = "gnu"
+    any(
+        all(target_os = "linux", target_env = "gnu"),
+        target_os = "windows"
+    )
 ));
 pub(super) const MACOS_ACTIVE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 

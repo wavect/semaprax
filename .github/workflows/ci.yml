@@ -474,6 +474,13 @@ jobs:
         run: cargo fetch --locked
       - name: Fetch locked dependencies for generated Rust consumers
         run: cargo fetch --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml
+      - name: Provision Linux resources for the Rust test compile
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci-linux-build-swap.sh
+          echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
       - name: Grammar, template identities and compatibility rules
         shell: bash
         run: |

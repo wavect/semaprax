@@ -1,0 +1,214 @@
+name: Linux compiler resource checks
+on:
+  push:
+    branches: [codex/ci-linux-compiler-20261207]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  gen05b-generic-instance-closure:
+    name: GEN-05B generic instance semantic closure
+    runs-on: ubuntu-24.04
+    # The exact inference and owned-result backend corpus exceeded 90 minutes
+    # on the v0.6.0 hosted runner; keep every check and allow its full run.
+    timeout-minutes: 360
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      # Keep the large libtest build within the Linux runner memory limit.
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "1"
+      CARGO_TARGET_DIR: target/gen05b
+      SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          fetch-tags: false
+          lfs: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Resolve held native tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
+          clang_path="$(command -v clang)"
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            clang_path="$(readlink -f "$clang_path")"
+          fi
+          echo "CLANG=$clang_path" >> "$GITHUB_ENV"
+          echo "SEMAPRAX_ARCHIVER=$(readlink -f /usr/bin/ar)" >> "$GITHUB_ENV"
+      - name: Fetch locked workspace dependencies
+        run: cargo fetch --locked
+      - name: Provision swap for the Rust test compile
+        run: bash scripts/ci-linux-build-swap.sh
+      - name: Require graph and cleanup closure with internal expression and dependency composition
+        shell: bash
+        run: |
+          set -euo pipefail
+          clang --version
+          node --version
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test agent_context_v2 --exact generic_instance_ownership_is_exact_filter_selected_and_budgeted --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test workspace --exact canonical_revision::generic_instances::generic_instance_program_root_binds_checked_ownership_and_rejects_cross_pairs --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test workspace --exact canonical_revision::generic_instances::generic_instance_semantic_identity_ignores_comments_but_root_replay_binds_source --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_exact_eight_scalar_flat_and_nested_ownership_and_forwarding --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_replay_rejects_reminted_identity_ownership_paths_schema_and_closure --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_context_contains_exact_instance_facts_and_scalar_profiles --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_type_facts_include_concrete_instance_bodies_and_template_contexts --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --lib --exact cleanup_plan::replay::schema_tests::generic_instance_schema_selection_freezes_operation_sensitive_v2_v5_v7 --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --lib --exact cleanup_plan::replay::schema_tests::generic_instance_schema_substitution_rejects_before_semantic_execution --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test owned_data --exact generic_owned_function_runtime::matrix::all_copy_scalars_flat_and_both_nested_forwarding_settle_on_three_engines --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test owned_data --exact generic_owned_expression_runtime::generic_owned_expression_composition_matches_all_internal_backends --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test owned_data --exact generic_owned_expression_runtime::native_and_wasm_reject_tampered_generic_expression_proofs --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test owned_data --exact generic_owned_function_runtime::nested_generic_relay_substitution_and_hir_carriers_fail_closed --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test owned_data --exact generic_owned_function_runtime::generic_forwarding_rejects_vector_changes_and_template_cycles --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test owned_data --exact generic_owned_function_runtime::generic_forwarding_instance_closure_bound_is_exact --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test project --exact generic_owned_dependency_runtime::dependency_internal_generic_owned_record_executes_without_public_generic_abi --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test project --exact generic_owned_dependency_runtime::generic_owned_dependency_subject_tamper_is_rejected_before_callback --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_deep_admitted_instance_does_not_depend_on_json_parser_recursion --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_ordered_argument_vectors_and_repeat_sites_share_one_identity --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_flat_expression_composition_selects_v5_and_preserves_modes --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_two_parameter_forwarding_rejects_map_and_callee_permutation --nocapture
+          python3 scripts/ci-msrv.py checked --label GEN-05B -p semaprax --test ir --exact graph_generic_instances::graph_v34_composes_nested_relay_with_checked_local_byte_loans --nocapture
+
+      - name: Check frozen Component bytes and closed public mappings
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Literal pre-v34 known answers bind the core, WIT and Component bytes.
+          cargo test --locked -p semaprax --lib wasm::generic_function_component_v9::tests::deterministic_core_is_upstream_valid_and_graph_v14_bound -- --exact --nocapture
+          cargo test --locked -p semaprax --lib wit_component::generic_function_v9::tests::deterministic_v9_component_is_upstream_valid_and_kat_bound -- --exact --nocapture
+          # These are admission/replay/mapping checks, not historical-byte KATs.
+          cargo test --locked -p semaprax --test project retained_owned_api::frozen_v8_descriptor_method_does_not_widen_to_the_new_profiles -- --exact --nocapture
+          cargo test --locked -p semaprax --test project flat_owned_record_api::frozen_v9_descriptor_rejects_an_admitted_concrete_generic_result -- --exact --nocapture
+          cargo test --locked -p semaprax --test project nested_owned_record_api::frozen_v11_descriptor_rejects_an_admitted_concrete_generic_result -- --exact --nocapture
+          cargo test --locked -p semaprax --test project flat_owned_record_api::generated_mappings_are_safe_and_hide_the_carrier -- --exact --nocapture
+          cargo test --locked -p semaprax --test project cxx_owned_data_package::package_is_exact_replayed_bounded_and_v8_only -- --exact --nocapture
+          cargo test --locked -p semaprax --lib package_build::tests::generation_is_exact_and_independently_replayable -- --exact --nocapture
+
+
+      - name: GEN-06 private compiler collection composition
+        run: |
+          cargo test --locked --offline -p semaprax --test language generic_collections_next
+          cargo test --locked --offline -p semaprax --test workspace generic_collections_program_root_replays_private_owned_carriers
+          cargo test --locked --offline -p semaprax --test owned_data generic_collections_all_scalars_execute_on_every_engine
+
+      - name: LANG-07 owned Bytes vector mutation and failure settlement
+        run: |
+          cargo test --locked --offline -p semaprax --lib owned_bytes_vec
+          cargo test --locked --offline -p semaprax --test owned_data owned_vec_bytes
+          cargo test --locked --offline -p semaprax --test workspace owned_vec_bytes_workspace
+          cargo test --locked --offline -p semaprax --test owned_data owned_bounded_vec
+          cargo test --locked --offline -p semaprax --lib prelude::tests
+
+      - name: LANG-07 owned Bytes Box transfer and failure settlement
+        run: |
+          cargo test --locked --offline -p semaprax --lib owned_bytes_box
+          cargo test --locked --offline -p semaprax --test owned_data owned_box_bytes
+          cargo test --locked --offline -p semaprax --test workspace owned_box_bytes_workspace
+          cargo test --locked --offline -p semaprax --test owned_data owned_bounded_box
+
+      - name: LANG-07 function values and scalar snapshot closures
+        env:
+          SPX_REQUIRE_CLANG: "1"
+          SPX_REQUIRE_NODE: "1"
+        run: |
+          cargo test --locked --offline -p semaprax --lib function_values
+          cargo test --locked --offline -p semaprax --lib closures_hir
+          cargo test --locked --offline -p semaprax --lib closure_ast_tag
+          cargo test --locked --offline -p semaprax --lib generic_closure
+          cargo test --locked --offline -p semaprax --lib wasm_closures
+          cargo test --locked --offline -p semaprax --lib closure_body
+          cargo test --locked --offline -p semaprax --lib closure_creation_alone
+          cargo test --locked --offline -p semaprax --test language function_values
+          cargo test --locked --offline -p semaprax --test workspace function_values
+          cargo test --locked --offline -p semaprax --test owned_data function_values
+
+      - name: GEN-06 exact argument inference
+        run: |
+          cargo test --locked --offline -p semaprax --lib generic_inference
+          cargo test --locked --offline -p semaprax --test language generic_argument_inference
+          cargo test --locked --offline -p semaprax --test language generic_function_hostiles_are_stable_and_fail_closed
+          cargo test --locked --offline -p semaprax --test ir graph_generic_mapping
+          cargo test --locked --offline -p semaprax --test workspace inferred_generic_instance
+          cargo test --locked --offline -p semaprax --test owned_data generic_owned_function_runtime::inference
+
+      - name: GEN-06 authored generic variant ownership
+        run: |
+          cargo test --locked --offline -p semaprax --test language generic_authored_variants_next
+          cargo test --locked --offline -p semaprax --lib authored_variant_match_oracle_and_forged_arm_ownership
+          cargo test --locked --offline -p semaprax --test workspace generic_authored_variant_program_root
+          cargo test --locked --offline -p semaprax --test owned_data authored_variants
+
+      - name: GEN-06 all-scalar owned Result propagation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p semaprax --test language generic_owned_result
+          cargo test --locked -p semaprax --test language generic_explicit_forwarding
+          cargo test --locked -p semaprax --test language generic_record_composition_next
+          cargo test --locked -p semaprax --test language generic_multi_owner_next
+          cargo test --locked -p semaprax --test language generic_functions::generic_function_source_boundaries_are_closed -- --exact
+          cargo test --locked -p semaprax --test language generic_functions::generic_function_explicit_constant_forwarding_is_admitted -- --exact
+          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::nested_composition
+          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::multi_owner
+          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::explicit_forwarding
+          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::copy_success_result
+          cargo test --locked -p semaprax --test language owned_result_variants::mixed_owned_result_postfix_try_uses_exact_residual_profile -- --exact
+          cargo test --locked -p semaprax --test ir graph_generic_results
+          cargo test --locked -p semaprax --test workspace canonical_revision::generic_instances::explicit_forwarding_program_root_binds_v35_symbolic_mapping -- --exact
+          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::mixed_result
+          cargo test --locked -p semaprax --lib cleanup_plan::replay::mixed_result_tests::mixed_result_residual_replay_keeps_empty_error_cases_and_rejects_missing_transfer -- --exact
+          cargo test --locked -p semaprax --lib cleanup_plan::replay::copy_success_result_tests::copy_success_result_has_no_success_owner_and_replays_error_transfer -- --exact
+          cargo test --locked -p semaprax --test workspace canonical_revision::generic_instances::generic_result_program_root_replays_checked_variant_closures -- --exact
+
+  rust-host-address-sanitizer:
+    name: Rust host ASan (nightly-2026-07-16)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      # Retain ASan source locations and limit concurrent compiler memory.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_BUILD_JOBS: "1"
+      CC: clang-18
+      SEMAPRAX_REQUIRE_RUST_HOST_ASAN: "1"
+      SEMAPRAX_RUST_HOST_ASAN_TOOLCHAIN: nightly-2026-07-16
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+      RUSTFLAGS: -Zsanitizer=address -Zexternal-clangrt -Clinker=clang-18 -Clink-arg=-fsanitize=address -Cforce-frame-pointers=yes
+    steps:
+      - name: Allow Windows to check out long evidence paths
+        shell: bash
+        run: |
+          # Guarded here rather than with a step-level runner condition:
+          # tests/native_rust_interop_ci_contract.rs pins the exact number of
+          # Windows-gated steps in the Public SDK job, and this one is
+          # incidental to that contract's subject.
+          if [ "$RUNNER_OS" = Windows ]; then
+            git config --system core.longpaths true
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          fetch-tags: false
+          lfs: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: nightly-2026-07-16
+          components: rust-src
+      - name: Provision swap for the Rust test compile
+        run: bash scripts/ci-linux-build-swap.sh
+      - name: Require Rust-host AddressSanitizer instrumentation and execute real callables
+        run: scripts/verify-rust-host-asan.sh
+

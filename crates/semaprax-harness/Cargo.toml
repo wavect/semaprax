@@ -10,7 +10,7 @@ license = "Apache-2.0"
 [dependencies]
 semaprax = { version = "=0.10.1", path = "../.." }
 semaprax-decision-core = { version = "=0.1.0", path = "../semaprax-decision-core" }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 sha2 = "=0.11.1"
 yaml-rust2 = { version = "=0.13.0", default-features = false }
 

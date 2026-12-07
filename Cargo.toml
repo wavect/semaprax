@@ -49,7 +49,7 @@ zeroize = "=1.9.1"
 hmac = "=0.13.0"
 same-file = "=1.0.6"
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 sha2 = "=0.11.1"
 ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["alloc"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

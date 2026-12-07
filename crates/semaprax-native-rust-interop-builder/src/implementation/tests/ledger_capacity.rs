@@ -881,15 +881,15 @@ fn post_hir_dense_fan_in_duplicates_and_all_interface_imports_stay_bounded() {
 }
 #[test]
 fn serde_json_lock_and_near_max_escaped_payload_match_parser_contract() {
-    assert!(include_str!("../../../Cargo.toml").contains("serde_json = \"=1.0.154\""));
+    assert!(include_str!("../../../Cargo.toml").contains("serde_json = \"=1.0.157\""));
     let serde_package = include_str!("../../../../../Cargo.lock")
         .split("[[package]]")
         .find(|package| package.lines().any(|line| line == "name = \"serde_json\""))
         .expect("serde_json package is locked");
     for expected in [
-        "version = \"1.0.154\"",
+        "version = \"1.0.157\"",
         "source = \"registry+https://github.com/rust-lang/crates.io-index\"",
-        "checksum = \"e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6\"",
+        "checksum = \"debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc\"",
     ] {
         assert!(serde_package.lines().any(|line| line == expected));
     }

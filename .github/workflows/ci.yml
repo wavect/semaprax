@@ -115,6 +115,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      # Keep the large libtest build within the Linux runner memory limit.
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "1"
       CARGO_TARGET_DIR: target/gen05b
@@ -2898,6 +2900,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
+      # Retain ASan source locations and limit concurrent compiler memory.
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_CODEGEN_UNITS: "64"
+      CARGO_BUILD_JOBS: "1"
       CC: clang-18
       SEMAPRAX_REQUIRE_RUST_HOST_ASAN: "1"
       SEMAPRAX_RUST_HOST_ASAN_TOOLCHAIN: nightly-2026-07-16

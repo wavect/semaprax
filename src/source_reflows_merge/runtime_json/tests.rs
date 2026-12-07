@@ -1112,8 +1112,9 @@ fn three_runtime_packets_keep_whole_consumers_and_refuse_each_fresh_hostile_read
             include_str!("../../workspace_graph/initial_report/tests.rs"),
         ),
     ] {
-        let prior = super::super::initial845_current_owner_before(source, compiled).unwrap();
-        assert_ne!(prior, compiled);
+        let checkpoint = super::super::constructor_stage::report947_compiled(source, compiled);
+        let prior = super::super::initial845_current_owner_before(source, checkpoint).unwrap();
+        assert_ne!(prior, checkpoint);
         for foreign in [
             format!("{compiled} "),
             compiled[..compiled.len() - 1].to_owned(),
@@ -1200,8 +1201,9 @@ fn three_runtime_packets_keep_whole_consumers_and_refuse_each_fresh_hostile_read
     {
         let source = "src/workspace_graph/initial_report/build.rs";
         let actual = include_str!("../../workspace_graph/initial_report/build.rs");
-        let acquired = super::super::initial845_current_owner_before(source, actual);
-        let current = acquired.as_deref().unwrap_or(actual);
+        let checkpoint = super::super::constructor_stage::report947_compiled(source, actual);
+        let acquired = super::super::initial845_current_owner_before(source, checkpoint);
+        let current = acquired.as_deref().unwrap_or(checkpoint);
         let prior = super::super::initial845_compiled_owner_entry(source, current).unwrap();
         assert_eq!(prior.len(), 16803);
         assert_eq!(

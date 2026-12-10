@@ -145,7 +145,7 @@ fn instantiate_with_hook(
         read_eligible_source(source_path)?;
     if resolved
         .declarations
-        .declaration(&DeclarationId::new(persistent_id.as_str()))
+        .declaration_by_text(persistent_id.as_str())
         .is_some()
     {
         return Err(vec![repair_input_error(format!(
@@ -359,7 +359,7 @@ pub(crate) fn preflight_patch_assignment(
     if input
         .before_resolved
         .declarations
-        .declaration(&DeclarationId::new(persistent_id.as_str()))
+        .declaration_by_text(persistent_id.as_str())
         .is_some()
     {
         return Err(vec![repair_input_error(format!(
@@ -586,7 +586,7 @@ fn eligible_target<'a>(
         || resolved.entrypoint.as_str() == function.stable_id
         || resolved
             .declarations
-            .declaration(&DeclarationId::new(function.stable_id.clone()))
+            .declaration_by_text(&function.stable_id)
             .map(|declaration| declaration.identity_origin)
             != Some(IdentityOrigin::Automatic)
         || !diagnostics.iter().any(|diagnostic| {
@@ -802,33 +802,32 @@ impl StructuralRebase<'_> {
                 .declarations
                 .declaration(&left.id)
                 .ok_or_else(rebase_mismatch)?;
-            let expected_id = if left.id.as_str() == self.before_target {
-                DeclarationId::new(self.after_target)
+            let (expected_id, expected_origin) = if left.id.as_str() == self.before_target {
+                (self.after_target, IdentityOrigin::Explicit)
             } else {
-                left.id.clone()
+                (left.id.as_str(), before_decl.identity_origin)
             };
             let after_decl = after
                 .declarations
-                .declaration(&expected_id)
+                .declaration_by_text(expected_id)
                 .ok_or_else(rebase_mismatch)?;
-            let expected_origin = if left.id.as_str() == self.before_target {
-                IdentityOrigin::Explicit
-            } else {
-                before_decl.identity_origin
-            };
             if before_decl.name != after_decl.name
                 || before_decl.kind != after_decl.kind
                 || before_decl.owner != after_decl.owner
                 || after_decl.identity_origin != expected_origin
                 || before.declarations.function_id(&left.name) != Some(&left.id)
-                || after.declarations.function_id(&left.name) != Some(&expected_id)
+                || after
+                    .declarations
+                    .function_id(&left.name)
+                    .map(DeclarationId::as_str)
+                    != Some(expected_id)
             {
                 return Err(rebase_mismatch());
             }
         }
         if after
             .declarations
-            .declaration(&DeclarationId::new(self.before_target))
+            .declaration_by_text(self.before_target)
             .is_some()
         {
             return Err(rebase_mismatch());
@@ -1022,7 +1021,7 @@ impl StructuralRebase<'_> {
                     let declaration = self
                         .before_program
                         .declarations
-                        .declaration(&DeclarationId::new(&self.current_function))
+                        .declaration_by_text(&self.current_function)
                         .ok_or_else(rebase_mismatch)?;
                     let caller = self
                         .direct_callers

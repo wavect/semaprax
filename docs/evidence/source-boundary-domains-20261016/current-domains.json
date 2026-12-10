@@ -4539,9 +4539,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "8a11163e1fd957466b717d3c2527a615a5e0708455b3a78101686f54cc3f4768",
-      "full_raw_sha256": "38725ac8b049ec5063601d2c982c9d588c0b61af956f9192647fd50913bf5f06",
-      "full_authenticated_production_sha256": "ff09b6e33c3a2547e3f49c1dfcbaf6c49f280113b9b948cacaec9dbcd39fa367"
+      "full_manifest_sha256": "00fb77de81b3d66591e8ac516e679c0c718c04f335dfeaf27df0afeea7ff684c",
+      "full_raw_sha256": "b718344e4c82c7fccdb5c407a34490f3f635294b9350d5e197416d1686a2c41b",
+      "full_authenticated_production_sha256": "32efc9e60416a3e69630a8030d2ceee1938db59f2a53f3ccbafce60faeebdf14"
     }
   }
 }

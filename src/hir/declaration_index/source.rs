@@ -1,6 +1,11 @@
 use super::*;
 
 impl DeclarationIndex {
+    /// Look up a declaration by its exact identity text.
+    pub(crate) fn declaration_by_text(&self, id: &str) -> Option<&Declaration> {
+        self.declarations.get(id)
+    }
+
     /// Only construction's later passes use this: the same index has already
     /// inserted every top-level subject (or the immediately preceding method).
     /// Borrow text for lookup and share its exact existing valid carrier. This

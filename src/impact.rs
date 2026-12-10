@@ -519,7 +519,7 @@ fn session_protocols_affected_json(
             let Some(target) = &transition.via else {
                 continue;
             };
-            if changed_ids.contains(&DeclarationId::new(target.name.as_str())) {
+            if changed_ids.contains(target.name.as_str()) {
                 via.push(bformat!(
                     "{{\"from\":{},\"label\":{},\"via\":{}}}",
                     quote_json(&transition.from.name),
@@ -570,7 +570,7 @@ fn consumers_by_change(
         })?;
         let declaration = before
             .declarations
-            .declaration(&DeclarationId::new(consumer.id.clone()))
+            .declaration_by_text(&consumer.id)
             .ok_or_else(|| {
                 vec![impact_invariant_error(format!(
                     "source consumer `{}` is absent from HIR declaration metadata",

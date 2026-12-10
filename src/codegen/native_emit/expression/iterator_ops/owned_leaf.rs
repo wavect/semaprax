@@ -65,15 +65,10 @@ impl<O: COutput> CEmitter<'_, O> {
             ));
             self.emit_operation_failure_check()?;
             self.line(&format!("({destination}).spx_tag = {tag};"));
-            let case = super::super::super::c_case_symbol(&crate::hir::DeclarationId::new(
-                crate::iterator_ops::YIELD_ID,
-            ));
-            let item = super::super::super::c_field_symbol(&crate::hir::DeclarationId::new(
-                crate::iterator_ops::ITEM_ID,
-            ));
-            let rest_field = super::super::super::c_field_symbol(&crate::hir::DeclarationId::new(
-                crate::iterator_ops::REST_ID,
-            ));
+            let case = c_case_symbol(&DeclarationId::compiler(CompilerDeclaration::IterYield));
+            let item = c_field_symbol(&DeclarationId::compiler(CompilerDeclaration::IterItem));
+            let rest_field =
+                c_field_symbol(&DeclarationId::compiler(CompilerDeclaration::IterRest));
             self.line(&format!("if ({tag} == UINT32_C(1)) {{"));
             self.indent += 1;
             let target = format!("({destination}).spx_payload.{case}.{item}");

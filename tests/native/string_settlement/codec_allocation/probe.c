@@ -113,6 +113,60 @@ static enum fault_outcome observe_failure(bool composed, size_t selected, int64_
     REQUIRE(!strcmp(message, string_failure));
     return FAULT_STRING_ABORT;
 }
+#ifdef FAULT_REJECT
+#define REQUEST_PREFIX "{\"rows\":[{\"count\":255,\"sku\":\"a\"}],\"ok\":"
+#define CONFIG_PREFIX ",\"config\":{\"retry\":2,\"label\":"
+#define MALFORMED_PREFIX REQUEST_PREFIX "0" CONFIG_PREFIX "\""
+#define CAPACITY_PREFIX REQUEST_PREFIX "true" CONFIG_PREFIX
+#define DUPLICATE_PREFIX CAPACITY_PREFIX "\"\\u00e9\\u0000\","
+
+static void rejects_before_carrier_allocation(void) {
+    /* A late UTF-8 failure wins over the earlier wrong type of ok. A decoded
+     * label above 16 bytes or a second decoded retry key fails schema validation
+     * after previously visiting otherwise valid owning fields. */
+    static const uint8_t malformed[] = MALFORMED_PREFIX "\xc3\x28\"}}";
+    static const uint8_t capacity[] = CAPACITY_PREFIX
+        "\"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u0000\"}}";
+    static const uint8_t duplicate[] = DUPLICATE_PREFIX "\"\\u0072etry\":3}}";
+    static const struct {
+        spx_slice_u8_v1 input;
+        int64_t code;
+        uint64_t offset;
+        int64_t field;
+    } cases[] = {
+        {{malformed, sizeof malformed - 1}, 1, sizeof(MALFORMED_PREFIX) - 1, 0},
+        {{capacity, sizeof capacity - 1}, 6, sizeof(CAPACITY_PREFIX) - 1, 2},
+        {{duplicate, sizeof duplicate - 1}, 2, sizeof(DUPLICATE_PREFIX) - 1, 3},
+    };
+    struct spx_status_entry entries[16];
+    struct spx_context context = {0};
+    context_init(&context, entries);
+    size_t acquisitions = fixture_allocations;
+    size_t releases = fixture_frees;
+    fault_attempts = 0;
+    fault_selected = 1;
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        int64_t observed = INT64_MIN;
+        REQUIRE(FAULT_REJECT(&context, cases[i].input, cases[i].code, cases[i].offset,
+                             cases[i].field, &observed) == SPX_STATUS_SUCCESS);
+        REQUIRE(observed == 724 && fault_attempts == 0);
+        REQUIRE(fixture_live == 0 && fixture_allocations == acquisitions && fixture_frees == releases);
+        REQUIRE(context.call_depth == 0 && context.borrowed_str_depth == 0);
+        REQUIRE(context.status_arena.length == 0);
+    }
+    fault_selected = 0;
+    int64_t recovered = INT64_MIN;
+    REQUIRE(invoke_codec(false, &context, &recovered) == SPX_STATUS_SUCCESS && recovered == 724);
+    REQUIRE(fault_attempts > 0 && fixture_live == 0 && fixture_allocations == fixture_frees);
+    REQUIRE(context.call_depth == 0 && context.borrowed_str_depth == 0);
+    REQUIRE(context.status_arena.length == 0);
+}
+#undef DUPLICATE_PREFIX
+#undef CAPACITY_PREFIX
+#undef MALFORMED_PREFIX
+#undef CONFIG_PREFIX
+#undef REQUEST_PREFIX
+#endif
 int main(void) {
     REQUIRE(fixture_binary_stdout());
     /* The actual borrowed bytes live in a shared read-only mapping. A child
@@ -123,6 +177,9 @@ int main(void) {
     REQUIRE(fault_borrowed_input!=MAP_FAILED);
     memcpy(fault_borrowed_input,fault_input,sizeof fault_input);
     REQUIRE(mprotect(fault_borrowed_input,sizeof fault_input,PROT_READ)==0);
+#ifdef FAULT_REJECT
+    rejects_before_carrier_allocation();
+#endif
     size_t decoded=baseline(false),composed=baseline(true);
     REQUIRE(composed>decoded);
     /* The first encoder allocation must be unreachable from decode alone. */

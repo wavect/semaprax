@@ -41,6 +41,12 @@ Decoded::Error{{code,offset,field}}=>0,
 Decoded::Ready{{value}}=>if value.config.retry==2usize && value.ok{{724}}else{{0}},
 }}
 }}
+@id("fault.reject") fn rejects(input:borrow Slice<u8>,wanted:i64,at:usize,target:i64)->i64{{
+let outcome=decode(input,byte_len(input));match own outcome{{
+Decoded::Error{{code,offset,field}}=>if code==wanted && offset==at && field==target{{724}}else{{0}},
+Decoded::Ready{{value}}=>0,
+}}
+}}
 @id("fault.compose") fn compose(input:borrow Slice<u8>)->i64{{
 let outcome=decode(input,byte_len(input));match own outcome{{
 Decoded::Error{{code,offset,field}}=>0,
@@ -60,7 +66,7 @@ if same && required=={length}usize{{724}}else{{0}}
 }}
 @id("consumer.main") fn main()->i64{{
 let bytes=[0u8];let input=array_as_slice(bytes);
-let first=decode_only(input);let second=compose(input);first+second
+let first=decode_only(input);let second=compose(input);let third=rejects(input,1,0usize,0);first+second+third
 }}
 "#,
         length = OUTPUT.len()
@@ -134,8 +140,8 @@ fn generated() -> String {
         let first = codegen::emit_hir_c(snapshot.entry_program()).map_err(|error| vec![error])?;
         let second = codegen::emit_hir_c(snapshot.entry_program()).map_err(|error| vec![error])?;
         assert_eq!(first, second);
-        // main reaches both roots, so entry linking preserves both symbols.
-        for id in ["fault.decode", "fault.compose"] {
+        // main reaches all probe roots, so entry linking preserves their symbols.
+        for id in ["fault.decode", "fault.compose", "fault.reject"] {
             assert!(first.contains(&symbol(id)));
         }
         Ok(first)
@@ -156,6 +162,7 @@ fn composed_nested_codec_allocation_failures_preserve_return_and_fatal_boundarie
     let probe = include_str!("codec_allocation/probe.c");
     let decode = symbol("fault.decode");
     let compose = symbol("fault.compose");
+    let reject = symbol("fault.reject");
     let source = format!(
         r#"#define _GNU_SOURCE
 {STDIO}
@@ -174,6 +181,7 @@ fn composed_nested_codec_allocation_failures_preserve_return_and_fatal_boundarie
 #undef free
 #define FAULT_DECODE {decode}
 #define FAULT_COMPOSE {compose}
+#define FAULT_REJECT {reject}
 static uint8_t fault_input[] = {{{raw}}};
 {probe}
 "#

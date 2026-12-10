@@ -919,7 +919,9 @@ def relocate(repo, classes):
         for chain in row['chains']:
             for edge in chain['edges']:
                 parent = edge['parent']
-                text = cache.setdefault(parent, (repo.root / parent).read_bytes())
+                if parent not in cache:
+                    cache[parent] = repo.raw(parent)
+                text = cache[parent]
                 needle = edge['text'].encode()
                 if text[edge['start']:edge['start'] + len(needle)] == needle:
                     continue

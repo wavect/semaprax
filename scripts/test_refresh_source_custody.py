@@ -26,6 +26,18 @@ def canonical(value):
 
 
 class AuthorityCheckTests(unittest.TestCase):
+    def test_registration_chains_read_a_shared_parent_once(self):
+        source = b'mod a;\nmod b;\n'
+        edges = [
+            {'parent': self.source, 'text': 'mod a;', 'start': 0},
+            {'parent': self.source, 'text': 'mod b;', 'start': 1},
+        ]
+        repo = CUSTODY.Repo(self.root, True)
+        with patch.object(repo, 'raw', return_value=source) as read:
+            CUSTODY.relocate(repo, {'source': {'chains': [{'edges': [edge]} for edge in edges]}})
+        read.assert_called_once_with(self.source)
+        self.assertEqual([edge['start'] for edge in edges], [0, source.index(b'mod b;')])
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='semaprax-custody-check-')
         self.addCleanup(self.directory.cleanup)

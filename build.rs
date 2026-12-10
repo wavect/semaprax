@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,45 +28,40 @@ fn main() {
             .to_string_lossy()
             .replace('\\', "/");
         let source = fs::read_to_string(&path).expect("Rust source is UTF-8");
+        let mut line_at = ascending_line_numbers(&source);
         for (offset, code) in diagnostic_tokens(&source) {
             codes
                 .entry(code.to_owned())
                 .or_default()
-                .insert((relative.clone(), line_number(&source, offset)));
+                .insert((relative.clone(), line_at(offset)));
         }
         for needle in [
             "Diagnostic::error(",
             "Diagnostic::warning(",
             "Diagnostic::io(",
         ] {
-            let mut rest = source.as_str();
-            let mut base = 0usize;
-            while let Some(found) = rest.find(needle) {
-                let offset = base + found;
+            let mut line_at = ascending_line_numbers(&source);
+            for (offset, _) in source.match_indices(needle) {
                 let argument = &source[offset + needle.len()..];
                 if !argument.trim_start().starts_with("\"SPX-") {
-                    dynamic_sites.insert((relative.clone(), line_number(&source, offset)));
+                    dynamic_sites.insert((relative.clone(), line_at(offset)));
                 }
-                let advance = found + needle.len();
-                base += advance;
-                rest = &rest[advance..];
             }
         }
     }
 
     let mut generated = String::from("&[\n");
     for (code, occurrences) in &codes {
-        generated.push_str("    (");
-        generated.push_str(&format!("{code:?}, &["));
+        write!(generated, "    ({code:?}, &[").unwrap();
         for (path, line) in occurrences {
-            generated.push_str(&format!("({path:?}, {line}),"));
+            write!(generated, "({path:?}, {line}),").unwrap();
         }
         generated.push_str("]),\n");
     }
     generated.push_str("]\n");
     let mut dynamic = String::from("&[\n");
     for (path, line) in &dynamic_sites {
-        dynamic.push_str(&format!("    ({path:?}, {line}),\n"));
+        writeln!(dynamic, "    ({path:?}, {line}),").unwrap();
     }
     dynamic.push_str("]\n");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
@@ -128,12 +124,17 @@ fn valid_code(token: &str) -> bool {
         && body[body.len() - 3..].iter().all(u8::is_ascii_digit)
 }
 
-fn line_number(source: &str, offset: usize) -> u32 {
-    source.as_bytes()[..offset]
-        .iter()
-        .filter(|byte| **byte == b'\n')
-        .count()
-        .saturating_add(1)
-        .try_into()
-        .expect("Rust source line count fits u32")
+/// Each inventory pass visits offsets in source order. Count each intervening
+/// newline once, including when several occurrences share a source line.
+fn ascending_line_numbers(source: &str) -> impl FnMut(usize) -> u32 + '_ {
+    let mut previous = 0;
+    let mut line = 1usize;
+    move |offset| {
+        line += source.as_bytes()[previous..offset]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count();
+        previous = offset;
+        line.try_into().expect("Rust source line count fits u32")
+    }
 }

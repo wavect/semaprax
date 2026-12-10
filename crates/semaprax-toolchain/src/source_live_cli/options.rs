@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-fn is_absolute_like(path: &Path) -> bool {
+pub(super) fn is_absolute_like(path: &Path) -> bool {
     path.is_absolute() || path.to_string_lossy().starts_with('/')
 }
 
@@ -267,13 +267,13 @@ fn pricing(map: &Map<String, Value>) -> Result<SourceLivePricing, CliError> {
     })
 }
 
-fn text<'a>(map: &'a Map<String, Value>, key: &str) -> Result<&'a str, CliError> {
+pub(super) fn text<'a>(map: &'a Map<String, Value>, key: &str) -> Result<&'a str, CliError> {
     map.get(key)
         .and_then(Value::as_str)
-        .ok_or(CliError::refused("configuration field has the wrong type"))
+        .ok_or_else(|| CliError::refused("configuration field has the wrong type"))
 }
 
-fn token(map: &Map<String, Value>, key: &str) -> Result<String, CliError> {
+pub(super) fn token(map: &Map<String, Value>, key: &str) -> Result<String, CliError> {
     let value = text(map, key)?;
     if value.is_empty()
         || value.len() > MAX_TOKEN_BYTES
@@ -284,7 +284,7 @@ fn token(map: &Map<String, Value>, key: &str) -> Result<String, CliError> {
     Ok(value.to_owned())
 }
 
-fn absolute(map: &Map<String, Value>, key: &str) -> Result<PathBuf, CliError> {
+pub(super) fn absolute(map: &Map<String, Value>, key: &str) -> Result<PathBuf, CliError> {
     let path = PathBuf::from(text(map, key)?);
     if !is_absolute_like(&path) {
         return Err(CliError::refused("configuration path must be absolute"));
@@ -292,42 +292,38 @@ fn absolute(map: &Map<String, Value>, key: &str) -> Result<PathBuf, CliError> {
     Ok(path)
 }
 
-fn positive_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
-    let value = map
-        .get(key)
+pub(super) fn signed_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
+    map.get(key)
         .and_then(Value::as_i64)
-        .ok_or(CliError::refused("configuration integer is invalid"))?;
-    (value > 0)
-        .then_some(value)
-        .ok_or(CliError::refused("configuration integer must be positive"))
+        .ok_or_else(|| CliError::refused("configuration integer is invalid"))
 }
 
-fn nonnegative_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
-    let value = map
-        .get(key)
-        .and_then(Value::as_i64)
-        .ok_or(CliError::refused("configuration integer is invalid"))?;
-    (value >= 0).then_some(value).ok_or(CliError::refused(
-        "configuration integer must be nonnegative",
-    ))
-}
-
-fn positive_usize(map: &Map<String, Value>, key: &str) -> Result<usize, CliError> {
-    let value = map
-        .get(key)
-        .and_then(Value::as_u64)
-        .and_then(|number| usize::try_from(number).ok())
-        .ok_or(CliError::refused("configuration capacity is invalid"))?;
+pub(super) fn positive_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
+    let value = signed_i64(map, key)?;
     (value > 0)
         .then_some(value)
-        .ok_or(CliError::refused("configuration capacity must be positive"))
+        .ok_or_else(|| CliError::refused("configuration integer must be positive"))
+}
+
+pub(super) fn nonnegative_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
+    let value = signed_i64(map, key)?;
+    (value >= 0)
+        .then_some(value)
+        .ok_or_else(|| CliError::refused("configuration integer must be nonnegative"))
+}
+
+pub(super) fn positive_usize(map: &Map<String, Value>, key: &str) -> Result<usize, CliError> {
+    let value = nonnegative_usize(map, key)?;
+    (value > 0)
+        .then_some(value)
+        .ok_or_else(|| CliError::refused("configuration capacity must be positive"))
 }
 
 fn nonnegative_usize(map: &Map<String, Value>, key: &str) -> Result<usize, CliError> {
     map.get(key)
         .and_then(Value::as_u64)
         .and_then(|number| usize::try_from(number).ok())
-        .ok_or(CliError::refused("configuration capacity is invalid"))
+        .ok_or_else(|| CliError::refused("configuration capacity is invalid"))
 }
 
 fn nonnegative_u64(map: &Map<String, Value>, key: &str) -> Result<u64, CliError> {

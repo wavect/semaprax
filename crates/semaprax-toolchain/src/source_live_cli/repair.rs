@@ -57,7 +57,7 @@ use semaprax::provider_adapter_sdk::{
     AdapterInvocationCapability, AdapterPoll, AdapterRefusal, AdapterRequest, ProviderAdapter,
     StreamingSourceProposalAdapter,
 };
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::opencode_host::repair_adapter::{
     source_model_identity, source_model_identity_for_config, OpenCodeRepairAdapter,
@@ -67,13 +67,16 @@ use crate::opencode_host::{
 };
 
 use super::checkpoint::{bounded_read, CheckpointDir};
+use super::options::{
+    absolute, is_absolute_like, nonnegative_i64, positive_i64, positive_usize, signed_i64, text,
+    token,
+};
 use super::CliError;
 use barrier::PostSettledBarrierStore;
 
 const FIXTURE_CLOCK_DOMAIN: &str = "semaprax.source-live-cli.repair.v1";
 const UNIX_CLOCK_DOMAIN: &str = "unix_epoch_millis.v1";
 const MAX_CONFIG_BYTES: usize = 16384;
-const MAX_TOKEN_BYTES: usize = 240;
 const MAX_TASK_BYTES: usize = 4096;
 const MAX_PROPOSAL_BYTES: usize = 8192;
 const RECEIPT_SCHEMA_V1: &str = "semaprax.source-live-cli.repair-receipt.v1";
@@ -256,10 +259,6 @@ pub(super) use super::candidate_test::{
     MAX_CANDIDATE_TEST_OBSERVATION_BYTES,
 };
 
-fn is_absolute_like(path: &Path) -> bool {
-    path.is_absolute() || path.to_string_lossy().starts_with('/')
-}
-
 struct FixedClock;
 impl InvocationClock for FixedClock {
     fn now_millis(&self) -> i64 {
@@ -352,68 +351,6 @@ struct RepairReceiptContext {
     source_revision: String,
     proposal_schema_digest: String,
     deployment_binding: String,
-}
-
-fn text<'a>(map: &'a Map<String, Value>, key: &str) -> Result<&'a str, CliError> {
-    map.get(key)
-        .and_then(Value::as_str)
-        .ok_or(CliError::refused("configuration field has the wrong type"))
-}
-
-fn token(map: &Map<String, Value>, key: &str) -> Result<String, CliError> {
-    let value = text(map, key)?;
-    if value.is_empty()
-        || value.len() > MAX_TOKEN_BYTES
-        || value.bytes().any(|byte| byte.is_ascii_control())
-    {
-        return Err(CliError::refused("configuration identifier is invalid"));
-    }
-    Ok(value.to_owned())
-}
-
-fn absolute(map: &Map<String, Value>, key: &str) -> Result<PathBuf, CliError> {
-    let path = PathBuf::from(text(map, key)?);
-    if !is_absolute_like(&path) {
-        return Err(CliError::refused("configuration path must be absolute"));
-    }
-    Ok(path)
-}
-
-fn positive_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
-    let value = map
-        .get(key)
-        .and_then(Value::as_i64)
-        .ok_or(CliError::refused("configuration integer is invalid"))?;
-    (value > 0)
-        .then_some(value)
-        .ok_or(CliError::refused("configuration integer must be positive"))
-}
-
-fn nonnegative_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
-    let value = map
-        .get(key)
-        .and_then(Value::as_i64)
-        .ok_or(CliError::refused("configuration integer is invalid"))?;
-    (value >= 0).then_some(value).ok_or(CliError::refused(
-        "configuration integer must be nonnegative",
-    ))
-}
-
-fn signed_i64(map: &Map<String, Value>, key: &str) -> Result<i64, CliError> {
-    map.get(key)
-        .and_then(Value::as_i64)
-        .ok_or(CliError::refused("configuration integer is invalid"))
-}
-
-fn positive_usize(map: &Map<String, Value>, key: &str) -> Result<usize, CliError> {
-    let value = map
-        .get(key)
-        .and_then(Value::as_u64)
-        .and_then(|number| usize::try_from(number).ok())
-        .ok_or(CliError::refused("configuration capacity is invalid"))?;
-    (value > 0)
-        .then_some(value)
-        .ok_or(CliError::refused("configuration capacity must be positive"))
 }
 
 pub(super) enum Command {

@@ -1,3 +1,6 @@
+#[path = "../support/cargo_consumer.rs"]
+mod cargo_consumer;
+
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -556,9 +559,7 @@ fn main() {
 "#,
     )
     .unwrap();
-    let checked = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
-        .arg(root.join("Cargo.toml"))
+    let checked = cargo_consumer::check(&root)
         .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .unwrap();

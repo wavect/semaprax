@@ -1,3 +1,6 @@
+#[path = "../support/cargo_consumer.rs"]
+mod cargo_consumer;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,14 +21,25 @@ struct Fixture {
 
 impl Fixture {
     fn create(label: &str) -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-native-callable-bundle-{label}-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&root).expect("create native-callable test directory");
-        let root = fs::canonicalize(root).expect("canonical native-callable test directory");
-        Self { root }
+        loop {
+            let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!(
+                "semaprax-native-callable-bundle-{label}-{}-{sequence}",
+                std::process::id()
+            ));
+            match fs::create_dir(&root) {
+                Ok(()) => {
+                    return Self {
+                        root: root.canonicalize().unwrap(),
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!(
+                    "create native-callable test directory at {}: {error}",
+                    root.display()
+                ),
+            }
+        }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -195,13 +209,40 @@ fn build_commits_two_byte_identical_hashed_bundles() {
 }
 
 #[test]
-fn default_feature_external_consumer_cannot_import_native_host_internals() {
+fn default_feature_external_consumer_cannot_import_native_host_or_v3_internals() {
+    // Separate targets make each import an independent negative control. Cargo
+    // checks them all against the same freshly built default-feature dependency.
+    let private_paths = [
+        "codegen::emit_native_callable_admission",
+        "codegen::emit_native_callable_settlement_proof",
+        "codegen::NativeCallableAdmissionArtifact",
+        "codegen::NativeCallableSettlementProofArtifact",
+        "trace_path_certificate::TracePathCertificate",
+        "native_settlement::NativeSettlementCertificate",
+        "codegen::emit_native_callable_v3_descriptor",
+        "codegen::emit_private_native_callable_v3_android_descriptor",
+        "codegen::emit_private_native_callable_v3_android_corpus_fixture",
+        "codegen::emit_private_native_callable_v3_android_fixture",
+        "codegen::emit_private_native_callable_v3_corpus_fixture",
+        "codegen::emit_private_native_callable_v3_fault_fixture",
+        "codegen::emit_private_native_callable_v3_fixture",
+        "codegen::emit_private_native_callable_v3_ios_corpus_fixture",
+        "codegen::emit_private_native_callable_v3_ios_descriptor",
+        "codegen::emit_private_native_callable_v3_ios_fixture",
+        "codegen::NativeCallableV3DescriptorArtifact",
+        "codegen::PrivateNativeCallableV3AndroidTarget",
+        "codegen::PrivateNativeCallableV3Artifact",
+        "codegen::PrivateNativeCallableV3Fault",
+        "codegen::PrivateNativeCallableV3Fixture",
+        "codegen::PrivateNativeCallableV3IosTarget",
+    ];
     let fixture = Fixture::create("default-surface");
-    let consumer = fixture.path("consumer");
-    fs::create_dir(&consumer).unwrap();
-    let manifest_root = env!("CARGO_MANIFEST_DIR").replace('\\', "\\\\");
+    let bins = fixture.path("src/bin");
+    fs::create_dir_all(&bins).unwrap();
+    let manifest = fixture.path("Cargo.toml");
+    let package_root = serde_json::to_string(env!("CARGO_MANIFEST_DIR")).unwrap();
     fs::write(
-        consumer.join("Cargo.toml"),
+        &manifest,
         format!(
             r#"[package]
 name = "semaprax-default-surface-check"
@@ -211,134 +252,60 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-semaprax = {{ path = "{manifest_root}", default-features = false }}
+semaprax = {{ path = {package_root}, default-features = false }}
 "#,
         ),
     )
     .unwrap();
-    fs::create_dir(consumer.join("src")).unwrap();
-    fs::write(
-        consumer.join("src/main.rs"),
-        r#"use semaprax::codegen::{emit_native_callable_admission, emit_native_callable_settlement_proof, NativeCallableAdmissionArtifact, NativeCallableSettlementProofArtifact};
-use semaprax::trace_path_certificate::TracePathCertificate;
-use semaprax::native_settlement::NativeSettlementCertificate;
 
-fn main() {
-    let _ = std::mem::size_of::<NativeCallableAdmissionArtifact>();
-    let _ = std::mem::size_of::<NativeCallableSettlementProofArtifact>();
-    let _ = std::mem::size_of::<TracePathCertificate>();
-    let _ = std::mem::size_of::<NativeSettlementCertificate>();
-    let _ = emit_native_callable_admission;
-    let _ = emit_native_callable_settlement_proof;
-}
-"#,
-    )
-    .unwrap();
+    let mut probes = Vec::new();
+    let write_import = |name: &str, path: &str| {
+        let source =
+            format!("#[allow(unused_imports)]\nuse semaprax::{path} as _;\nfn main() {{}}\n");
+        fs::write(bins.join(format!("{name}.rs")), source).unwrap();
+    };
+    write_import("public_import", "codegen::preflight_native_callable_bundle");
+    for (index, path) in private_paths.iter().enumerate() {
+        let name = format!("private_import_{index}");
+        write_import(&name, path);
+        probes.push((name, path));
+    }
 
-    let checked = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
-        .arg(consumer.join("Cargo.toml"))
+    let checked = cargo_consumer::check(&fixture.root)
+        .args(["--bins", "--keep-going", "--message-format=json"])
         .env("CARGO_TARGET_DIR", fixture.path("consumer-target"))
         .output()
         .unwrap();
-    assert!(
-        !checked.status.success(),
-        "default surface exposed host internals"
-    );
+    assert!(!checked.status.success(), "all private imports compiled");
+    let mut refused = std::collections::BTreeSet::new();
+    let mut public_compiled = false;
+    for line in std::str::from_utf8(&checked.stdout).unwrap().lines() {
+        let message: serde_json::Value = serde_json::from_str(line).unwrap();
+        let name = message["target"]["name"].as_str().unwrap_or_default();
+        match message["reason"].as_str() {
+            Some("compiler-artifact") if name == "public_import" => public_compiled = true,
+            Some("compiler-message")
+                if matches!(
+                    message["message"]["code"]["code"].as_str(),
+                    Some("E0432" | "E0603")
+                ) =>
+            {
+                refused.insert(name.to_owned());
+            }
+            _ => {}
+        }
+    }
     let stderr = String::from_utf8_lossy(&checked.stderr);
     assert!(
-        stderr.contains("emit_native_callable_admission")
-            && stderr.contains("emit_native_callable_settlement_proof")
-            && stderr.contains("NativeCallableAdmissionArtifact")
-            && stderr.contains("NativeCallableSettlementProofArtifact")
-            && stderr.contains("trace_path_certificate")
-            && stderr.contains("native_settlement")
-            && (stderr.contains("unresolved import") || stderr.contains("private")),
-        "unexpected default-surface compiler diagnostic:\n{stderr}"
+        public_compiled,
+        "public control failed to compile: {stderr}"
     );
-}
-
-#[test]
-fn default_feature_external_consumer_cannot_import_callable_v3_metadata_api() {
-    let fixture = Fixture::create("default-v3-surface");
-    let consumer = fixture.path("consumer");
-    fs::create_dir(&consumer).unwrap();
-    let manifest_root = env!("CARGO_MANIFEST_DIR").replace('\\', "\\\\");
-    fs::write(
-        consumer.join("Cargo.toml"),
-        format!(
-            r#"[package]
-name = "semaprax-default-v3-surface-check"
-version = "0.0.0"
-edition = "2021"
-
-[workspace]
-
-[dependencies]
-semaprax = {{ path = "{manifest_root}", default-features = false }}
-"#,
-        ),
-    )
-    .unwrap();
-    fs::create_dir(consumer.join("src")).unwrap();
-    fs::write(
-        consumer.join("src/main.rs"),
-        r#"use semaprax::codegen::{emit_native_callable_v3_descriptor, emit_private_native_callable_v3_android_descriptor, emit_private_native_callable_v3_android_corpus_fixture, emit_private_native_callable_v3_android_fixture, emit_private_native_callable_v3_corpus_fixture, emit_private_native_callable_v3_fault_fixture, emit_private_native_callable_v3_fixture, emit_private_native_callable_v3_ios_corpus_fixture, emit_private_native_callable_v3_ios_descriptor, emit_private_native_callable_v3_ios_fixture, NativeCallableV3DescriptorArtifact, PrivateNativeCallableV3AndroidTarget, PrivateNativeCallableV3Artifact, PrivateNativeCallableV3Fault, PrivateNativeCallableV3Fixture, PrivateNativeCallableV3IosTarget};
-
-fn main() {
-    let _ = emit_native_callable_v3_descriptor;
-    let _ = emit_private_native_callable_v3_android_descriptor;
-    let _ = emit_private_native_callable_v3_android_corpus_fixture;
-    let _ = emit_private_native_callable_v3_android_fixture;
-    let _ = emit_private_native_callable_v3_corpus_fixture;
-    let _ = emit_private_native_callable_v3_fault_fixture;
-    let _ = emit_private_native_callable_v3_fixture;
-    let _ = emit_private_native_callable_v3_ios_corpus_fixture;
-    let _ = emit_private_native_callable_v3_ios_descriptor;
-    let _ = emit_private_native_callable_v3_ios_fixture;
-    let _ = std::mem::size_of::<NativeCallableV3DescriptorArtifact>();
-    let _ = std::mem::size_of::<PrivateNativeCallableV3Artifact>();
-    let _ = std::mem::size_of::<PrivateNativeCallableV3Fault>();
-    let _ = PrivateNativeCallableV3Fixture::ScalarDiscardTwo;
-    let _ = PrivateNativeCallableV3AndroidTarget::Arm64;
-    let _ = PrivateNativeCallableV3AndroidTarget::X86_64;
-    let _ = PrivateNativeCallableV3IosTarget::DeviceArm64;
-}
-"#,
-    )
-    .unwrap();
-
-    let checked = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
-        .arg(consumer.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", fixture.path("consumer-target"))
-        .output()
-        .unwrap();
-    assert!(
-        !checked.status.success(),
-        "default surface exposed callable-v3 metadata API"
-    );
-    let stderr = String::from_utf8_lossy(&checked.stderr);
-    assert!(
-        stderr.contains("emit_native_callable_v3_descriptor")
-            && stderr.contains("NativeCallableV3DescriptorArtifact")
-            && stderr.contains("emit_private_native_callable_v3_fixture")
-            && stderr.contains("emit_private_native_callable_v3_android_descriptor")
-            && stderr.contains("emit_private_native_callable_v3_android_corpus_fixture")
-            && stderr.contains("emit_private_native_callable_v3_android_fixture")
-            && stderr.contains("emit_private_native_callable_v3_corpus_fixture")
-            && stderr.contains("emit_private_native_callable_v3_fault_fixture")
-            && stderr.contains("emit_private_native_callable_v3_ios_corpus_fixture")
-            && stderr.contains("emit_private_native_callable_v3_ios_descriptor")
-            && stderr.contains("emit_private_native_callable_v3_ios_fixture")
-            && stderr.contains("PrivateNativeCallableV3Artifact")
-            && stderr.contains("PrivateNativeCallableV3Fault")
-            && stderr.contains("PrivateNativeCallableV3Fixture")
-            && stderr.contains("PrivateNativeCallableV3AndroidTarget")
-            && stderr.contains("PrivateNativeCallableV3IosTarget")
-            && (stderr.contains("unresolved import") || stderr.contains("private")),
-        "unexpected callable-v3 default-surface diagnostic:\n{stderr}"
-    );
+    for (name, path) in probes {
+        assert!(
+            refused.contains(&name),
+            "missing private-import diagnostic for {path}: {stderr}"
+        );
+    }
 }
 
 #[test]

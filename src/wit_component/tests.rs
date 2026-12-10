@@ -1,3 +1,6 @@
+#[path = "../../tests/support/cargo_consumer.rs"]
+mod cargo_consumer;
+
 use super::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -661,9 +664,7 @@ fn main() {
 "#,
     )
     .unwrap();
-    let checked = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
-        .arg(directory.path().join("Cargo.toml"))
+    let checked = cargo_consumer::check(directory.path())
         .env("CARGO_TARGET_DIR", directory.path().join("target"))
         .output()
         .unwrap();
@@ -850,9 +851,7 @@ fn main() {}
 "#,
     )
     .unwrap();
-    let checked = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
-        .arg(directory.path().join("Cargo.toml"))
+    let checked = cargo_consumer::check(directory.path())
         .env("CARGO_TARGET_DIR", directory.path().join("target"))
         .output()
         .unwrap();

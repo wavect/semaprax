@@ -5,8 +5,8 @@ Run from a checkout whose edited sources are final:
 
     uv run --no-project --with zopfli==0.4.3 python scripts/refresh-source-custody.py --label <short-change-label>
 
-An unchanged `--check` and all overlay readers use only the standard library.
-Repacking a V22 page uses pinned Zopfli to fit the existing physical cap.
+`--check` and all overlay readers use only the standard library.
+Repacking a V22 or V23 page uses pinned Zopfli to fit the existing physical cap.
 
 The script never edits the sources you changed.  It rebinds only the custody
 records that authenticate *current* bytes, in this order:
@@ -593,10 +593,19 @@ def encode_overlay_page(overlay, page, schema):
     raise AssertionError(f'{schema} compressed page exceeds its one-page cap')
 
 
-def refresh_overlay_v21(repo, guard, before, policy, wire, label, admit, attach_fragments=None):
+def overlay_row_drift(repo, rows):
+    for row in rows:
+        source, pin = row['source'], row['current']
+        path = repo.root / source
+        if path.is_file():
+            data = path.read_bytes()
+            if len(data) != pin['length'] or sha(data) != pin['sha256']:
+                yield source, data, pin
+
+
+def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admit, attach_fragments=None):
     """Refresh the V21 transport while keeping both historical input sets."""
     ov = guard['_OVERLAY_NS']
-    original = ov['compose_values'](before, policy, wire)
     logical = ov['expand_compressed_page'](wire)
     successor = ov['_v20_successor'](logical, ov['V21_OUTPUT_CAP'])
     rows = {row['source']: copy.deepcopy(row) for row in original['rows']}
@@ -629,14 +638,11 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, label, admit, attach_
         fragments = rows[parent].setdefault('fragments', [])
         assert not {child['source'] for child in fragments}.intersection(children)
         fragments.extend(rows[child] for child in children)
-    for source, row in rows.items():
-        path = repo.root / source
-        if not path.is_file():
-            continue
-        current, old = path.read_bytes(), row['current']
+    for source, current, old in overlay_row_drift(repo, rows.values()):
+        if not label:
+            raise SystemExit('--label is required when overlay rows drifted')
+        row = rows[source]
         digest = sha(current)
-        if (len(current), digest) == (old['length'], old['sha256']):
-            continue
         name = PRE_OVERLAY if source in base and old == base[source]['current'] else label
         view = dict(name=name, **old)
         if view not in row['views']:
@@ -759,11 +765,30 @@ def refresh_overlay(repo, label, admit=()):
         'overlay_page.py POLICY pin is already stale; fix it before refreshing'
     policy, wire = ov['parse'](policy_raw), ov['parse'](page_raw)
     assert policy['page']['length'] == len(page_raw) and policy['page']['sha256'] == sha(page_raw)
-    if wire['schema'] in ov['COMPRESSED_SCHEMAS']:
-        return refresh_overlay_v21(repo, guard, before, policy, wire, label, admit)
-    assert wire['schema'] in (ov['V11_SCHEMA'], ov['V12_SCHEMA'], ov['V13_SCHEMA']), 'known packed wire'
     wire_schema = wire['schema']
+    compressed = wire_schema in ov['COMPRESSED_SCHEMAS']
+    assert compressed or wire_schema in (ov['V11_SCHEMA'], ov['V12_SCHEMA'], ov['V13_SCHEMA']), 'known packed wire'
     composed = ov['compose_values'](before, policy, wire)
+    if repo.dry:
+        drifted = [source for source, _, _ in overlay_row_drift(repo, composed['rows'])]
+        sources = {row['source'] for row in composed['rows']}
+        for source, previous in admit:
+            assert source not in sources, f'{source}: already an overlay row'
+            assert repo.raw(source) != previous, f'{source}: nothing superseded'
+            drifted.append(source)
+            sources.add(source)
+        if drifted or (not compressed and wire_schema != ov['V13_SCHEMA']):
+            # A refresh would replace this page. Its new bytes and archives
+            # depend on a historical label and the write-time encoder.
+            repo.written.append(PAGE)
+        elif compressed:
+            carriers = {source: repo.raw(source) for source in guard['CONFIG']['carriers']}
+            refresh_strict_module_pins(repo, guard, carriers)
+        return drifted, None
+    if admit and not label:
+        raise SystemExit('--label is required with --admit')
+    if compressed:
+        return refresh_overlay_v21(repo, guard, before, policy, wire, composed, label, admit)
     old_rows = before['rows']
     position = {r['source']: i for i, r in enumerate(old_rows)}
     replaced = {s: i for i, s in enumerate(policy['replacements'])}
@@ -786,15 +811,9 @@ def refresh_overlay(repo, label, admit=()):
         arms = ''.join(f'        {json.dumps(s)} => Some(include_str!("../../{s}")),\n' for s, _ in admit)
         repo.write(OVERLAY_COMPILED_RS, replace_once(compiled_rs, head, head + arms, OVERLAY_COMPILED_RS))
 
-    drift = []
-    for row in composed['rows']:
-        path = repo.root / row['source']
-        if not path.is_file():
-            continue
-        data = path.read_bytes()
-        cur = row['current']
-        if len(data) != cur['length'] or sha(data) != cur['sha256']:
-            drift.append((row['source'], data, cur))
+    drift = list(overlay_row_drift(repo, composed['rows']))
+    if drift and not label:
+        raise SystemExit('--label is required when overlay rows drifted')
     if not drift and not admit and wire_schema == ov['V13_SCHEMA']:
         return []
     if wire_schema in (ov['V12_SCHEMA'], ov['V13_SCHEMA']):
@@ -1060,13 +1079,14 @@ def main():
                         'REV (a git revision) supplies the superseded bytes kept as view whole-before-<label>')
     args = a.parse_args()
     repo = Repo(args.repo.resolve(), args.check)
+    if args.admit and not args.check and not args.label:
+        a.error('--label is required with --admit')
     admit = []
     for spec in args.admit:
         path, rev = spec.rsplit('@', 1)
         previous = subprocess.run(['git', '-C', str(repo.root), 'show', f'{rev}:{path}'],
                                   check=True, capture_output=True).stdout
         admit.append((path, previous))
-    assert args.label or not admit, '--label is required with --admit'
     # Each family can rewrite a file another family pins (an admission edits
     # main_e177_overlay_compiled.rs, itself an overlay row; a packet pin edit
     # changes runtime_json.rs or ordinary_plan_inputs.rs), so repeat until a
@@ -1081,12 +1101,14 @@ def main():
             print('main043 RAW successor rows refreshed:', *main043, sep='\n  ')
         old_guard = repo.raw(GUARD)
         old_overlay_py = repo.raw(OVERLAY_PY)
-        result = refresh_overlay(repo, args.label or 'unlabelled', admit if attempt == 0 else ())
+        result = refresh_overlay(repo, args.label, admit if attempt == 0 else ())
         if result:
             drifted, _ = result
-            assert args.label, '--label is required when overlay rows drifted'
-            print('overlay rows refreshed:', *drifted, sep='\n  ')
-            if not args.check:
+            if args.check:
+                if drifted:
+                    print('overlay rows with drift:', *drifted, sep='\n  ')
+            else:
+                print('overlay rows refreshed:', *drifted, sep='\n  ')
                 rebind(repo, GUARD, OVERLAY_PY, old_overlay_py)
                 for holder in GUARD_HOLDERS:
                     if GUARD.encode() in repo.raw(holder):

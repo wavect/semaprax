@@ -47,6 +47,10 @@ class AuthorityCheckTests(unittest.TestCase):
         self.put(self.source, source)
         self.put(CUSTODY.GUARD, b'unchanged overlay guard\n')
         self.put(CUSTODY.OVERLAY_PY, b'unchanged overlay decoder\n')
+        self.overlay_source = 'src/overlay.rs'
+        self.overlay_bytes = b'pub fn old() {}\n'
+        self.put(self.overlay_source, self.overlay_bytes)
+        self.configure_overlay(23)
         self.incoming_source = 'src/incoming.rs'
         incoming = b'pub fn incoming() {}\n'
         self.put(self.incoming_source, incoming)
@@ -83,6 +87,31 @@ class AuthorityCheckTests(unittest.TestCase):
             }
         self.put(CUSTODY.DOMAINS, (json.dumps({'domains': domains}, indent=2) + '\n').encode())
 
+    def configure_overlay(self, version):
+        schema = 'semaprax.finite-source-overlay-page.v'
+        page = canonical({'schema': schema + str(version), 'names': []})
+        policy = canonical({'page': {'length': len(page), 'sha256': digest(page)},
+                            'replacements': [], 'additions': []})
+        self.put(CUSTODY.PAGE, page)
+        self.put(CUSTODY.POLICY, policy)
+        row = {'source': self.overlay_source, 'current': {
+            'length': len(self.overlay_bytes), 'sha256': digest(self.overlay_bytes)}}
+        packet = {'rows': [row]}
+        self.overlay_guard = {
+            'packet_before_overlay': lambda: packet,
+            'CONFIG': {'carriers': {}, 'modules': {}},
+            '_OVERLAY_NS': {
+                'POLICY_LENGTH': len(policy), 'POLICY_SHA256': digest(policy),
+                'COMPRESSED_SCHEMAS': tuple(schema + str(v) for v in (21, 22, 23)),
+                **{f'V{v}_SCHEMA': schema + str(v) for v in (11, 12, 13)},
+                'parse': json.loads,
+                'compose_values': lambda before, policy, wire: packet,
+                'expand_compressed_page': lambda wire: wire,
+                'V21_OUTPUT_CAP': 1024,
+                '_v20_successor': lambda page, cap: {},
+            },
+        }
+
     def put(self, name, data):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,11 +125,14 @@ class AuthorityCheckTests(unittest.TestCase):
         before = self.snapshot()
         output = io.StringIO()
         with patch.object(sys, 'argv', ['refresh-source-custody.py', '--repo', str(self.root),
-                                       '--check', '--fast', '--label', 'authority-check']), \
+                                       '--check', '--fast']), \
                 patch.object(CUSTODY, 'DOMAIN_BASE', self.base), \
                 patch.object(CUSTODY, 'refresh_ordinary_ingress', return_value=[]), \
                 patch.object(CUSTODY, 'refresh_main043_successors', return_value=[]), \
-                patch.object(CUSTODY, 'refresh_overlay', return_value=None), \
+                patch.object(CUSTODY, 'load_guard', return_value=self.overlay_guard), \
+                patch.object(CUSTODY, 'encode_overlay_page', side_effect=AssertionError('check repacked a page')), \
+                patch.object(CUSTODY, 'compact_v11_names', side_effect=AssertionError('check repacked a page')), \
+                patch.object(CUSTODY, 'refresh_distinct_owner_offsets', side_effect=lambda raw, _, __: raw), \
                 patch.object(CUSTODY, 'refresh_v20_ingress', return_value=[]), \
                 contextlib.redirect_stdout(output):
             result = CUSTODY.main()
@@ -128,6 +160,43 @@ class AuthorityCheckTests(unittest.TestCase):
         self.assertIn(CUSTODY.INCOMING_064, output)
         self.assertIn('e/' + digest(incoming), output)
         self.assertNotIn(CUSTODY.DOMAINS, output)
+
+    def test_compressed_overlay_and_other_families_report_drift_without_repacking(self):
+        self.put(self.overlay_source, self.overlay_bytes.replace(b'old', b'new'))
+        self.put(self.incoming_source, b'pub fn changed() {}\n')
+        for version in (21, 22, 23):
+            with self.subTest(version=version):
+                self.configure_overlay(version)
+                result, output = self.check()
+                self.assertEqual(result, 1)
+                self.assertIn(f'overlay rows with drift:\n  {self.overlay_source}', output)
+                self.assertIn(CUSTODY.PAGE, output)
+                self.assertIn(CUSTODY.INCOMING_064, output)
+
+    def test_older_overlay_check_detects_pending_wire_upgrade_and_source_drift(self):
+        for version, expected in ((11, 1), (12, 1), (13, 0)):
+            with self.subTest(version=version):
+                self.configure_overlay(version)
+                result, output = self.check()
+                self.assertEqual(result, expected)
+                self.assertEqual(CUSTODY.PAGE in output, bool(expected))
+        self.put(self.overlay_source, self.overlay_bytes.replace(b'old', b'new'))
+        result, output = self.check()
+        self.assertEqual(result, 1)
+        self.assertIn(self.overlay_source, output)
+
+    def test_unlabeled_overlay_mutation_refuses_before_writing(self):
+        self.put(self.overlay_source, self.overlay_bytes.replace(b'old', b'new'))
+        for version in (13, 23):
+            with self.subTest(version=version):
+                self.configure_overlay(version)
+                before = self.snapshot()
+                repo = CUSTODY.Repo(self.root, False)
+                with patch.object(CUSTODY, 'load_guard', return_value=self.overlay_guard), \
+                        self.assertRaisesRegex(SystemExit, '--label is required when overlay rows drifted'):
+                    CUSTODY.refresh_overlay(repo, None)
+                self.assertEqual(repo.written, [])
+                self.assertEqual(self.snapshot(), before)
 
     def test_domains_use_the_refreshed_manifest_preview_without_writes(self):
         for name in ('hir', 'projection'):

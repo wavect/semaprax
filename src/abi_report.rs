@@ -25,11 +25,15 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::aggregate_layout;
-use crate::ast::{Function, ParamMode, Program, Type};
+use crate::ast::{Function, Program};
 use crate::bounded_output::{with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{ResolvedProgram, ResolvedType};
 use crate::{codegen, graph, hir, parse, patch, verify};
+
+pub(crate) mod scalar_export;
+
+use self::scalar_export::admission;
 
 macro_rules! bformat {
     ($($argument:tt)*) => {
@@ -48,13 +52,6 @@ const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.abi-report.payload.v1\0";
 const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.abi-report.source.v1\0";
 const NATIVE_SIGNATURE_DIGEST_DOMAIN: &[u8] = b"semaprax.abi-report.native-signature.v1\0";
 const CANONICAL_SIGNATURE_DIGEST_DOMAIN: &[u8] = b"semaprax.abi-report.canonical-signature.v1\0";
-
-const REASON_AUTOMATIC_IDENTITY: &str = "automatic_identity";
-const REASON_GENERIC_FUNCTION: &str = "generic_function";
-const REASON_DECLARED_EFFECTS: &str = "declared_effects";
-const REASON_UNSUPPORTED_PARAMETER_MODE: &str = "unsupported_parameter_mode";
-const REASON_UNSUPPORTED_PARAMETER_TYPE: &str = "unsupported_parameter_type";
-const REASON_UNSUPPORTED_RESULT_TYPE: &str = "unsupported_result_type";
 
 const NONCLAIMS_JSON: &str = "\"report_descriptor_only\",\
 \"no_interface_semantics_beyond_selected_scalar_exports\",\
@@ -554,42 +551,6 @@ fn resolve_selection<'a>(
     Ok(selected)
 }
 
-/// Closed AST-level admission gate mirroring C Header Emission v1 and the
-/// Property-Test Generation scalar profile, plus the explicit-identity
-/// requirement. The admitted type surface is the full Copy-scalar set; every
-/// member lowers end-to-end in both production backends.
-fn admission(function: &Function) -> Option<&'static str> {
-    if !function.explicit_id {
-        return Some(REASON_AUTOMATIC_IDENTITY);
-    }
-    if !function.type_parameters.is_empty() {
-        return Some(REASON_GENERIC_FUNCTION);
-    }
-    if !function.effects.is_empty() {
-        return Some(REASON_DECLARED_EFFECTS);
-    }
-    for param in &function.params {
-        if param.mode != ParamMode::Value {
-            return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
-        }
-        if !is_admitted_scalar(&param.ty) {
-            return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
-        }
-    }
-    if !is_admitted_scalar(&function.return_type) {
-        return Some(REASON_UNSUPPORTED_RESULT_TYPE);
-    }
-    None
-}
-
-/// The full Copy-scalar surface admitted by the interop projections.
-fn is_admitted_scalar(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::I64 | Type::I32 | Type::U8 | Type::Char | Type::F32 | Type::F64 | Type::Bool
-    )
-}
-
 fn extract_native_signature(
     native_text: &str,
     symbol: &str,
@@ -987,7 +948,7 @@ fn main() -> i64 { 0 }
             "admitted functions ascend by stable-id bytes: `B` < `Z` < `a`"
         );
         assert_eq!(ids(&payload["exclusions"]), vec!["abi.effectful"]);
-        assert_eq!(payload["exclusions"][0]["reason"], REASON_DECLARED_EFFECTS);
+        assert_eq!(payload["exclusions"][0]["reason"], "declared_effects");
         assert_eq!(payload["selection"]["requested"], 4);
         assert_eq!(payload["selection"]["admitted"], 3);
         assert_eq!(payload["selection"]["excluded"], 1);

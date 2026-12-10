@@ -36,7 +36,8 @@ use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::ast::{Function, ParamMode, Type};
+use crate::abi_report::scalar_export::{admission, scalar_type_name};
+use crate::ast::Function;
 use crate::bounded_output::{with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{codegen, format, graph, parse, patch, verify};
@@ -55,19 +56,14 @@ const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report.source.v1\0";
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report.payload.v1\0";
 const EXPORT_SIGNATURE_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report.export-signature.v1\0";
 
-const REASON_AUTOMATIC_IDENTITY: &str = "automatic_identity";
-const REASON_GENERIC_FUNCTION: &str = "generic_function";
-const REASON_DECLARED_EFFECTS: &str = "declared_effects";
-const REASON_UNSUPPORTED_PARAMETER_MODE: &str = "unsupported_parameter_mode";
-const REASON_UNSUPPORTED_PARAMETER_TYPE: &str = "unsupported_parameter_type";
-const REASON_UNSUPPORTED_RESULT_TYPE: &str = "unsupported_result_type";
+// Replay checks this schema vocabulary independently of source admission.
 const EXCLUSION_REASONS: [&str; 6] = [
-    REASON_AUTOMATIC_IDENTITY,
-    REASON_GENERIC_FUNCTION,
-    REASON_DECLARED_EFFECTS,
-    REASON_UNSUPPORTED_PARAMETER_MODE,
-    REASON_UNSUPPORTED_PARAMETER_TYPE,
-    REASON_UNSUPPORTED_RESULT_TYPE,
+    "automatic_identity",
+    "generic_function",
+    "declared_effects",
+    "unsupported_parameter_mode",
+    "unsupported_parameter_type",
+    "unsupported_result_type",
 ];
 
 /// The complete target availability matrix: exactly these two targets are
@@ -461,49 +457,6 @@ fn replay_closed_sections(payload: &serde_json::Value) -> Result<(), Diagnostic>
     Ok(())
 }
 
-/// Closed AST-level admission gate mirroring the widened Canonical ABI
-/// Report v1 profile style: explicit identity, monomorphic, effect-free,
-/// by-value direct Copy-scalar (`i64`, `i32`, `u8`, `f32`, `f64`, `char`,
-/// `bool`) parameters and result.
-fn admission(function: &Function) -> Option<&'static str> {
-    if !function.explicit_id {
-        return Some(REASON_AUTOMATIC_IDENTITY);
-    }
-    if !function.type_parameters.is_empty() {
-        return Some(REASON_GENERIC_FUNCTION);
-    }
-    if !function.effects.is_empty() {
-        return Some(REASON_DECLARED_EFFECTS);
-    }
-    for param in &function.params {
-        if param.mode != ParamMode::Value {
-            return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
-        }
-        if scalar_type_name(&param.ty).is_none() {
-            return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
-        }
-    }
-    if scalar_type_name(&function.return_type).is_none() {
-        return Some(REASON_UNSUPPORTED_RESULT_TYPE);
-    }
-    None
-}
-
-/// The widened Copy-scalar surface this report admits, with the exact
-/// language-type spelling embedded in the export inventory.
-fn scalar_type_name(ty: &Type) -> Option<&'static str> {
-    match ty {
-        Type::I64 => Some("i64"),
-        Type::I32 => Some("i32"),
-        Type::Char => Some("char"),
-        Type::U8 => Some("u8"),
-        Type::F32 => Some("f32"),
-        Type::F64 => Some("f64"),
-        Type::Bool => Some("bool"),
-        _ => None,
-    }
-}
-
 fn parameter_types(function: &Function) -> Vec<&'static str> {
     function
         .params
@@ -757,7 +710,7 @@ fn pick<T>(value: T) -> T { value }
         let program = parse(&std::fs::read_to_string(&path).unwrap(), &path).expect("parses");
         let mut functions = program.functions.iter().collect::<Vec<_>>();
         functions.sort_by(|left, right| left.stable_id.as_bytes().cmp(right.stable_id.as_bytes()));
-        assert_eq!(admission(functions[0]), Some(REASON_GENERIC_FUNCTION));
+        assert_eq!(admission(functions[0]), Some("generic_function"));
         assert_eq!(admission(functions[1]), None);
         let _ = std::fs::remove_file(&path);
     }

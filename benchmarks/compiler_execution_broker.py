@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 
 import compiler_input_capture as capture
@@ -19,6 +20,9 @@ from compiler_shared_runtime import BACKEND, require_authority
 MAX_REQUESTS = 128
 MAX_ARGV_BYTES = 16384
 MAX_SEAL_BYTES = 512
+MAX_MANIFEST_BYTES = 64 * 1024
+PORTABLE_INPUT_SEGMENT = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
+RESERVED_INPUT_STEM = re.compile(r'con|prn|aux|nul|com[1-9]|lpt[1-9]')
 
 
 def publication_seal(raw, nonce, receipt):
@@ -68,6 +72,53 @@ def _root_and_evidence(candidate, evidence):
         raise
 
 
+def _portable_input_path(path, suffix):
+    # Apply the ordinary Project path constraints before the runner opens any
+    # additional manifest-selected files outside the compiler sandbox.
+    parts = path.split('/')
+    if (len(path) > 240 or not path.endswith(suffix) or len(parts) > 16
+            or any(not PORTABLE_INPUT_SEGMENT.fullmatch(part) or part.endswith('.')
+                   or RESERVED_INPUT_STEM.fullmatch(part.split('.', 1)[0]) for part in parts)):
+        raise Refusal('before-generation input path is outside the portable Project scope')
+
+
+def _capture_before_inputs(candidate, cwd, values, output, root_fd, destination):
+    manifest, schema = capture._selection(candidate, cwd, values, root_fd)
+    manifest_path = Path(manifest)
+    if manifest_path.name != 'semaprax.toml' or any(part.startswith('.') for part in manifest_path.parts):
+        raise Refusal('before-generation snapshot requires a Project manifest in the candidate')
+    manifest_bytes = provenance._snapshot_read(root_fd, manifest, MAX_MANIFEST_BYTES)
+    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+        raise Refusal('before-generation Project manifest exceeds the Project byte bound')
+    sources, subjects = retained._manifest_paths(manifest_bytes.decode('utf-8'))
+    if values['--source'] not in sources:
+        raise Refusal('before-generation codec source is not declared by the Project manifest')
+    for path in sources:
+        _portable_input_path(path, '.spx')
+    for path in subjects:
+        _portable_input_path(path, '.json')
+    project_relative = manifest_path.parent
+    paths = [manifest, *((project_relative / path).as_posix() for path in sources + subjects)]
+    if output in paths:
+        raise Refusal('compiler receipt output overlaps before-generation inputs')
+    snapshot, snapshot_sha = provenance.capture_inputs(candidate, destination, paths,
+        max_bytes=retained.MAX_BYTES, authorized_directory_fd=root_fd)
+    before = provenance.validate_input_snapshot(snapshot, snapshot_sha)
+    held = {row['path']: row for row in before}
+    if (held[manifest]['bytes'] != len(manifest_bytes)
+            or held[manifest]['sha256'] != hashlib.sha256(manifest_bytes).hexdigest()):
+        raise Refusal('Project manifest changed during before-generation capture')
+    return snapshot_sha, before, [held[manifest], held[schema]]
+
+
+def _require_matching_held_inputs(before, manifest, report):
+    root = Path(manifest).parent
+    held = report['inventories'][0]['files']
+    expected = sorted(((root / row['path']).as_posix(), row['bytes'], row['sha256']) for row in held)
+    if [(row['path'], row['bytes'], row['sha256']) for row in before] != expected:
+        raise Refusal('compiler-held inputs differ from the before-generation snapshot')
+
+
 class ExecuteBroker:
     def __init__(self, session, candidate: Path, evidence: Path):
         from compiler_shared_runtime import Session
@@ -104,16 +155,13 @@ class ExecuteBroker:
             'argv': list(argv), 'cwd': cwd, 'nonce': nonce,
             'status': 'not_executed', 'trusted_exit_code': None,
             'execution_independently_authenticated': False,
+            'before_snapshot_matches_compiler_held_inputs': False,
             'independent_repeat': None, 'generated_source_classification': None,
             'authored_token_subtraction': None, 'ratio_eligible': False,
             'actual_billed_usd': None, 'fixed_context_tokens': None}
         try:
-            selected = capture._selection(self.candidate, cwd, values, self.root_fd)
-            snapshot, snapshot_sha = provenance.capture_inputs(self.candidate, destination / 'before',
-                selected, authorized_directory_fd=self.root_fd)
-            before = provenance.validate_input_snapshot(snapshot, snapshot_sha)
-            held = {row['path']: row for row in before}
-            selected_rows = [held[relative] for relative in selected]
+            snapshot_sha, before, selected_rows = _capture_before_inputs(
+                self.candidate, cwd, values, output, self.root_fd, destination / 'before')
             compiler_argv = (str(self.authority.compiler_binary), *argv, '--receipt-stdout-seal', nonce)
             record['actual_argv'] = compiler_argv
             record['invocation_sha256'] = retained.invocation_sha256(
@@ -146,9 +194,11 @@ class ExecuteBroker:
             compiler = {'real_binary': str(self.authority.compiler_binary),
                         'binary_sha256': self.authority.compiler_sha256}
             report = validate_trusted_receipt(raw, list(argv), cwd, compiler, selected_rows)
+            _require_matching_held_inputs(before, selected_rows[0]['path'], report)
             self.authority.check_current()
             record.update(status='trusted_compiler_receipt_retained',
                 execution_independently_authenticated=True, seal=seal,
+                before_snapshot_matches_compiler_held_inputs=True,
                 receipt_sha256=hashlib.sha256(raw).hexdigest(), structural_report=report)
             return record
         except (ValueError, OSError, UnicodeError) as error:

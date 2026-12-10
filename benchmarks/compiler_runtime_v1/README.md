@@ -60,6 +60,19 @@ The new focused synthetic controls are authored but not executed in this batch;
 effective enforcement, immutable executable access and real runtime qualification
 remain unavailable, and `ExecutionAuthority.admit` continues to refuse.
 
+Before sending the one command, the runner retains the exact Project manifest,
+every manifest-declared source and every declared local dependency-subject
+envelope through the existing no-follow snapshotter. The snapshot keeps the
+8 MiB host cap. A changed manifest during capture or a declared input that
+overlaps the requested output refuses. After seal and structural validation,
+the runner compares the exact file paths, lengths and digests for every
+compiler-held input against the retained before snapshot. The execution receipt
+records `before_snapshot_matches_compiler_held_inputs` only as the result of
+that comparison. Separate filesystem reads cannot establish a live input lock
+or host semantic replay. Offline controls use synthetic runtime frames and
+withhold successful adoption when an unselected source or dependency subject
+differs from the before snapshot.
+
 Mandatory `capReached` refuses truncation. The stdout stream must contain one
 complete <=512-byte publication seal matching the no-follow retained artifact.
 The full original v1 structural inventory/derivation kernel is retained separately

@@ -4,6 +4,7 @@ import base64
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -236,6 +237,140 @@ class SharedRuntimeChecks(unittest.TestCase):
                 else: bad['unknown_origin_field'] = True
                 self.assertRaises(ValueError, broker.validate_trusted_receipt,
                     old.raw(bad), argv, str(candidate), compiler, selected)
+
+    def test_runner_retains_and_compares_all_original_inputs_before_adopting_a_receipt(self):
+        from compiler_executor_channel_tests import CompletionChannelChecks
+        from test_compiler_retained_receipt import CompilerRetainedReceiptTests
+
+        for changed in (None, 'src/app.spx', 'deps/subject.json'):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory(prefix='869-snapshot-') as tmp:
+                root = Path(tmp).resolve()
+                old = CompilerRetainedReceiptTests()
+                project, compiler, argv, document, selected, _ = old.fixture(root)
+                workspace = root / 'workspace'
+                workspace.mkdir()
+                project.rename(workspace / 'project')
+                project = workspace / 'project'
+                argv[1] = 'project'
+                evidence = root / 'evidence'
+
+                def set_input(row, text):
+                    data = text.encode('utf-8')
+                    row.update(source=text, bytes=len(data), sha256='sha256:' + hashlib.sha256(data).hexdigest())
+
+                manifest = document['held_inputs'][0]
+                set_input(manifest, manifest['source'] + '\n[dependency-sources]\n"example.dep" = "deps/subject.json"\n')
+                subject = {'role': 'dependency_subject', 'path': 'deps/subject.json'}
+                set_input(subject, '{"fixture":"before"}\n')
+                document['held_inputs'].append(subject)
+                document['bundle']['manifest'] = manifest['source']
+                selected[0].update(bytes=manifest['bytes'], sha256=manifest['sha256'][7:])
+                for row in document['held_inputs']:
+                    path = project / row['path']
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(row['source'].encode('utf-8'))
+                original = {f"project/{row['path']}": row['source'].encode('utf-8') for row in document['held_inputs']}
+
+                if changed is not None:
+                    row = next(row for row in document['held_inputs'] if row['path'] == changed)
+                    set_input(row, row['source'] + 'changed after the before snapshot\n')
+                    for inventory in ('authored_sources', 'candidate_sources'):
+                        for item in document['bundle'][inventory]:
+                            if item['path'] == changed:
+                                item.update(source=row['source'], sha256=row['sha256'])
+                encoded = json.dumps(document['bundle'], ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+                for repeat in document['derivations']:
+                    repeat.update(bundle_bytes=len(encoded), bundle_sha256='sha256:' + hashlib.sha256(encoded).hexdigest())
+                raw = old.raw(document)
+                for row in selected:
+                    row['path'] = 'project/' + row['path']
+                # The old selected-pair validator alone accepts these internally
+                # consistent receipts, even when another held input has changed.
+                broker.validate_trusted_receipt(raw, argv, str(workspace), compiler, selected)
+
+                def respond(frames):
+                    pending, = evidence.iterdir()
+                    snapshot = pending / 'before' / 'snapshot.json'
+                    rows = broker.provenance.validate_input_snapshot(snapshot, broker.provenance.digest(snapshot))
+                    self.assertEqual([row['path'] for row in rows], sorted(original))
+                    for path, data in original.items():
+                        self.assertEqual((snapshot.parent / 'inputs' / path).read_bytes(), data)
+                    if changed is not None:
+                        (project / changed).write_bytes(next(row['source'].encode('utf-8')
+                            for row in document['held_inputs'] if row['path'] == changed))
+                    (workspace / 'receipt.json').write_bytes(raw)
+                    nonce = sent[0]['params']['command'][-1]
+                    seal = encode({'schema': 'semaprax.json-codec-publication-seal.v1', 'nonce': nonce,
+                        'receipt_bytes': len(raw), 'receipt_sha256': 'sha256:' + hashlib.sha256(raw).hexdigest()})
+                    frames[0]['params']['deltaBase64'] = base64.b64encode(seal).decode('ascii')
+
+                # Real Session and completion logic on an in-memory connection.
+                # No authority grant, subprocess, RPC server or compiler exists.
+                session, sent = CompletionChannelChecks().session(attack=respond)
+                session.authority.workspace_root = workspace
+                session.authority.compiler_binary = Path(compiler['real_binary'])
+                session.authority.compiler_sha256 = compiler['binary_sha256']
+                session.authority.sandbox_policy['writableRoots'] = [str(workspace)]
+                session.authority.authorize_cwd = lambda cwd: self.assertEqual(cwd, str(workspace))
+                session.authority.check_private_path = lambda path: self.assertEqual(path, evidence)
+                session.authority.check_current = mock.Mock()
+                with mock.patch.object(broker, 'require_authority'), mock.patch.object(runtime, 'require_authority'), \
+                        broker.ExecuteBroker(session, workspace, evidence) as runner:
+                    result = runner.execute({'argv': argv, 'cwd': str(workspace)})
+                self.assertEqual(len(sent), 1)
+                self.assertEqual(result['trusted_exit_code'], 0)
+                self.assertIs(result['before_snapshot_matches_compiler_held_inputs'], changed is None)
+                self.assertIs(result['execution_independently_authenticated'], changed is None)
+                self.assertFalse(result['ratio_eligible'])
+                self.assertIsNone(result['authored_token_subtraction'])
+                self.assertIsNone(result['actual_billed_usd'])
+                self.assertIsNone(result['independent_repeat'])
+                if changed is None:
+                    self.assertEqual(result['status'], 'trusted_compiler_receipt_retained')
+                    self.assertFalse(result['structural_report']['exact_compiler_input_binding'])
+                    self.assertEqual(len(result['structural_report']['inventories']), 3)
+                else:
+                    self.assertEqual(result['status'], 'execution_or_observation_refused')
+                    self.assertIn('held inputs differ', result['refusal'])
+
+    def test_before_generation_capture_checks_manifest_stability_and_input_policy(self):
+        from test_compiler_retained_receipt import CompilerRetainedReceiptTests
+
+        with tempfile.TemporaryDirectory(prefix='869-snapshot-refusal-') as tmp:
+            root = Path(tmp).resolve()
+            candidate, _, argv, _, _, _ = CompilerRetainedReceiptTests().fixture(root)
+            values = broker.retained.options(argv)
+            fd = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                path = candidate / 'semaprax.toml'
+                manifest = path.read_bytes()
+                original_capture = broker.provenance.capture_inputs
+
+                def capture_after_manifest_change(*args, **kwargs):
+                    path.write_bytes(manifest + b'# changed during capture\n')
+                    return original_capture(*args, **kwargs)
+
+                with mock.patch.object(broker.provenance, 'capture_inputs', side_effect=capture_after_manifest_change):
+                    with self.assertRaisesRegex(Refusal, 'manifest changed during'):
+                        broker._capture_before_inputs(candidate, str(candidate), values, 'receipt.json', fd, root / 'drift')
+                path.write_bytes(manifest)
+                with self.assertRaisesRegex(Refusal, 'output overlaps'):
+                    broker._capture_before_inputs(candidate, str(candidate), values, 'src/app.spx', fd, root / 'overlap')
+                for bad in (b'.git/config.spx', b'src/example.json'):
+                    path.write_bytes(manifest.replace(b'src/app.spx', bad))
+                    with self.assertRaisesRegex(Refusal, 'portable Project scope'):
+                        broker._capture_before_inputs(candidate, str(candidate), values, 'receipt.json', fd, root / 'bad')
+                path.write_bytes(manifest)
+                (candidate / 'src/app.spx').unlink()
+                outside = root / 'outside.spx'
+                outside.write_text('must not capture this outside file\n')
+                (candidate / 'src/app.spx').symlink_to(outside)
+                with self.assertRaisesRegex(ValueError, 'without following symlinks'):
+                    broker._capture_before_inputs(candidate, str(candidate), values, 'receipt.json', fd, root / 'symlink')
+                for name in ('overlap', 'bad', 'symlink'):
+                    self.assertFalse((root / name).exists())
+            finally:
+                os.close(fd)
 
     def test_timeout_eof_and_oversized_runtime_frames_refuse_without_a_runtime(self):
         session = object.__new__(runtime.Session)

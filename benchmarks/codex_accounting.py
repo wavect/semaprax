@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import json
 import math
 import re
@@ -28,19 +29,26 @@ def _same_usage(left: dict[str, int | None], right: dict[str, int | None]) -> bo
     return all(left.get(name) == right.get(name) for name in left)
 
 
+def _jsonl_objects(path: Path) -> Iterator[dict[str, Any] | None]:
+    """Read one record at a time, retaining a marker for each malformed line."""
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                yield None
+                continue
+            yield event if isinstance(event, dict) else None
+
+
 def parse_exec_jsonl(path: Path) -> dict[str, Any]:
     """Read the final outer-turn total without treating tool items as turns."""
     completed: list[dict[str, int | None]] = []
     tool_counts: dict[str, int] = {}
     invalid = 0
     thread_ids: list[str] = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        try:
-            event = json.loads(raw)
-        except json.JSONDecodeError:
-            invalid += 1
-            continue
-        if not isinstance(event, dict):
+    for event in _jsonl_objects(path):
+        if event is None:
             invalid += 1
             continue
         if event.get("type") == "turn.completed":
@@ -76,13 +84,8 @@ def _rollout_records_with_integrity(
     seen: set[str] = set()
     malformed_lines = 0
     orphan_usage_records = 0
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        try:
-            event = json.loads(raw)
-        except json.JSONDecodeError:
-            malformed_lines += 1
-            continue
-        if not isinstance(event, dict):
+    for event in _jsonl_objects(path):
+        if event is None:
             malformed_lines += 1
             continue
         payload = event.get("payload")

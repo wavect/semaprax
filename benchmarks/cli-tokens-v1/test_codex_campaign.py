@@ -156,16 +156,17 @@ class CodexCampaignTests(unittest.TestCase):
             {"type": "thread.started", "thread_id": "thread-a"},
             {"type": "item.completed", "item": {"type": "command_execution"}},
             {"type": "item.completed", "item": {"type": "command_execution"}},
-            {"type": "item.completed", "item": {"type": "agent_message"}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "first\u2028second"}},
             {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 30,
                 "cache_write_input_tokens": 2, "output_tokens": 7, "reasoning_output_tokens": 3}},
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "stream.jsonl"
-            path.write_text("\n".join(json.dumps(event) for event in events) + "\n")
+            path.write_text("\n".join(json.dumps(event, ensure_ascii=False) for event in events) + "\n")
             observed = codex_campaign.parse_exec_jsonl(path)
         self.assertEqual(observed["final_turn_usage"]["input_tokens"], 100)
         self.assertEqual(observed["final_turn_usage"]["cached_input_tokens"], 30)
+        self.assertEqual(observed["invalid_stream_lines"], 0)
         self.assertEqual(observed["codex_outer_turns"], 1)
         self.assertEqual(observed["tool_item_counts"], {"command_execution": 2, "agent_message": 1})
         self.assertIsNone(observed["model_observed"])

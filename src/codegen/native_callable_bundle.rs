@@ -16,11 +16,12 @@ use crate::ast::Program;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::graph;
 use crate::hir::{
-    self, DeclarationId, OwnershipMode, ResolvedResourceDropKind, ResolvedType,
-    ResolvedTypeDeclarationKind,
+    self, OwnershipMode, ResolvedResourceDropKind, ResolvedType, ResolvedTypeDeclarationKind,
 };
 
-use super::{emit_native_callable_admission_core, first_backend_diagnostic};
+use super::{
+    emit_native_callable_admission_core, first_backend_diagnostic, NativeCallableAdmissionCore,
+};
 
 const PREFLIGHT_SCHEMA: &str = "semaprax.native-callable-preflight.v1";
 const BUNDLE_SCHEMA: &str = "semaprax.native-callable-bundle.v1";
@@ -169,10 +170,9 @@ pub fn preflight_native_callable_bundle(
             "native-callable bundles do not admit generic function templates or instances",
         ));
     }
-    let function_id = DeclarationId::new(function_id);
     let declaration = resolved
         .declarations
-        .declaration(&function_id)
+        .declaration_by_text(function_id)
         .ok_or_else(|| bundle_error(format!("function `{function_id}` is not in the program")))?;
     if !declaration.identity_origin.is_persistent() {
         return Err(bundle_error(format!(
@@ -183,7 +183,7 @@ pub fn preflight_native_callable_bundle(
     let function = resolved
         .functions
         .iter()
-        .find(|candidate| candidate.id == function_id)
+        .find(|candidate| candidate.id == declaration.id)
         .ok_or_else(|| bundle_error(format!("function `{function_id}` is not in the program")))?;
     let has_direct_owned_trivial_resource = function.params.iter().any(|parameter| {
         if parameter.ownership != OwnershipMode::Own {
@@ -211,46 +211,29 @@ pub fn preflight_native_callable_bundle(
             "native-callable function `{function_id}` requires at least one direct `own` trivial-resource parameter"
         )));
     }
-    let artifact = emit_native_callable_admission_core(&resolved, &function_id)?;
+    let artifact = emit_native_callable_admission_core(&resolved, &function.id)?;
     let trace_path_certificate = artifact.trace_path_certificate().canonical_json();
-    let module = program.module.clone();
     let graph_revision = graph::revision(program);
-    let function_id = function_id.as_str().to_owned();
-    let descriptor = artifact.descriptor().to_vec();
-    let getter_symbol = artifact.getter_symbol().to_owned();
-    let callable_symbol = artifact.callable_symbol().to_owned();
-    let call_contract = artifact.call_contract();
-    let max_request_bytes = artifact.max_request_bytes();
-    let max_response_bytes = artifact.max_response_bytes();
-    let provider_source = artifact.provider_source().to_owned();
-    let event_dictionary = artifact.event_dictionary().to_owned();
     let projection = preflight_projection(
-        &module,
+        &program.module,
         &graph_revision,
-        &function_id,
-        &descriptor,
-        &getter_symbol,
-        &callable_symbol,
-        &call_contract,
-        max_request_bytes,
-        max_response_bytes,
-        provider_source.as_bytes(),
-        event_dictionary.as_bytes(),
+        function_id,
+        &artifact,
         trace_path_certificate.as_bytes(),
     );
     let preflight_sha256 = digest_hex(projection.as_bytes());
     Ok(NativeCallableBundlePreflight {
-        module,
+        module: program.module.clone(),
         graph_revision,
-        function_id,
-        descriptor,
-        getter_symbol,
-        callable_symbol,
-        call_contract,
-        max_request_bytes,
-        max_response_bytes,
-        provider_source,
-        event_dictionary,
+        function_id: function_id.to_owned(),
+        descriptor: artifact.descriptor,
+        getter_symbol: artifact.getter_symbol,
+        callable_symbol: artifact.callable_symbol,
+        call_contract: artifact.call_contract,
+        max_request_bytes: artifact.max_request_bytes,
+        max_response_bytes: artifact.max_response_bytes,
+        provider_source: artifact.provider_source,
+        event_dictionary: artifact.event_dictionary,
         trace_path_certificate,
         preflight_sha256,
     })
@@ -476,21 +459,16 @@ fn bundle_manifest(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn preflight_projection(
     module: &str,
     graph_revision: &str,
     function_id: &str,
-    descriptor: &[u8],
-    getter_symbol: &str,
-    callable_symbol: &str,
-    call_contract: &[u8; 32],
-    max_request_bytes: u32,
-    max_response_bytes: u32,
-    provider: &[u8],
-    dictionary: &[u8],
+    artifact: &NativeCallableAdmissionCore,
     certificate: &[u8],
 ) -> String {
+    let descriptor = artifact.descriptor();
+    let dictionary = artifact.event_dictionary().as_bytes();
+    let provider = artifact.provider_source().as_bytes();
     format!(
         "{{\"schema\":{},\"abi\":{},\"module\":{},\"graph_revision\":{},\"function_id\":{},\"getter_symbol\":{},\"callable_symbol\":{},\"call_contract\":{},\"max_request_bytes\":{},\"max_response_bytes\":{},\"inputs\":[{{\"path\":{},\"bytes\":{},\"sha256\":{}}},{{\"path\":{},\"bytes\":{},\"sha256\":{}}},{{\"path\":{},\"bytes\":{},\"sha256\":{}}},{{\"path\":{},\"bytes\":{},\"sha256\":{}}}]}}",
         quote_json(PREFLIGHT_SCHEMA),
@@ -498,11 +476,11 @@ fn preflight_projection(
         quote_json(module),
         quote_json(graph_revision),
         quote_json(function_id),
-        quote_json(getter_symbol),
-        quote_json(callable_symbol),
-        quote_json(&hex(call_contract)),
-        max_request_bytes,
-        max_response_bytes,
+        quote_json(artifact.getter_symbol()),
+        quote_json(artifact.callable_symbol()),
+        quote_json(&hex(&artifact.call_contract())),
+        artifact.max_request_bytes(),
+        artifact.max_response_bytes(),
         quote_json(DESCRIPTOR_FILE),
         descriptor.len(),
         quote_json(&digest_hex(descriptor)),

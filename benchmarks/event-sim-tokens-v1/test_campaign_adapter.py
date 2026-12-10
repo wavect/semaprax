@@ -471,8 +471,9 @@ required = ["process.args.read", "process.stderr.write", "process.stdin.read", "
                 self.assertEqual(calls.call_count, expected_calls)
                 if expected_calls == 3:
                     command = calls.call_args.args[0]
-                    self.assertIn(str(HERE / "acceptance" / "run.py"), command)
-                    self.assertIn(json.dumps(["/bin/sh", str(candidate / "run.sh")]), command)
+                    self.assertEqual(command[1], str(HERE / "acceptance" / "run.py"))
+                    command_json = command[command.index("--command-json") + 1]
+                    self.assertEqual(json.loads(command_json), ["/bin/sh", str(candidate / "run.sh")])
 
     def test_v27_check_builds_and_accepts_only_the_harness_native_binary(self):
         with tempfile.TemporaryDirectory() as directory:

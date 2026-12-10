@@ -45,11 +45,8 @@ fn usage<T>() -> Result<T, u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::project::strings;
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn grammar_is_closed() {

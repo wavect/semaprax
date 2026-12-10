@@ -119,12 +119,13 @@ pub(crate) fn normalize_project_path(path: PathBuf) -> PathBuf {
 }
 
 #[cfg(test)]
+pub(super) fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| (*value).to_owned()).collect()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn project_check_selectors_preserve_legacy_source_detection() {

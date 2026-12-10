@@ -6,6 +6,7 @@ use semaprax::typed_workflow::checkpoint::{Checkpoint, RevisionId};
 use semaprax::typed_workflow::compensation::CompensationLedger;
 use semaprax::typed_workflow::graph::StepId;
 
+use super::super::project::strings;
 use super::*;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -65,10 +66,6 @@ fn valid_checkpoint_document() -> String {
 // ---------------------------------------------------------------------
 // `parse`: closed argument grammar.
 // ---------------------------------------------------------------------
-
-fn strings(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
-}
 
 #[test]
 fn parse_admits_every_documented_shape() {

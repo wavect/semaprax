@@ -461,11 +461,8 @@ fn run_universal(
 
 #[cfg(test)]
 mod tests {
+    use super::super::project::strings;
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn legacy_query_grammar_is_unchanged() {

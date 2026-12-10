@@ -34,11 +34,8 @@ pub(crate) fn long_form(args: &[String]) -> Result<Vec<String>, u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::project::strings;
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn package_namespace_rewrites_to_the_long_forms() {

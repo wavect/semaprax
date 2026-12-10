@@ -1,3 +1,4 @@
+use super::super::project::strings;
 use super::*;
 
 #[test]
@@ -71,10 +72,6 @@ fn internal_strings_profile_is_explicit_and_source_only() {
         .unwrap()
         .profile
         .is_none());
-}
-
-fn strings(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
 }
 
 #[test]

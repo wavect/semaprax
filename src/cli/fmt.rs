@@ -263,11 +263,8 @@ fn metadata_is_reparse(_: &std::fs::Metadata) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::project::strings;
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn formatter_grammar_is_closed() {

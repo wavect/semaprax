@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use semaprax::package_registry::wire::render_registry_document;
 use semaprax::package_registry::{PublicationStatus, PublishedEntry, RegistrySignature};
 
+use super::super::project::strings;
 use super::*;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -101,10 +102,6 @@ fn fixture(label: &str) -> (PathBuf, PathBuf, PathBuf) {
 // ---------------------------------------------------------------------
 // `parse`: closed argument grammar.
 // ---------------------------------------------------------------------
-
-fn strings(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
-}
 
 #[test]
 fn parse_admits_every_documented_shape() {

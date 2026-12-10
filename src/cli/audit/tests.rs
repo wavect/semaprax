@@ -16,6 +16,7 @@ use semaprax::audit_capsule::{
     render_capsule, sha256_digest, AssociationEdge, ObjectRef, Profile, SignatureEntry,
 };
 
+use super::super::project::strings;
 use super::*;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -148,10 +149,6 @@ fn write_fixture(label: &str, revision: &str) -> (PathBuf, PathBuf) {
         fs::write(objects_dir.join(id), bytes).expect("object file must be writable");
     }
     (manifest_path, objects_dir)
-}
-
-fn strings(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
 }
 
 // ---------------------------------------------------------------------

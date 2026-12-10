@@ -838,11 +838,8 @@ fn add_declaration_transaction(
 
 #[cfg(test)]
 mod tests {
+    use super::super::project::strings;
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn preview_grammar_is_closed() {

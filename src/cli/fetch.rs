@@ -283,11 +283,8 @@ pub(crate) fn run(options: &FetchOptions) -> Result<String, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::project::strings;
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn fetch_grammar_is_closed() {

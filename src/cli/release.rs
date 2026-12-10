@@ -794,6 +794,7 @@ mod tests {
 
     use sha2::Sha256;
 
+    use super::super::project::strings;
     use super::*;
 
     const TAG: &str = "v9.9.9";
@@ -939,10 +940,6 @@ mod tests {
             self.0.set(self.0.get() + 1);
             Ok(())
         }
-    }
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
     }
 
     #[test]

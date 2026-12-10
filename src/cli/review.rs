@@ -113,11 +113,8 @@ fn read_transaction(path: &Path) -> Result<Vec<u8>, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::project::strings;
     use super::*;
-
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| (*value).to_owned()).collect()
-    }
 
     #[test]
     fn grammar_preserves_legacy_and_closes_evidence_mode() {

@@ -51,6 +51,24 @@ and [trace-backed recount](reports/codex-round7-mainc50-20261008-recount.json)
 for provenance, per-attempt means, and measurement limits. It is not a causal
 language comparison; actual billing and fixed harness context remain unavailable.
 
+### Historical runtime-failure localization
+
+The offline report for [OPT #732](https://github.com/wavect/semaprax/issues/732)
+binds both cited failures to the round-seven recount and the historical compiler.
+It includes whole-attempt usage and the three documented localization commands.
+It leaves localization-specific requests, turns, tokens, time, and billing unknown.
+
+```sh
+python3 benchmarks/cli-tokens-v1/runtime_failure_localization.py
+```
+
+Pass `--transcripts /absolute/campaign/transcripts` when the two original exec
+JSONL files are available. The report verifies both transcript hashes, counts
+whole-attempt outer CLI turns, and hashes the cited event lines without printing
+commands or output. The authored-source token proxy and conditional API price
+remain whole-attempt measurements. Current-compiler replay needs the original
+pre-repair source and input bytes, and fresh matched observations remain pending.
+
 ## Fresh current-compiler repeat after chronological round 7 (2026-10-09; adapter profile round 6)
 
 A distinct, completed campaign used compiler source `398b051e6e7a06ac49ecf77d9292831401430de0` and the pinned binary recorded below. SEMAPRAX accepted 3/5 attempts and TypeScript 4/5; all three rejected attempts failed the same `literal-plus-timezone` text and JSON checks. All ten attempts were resource-clean. This is a descriptive matched campaign, not evidence of a winner, a causal language comparison, or an efficiency advantage. It retains the adapter's `round: 6` metadata; the new plan and artifact namespace are chronologically after the previously published round-seven campaign and do not overwrite or renumber it.

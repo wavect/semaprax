@@ -1,8 +1,8 @@
-use std::path::PathBuf;
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "../../../tests/support/cli_help.rs"]
+mod cli_help;
+use cli_help::*;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
+const CLI_BINARY: &str = env!("CARGO_BIN_EXE_semaprax-full");
 #[cfg(unix)]
 #[path = "cli_help_surface_v1/native_pure_routes.rs"]
 mod native_pure_routes;
@@ -13,95 +13,22 @@ mod source_agent_hot_reload;
 #[path = "../examples/fixtures/opencode_source_fixture.rs"]
 mod source_fixture;
 const SHAPES_CATALOG_PATH: &str = "../../docs/LANGUAGE-SHAPES-CATALOG.md";
-const DOCTOR_LINE: &str = "semaprax doctor [--profile <id>] [--target native|web|all] [--json]\n";
-const NEW_LINE: &str = "semaprax new <destination> [--name project-name] [--template calculator|library|service|stdin-stream-text|stdin-stream-data|stdin-stream-collection-record|source-command-file-text]\n";
-const PROJECT_SCAFFOLD_LINE: &str = "semaprax project-scaffold --name project-name [--template calculator|library|service|stdin-stream-text|stdin-stream-data|stdin-stream-collection-record|source-command-file-text] [--layout frozen|tables|current]\n";
 const BUILD_SOURCE_LINE: &str =
     "semaprax build <file> [--target native] [-o|--output path] [--json]\n";
 const BUILD_PROJECT_LINE: &str = "semaprax build [<dir>|semaprax.toml|--manifest-path path] [--target native|web|wasm|npm|oci|rust] [-o|--output path] [--json]\n";
-const BANNER: &str = "SEMAPRAX — Meaning in. Verified machine code out.\n";
 const JSON_CODEC_HELP: &str = "Derives checked ordinary source for explicit scalar records; opt-in identifier-views.v1, request-views.v1 and stream-request-views.v1 add bounded identifier/array views; owned-request.v1 and stream-owned-request.v1 materialize bounded identifier String/record collections under an owning runtime profile. UTF-8 owned request profiles bound each decoded string with --max-string-bytes (1..64 UTF-8 bytes). bounded-collection-response.v1 selects an encode-only nested collection view and also requires that bound. bounded-nested-request.v1 requires both --max-string-bytes (1..64) and --max-array-items (1..256); direct decoding only, under the independently admitted caller Project profile. bounded-stream-nested-request.v1 uses the same bounds, original schema stdin permit and a computed normalized spelling envelope; it adds no raw-input or whitespace cap. bounded-nested-response.v1 requires the same two bounds and derives encode-only borrowed finite nested records; primitive Vec<string> refuses. Contract: docs/APPLICATION-JSON-NESTED-RESPONSE-V1.md. bounded-nested-response.v2 adds named borrowed Vec<string> slot reads with the same caps and distinct generated identities. Contract: docs/APPLICATION-JSON-NESTED-RESPONSE-V2.md.\nDecode-only v1: --profile owned-request-decode-only.v1, stream-owned-request-decode-only.v1, utf8-owned-request-decode-only.v1 or stream-utf8-owned-request-decode-only.v1. Same decode/bounds/checks; old profiles unchanged. See codec contract.\nRequires declared std.data.json scan/token/digits/write dependencies. Publishes a new complete module replacement; never overwrites source.\nAdd --plan <plan-json> --output <new-bundle> instead of single-codec selectors to derive 1..8 distinct replacements against one immutable revision and validate the complete candidate. The deterministic JSON bundle preserves authored schema bytes, complete candidate sources and exact per-entry evidence; no authority to install it. Existing destinations refuse. Plan contract: docs/APPLICATION-JSON-CODEC-PLAN-V1.md.\nFull-host fresh application assembly: semaprax-full new <fresh-directory> --from <project> --codec-plan <plan-json> --command-profile <exact-profile> [--command-path <declared-path> --command-source <source-file>]. Reuses this plan and complete ordinary checks; preserves the manifest grant, writes canonical authored inventory and generation/source receipts through held-parent no-replace publication. Only direct src/*.spx modules (1..32); source-command v26/v28/v33/v34 and collection-record v31. V31 explicitly selects test --target native-collection-record-pure.v1, a pure typed declared-test successor; --target native retains its old refusal. Installation executes no native code; unresolved source-capacity/compiler admission still refuses before publication. Standalone new has no installer authority. Contract: docs/APPLICATION-STARTER-V1.md.\nRead-only shape discovery: json-codec <project> --explain --type <stable-id> [--source <path>] [--target native64|wasm32] [--max-string-bytes N] [--max-array-items N] [--max-bytes N] [--revision <digest>] [--offset N]. Reports actual shape predicates and explicit unmet policy; candidate/backend admission remains unperformed. Continuations require the returned project revision. Contract: docs/JSON-CODEC-SUITABILITY-V1.md\nRetained receipt publication may add --receipt-stdout-seal <nonce>: 1..64 ASCII letters/digits/_/-, with no leading --. The compiler publishes the exact receipt first, then writes and flushes its byte count and SHA-256 seal to stdout; a stdout failure leaves the published receipt intact. Contract: docs/JSON-CODEC-PUBLICATION-SEAL-V1.md\nContract and typed failure codes: docs/APPLICATION-JSON-CODECS-V1.md\nAdd --retained-receipt to the single-codec form to publish one JSON receipt bundle instead of source: exact held original manifest/source/dependency bytes, resolved sources and two ordinary derivations from one retained revision. No independent execution or binary authentication claim. Contract: docs/JSON-CODEC-RETAINED-RECEIPT-V1.md\n";
-
-const GUIDE_MAX_BYTES: usize = 2048;
-const LANGUAGE_TOPICS: &str = concat!(
-    "Language topics:\n",
-    "  workflow        Spend tokens on source, not on dumps\n",
-    "  module          A complete file\n",
-    "  scalars         Scalars and literals\n",
-    "  control-flow    Control flow, mutation, contracts, effects\n",
-    "  records         Records, variants, classes\n",
-    "  ownership       Ownership and resources\n",
-    "  strings         Strings and bytes\n",
-    "  builtins        Compiler-owned functions\n",
-    "  cli             Command-line programs\n",
-    "  maps            String-keyed maps\n",
-    "  lists           Lists and iterators\n",
-    "  mistakes-code   Habits from other languages: diagnostic examples\n",
-    "  mistakes-index  Habits from other languages: diagnostic index\n",
-    "  web             Web applications\n",
-    "  projects        Projects\n",
-    "  json            JSON documents and cursors\n",
-    "  specifications  Where the rules live\n",
-);
-const DIAGNOSTIC_CODES: &str = concat!(
-    "Common diagnostic codes:\n",
-    "  SPX-P106 SPX-H006 SPX-T252 SPX-T203 SPX-G170 SPX-P003 SPX-P201 SPX-T205 SPX-T266 SPX-B104 SPX-F102 SPX-G171\n",
-    "Fix: semaprax help diagnostic <code>\n",
-    "All: semaprax help language mistakes-index\n",
-);
-const DIAGNOSTIC_T208: &str = concat!(
-    "SPX-T208\n",
-    "wrote: index + 1 when index: usize\n",
-    "fix: Default i64; index + 1usize\n",
-);
-const DIAGNOSTIC_G171: &str = concat!(
-    "SPX-G171\n",
-    "wrote: resolved-core builder ledger refusal\n",
-    "fix: Preserve behavior/caps; record source, requested/remaining/floor and compiler stage. Reduce source or optimize its compiler owner. Ledger bytes are not RSS/peak; do not infer unknowns.\n",
-);
-
-fn guide_commands(guide: &str) -> Vec<&str> {
-    guide
-        .lines()
-        .filter_map(|line| line.strip_prefix("  "))
-        .map(|entry| entry.split_whitespace().next().unwrap())
-        .collect()
-}
-
-fn empty_working_directory() -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-cli-help-full-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&path).unwrap();
-    path
-}
-
-fn invoke(arguments: &[&str]) -> (Output, PathBuf) {
-    let working_directory = empty_working_directory();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax-full"));
-    command.current_dir(&working_directory);
-    for argument in arguments {
-        command.arg(argument);
-    }
-    let output = command.output().unwrap();
-    assert_eq!(std::fs::read_dir(&working_directory).unwrap().count(), 0);
-    (output, working_directory)
-}
 
 #[test]
 fn full_help_is_exact_capability_aware_and_inert() {
-    let (empty, empty_dir) = invoke(&[]);
+    let empty = help_output(&[]);
     assert_eq!(empty.status.code(), Some(2));
     assert!(empty.stderr.is_empty());
 
     for alias in ["help", "--help", "-h"] {
-        let (output, working_directory) = invoke(&[alias]);
+        let output = help_output(&[alias]);
         assert!(output.status.success(), "{alias}");
         assert!(output.stderr.is_empty(), "{alias}");
         assert_eq!(output.stdout, empty.stdout, "{alias}");
-        std::fs::remove_dir(working_directory).unwrap();
     }
 
     let guide = String::from_utf8(empty.stdout.clone()).unwrap();
@@ -114,16 +41,15 @@ fn full_help_is_exact_capability_aware_and_inert() {
     assert!(guide.contains("semaprax help diagnostic <code>`\n"));
     assert_eq!(guide.matches("\nsemaprax ").count(), 0);
     for name in guide_commands(&guide) {
-        let (output, directory) = invoke(&["help", name]);
+        let output = help_output(&["help", name]);
         assert!(
             output.status.success(),
             "guided entry `{name}` must have scoped help"
         );
         assert!(output.stderr.is_empty(), "{name}");
-        std::fs::remove_dir(directory).unwrap();
     }
 
-    let (all, all_dir) = invoke(&["help", "all"]);
+    let all = help_output(&["help", "all"]);
     assert!(all.status.success());
     assert!(all.stderr.is_empty());
     let help = String::from_utf8(all.stdout.clone()).unwrap();
@@ -139,14 +65,13 @@ fn full_help_is_exact_capability_aware_and_inert() {
     let scaffold = help.find(PROJECT_SCAFFOLD_LINE).unwrap();
     let build = help.find(BUILD_SOURCE_LINE).unwrap();
     assert!(doctor < new && new < scaffold && scaffold < build);
-    std::fs::remove_dir(all_dir).unwrap();
 
-    let (unknown, unknown_dir) = invoke(&["not-a-command"]);
+    let unknown = help_output(&["not-a-command"]);
     assert_eq!(unknown.status.code(), Some(2));
     assert_eq!(unknown.stdout, empty.stdout);
     assert_eq!(unknown.stderr, b"unknown command `not-a-command`\n\n");
 
-    let (typo, typo_dir) = invoke(&["doctro"]);
+    let typo = help_output(&["doctro"]);
     assert_eq!(typo.status.code(), Some(2));
     assert_eq!(typo.stdout, empty.stdout);
     assert_eq!(
@@ -154,26 +79,20 @@ fn full_help_is_exact_capability_aware_and_inert() {
         b"unknown command `doctro`; did you mean `doctor`?\n\n"
     );
 
-    let (malformed_known, malformed_known_dir) = invoke(&["doctor", "--unknown"]);
+    let malformed_known = help_output(&["doctor", "--unknown"]);
     assert_eq!(malformed_known.status.code(), Some(2));
     assert!(malformed_known.stdout.is_empty());
     assert_eq!(
         malformed_known.stderr,
         b"doctor: unknown doctor option `--unknown`\nhint: run `semaprax doctor --help` for usage\n"
     );
-
-    std::fs::remove_dir(malformed_known_dir).unwrap();
-    std::fs::remove_dir(typo_dir).unwrap();
-    std::fs::remove_dir(unknown_dir).unwrap();
-    std::fs::remove_dir(empty_dir).unwrap();
 }
 
 #[test]
 fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
-    let (global, global_dir) = invoke(&["--help"]);
-    let (catalog, catalog_dir) = invoke(&["help", "all"]);
+    let global = help_output(&["--help"]);
+    let catalog = help_output(&["help", "all"]);
     let global_text = String::from_utf8(catalog.stdout.clone()).unwrap();
-    std::fs::remove_dir(catalog_dir).unwrap();
     let usages: Vec<_> = global_text
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix("semaprax "))
@@ -211,15 +130,14 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
             vec![command, "--help"],
             vec![command, "-h"],
         ] {
-            let (output, directory) = invoke(&arguments);
+            let output = help_output(&arguments);
             assert!(output.status.success(), "{arguments:?}");
             assert!(output.stderr.is_empty(), "{arguments:?}");
             assert_eq!(output.stdout, expected.as_bytes(), "{arguments:?}");
-            std::fs::remove_dir(directory).unwrap();
         }
     }
 
-    let (language, language_dir) = invoke(&["help", "language"]);
+    let language = help_output(&["help", "language"]);
     assert!(language.status.success());
     assert!(language.stderr.is_empty());
     let guide = std::fs::read(
@@ -232,7 +150,6 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     assert!(std::str::from_utf8(&language.stdout)
         .unwrap()
         .contains("`semaprax help language author:tasks`"));
-    std::fs::remove_dir(language_dir).unwrap();
     for selector in [
         "author:routes",
         "author:tasks",
@@ -245,19 +162,17 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
         "author:source-web",
         "find:json:0",
     ] {
-        let (page, directory) = invoke(&["help", "language", selector]);
+        let page = help_output(&["help", "language", selector]);
         assert!(page.status.success(), "{selector}: {page:?}");
         assert!(page.stderr.is_empty());
         assert!(page.stdout.len() <= 2_048);
-        std::fs::remove_dir(directory).unwrap();
     }
     for selector in ["author:unknown", "find:json:00", "find:json:0:extra"] {
-        let (page, directory) = invoke(&["help", "language", selector]);
+        let page = help_output(&["help", "language", selector]);
         assert_eq!(page.status.code(), Some(2));
         assert!(page.stdout.is_empty());
-        std::fs::remove_dir(directory).unwrap();
     }
-    let (language_all, language_all_dir) = invoke(&["help", "language", "all"]);
+    let language_all = help_output(&["help", "language", "all"]);
     assert!(language_all.status.success());
     assert!(language_all.stderr.is_empty());
     let card = std::fs::read(
@@ -269,14 +184,12 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     assert!(language_all
         .stdout
         .starts_with(b"# Agent quick reference\n"));
-    std::fs::remove_dir(language_all_dir).unwrap();
-    let (topics, topics_dir) = invoke(&["help", "language", "topics"]);
+    let topics = help_output(&["help", "language", "topics"]);
     assert!(topics.status.success());
     assert!(topics.stderr.is_empty());
     assert_eq!(topics.stdout, LANGUAGE_TOPICS.as_bytes());
     assert!(topics.stdout.len() <= 768);
-    std::fs::remove_dir(topics_dir).unwrap();
-    let (json_topic, json_topic_dir) = invoke(&["help", "language", "json"]);
+    let json_topic = help_output(&["help", "language", "json"]);
     assert!(json_topic.status.success());
     assert!(json_topic.stderr.is_empty());
     let card_text = std::str::from_utf8(&card).unwrap();
@@ -284,8 +197,7 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     let section = &card_text[start..];
     let end = section.find("\n## ").unwrap_or(section.len());
     assert_eq!(json_topic.stdout, &section.as_bytes()[..end]);
-    std::fs::remove_dir(json_topic_dir).unwrap();
-    let (scalars, scalars_dir) = invoke(&["help", "language", "scalars"]);
+    let scalars = help_output(&["help", "language", "scalars"]);
     assert!(scalars.status.success());
     assert!(scalars.stderr.is_empty());
     assert!(scalars.stdout.starts_with(b"## Scalars and literals\n"));
@@ -304,25 +216,23 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     let card_units = semaprax::agent_economics::lexical_tokens(std::str::from_utf8(&card).unwrap());
     assert!(scalar_units <= 300);
     assert!(scalar_units * 20 < card_units);
-    std::fs::remove_dir(scalars_dir).unwrap();
-    let (diagnostic_codes, diagnostic_codes_dir) = invoke(&["help", "diagnostic", "codes"]);
+    let diagnostic_codes = help_output(&["help", "diagnostic", "codes"]);
     assert!(diagnostic_codes.status.success());
     assert!(diagnostic_codes.stderr.is_empty());
     assert_eq!(diagnostic_codes.stdout, DIAGNOSTIC_CODES.as_bytes());
     assert!(diagnostic_codes.stdout.len() <= 256);
-    std::fs::remove_dir(diagnostic_codes_dir).unwrap();
-    let (diagnostic, diagnostic_dir) = invoke(&["help", "diagnostic", "SPX-T208"]);
+    let diagnostic = help_output(&["help", "diagnostic", "SPX-T208"]);
     assert!(diagnostic.status.success());
     assert!(diagnostic.stderr.is_empty());
     assert_eq!(diagnostic.stdout, DIAGNOSTIC_T208.as_bytes());
     assert!(diagnostic.stdout.len() <= 256);
-    let (mistakes, mistakes_dir) = invoke(&["help", "language", "mistakes-index"]);
+    let mistakes = help_output(&["help", "language", "mistakes-index"]);
     assert!(mistakes.status.success());
     assert!(mistakes.stderr.is_empty());
     assert!(mistakes
         .stdout
         .starts_with(b"## Habits from other languages: diagnostic index\n"));
-    let (reference, reference_dir) = invoke(&["help", "language", "all"]);
+    let reference = help_output(&["help", "language", "all"]);
     assert!(reference.status.success());
     assert!(reference.stderr.is_empty());
     let reference = std::str::from_utf8(&reference.stdout).unwrap();
@@ -339,16 +249,12 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
         semaprax::agent_economics::lexical_tokens(DIAGNOSTIC_T208) * 20
             < semaprax::agent_economics::lexical_tokens(index)
     );
-    std::fs::remove_dir(reference_dir).unwrap();
-    std::fs::remove_dir(mistakes_dir).unwrap();
-    std::fs::remove_dir(diagnostic_dir).unwrap();
-    let (g171, g171_dir) = invoke(&["help", "diagnostic", "SPX-G171"]);
+    let g171 = help_output(&["help", "diagnostic", "SPX-G171"]);
     assert!(g171.status.success());
     assert!(g171.stderr.is_empty());
     assert_eq!(g171.stdout, DIAGNOSTIC_G171.as_bytes());
     assert!(g171.stdout.len() <= 256);
-    std::fs::remove_dir(g171_dir).unwrap();
-    let (p106, p106_dir) = invoke(&["help", "diagnostic", "SPX-P106"]);
+    let p106 = help_output(&["help", "diagnostic", "SPX-P106"]);
     assert!(p106.status.success());
     assert!(p106.stderr.is_empty());
     assert_eq!(
@@ -359,33 +265,28 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
         9
     );
     assert!(p106.stdout.len() <= 1_024);
-    std::fs::remove_dir(p106_dir).unwrap();
-    let (missing_diagnostic, missing_diagnostic_dir) = invoke(&["help", "diagnostic", "spx-t208"]);
+    let missing_diagnostic = help_output(&["help", "diagnostic", "spx-t208"]);
     assert_eq!(missing_diagnostic.status.code(), Some(2));
     assert!(missing_diagnostic.stdout.is_empty());
     assert_eq!(
         missing_diagnostic.stderr,
         b"diagnostic help has no exact match for `spx-t208`\n"
     );
-    std::fs::remove_dir(missing_diagnostic_dir).unwrap();
-    let (diagnostic_extra, diagnostic_extra_dir) =
-        invoke(&["help", "diagnostic", "SPX-T208", "extra"]);
+    let diagnostic_extra = help_output(&["help", "diagnostic", "SPX-T208", "extra"]);
     assert_eq!(diagnostic_extra.status.code(), Some(2));
     assert!(diagnostic_extra.stdout.is_empty());
     assert_eq!(
         diagnostic_extra.stderr,
         b"help accepts exactly one operand; unexpected extra operand `extra`\n"
     );
-    std::fs::remove_dir(diagnostic_extra_dir).unwrap();
-    let (library_index, library_index_dir) = invoke(&["help", "library"]);
+    let library_index = help_output(&["help", "library"]);
     assert!(library_index.status.success());
     assert!(library_index.stderr.is_empty());
     assert!(library_index.stdout.len() <= 1_024);
     let index = String::from_utf8(library_index.stdout).unwrap();
     assert!(index.contains("std.int.decimal"));
     assert!(index.contains("semaprax help library all"));
-    std::fs::remove_dir(library_index_dir).unwrap();
-    let (library, library_dir) = invoke(&["help", "library", "all"]);
+    let library = help_output(&["help", "library", "all"]);
     assert!(library.status.success());
     assert!(library.stderr.is_empty());
     let catalog = std::fs::read(
@@ -396,8 +297,7 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     assert_eq!(library.stdout, catalog);
     assert!(library.stdout.starts_with(b"# Standard library catalog\n"));
     assert!(library.stdout.ends_with(b"\n"));
-    std::fs::remove_dir(library_dir).unwrap();
-    let (shapes, shapes_dir) = invoke(&["help", "shapes"]);
+    let shapes = help_output(&["help", "shapes"]);
     assert!(shapes.status.success());
     assert!(shapes.stderr.is_empty());
     let shapes_catalog =
@@ -405,7 +305,6 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
             .unwrap();
     assert_eq!(shapes.stdout, shapes_catalog);
     assert!(shapes.stdout.starts_with(b"# Language shapes catalog\n"));
-    std::fs::remove_dir(shapes_dir).unwrap();
     let expected_kinds = concat!(
         "Language shape kinds (8):\n",
         "  class\n",
@@ -419,33 +318,30 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
         "Exact exemplar: semaprax help shapes <kind>\n",
         "Full catalog: semaprax help shapes\n",
     );
-    let (kinds, kinds_dir) = invoke(&["help", "shapes", "kinds"]);
+    let kinds = help_output(&["help", "shapes", "kinds"]);
     assert!(kinds.status.success());
     assert!(kinds.stderr.is_empty());
     assert_eq!(kinds.stdout, expected_kinds.as_bytes());
     assert!(kinds.stdout.len() <= 2_048);
     assert!(semaprax::agent_economics::lexical_tokens(expected_kinds) <= 256);
-    std::fs::remove_dir(kinds_dir).unwrap();
     for selector in ["Kinds", "kin"] {
-        let (output, directory) = invoke(&["help", "shapes", selector]);
+        let output = help_output(&["help", "shapes", selector]);
         assert_eq!(output.status.code(), Some(2), "{selector}");
         assert!(output.stdout.is_empty(), "{selector}");
         assert_eq!(
             output.stderr,
             format!("language shapes catalog has no exact match for `{selector}`\n").as_bytes()
         );
-        std::fs::remove_dir(directory).unwrap();
     }
-    let (kinds_extra, kinds_extra_dir) = invoke(&["help", "shapes", "kinds", "extra"]);
+    let kinds_extra = help_output(&["help", "shapes", "kinds", "extra"]);
     assert_eq!(kinds_extra.status.code(), Some(2));
     assert!(kinds_extra.stdout.is_empty());
     assert_eq!(
         kinds_extra.stderr,
         b"help accepts exactly one operand; unexpected extra operand `extra`\n"
     );
-    std::fs::remove_dir(kinds_extra_dir).unwrap();
     let expected_add = b"function calculator.add\nsource examples/calculator.spx\n@id(\"calculator.add\")\nfn add(left: i64, right: i64) -> i64\n";
-    let (shape, shape_dir) = invoke(&["help", "shapes", "calculator.add"]);
+    let shape = help_output(&["help", "shapes", "calculator.add"]);
     assert!(shape.status.success());
     assert!(shape.stderr.is_empty());
     assert_eq!(shape.stdout, expected_add);
@@ -457,8 +353,7 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
         semaprax::agent_economics::lexical_tokens(std::str::from_utf8(&shapes_catalog).unwrap());
     assert!(shape_units <= 128);
     assert!(shape_units * 40 < shapes_catalog_units);
-    std::fs::remove_dir(shape_dir).unwrap();
-    let (representative, representative_dir) = invoke(&["help", "shapes", "record"]);
+    let representative = help_output(&["help", "shapes", "record"]);
     assert!(representative.status.success());
     assert!(representative.stderr.is_empty());
     assert!(representative
@@ -471,38 +366,33 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
             std::str::from_utf8(&representative.stdout).unwrap()
         ) <= 128
     );
-    std::fs::remove_dir(representative_dir).unwrap();
-    let (disambiguated, disambiguated_dir) =
-        invoke(&["help", "shapes", "examples/calculator.spx#app.main"]);
+    let disambiguated = help_output(&["help", "shapes", "examples/calculator.spx#app.main"]);
     assert!(disambiguated.status.success());
     assert!(disambiguated.stderr.is_empty());
     assert!(disambiguated
         .stdout
         .starts_with(b"function app.main\nsource examples/calculator.spx\n"));
-    std::fs::remove_dir(disambiguated_dir).unwrap();
-    let (missing_shape, missing_shape_dir) = invoke(&["help", "shapes", "not_a_shape"]);
+    let missing_shape = help_output(&["help", "shapes", "not_a_shape"]);
     assert_eq!(missing_shape.status.code(), Some(2));
     assert!(missing_shape.stdout.is_empty());
     assert_eq!(
         missing_shape.stderr,
         b"language shapes catalog has no exact match for `not_a_shape`\n"
     );
-    std::fs::remove_dir(missing_shape_dir).unwrap();
-    let (shape_extra, shape_extra_dir) = invoke(&["help", "shapes", "record", "extra"]);
+    let shape_extra = help_output(&["help", "shapes", "record", "extra"]);
     assert_eq!(shape_extra.status.code(), Some(2));
     assert!(shape_extra.stdout.is_empty());
     assert_eq!(
         shape_extra.stderr,
         b"help accepts exactly one operand; unexpected extra operand `extra`\n"
     );
-    std::fs::remove_dir(shape_extra_dir).unwrap();
     let expected_compare = b"std.core.compare\ndependency std.core = \"^0.1.0\"\nprofile scalar\nfn compare(left: i64, right: i64) -> i64\n    ensures result >= -1 && result <= 1\n    ensures result != 0 || left == right\n    ensures result == 0 || left != right\n";
     let expected_decimal = b"std.int.decimal.compare\ndependency std.int.decimal = \"^0.1.0\"\nprofile owned-data-api.v1\nfn compare(left: borrow str, right: borrow str) -> i64\n    requires valid(left) && valid(right)\n    ensures result >= -1 && result <= 1\n";
     for (selector, expected) in [
         ("std.core.compare", expected_compare.as_slice()),
         ("std.int.decimal.compare", expected_decimal.as_slice()),
     ] {
-        let (entry, directory) = invoke(&["help", "library", selector]);
+        let entry = help_output(&["help", "library", selector]);
         assert!(entry.status.success());
         assert!(entry.stderr.is_empty());
         assert_eq!(entry.stdout, expected);
@@ -514,9 +404,8 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
             semaprax::agent_economics::lexical_tokens(std::str::from_utf8(&catalog).unwrap());
         assert!(entry_units <= 128);
         assert!(entry_units * 50 < catalog_units);
-        std::fs::remove_dir(directory).unwrap();
     }
-    let (ambiguous, ambiguous_dir) = invoke(&["help", "library", "compare"]);
+    let ambiguous = help_output(&["help", "library", "compare"]);
     assert!(ambiguous.status.success());
     assert!(ambiguous.stderr.is_empty());
     assert_eq!(
@@ -537,95 +426,61 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
         combined_units * 50
             < semaprax::agent_economics::lexical_tokens(std::str::from_utf8(&catalog).unwrap())
     );
-    std::fs::remove_dir(ambiguous_dir).unwrap();
-    let (module, module_dir) = invoke(&["help", "library", "std.core"]);
+    let module = help_output(&["help", "library", "std.core"]);
     assert!(module.status.success());
     assert!(module.stderr.is_empty());
     let module = String::from_utf8(module.stdout).unwrap();
     assert!(module.starts_with("std.core.ordering.less\n"));
     assert!(module.contains("\nstd.core.compare\n"));
     assert!(!module.contains("std.bytes."));
-    std::fs::remove_dir(module_dir).unwrap();
-    let (missing_library, missing_library_dir) =
-        invoke(&["help", "library", "not_a_library_function"]);
+    let missing_library = help_output(&["help", "library", "not_a_library_function"]);
     assert_eq!(missing_library.status.code(), Some(2));
     assert!(missing_library.stdout.is_empty());
     assert_eq!(
         missing_library.stderr,
         b"standard library has no exact match for `not_a_library_function`\n"
     );
-    std::fs::remove_dir(missing_library_dir).unwrap();
-    let (missing_topic, missing_topic_dir) = invoke(&["help", "language", "not-a-topic"]);
+    let missing_topic = help_output(&["help", "language", "not-a-topic"]);
     assert_eq!(missing_topic.status.code(), Some(2));
     assert!(missing_topic.stdout.is_empty());
     assert_eq!(
         missing_topic.stderr,
         b"language card has no exact topic `not-a-topic`\n"
     );
-    std::fs::remove_dir(missing_topic_dir).unwrap();
-    let (language_extra, language_extra_dir) = invoke(&["help", "language", "scalars", "extra"]);
+    let language_extra = help_output(&["help", "language", "scalars", "extra"]);
     assert_eq!(language_extra.status.code(), Some(2));
     assert!(language_extra.stdout.is_empty());
     assert_eq!(
         language_extra.stderr,
         b"help accepts exactly one operand; unexpected extra operand `extra`\n"
     );
-    std::fs::remove_dir(language_extra_dir).unwrap();
-    let (all_extra, all_extra_dir) = invoke(&["help", "all", "extra"]);
+    let all_extra = help_output(&["help", "all", "extra"]);
     assert_eq!(all_extra.status.code(), Some(2));
     assert!(all_extra.stdout.is_empty());
     assert_eq!(
         all_extra.stderr,
         b"help accepts exactly one operand; unexpected extra operand `extra`\n"
     );
-    std::fs::remove_dir(all_extra_dir).unwrap();
-    let (version_alias, version_alias_dir) = invoke(&["-V", "--help"]);
+    let version_alias = help_output(&["-V", "--help"]);
     assert!(version_alias.status.success());
     assert!(version_alias.stderr.is_empty());
     assert_eq!(version_alias.stdout, b"Usage:\n  semaprax --version\n");
-    std::fs::remove_dir(version_alias_dir).unwrap();
     for name in ["help", "--help", "-h"] {
-        let (output, directory) = invoke(&["help", name]);
+        let output = help_output(&["help", name]);
         assert!(output.status.success(), "{name}");
-        assert_eq!(
-            output.stdout,
-            concat!(
-                "Usage:\n",
-                "  semaprax help <command>\n",
-                "  semaprax help all\n",
-                "  semaprax help diagnostic <SPX-code|codes>\n",
-                "  semaprax help language\n",
-                "  semaprax help language all\n",
-                "  semaprax help language <topic|topics>\n",
-                "  semaprax help language author:routes\n",
-                "  semaprax help language author:<route>\n",
-                "  semaprax help language author:find:<word>:<offset>\n",
-                "  semaprax help language author:tasks\n",
-                "  semaprax help language author:task:<task>:<Project-profile>:<target>:<offset>\n",
-                "  semaprax help language find:<word>:<offset>\n",
-                "  semaprax help library\n",
-                "  semaprax help library all\n",
-                "  semaprax help library <module|name|stable-id>\n",
-                "  semaprax help shapes\n",
-                "  semaprax help shapes kinds\n",
-                "  semaprax help shapes <kind|stable-id|path#stable-id>\n"
-            )
-            .as_bytes()
-        );
+        assert_eq!(output.stdout, HELP_USAGE.as_bytes());
         assert!(output.stderr.is_empty());
-        std::fs::remove_dir(directory).unwrap();
     }
 
-    let (typo, typo_dir) = invoke(&["help", "buidl"]);
+    let typo = help_output(&["help", "buidl"]);
     assert_eq!(typo.status.code(), Some(2));
     assert_eq!(typo.stdout, global.stdout);
     assert_eq!(
         typo.stderr,
         b"unknown command `buidl`; did you mean `build`?\n\n"
     );
-    std::fs::remove_dir(typo_dir).unwrap();
 
-    let (malformed, malformed_dir) = invoke(&["help", "build", "extra"]);
+    let malformed = help_output(&["help", "build", "extra"]);
     assert_eq!(malformed.status.code(), Some(2));
     assert!(malformed.stdout.is_empty());
     assert_eq!(
@@ -647,8 +502,6 @@ fn full_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     assert!(!embedded_short_dir.join("effectful.spx").exists());
     std::fs::remove_dir(embedded_short_dir).unwrap();
     std::fs::remove_dir(embedded_dir).unwrap();
-    std::fs::remove_dir(malformed_dir).unwrap();
-    std::fs::remove_dir(global_dir).unwrap();
 }
 
 #[path = "../../../tests/cli_help_surface_v1/task_pages.rs"]

@@ -27,6 +27,7 @@ use std::path::Path;
 use crate::aggregate_layout;
 use crate::ast::{Function, Program};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
+use crate::c_header::native_prototype::find_native_prototype;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{ResolvedProgram, ResolvedType};
 use crate::{codegen, graph, hir, parse, patch, verify};
@@ -550,22 +551,9 @@ fn extract_native_signature(
     symbol: &str,
     label: &str,
 ) -> Result<String, Vec<Diagnostic>> {
-    let prefix = format!("static __attribute__((unused)) spx_status_token {symbol}(");
-    let matches = native_text
-        .lines()
-        .filter(|line| line.starts_with(&prefix))
-        .map(str::trim_end)
-        .filter(|line| line.ends_with(';'))
-        .collect::<Vec<_>>();
-    match matches.as_slice() {
-        [signature] => Ok((*signature).to_owned()),
-        [] => Err(vec![consistency_error(format!(
-            "native projection has no prototype line for `{label}`"
-        ))]),
-        _ => Err(vec![consistency_error(format!(
-            "native projection has multiple prototype lines for `{label}`"
-        ))]),
-    }
+    find_native_prototype(native_text, symbol, label)
+        .map(str::to_owned)
+        .map_err(|message| vec![consistency_error(message)])
 }
 
 /// Mirror of the native backend's monomorphic function symbol convention.

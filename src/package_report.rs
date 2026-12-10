@@ -39,6 +39,7 @@ use sha2::{Digest as _, Sha256};
 use crate::abi_report::scalar_export::{admission, scalar_type_name};
 use crate::ast::Function;
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
+use crate::c_header::native_prototype::find_native_prototype;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{codegen, format, graph, parse, patch, verify};
 
@@ -468,23 +469,8 @@ fn extract_native_signature<'a>(
     symbol: &str,
     label: &str,
 ) -> Result<&'a str, Vec<Diagnostic>> {
-    let prefix = format!("static __attribute__((unused)) spx_status_token {symbol}(");
-    let mut matches = native_text
-        .lines()
-        .filter(|line| line.starts_with(&prefix))
-        .map(str::trim_end)
-        .filter(|line| line.ends_with(';'));
-    let signature = matches.next().ok_or_else(|| {
-        vec![consistency_error(format!(
-            "native projection has no prototype line for `{label}`"
-        ))]
-    })?;
-    if matches.next().is_some() {
-        return Err(vec![consistency_error(format!(
-            "native projection has multiple prototype lines for `{label}`"
-        ))]);
-    }
-    Ok(signature)
+    find_native_prototype(native_text, symbol, label)
+        .map_err(|message| vec![consistency_error(message)])
 }
 
 /// Mirror of the native backend's monomorphic function symbol convention.
@@ -618,13 +604,17 @@ mod tests {
     fn native_signature_requires_one_exact_prototype() {
         let prefix = "static __attribute__((unused)) spx_status_token ";
         let signature = format!("{prefix}foo(void);");
-        let body = format!("{prefix}foo_extra(void);\n{prefix}foo(void) {{\n}}");
-        let absent = extract_native_signature(&body, "foo", "a.foo").unwrap_err();
-        assert_eq!(absent[0].code, "SPX-P303");
-        assert_eq!(
-            absent[0].message,
-            "native projection has no prototype line for `a.foo`"
+        let body = format!(
+            "{prefix}foo_extra(void);\n{prefix}foo(void) {{\n}}\n    {signature}\n{prefix}foo (void);"
         );
+        for missing in ["", body.as_str()] {
+            let absent = extract_native_signature(missing, "foo", "a.foo").unwrap_err();
+            assert_eq!(absent[0].code, "SPX-P303");
+            assert_eq!(
+                absent[0].message,
+                "native projection has no prototype line for `a.foo`"
+            );
+        }
 
         let source = format!("{body}\n{signature} \t\r\n");
         assert_eq!(

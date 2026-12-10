@@ -27,8 +27,10 @@ use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::ast::{Function, ParamMode, Program, Type};
+use crate::abi_report::scalar_export::admission;
+use crate::ast::{Function, Program, Type};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
+use crate::c_header::native_prototype::find_native_prototype;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{codegen, format, graph, parse, patch, verify};
 
@@ -47,13 +49,6 @@ const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.cxx-shim.source.v1\0";
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.cxx-shim.payload.v1\0";
 const FRAGMENT_DIGEST_DOMAIN: &[u8] = b"semaprax.cxx-shim.fragment.v1\0";
 const DECLARATION_DIGEST_DOMAIN: &[u8] = b"semaprax.cxx-shim.declaration.v1\0";
-
-const REASON_AUTOMATIC_IDENTITY: &str = "automatic_identity";
-const REASON_GENERIC_FUNCTION: &str = "generic_function";
-const REASON_DECLARED_EFFECTS: &str = "declared_effects";
-const REASON_UNSUPPORTED_PARAMETER_MODE: &str = "unsupported_parameter_mode";
-const REASON_UNSUPPORTED_PARAMETER_TYPE: &str = "unsupported_parameter_type";
-const REASON_UNSUPPORTED_RESULT_TYPE: &str = "unsupported_result_type";
 
 const NONCLAIMS_JSON: &str = "\"no_header_import\",\
 \"no_cxx_compilation\",\
@@ -427,42 +422,6 @@ fn resolve_selection<'a>(
     Ok(selected)
 }
 
-/// Closed AST-level admission gate mirroring C Header Emission v1's widened
-/// scalar profile (full Copy-scalar surface), plus the explicit-identity
-/// requirement.
-fn admission(function: &Function) -> Option<&'static str> {
-    if !function.explicit_id {
-        return Some(REASON_AUTOMATIC_IDENTITY);
-    }
-    if !function.type_parameters.is_empty() {
-        return Some(REASON_GENERIC_FUNCTION);
-    }
-    if !function.effects.is_empty() {
-        return Some(REASON_DECLARED_EFFECTS);
-    }
-    for param in &function.params {
-        if param.mode != ParamMode::Value {
-            return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
-        }
-        if !is_admitted_scalar(&param.ty) {
-            return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
-        }
-    }
-    if !is_admitted_scalar(&function.return_type) {
-        return Some(REASON_UNSUPPORTED_RESULT_TYPE);
-    }
-    None
-}
-
-/// The full Copy-scalar surface admitted by the interop projections; every
-/// member has an exact native C representation in the production projection.
-fn is_admitted_scalar(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::I64 | Type::I32 | Type::U8 | Type::Char | Type::F32 | Type::F64 | Type::Bool
-    )
-}
-
 fn contract_clauses(clauses: &[crate::ast::Expr]) -> Result<Vec<String>, Vec<Diagnostic>> {
     clauses
         .iter()
@@ -495,22 +454,9 @@ fn extract_native_signature(
     symbol: &str,
     label: &str,
 ) -> Result<String, Vec<Diagnostic>> {
-    let prefix = format!("static __attribute__((unused)) spx_status_token {symbol}(");
-    let matches = native_text
-        .lines()
-        .filter(|line| line.starts_with(&prefix))
-        .map(str::trim_end)
-        .filter(|line| line.ends_with(';'))
-        .collect::<Vec<_>>();
-    match matches.as_slice() {
-        [signature] => Ok((*signature).to_owned()),
-        [] => Err(vec![consistency_error(format!(
-            "native projection has no prototype line for `{label}`"
-        ))]),
-        _ => Err(vec![consistency_error(format!(
-            "native projection has multiple prototype lines for `{label}`"
-        ))]),
-    }
+    find_native_prototype(native_text, symbol, label)
+        .map(str::to_owned)
+        .map_err(|message| vec![consistency_error(message)])
 }
 
 /// Mirror of the native backend's monomorphic function symbol convention.

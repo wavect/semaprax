@@ -287,10 +287,11 @@ pub(super) fn stage_edges() -> Vec<StageEdge> {
     ]
 }
 
-fn declaration<'a>(
+pub(super) fn find_type<'a>(
     program: &'a hir::ResolvedProgram,
     id: &str,
     field: &str,
+    invariant: fn(&str) -> Diagnostic,
 ) -> Result<&'a ResolvedTypeDeclaration, Diagnostic> {
     let declaration = program
         .types
@@ -300,14 +301,19 @@ fn declaration<'a>(
     if !declaration.type_parameters.is_empty() {
         return Err(invariant(&format!("{field}.generic")));
     }
-    persistent(program, id, field)?;
+    require_persistent(program, id, field, invariant)?;
     Ok(declaration)
 }
 
-fn persistent(program: &hir::ResolvedProgram, id: &str, field: &str) -> Result<(), Diagnostic> {
+pub(super) fn require_persistent(
+    program: &hir::ResolvedProgram,
+    id: &str,
+    field: &str,
+    invariant: fn(&str) -> Diagnostic,
+) -> Result<(), Diagnostic> {
     let item = program
         .declarations
-        .declaration(&DeclarationId::new(id))
+        .declaration_by_text(id)
         .ok_or_else(|| invariant(&format!("{field}.unresolved")))?;
     if !item.identity_origin.is_persistent() {
         return Err(invariant(&format!("{field}.identity_origin")));
@@ -315,24 +321,25 @@ fn persistent(program: &hir::ResolvedProgram, id: &str, field: &str) -> Result<(
     Ok(())
 }
 
-fn nominal(id: &DeclarationId) -> ResolvedType {
+pub(super) fn nominal(id: &DeclarationId) -> ResolvedType {
     ResolvedType::Nominal {
         declaration: id.clone(),
         arguments: Vec::new(),
     }
 }
 
-fn function<'a>(
+pub(super) fn find_function<'a>(
     program: &'a hir::ResolvedProgram,
     id: &str,
     field: &str,
+    invariant: fn(&str) -> Diagnostic,
 ) -> Result<&'a ResolvedFunction, Diagnostic> {
     let function = program
         .functions
         .iter()
         .find(|item| item.id.as_str() == id)
         .ok_or_else(|| invariant(&format!("{field}.unresolved")))?;
-    persistent(program, id, field)?;
+    require_persistent(program, id, field, invariant)?;
     if !function.effects.is_empty() {
         // A deterministic stage declares no effect. An effect on one is an
         // undeclared authority for this lifecycle, not a widening.
@@ -344,12 +351,13 @@ fn function<'a>(
 /// Requires one parameter to carry exactly the declared ownership mode and
 /// type. Ownership is checked before the type so a `borrow` where the graph
 /// says `consumes` names `ownership` rather than a type mismatch.
-fn parameter(
+pub(super) fn require_param(
     function: &ResolvedFunction,
     index: usize,
     ownership: OwnershipMode,
     ty: &ResolvedType,
     field: &str,
+    invariant: fn(&str) -> Diagnostic,
 ) -> Result<(), Diagnostic> {
     let parameter = function
         .params
@@ -511,7 +519,7 @@ fn proposal_projection(
     program: &hir::ResolvedProgram,
     proposal_type_id: &str,
 ) -> Result<Vec<ProposalParameter>, Diagnostic> {
-    let declaration = declaration(program, proposal_type_id, "proposal_type")?;
+    let declaration = find_type(program, proposal_type_id, "proposal_type", invariant)?;
     let ResolvedTypeDeclarationKind::Record { fields } = &declaration.kind else {
         // A variant proposal has no single ordered scalar projection.
         return Err(invariant("proposal_type.kind"));
@@ -521,7 +529,7 @@ fn proposal_projection(
     }
     let mut projection = Vec::with_capacity(fields.len());
     for item in fields {
-        persistent(program, item.id.as_str(), "proposal_type.field")?;
+        require_persistent(program, item.id.as_str(), "proposal_type.field", invariant)?;
         let kind = ScalarKind::of(&item.ty)
             .ok_or_else(|| invariant("proposal_type.field.representation"))?;
         projection.push(ProposalParameter {
@@ -567,7 +575,7 @@ fn decision(
         // authored role types.
         return Err(invariant("authorize.decision.role_collision"));
     }
-    let declared = declaration(program, id.as_str(), "authorize.decision")?;
+    let declared = find_type(program, id.as_str(), "authorize.decision", invariant)?;
     let ResolvedTypeDeclarationKind::Variant { cases } = &declared.kind else {
         return Err(invariant("authorize.decision.kind"));
     };
@@ -577,7 +585,12 @@ fn decision(
     let mut grant = None;
     let mut refuse = None;
     for case in cases {
-        persistent(program, case.id.as_str(), "authorize.decision.case")?;
+        require_persistent(
+            program,
+            case.id.as_str(),
+            "authorize.decision.case",
+            invariant,
+        )?;
         if case
             .fields
             .iter()
@@ -645,23 +658,25 @@ pub(super) fn bind_with_step_result(
             .find(|(name, _)| *name == role)
             .map(|(_, id)| id.as_str())
             .ok_or_else(|| vec![invariant(&format!("{role}_type.unresolved"))])?;
-        declaration(program, id, &format!("{role}_type")).map_err(|error| vec![error])?;
-        types.push((role, DeclarationId::new(id)));
+        let declared = find_type(program, id, &format!("{role}_type"), invariant)
+            .map_err(|error| vec![error])?;
+        types.push((role, declared.id.clone()));
     }
-    let task_declaration =
-        declaration(program, types[0].1.as_str(), "task_type").map_err(|error| vec![error])?;
+    let task_declaration = find_type(program, types[0].1.as_str(), "task_type", invariant)
+        .map_err(|error| vec![error])?;
     let task = payload_shape(task_declaration, "task_type").map_err(|error| vec![error])?;
-    let outcome_declaration =
-        declaration(program, types[4].1.as_str(), "outcome_type").map_err(|error| vec![error])?;
+    let outcome_declaration = find_type(program, types[4].1.as_str(), "outcome_type", invariant)
+        .map_err(|error| vec![error])?;
     let outcome =
         payload_shape(outcome_declaration, "outcome_type").map_err(|error| vec![error])?;
     let proposal =
         proposal_projection(program, types[3].1.as_str()).map_err(|error| vec![error])?;
-    let state_declaration =
-        declaration(program, types[1].1.as_str(), "state_type").map_err(|error| vec![error])?;
-    carrier_shape(state_declaration, "state_type").map_err(|error| vec![error])?;
-    let observation_declaration = declaration(program, types[2].1.as_str(), "observation_type")
+    let state_declaration = find_type(program, types[1].1.as_str(), "state_type", invariant)
         .map_err(|error| vec![error])?;
+    carrier_shape(state_declaration, "state_type").map_err(|error| vec![error])?;
+    let observation_declaration =
+        find_type(program, types[2].1.as_str(), "observation_type", invariant)
+            .map_err(|error| vec![error])?;
     carrier_shape(observation_declaration, "observation_type").map_err(|error| vec![error])?;
 
     let operation = |role: &str| -> Result<&str, Vec<Diagnostic>> {
@@ -674,37 +689,54 @@ pub(super) fn bind_with_step_result(
 
     let state = nominal(&types[1].1);
     let initialize_id = operation("initialize")?;
-    let initialize_fn =
-        function(program, initialize_id, "initialize").map_err(|error| vec![error])?;
+    let initialize_fn = find_function(program, initialize_id, "initialize", invariant)
+        .map_err(|error| vec![error])?;
     if initialize_fn.params.len() != 1 {
         return Err(vec![invariant("initialize.arity")]);
     }
-    parameter(
+    require_param(
         initialize_fn,
         0,
         OwnershipMode::Own,
         &nominal(&types[0].1),
         "initialize",
+        invariant,
     )
     .map_err(|error| vec![error])?;
     result(initialize_fn, &state, "initialize").map_err(|error| vec![error])?;
 
     let observe_id = operation("observe")?;
-    let observe_fn = function(program, observe_id, "observe").map_err(|error| vec![error])?;
+    let observe_fn =
+        find_function(program, observe_id, "observe", invariant).map_err(|error| vec![error])?;
     if observe_fn.params.len() != 1 {
         return Err(vec![invariant("observe.arity")]);
     }
-    parameter(observe_fn, 0, OwnershipMode::Borrow, &state, "observe")
-        .map_err(|error| vec![error])?;
+    require_param(
+        observe_fn,
+        0,
+        OwnershipMode::Borrow,
+        &state,
+        "observe",
+        invariant,
+    )
+    .map_err(|error| vec![error])?;
     result(observe_fn, &nominal(&types[2].1), "observe").map_err(|error| vec![error])?;
 
     let authorize_id = operation("authorize")?;
-    let authorize_fn = function(program, authorize_id, "authorize").map_err(|error| vec![error])?;
+    let authorize_fn = find_function(program, authorize_id, "authorize", invariant)
+        .map_err(|error| vec![error])?;
     if authorize_fn.params.len() != 1 + proposal.len() {
         return Err(vec![invariant("authorize.arity")]);
     }
-    parameter(authorize_fn, 0, OwnershipMode::Borrow, &state, "authorize")
-        .map_err(|error| vec![error])?;
+    require_param(
+        authorize_fn,
+        0,
+        OwnershipMode::Borrow,
+        &state,
+        "authorize",
+        invariant,
+    )
+    .map_err(|error| vec![error])?;
     proposal_parameters(authorize_fn, 1, &proposal, "authorize").map_err(|error| vec![error])?;
     let (
         decision_type,
@@ -716,18 +748,28 @@ pub(super) fn bind_with_step_result(
     ) = decision(program, authorize_fn, &types).map_err(|error| vec![error])?;
 
     let reduce_id = operation("reduce")?;
-    let reduce_fn = function(program, reduce_id, "reduce").map_err(|error| vec![error])?;
+    let reduce_fn =
+        find_function(program, reduce_id, "reduce", invariant).map_err(|error| vec![error])?;
     if reduce_fn.params.len() != 2 + proposal.len() {
         return Err(vec![invariant("reduce.arity")]);
     }
-    parameter(reduce_fn, 0, OwnershipMode::Own, &state, "reduce").map_err(|error| vec![error])?;
+    require_param(
+        reduce_fn,
+        0,
+        OwnershipMode::Own,
+        &state,
+        "reduce",
+        invariant,
+    )
+    .map_err(|error| vec![error])?;
     proposal_parameters(reduce_fn, 1, &proposal, "reduce").map_err(|error| vec![error])?;
-    parameter(
+    require_param(
         reduce_fn,
         1 + proposal.len(),
         OwnershipMode::Own,
         &nominal(&types[4].1),
         "reduce.outcome",
+        invariant,
     )
     .map_err(|error| vec![error])?;
     result(reduce_fn, &nominal(step.unwrap_or(&types[5].1)), "reduce")

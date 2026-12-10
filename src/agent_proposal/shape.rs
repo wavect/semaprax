@@ -6,8 +6,7 @@
 
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{
-    DeclarationId, ResolvedFieldDeclaration, ResolvedProgram, ResolvedType,
-    ResolvedTypeDeclarationKind,
+    ResolvedFieldDeclaration, ResolvedProgram, ResolvedType, ResolvedTypeDeclarationKind,
 };
 
 use super::{invariant, MAX_STRING_FIELD_BYTES};
@@ -210,7 +209,7 @@ fn persistent(
 ) -> Result<(), Diagnostic> {
     let declaration = resolved
         .declarations
-        .declaration(&DeclarationId::new(id))
+        .declaration_by_text(id)
         .ok_or_else(|| make_invariant(&format!("{field_prefix}.unresolved")))?;
     if !declaration.identity_origin.is_persistent() {
         return Err(make_invariant(field));

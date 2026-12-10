@@ -106,6 +106,7 @@
 
 use std::path::Path;
 
+use super::stages::{find_function, find_type, nominal, require_param, require_persistent};
 use crate::agent_interaction_schema::{
     compile_agent_interaction_schema, CompiledInteractionSchema,
 };
@@ -127,78 +128,6 @@ fn invariant(field: &str) -> Diagnostic {
         "SPX-G588",
         format!("Rich proposal stage binding invariant failed: {field}"),
     )
-}
-
-fn persistent(program: &ResolvedProgram, id: &str, field: &str) -> Result<(), Diagnostic> {
-    let item = program
-        .declarations
-        .declaration(&DeclarationId::new(id))
-        .ok_or_else(|| invariant(&format!("{field}.unresolved")))?;
-    if !item.identity_origin.is_persistent() {
-        return Err(invariant(&format!("{field}.identity_origin")));
-    }
-    Ok(())
-}
-
-fn nominal(id: &str) -> ResolvedType {
-    ResolvedType::Nominal {
-        declaration: DeclarationId::new(id),
-        arguments: Vec::new(),
-    }
-}
-
-fn find_type<'a>(
-    program: &'a ResolvedProgram,
-    id: &str,
-    field: &str,
-) -> Result<&'a hir::ResolvedTypeDeclaration, Diagnostic> {
-    let declared = program
-        .types
-        .iter()
-        .find(|item| item.id.as_str() == id)
-        .ok_or_else(|| invariant(&format!("{field}.unresolved")))?;
-    if !declared.type_parameters.is_empty() {
-        return Err(invariant(&format!("{field}.generic")));
-    }
-    persistent(program, id, field)?;
-    Ok(declared)
-}
-
-fn find_function<'a>(
-    program: &'a ResolvedProgram,
-    id: &str,
-    field: &str,
-) -> Result<&'a ResolvedFunction, Diagnostic> {
-    let function = program
-        .functions
-        .iter()
-        .find(|item| item.id.as_str() == id)
-        .ok_or_else(|| invariant(&format!("{field}.unresolved")))?;
-    persistent(program, id, field)?;
-    if !function.effects.is_empty() {
-        return Err(invariant(&format!("{field}.effects")));
-    }
-    Ok(function)
-}
-
-fn require_param(
-    function: &ResolvedFunction,
-    index: usize,
-    ownership: OwnershipMode,
-    ty: &ResolvedType,
-    field: &str,
-) -> Result<(), Diagnostic> {
-    let parameter = function
-        .params
-        .get(index)
-        .ok_or_else(|| invariant(&format!("{field}.arity")))?;
-    if parameter.ownership != ownership {
-        return Err(invariant(&format!("{field}.ownership")));
-    }
-    if parameter.ty != *ty {
-        return Err(invariant(&format!("{field}.type")));
-    }
-    Ok(())
 }
 
 /// The exact two-case transition shape both the authorize Decision and the
@@ -247,7 +176,7 @@ fn two_case_shape(
     if !arguments.is_empty() {
         return Err(invariant(&format!("{field}.generic")));
     }
-    let declared = find_type(program, id.as_str(), field)?;
+    let declared = find_type(program, id.as_str(), field, invariant)?;
     let ResolvedTypeDeclarationKind::Variant { cases } = &declared.kind else {
         return Err(invariant(&format!("{field}.kind")));
     };
@@ -257,7 +186,7 @@ fn two_case_shape(
     let mut positive = None;
     let mut negative = None;
     for case in cases {
-        persistent(program, case.id.as_str(), field)?;
+        require_persistent(program, case.id.as_str(), field, invariant)?;
         if case.fields.is_empty() {
             return Err(invariant(&format!("{field}.case.fields")));
         }
@@ -268,7 +197,7 @@ fn two_case_shape(
         let mut case_positive = None;
         let mut case_negative = None;
         for leaf in &case.fields {
-            persistent(program, leaf.id.as_str(), field)?;
+            require_persistent(program, leaf.id.as_str(), field, invariant)?;
             if leaf.ty == *positive_field_type {
                 if case_positive.is_some() {
                     return Err(invariant(&format!("{field}.case.positive.duplicate")));
@@ -426,9 +355,10 @@ pub fn bind_rich_proposal_stages(
     let program = hir::resolve(&checked)?;
     hir::validate(&program).map_err(|error| vec![error])?;
 
-    find_type(&program, proposal_type_id, "proposal_type").map_err(|error| vec![error])?;
+    let proposal_declaration = find_type(&program, proposal_type_id, "proposal_type", invariant)
+        .map_err(|error| vec![error])?;
     let state_declaration =
-        find_type(&program, state_type_id, "state_type").map_err(|error| vec![error])?;
+        find_type(&program, state_type_id, "state_type", invariant).map_err(|error| vec![error])?;
     if proposal_type_id == state_type_id {
         return Err(vec![invariant("proposal_type.state_collision")]);
     }
@@ -446,7 +376,13 @@ pub fn bind_rich_proposal_stages(
     }
     let state_field = state_fields[0].id.clone();
     let state_field_type = state_fields[0].ty.clone();
-    persistent(&program, state_field.as_str(), "state_type.field").map_err(|error| vec![error])?;
+    require_persistent(
+        &program,
+        state_field.as_str(),
+        "state_type.field",
+        invariant,
+    )
+    .map_err(|error| vec![error])?;
 
     let schema = compile_agent_interaction_schema(module_path, proposal_type_id)?;
     if schema.schema().root_type_id() != proposal_type_id {
@@ -456,8 +392,9 @@ pub fn bind_rich_proposal_stages(
         InteractionTypeGraph::derive(&program, proposal_type_id).map_err(|error| vec![error])?;
     let proposal_binding = StageBinding::new(LifecycleStageRole::Authorize, &schema);
 
-    let state = nominal(state_type_id);
-    let proposal = nominal(proposal_type_id);
+    let state_type = state_declaration.id.clone();
+    let state = nominal(&state_type);
+    let proposal = nominal(&proposal_declaration.id);
 
     // Both State and Proposal are Copy-closed nominal records in this
     // binder's admitted fixtures (every leaf is a direct scalar or a
@@ -465,8 +402,8 @@ pub fn bind_rich_proposal_stages(
     // `OwnershipMode::Value` rather than `own`/`borrow` -- source-level
     // ownership annotations (`SPX-O002`) are reserved for genuine resource
     // types (a type with an owned `Bytes` leaf somewhere in its tree).
-    let authorize_fn =
-        find_function(&program, authorize_fn_id, "authorize").map_err(|error| vec![error])?;
+    let authorize_fn = find_function(&program, authorize_fn_id, "authorize", invariant)
+        .map_err(|error| vec![error])?;
     if authorize_fn.params.len() != 2 {
         return Err(vec![invariant("authorize.arity")]);
     }
@@ -476,6 +413,7 @@ pub fn bind_rich_proposal_stages(
         OwnershipMode::Value,
         &state,
         "authorize.state",
+        invariant,
     )
     .map_err(|error| vec![error])?;
     require_param(
@@ -484,6 +422,7 @@ pub fn bind_rich_proposal_stages(
         OwnershipMode::Value,
         &proposal,
         "authorize.proposal",
+        invariant,
     )
     .map_err(|error| vec![error])?;
     let decision = two_case_shape(
@@ -495,18 +434,27 @@ pub fn bind_rich_proposal_stages(
     )
     .map_err(|error| vec![error])?;
 
-    let reduce_fn = find_function(&program, reduce_fn_id, "reduce").map_err(|error| vec![error])?;
+    let reduce_fn =
+        find_function(&program, reduce_fn_id, "reduce", invariant).map_err(|error| vec![error])?;
     if reduce_fn.params.len() != 3 {
         return Err(vec![invariant("reduce.arity")]);
     }
-    require_param(reduce_fn, 0, OwnershipMode::Value, &state, "reduce.state")
-        .map_err(|error| vec![error])?;
+    require_param(
+        reduce_fn,
+        0,
+        OwnershipMode::Value,
+        &state,
+        "reduce.state",
+        invariant,
+    )
+    .map_err(|error| vec![error])?;
     require_param(
         reduce_fn,
         1,
         OwnershipMode::Value,
         &proposal,
         "reduce.proposal",
+        invariant,
     )
     .map_err(|error| vec![error])?;
     require_param(
@@ -515,6 +463,7 @@ pub fn bind_rich_proposal_stages(
         OwnershipMode::Own,
         &ResolvedType::Bytes,
         "reduce.outcome",
+        invariant,
     )
     .map_err(|error| vec![error])?;
     let transition = two_case_shape(
@@ -538,7 +487,7 @@ pub fn bind_rich_proposal_stages(
         schema,
         proposal_graph,
         proposal_binding,
-        state_type: DeclarationId::new(state_type_id),
+        state_type,
         state_field,
         authorize,
         decision,

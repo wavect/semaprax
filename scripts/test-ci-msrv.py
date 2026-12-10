@@ -29,6 +29,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 router = runpy.run_path(str(ROOT / "scripts" / "ci-msrv.py"))
+workflow_job = runpy.run_path(str(ROOT / "scripts" / "release-manifest.py"))["job_block"]
 FIXTURE = ROOT / "scripts" / "tests" / "checked-selector-fixture"
 
 FAKE_CARGO = r'''
@@ -87,6 +88,16 @@ class FakeCargoTests(unittest.TestCase):
 
     def tearDown(self):
         self.directory.cleanup()
+
+    def test_workflow_job_isolated_from_reordered_and_inserted_siblings(self):
+        selected_body = "    name: Rust test shards\n"
+        selected = "  verify-tests:\n" + selected_body
+        old_neighbor = "  unix-source-repair:\n    name: Source repair\n"
+        inserted = "  unrelated:\n    name: unit-projection unit-live\n"
+        for jobs in ((selected, inserted, old_neighbor), (old_neighbor, selected, inserted),
+                     (inserted, old_neighbor, selected)):
+            with self.subTest(jobs=jobs):
+                self.assertEqual(workflow_job("jobs:\n" + "".join(jobs), "verify-tests"), selected_body)
 
     def scenario(self, run, run_code=0, names=INVENTORY, ignored=IGNORED, **extra):
         path = self.root / "scenario.json"
@@ -159,7 +170,7 @@ class FakeCargoTests(unittest.TestCase):
             in_unit = not any(part in name for part in (*router["HEAVY_UNIT_FILTERS"], prefix))
             self.assertEqual(int(in_projection) + int(in_unit), 1, name)
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        tests = workflow.split("\n  verify-tests:\n", 1)[1].split("\n  unix-source-repair:\n", 1)[0]
+        tests = workflow_job(workflow, "verify-tests")
         for host in ("ubuntu-latest", "macos-latest", "windows-latest"):
             self.assertIn(f"- os: {host}\n            shard: unit-projection", tests)
 
@@ -210,7 +221,7 @@ class FakeCargoTests(unittest.TestCase):
             in_unit = not any(part in name for part in (*router["HEAVY_UNIT_FILTERS"], prefix))
             self.assertEqual(int(in_projection) + int(in_unit), 1, name)
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        tests = workflow.split("\n  verify-tests:\n", 1)[1].split("\n  unix-source-repair:\n", 1)[0]
+        tests = workflow_job(workflow, "verify-tests")
         for host in ("ubuntu-latest", "macos-latest", "windows-latest"):
             self.assertIn(f"- os: {host}\n            shard: unit-live", tests)
 

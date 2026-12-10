@@ -303,7 +303,7 @@ class ManifestInstallers(unittest.TestCase):
 class ClosedTargetInventory(unittest.TestCase):
     def test_published_journey_covers_every_target_and_real_upgrades(self):
         workflow = (ROOT / ".github/workflows/install-distribution.yml").read_text()
-        published = workflow.split("  published-journey:", 1)[1].split("  incompatible-runtime-control:", 1)[0]
+        published = manifest.job_block(workflow, "published-journey")
         for target in TARGETS:
             self.assertIn("target: " + target, published)
         self.assertIn("JOURNEY_TAG: v0.9.0", workflow)

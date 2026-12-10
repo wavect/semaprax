@@ -297,6 +297,7 @@ class CodexCampaignTests(unittest.TestCase):
             )
 
             self.assertEqual(set(inventory), set(codex_campaign.HARNESS_SOURCE_FILES))
+            self.assertIn("benchmarks/codex_accounting.py", inventory)
             imported_helpers = {
                 "benchmarks/cli_typescript_bootstrap.py": codex_campaign.ts_bootstrap,
                 "benchmarks/webapp-tokens-v2/dependency_bundle.py": codex_campaign.ts_bootstrap._deps,

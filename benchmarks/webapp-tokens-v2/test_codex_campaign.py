@@ -544,6 +544,7 @@ class WebappCampaignTests(unittest.TestCase):
                     imports.add(f"benchmarks/webapp-tokens-v2/acceptance/{imported}")
         self.assertTrue(imports.issubset(inventory))
         self.assertIn("benchmarks/webapp-tokens-v2/acceptance/kdf-observer.mjs", inventory)
+        self.assertIn("benchmarks/codex_accounting.py", inventory)
         self.assertIn(campaign.QUALIFICATION_RECEIPT, inventory)
         with tempfile.TemporaryDirectory() as directory:
             artifacts = Path(directory) / "artifacts"; artifacts.mkdir()

@@ -204,6 +204,7 @@ fn standalone_help_is_exact_capability_aware_and_inert() {
     }
     assert_eq!(guide.matches("\n  help all ").count(), 1);
     assert_eq!(guide.matches("\n  help language ").count(), 1);
+    assert!(guide.contains("`help language author:routes`"));
     assert_eq!(guide.matches("\n  help shapes ").count(), 1);
     assert!(guide.contains("kinds` lists exact selectors"));
     assert!(guide.contains("semaprax help diagnostic <code>`\n"));
@@ -377,9 +378,13 @@ fn standalone_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
     .unwrap();
     assert_eq!(language.stdout, guide);
     assert!(language.stdout.len() <= 2_048);
+    assert!(std::str::from_utf8(&language.stdout)
+        .unwrap()
+        .contains("`semaprax help language author:tasks`"));
     std::fs::remove_dir(language_dir).unwrap();
     for selector in [
         "author:routes",
+        "author:tasks",
         "author:stdin-json",
         "author:nested-outcomes",
         "author:record-field-views",
@@ -773,7 +778,11 @@ fn standalone_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
                 "  semaprax help language\n",
                 "  semaprax help language all\n",
                 "  semaprax help language <topic|topics>\n",
+                "  semaprax help language author:routes\n",
                 "  semaprax help language author:<route>\n",
+                "  semaprax help language author:find:<word>:<offset>\n",
+                "  semaprax help language author:tasks\n",
+                "  semaprax help language author:task:<task>:<Project-profile>:<target>:<offset>\n",
                 "  semaprax help language find:<word>:<offset>\n",
                 "  semaprax help library\n",
                 "  semaprax help library all\n",

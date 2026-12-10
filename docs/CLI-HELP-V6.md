@@ -12,6 +12,11 @@ semaprax help language author:tasks
 semaprax help language author:task:<task>:<Project-profile>:<target>:<offset>
 ```
 
+Global help points to `semaprax help language author:routes`. The default
+language guide links `semaprax help language author:tasks` to discover exact
+task, profile, and target selectors. `semaprax help help` lists both indexes,
+the task-page grammar, and authoring-card search.
+
 The closed pilot has four exact pairs:
 
 | Task | Project profile | Target | Existing checked starter |

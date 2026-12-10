@@ -24,16 +24,15 @@ Native UTF-8 file command: `source-command-file-text` declares `source-command.v
 
 ## Discovery
 
-Library signatures, profiles and dependencies: `semaprax help library <module|name|stable-id>`.
-Checked examples: `semaprax help shapes <kind|stable-id|path#stable-id>`.
-Syntax: `semaprax help language <topic>`; `topics` lists topics. Reference: `semaprax help language all`.
-
-Application routes: `semaprax help language author:routes`.
-JSON task prerequisites:
-`semaprax help language author:task:stdin-json:language-command-io.collection-record.v1:native64:0`.
+Find application routes with `semaprax help language author:routes`.
+Find checked tasks by Project profile and target with `semaprax help language author:tasks`.
 Language operations: `semaprax help language author:find:<word>:0`.
 Library declarations: `semaprax help language find:<word>:0`;
 Pages continue.
+
+Library signatures, profiles and dependencies: `semaprax help library <module|name|stable-id>`.
+Checked examples: `semaprax help shapes <kind|stable-id|path#stable-id>`.
+Syntax: `semaprax help language <topic>`; `topics` lists topics. Reference: `semaprax help language all`.
 
 Statement-tail exits:
 `semaprax help language author:lexical-exits`.

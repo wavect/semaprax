@@ -1017,27 +1017,32 @@ def refresh_domains(repo, manifests=None):
                 if child not in members:
                     members.add(child)
                     pending.append(child)
-        sources = {p: (repo.root / p).read_text() for p in full['sources']}
-        whole_raw, whole_production = [], []
+        # Preserve text-mode newline normalization before hashing UTF-8 bytes.
+        sources = {p: (repo.root / p).read_text().encode() for p in full['sources']}
+        raw_digest = hashlib.sha256()
+        production_digest = hashlib.sha256()
         for chunk in full['chunks']:
             if 'path' in chunk:
-                whole_raw.append(sources[chunk['path']])
-                if classes[chunk['path']]['role'] == 'production':
-                    whole_production.append(sources[chunk['path']])
+                path = chunk['path']
+                data = sources[path]
+                production = classes[path]['role'] == 'production'
             else:
-                whole_raw.append(chunk['literal'])
-                whole_production.append(chunk['literal'])
+                data = chunk['literal'].encode()
+                production = True
+            raw_digest.update(data)
+            if production:
+                production_digest.update(data)
         for p in full['closure_only']:
             if classes[p]['role'] == 'production':
-                whole_production.append(sources[p])
+                production_digest.update(sources[p])
         scope = domains['domains'][name]
         scope['current_members'] = sorted(members)
         scope['production_members'] = sorted(p for p in members if classes[p]['role'] == 'production')
         scope['fully_authenticated_outside_production'] = sorted(
             p for p, v in classes.items() if v['role'] == 'production' and p not in members)
         scope['full_manifest_sha256'] = sha(manifest_raw)
-        scope['full_raw_sha256'] = sha(''.join(whole_raw).encode())
-        scope['full_authenticated_production_sha256'] = sha(''.join(whole_production).encode())
+        scope['full_raw_sha256'] = raw_digest.hexdigest()
+        scope['full_authenticated_production_sha256'] = production_digest.hexdigest()
     repo.write(DOMAINS, json.dumps(domains, indent=2) + '\n')
 
 

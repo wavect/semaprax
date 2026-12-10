@@ -144,21 +144,18 @@ fn consistency_error(message: String) -> Diagnostic {
     Diagnostic::io("SPX-P303", message)
 }
 
-struct ExportEntry {
-    stable_id: String,
-    name: String,
+struct ExportEntry<'a> {
+    function: &'a Function,
     parameters: Vec<&'static str>,
     result: &'static str,
     symbol: String,
-    signature: String,
+    signature: &'a str,
     requires: Vec<String>,
     ensures: Vec<String>,
-    effects: Vec<String>,
 }
 
-struct ExcludedFunction {
-    stable_id: String,
-    name: String,
+struct ExcludedFunction<'a> {
+    function: &'a Function,
     reason: &'static str,
 }
 
@@ -202,33 +199,23 @@ pub fn generate(
     let mut admitted: Vec<&Function> = Vec::new();
     for function in sorted {
         match admission(function) {
-            Some(reason) => excluded.push(ExcludedFunction {
-                stable_id: function.stable_id.clone(),
-                name: function.name.clone(),
-                reason,
-            }),
+            Some(reason) => excluded.push(ExcludedFunction { function, reason }),
             None => admitted.push(function),
         }
     }
 
     let native_text = if admitted.is_empty() {
-        None
+        String::new()
     } else {
-        Some(codegen::emit_c(&program).map_err(|error| vec![error])?)
+        codegen::emit_c(&program).map_err(|error| vec![error])?
     };
 
     let mut exports: Vec<ExportEntry> = Vec::with_capacity(admitted.len());
     for function in admitted {
         let symbol = c_function_symbol(&function.stable_id);
-        let signature = match &native_text {
-            Some(native_text) => {
-                extract_native_signature(native_text, &symbol, &function.stable_id)?
-            }
-            None => String::new(),
-        };
+        let signature = extract_native_signature(&native_text, &symbol, &function.stable_id)?;
         exports.push(ExportEntry {
-            stable_id: function.stable_id.clone(),
-            name: function.name.clone(),
+            function,
             parameters: parameter_types(function),
             result: result_type(function),
             symbol,
@@ -243,7 +230,6 @@ pub fn generate(
                 .iter()
                 .map(|clause| format::expr(clause, 0))
                 .collect(),
-            effects: function.effects.clone(),
         });
     }
 
@@ -530,27 +516,28 @@ fn result_type(function: &Function) -> &'static str {
     scalar_type_name(&function.return_type).expect("admitted scalar result")
 }
 
-fn extract_native_signature(
-    native_text: &str,
+fn extract_native_signature<'a>(
+    native_text: &'a str,
     symbol: &str,
     label: &str,
-) -> Result<String, Vec<Diagnostic>> {
+) -> Result<&'a str, Vec<Diagnostic>> {
     let prefix = format!("static __attribute__((unused)) spx_status_token {symbol}(");
-    let matches = native_text
+    let mut matches = native_text
         .lines()
         .filter(|line| line.starts_with(&prefix))
         .map(str::trim_end)
-        .filter(|line| line.ends_with(';'))
-        .collect::<Vec<_>>();
-    match matches.as_slice() {
-        [signature] => Ok((*signature).to_owned()),
-        [] => Err(vec![consistency_error(format!(
+        .filter(|line| line.ends_with(';'));
+    let signature = matches.next().ok_or_else(|| {
+        vec![consistency_error(format!(
             "native projection has no prototype line for `{label}`"
-        ))]),
-        _ => Err(vec![consistency_error(format!(
+        ))]
+    })?;
+    if matches.next().is_some() {
+        return Err(vec![consistency_error(format!(
             "native projection has multiple prototype lines for `{label}`"
-        ))]),
+        ))]);
     }
+    Ok(signature)
 }
 
 /// Mirror of the native backend's monomorphic function symbol convention.
@@ -586,8 +573,8 @@ fn render(
     module_name: &str,
     max_bytes: usize,
     functions_total: usize,
-    exports: &[ExportEntry],
-    excluded: &[ExcludedFunction],
+    exports: &[ExportEntry<'_>],
+    excluded: &[ExcludedFunction<'_>],
 ) -> String {
     let export_entries = exports
         .iter()
@@ -608,6 +595,7 @@ fn render(
                 .map(|clause| quote_json(clause))
                 .collect::<Vec<_>>();
             let effects = entry
+                .function
                 .effects
                 .iter()
                 .map(|effect| quote_json(effect))
@@ -616,12 +604,12 @@ fn render(
                 "{{\"stable_id\":{},\"name\":{},\"parameters\":[{}],\"result\":{},\
 \"native64\":{{\"symbol\":{},\"signature\":{},\"signature_sha256\":{}}},\
 \"requires\":[{}],\"ensures\":[{}],\"effects\":[{}]}}",
-                quote_json(&entry.stable_id),
-                quote_json(&entry.name),
+                quote_json(&entry.function.stable_id),
+                quote_json(&entry.function.name),
                 parameters.budgeted_join(","),
                 quote_json(entry.result),
                 quote_json(&entry.symbol),
-                quote_json(&entry.signature),
+                quote_json(entry.signature),
                 quote_json(&domain_digest(
                     EXPORT_SIGNATURE_DIGEST_DOMAIN,
                     entry.signature.as_bytes(),
@@ -637,8 +625,8 @@ fn render(
         .map(|entry| {
             bformat!(
                 "{{\"stable_id\":{},\"name\":{},\"reason\":\"{}\"}}",
-                quote_json(&entry.stable_id),
-                quote_json(&entry.name),
+                quote_json(&entry.function.stable_id),
+                quote_json(&entry.function.name),
                 entry.reason,
             )
         })
@@ -678,6 +666,33 @@ fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_signature_requires_one_exact_prototype() {
+        let prefix = "static __attribute__((unused)) spx_status_token ";
+        let signature = format!("{prefix}foo(void);");
+        let body = format!("{prefix}foo_extra(void);\n{prefix}foo(void) {{\n}}");
+        let absent = extract_native_signature(&body, "foo", "a.foo").unwrap_err();
+        assert_eq!(absent[0].code, "SPX-P303");
+        assert_eq!(
+            absent[0].message,
+            "native projection has no prototype line for `a.foo`"
+        );
+
+        let source = format!("{body}\n{signature} \t\r\n");
+        assert_eq!(
+            extract_native_signature(&source, "foo", "a.foo").unwrap(),
+            signature
+        );
+
+        let duplicate = format!("{source}{signature}\n");
+        let ambiguous = extract_native_signature(&duplicate, "foo", "a.foo").unwrap_err();
+        assert_eq!(ambiguous[0].code, "SPX-P303");
+        assert_eq!(
+            ambiguous[0].message,
+            "native projection has multiple prototype lines for `a.foo`"
+        );
+    }
 
     #[test]
     fn options_reject_out_of_bounds_values() {

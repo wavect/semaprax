@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::Path;
 
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
+
 const PROVIDER_ID: &str = "@rpath/SemapraxPrivateProvider.dylib";
 
 #[test]
@@ -102,11 +105,7 @@ fn private_desktop_packages_are_feature_gated_native_and_source_locked() {
         ],
     );
 
-    let desktop_job = workflow
-        .split("  desktop-native-product:\n")
-        .nth(1)
-        .and_then(|tail| tail.split("\n  ios-static-cross-check:").next())
-        .expect("desktop workflow job must remain structurally delimited");
+    let desktop_job = ci_workflow::job(&workflow, "desktop-native-product");
     assert_contains_all(
         "desktop workflow",
         desktop_job,

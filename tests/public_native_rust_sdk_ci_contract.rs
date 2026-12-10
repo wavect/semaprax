@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::Path;
 
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
+
 fn read(relative: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
         .unwrap_or_else(|error| panic!("read {relative}: {error}"))
@@ -34,11 +37,7 @@ fn read_consumer(relative: &str) -> String {
 #[test]
 fn hosted_matrix_routes_public_sdk_evidence_on_all_three_operating_systems() {
     let workflow = read(".github/workflows/ci.yml");
-    let public_sdk = workflow
-        .split("\n  native-rust-sdk-v1:\n")
-        .nth(1)
-        .and_then(|tail| tail.split("\n  verify:\n").next())
-        .expect("Public Native Rust SDK CI job");
+    let public_sdk = ci_workflow::job(&workflow, "native-rust-sdk-v1");
     for runner in ["ubuntu-latest", "macos-latest", "windows-latest"] {
         assert!(public_sdk.contains(runner), "CI matrix is missing {runner}");
     }
@@ -218,35 +217,44 @@ fn external_consumers_share_one_bounded_nested_cargo_linker_path_binder() {
 #[test]
 fn general_windows_matrix_binds_the_same_explicit_nested_cargo_linker() {
     let workflow = read(".github/workflows/ci.yml");
-    let verify = workflow
-        .split_once("\n  verify:\n")
-        .map(|(_, tail)| tail)
-        .and_then(|tail| tail.split_once("\n  desktop-native-product:\n"))
-        .map(|(verify, _)| verify)
-        .expect("general Rust verification matrix");
+    let verify = ci_workflow::job(&workflow, "verify");
+    let compact_step =
+        ci_workflow::named_step(verify, "Keep Windows compiler and test artifacts compact");
     for required in [
         "CARGO_PROFILE_DEV_DEBUG=0",
         "CARGO_PROFILE_TEST_DEBUG=0",
         "CARGO_INCREMENTAL=0",
-        "python3 scripts/ci-msrv.py --label \"Rust Windows\" --shard \"${{ matrix.shard }}\" --exclude-package semaprax-native-rust-interop",
+    ] {
+        assert!(
+            compact_step.contains(required),
+            "Windows artifact setup lost `{required}`"
+        );
+    }
+    assert!(compact_step.contains("if: runner.os == 'Windows'"));
+    assert!(!compact_step.contains("DEBUG_ASSERTIONS"));
+
+    let linker_step = ci_workflow::named_step(
+        verify,
+        "Resolve the authenticated Windows SDK and MSVC environment",
+    );
+    for required in [
         "echo CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=%SEMAPRAX_LINKER%",
         "echo LINK=",
         "echo _LINK_=",
     ] {
         assert!(
-            verify.contains(required),
-            "general Windows matrix lost `{required}`"
+            linker_step.contains(required),
+            "Windows linker setup lost `{required}`"
         );
     }
-    let compact_step = verify
-        .split_once("- name: Keep Windows compiler and test artifacts compact")
-        .unwrap()
-        .1
-        .split_once("- name:")
-        .unwrap()
-        .0;
-    assert!(compact_step.contains("if: runner.os == 'Windows'"));
-    assert!(!compact_step.contains("DEBUG_ASSERTIONS"));
+    let verify_tests = ci_workflow::job(&workflow, "verify-tests");
+    let windows_shard = ci_workflow::named_step(
+        verify_tests,
+        "Test the complete workspace target shard without duplicate Windows native interop",
+    );
+    assert!(windows_shard.contains(
+        "python3 scripts/ci-msrv.py --label \"Rust Windows\" --shard \"${{ matrix.shard }}\" --exclude-package semaprax-native-rust-interop",
+    ));
 }
 
 #[test]

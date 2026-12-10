@@ -2,6 +2,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
+
 fn read(relative: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
         .unwrap_or_else(|error| panic!("read {relative}: {error}"))
@@ -834,11 +837,7 @@ fn private_builder_uses_held_platform_authority_for_every_physical_step() {
 #[test]
 fn public_sdk_windows_runs_exact_blocking_archive_publication_and_consumer_gates() {
     let workflow = read(".github/workflows/ci.yml");
-    let public_job = workflow
-        .split("\n  native-rust-sdk-v1:\n")
-        .nth(1)
-        .and_then(|tail| tail.split("\n  verify:\n").next())
-        .expect("Public Native Rust SDK workflow job");
+    let public_job = ci_workflow::job(&workflow, "native-rust-sdk-v1");
     let archive_command = "run: cargo test --locked --offline -p semaprax-native-rust-interop-platform-sys --lib tests::windows_archive::windows_real_brepro_archive_round_trips_through_exact_admission -- --exact --nocapture --test-threads=1";
     let inventory_command = "run: cargo test --locked --offline -p semaprax-native-rust-interop-platform-sys --lib tests::windows_archive::windows_live_descendant_authorities_deny_root_publish_without_later_action -- --ignored --exact --nocapture --test-threads=1";
     let minimal_command = "run: cargo test --locked --offline -p semaprax-native-rust-interop --lib public_sdk::tests::effectful_no_import_sdk_builds_the_exact_public_inventory -- --exact --nocapture --test-threads=1";
@@ -846,11 +845,10 @@ fn public_sdk_windows_runs_exact_blocking_archive_publication_and_consumer_gates
     assert_eq!(public_job.matches(archive_command).count(), 1);
     assert_eq!(public_job.matches(inventory_command).count(), 1);
     assert_eq!(public_job.matches(minimal_command).count(), 1);
-    let inventory_step = public_job
-        .split("- name: Require exact Windows live-descendant publication denial")
-        .nth(1)
-        .and_then(|tail| tail.split("      - name:").next())
-        .expect("bounded Windows live-descendant negative-control step");
+    let inventory_step = ci_workflow::named_step(
+        public_job,
+        "Require exact Windows live-descendant publication denial",
+    );
     for required in [
         "if: runner.os == 'Windows'",
         "--ignored --exact --nocapture --test-threads=1",
@@ -1044,18 +1042,15 @@ fn private_platform_cleanup_surface_is_exact_inventory_only() {
 #[test]
 fn hosted_workflow_names_all_private_interop_evidence_boundaries() {
     let workflow = read(".github/workflows/ci.yml");
-    let verify_header = workflow
-        .split("\n  verify:\n")
-        .nth(1)
-        .and_then(|tail| tail.split("    strategy:\n").next())
-        .expect("Rust matrix job header");
-    assert!(verify_header.contains("name: Rust ${{ matrix.os }}"));
+    let verify_job = ci_workflow::job(&workflow, "verify");
+    assert!(verify_job
+        .lines()
+        .take_while(|line| *line != "    strategy:")
+        .any(|line| line == "    name: Rust ${{ matrix.os }}"));
     for required in [
         "Require private Native Rust Interop language, HIR, Graph, and Wasm preservation evidence",
         "cargo test --locked -p semaprax --test native_rust_interop_v1 -- --nocapture",
         "cargo test --locked -p semaprax --test native_rust_interop_ci_contract -- --nocapture",
-        "Test the complete workspace target shard without duplicate Windows native interop",
-        "python3 scripts/ci-msrv.py --label \"Rust Windows\" --shard \"${{ matrix.shard }}\" --exclude-package semaprax-native-rust-interop",
         "Require private Native Rust Interop A+B replay, static-link, runtime, and hostile evidence",
         "cargo test --locked -p semaprax-native-rust-interop -- --nocapture --test-threads=1",
         "Require private Native Rust Interop platform authority evidence",
@@ -1069,22 +1064,35 @@ fn hosted_workflow_names_all_private_interop_evidence_boundaries() {
         "SEMAPRAX_REQUIRE_NATIVE_RUST_INTEROP_SANITIZERS: \"1\"",
         "implementation::tests::linked_bundle::linked_bridge_round_trips_rust_to_semaprax_to_rust_and_closes_failures -- --exact --nocapture",
     ] {
-        assert!(workflow.contains(required), "workflow is missing `{required}`");
+        assert!(verify_job.contains(required), "verify is missing `{required}`");
     }
-    let verify_job = workflow
-        .split("\n  verify:\n")
-        .nth(1)
-        .and_then(|tail| tail.split("\n  desktop-native-product:\n").next())
-        .expect("Rust matrix job");
-    let verify_fetch = verify_job
+    let verify_tests = ci_workflow::job(&workflow, "verify-tests");
+    let windows_shard = ci_workflow::named_step(
+        verify_tests,
+        "Test the complete workspace target shard without duplicate Windows native interop",
+    );
+    assert!(windows_shard.contains(
+        "python3 scripts/ci-msrv.py --label \"Rust Windows\" --shard \"${{ matrix.shard }}\" --exclude-package semaprax-native-rust-interop",
+    ));
+    let verify_fetch = verify_tests
         .find("- name: Fetch the complete locked workspace dependency closure")
         .expect("Rust matrix dependency fetch");
-    let verify_tests = verify_job
+    let unix_shard = verify_tests
         .find("- name: Test the complete workspace target shard (Unix)")
         .expect("Rust matrix workspace tests");
-    assert!(verify_fetch < verify_tests);
-    assert!(!verify_job.contains("continue-on-error: true"));
-    assert!(!verify_job.contains("--lib windows_"));
+    assert!(verify_fetch < unix_shard);
+    for name in [
+        "verify",
+        "verify-build",
+        "verify-tests",
+        "unix-source-repair",
+        "windows-agent-runtime-rest",
+        "windows-source-repair",
+    ] {
+        let job = ci_workflow::job(&workflow, name);
+        assert!(!job.contains("continue-on-error: true"), "{name}");
+        assert!(!job.contains("--lib windows_"), "{name}");
+    }
     assert_eq!(
         workflow
             .lines()
@@ -1095,11 +1103,7 @@ fn hosted_workflow_names_all_private_interop_evidence_boundaries() {
             .count(),
         1
     );
-    let msrv_job = workflow
-        .split("\n  msrv:\n")
-        .nth(1)
-        .and_then(|tail| tail.split("\n  release-gate:\n").next())
-        .expect("minimum Rust job");
+    let msrv_job = ci_workflow::job(&workflow, "msrv");
     let msrv_fetch = msrv_job
         .find("- name: Fetch the complete locked workspace dependency closure")
         .expect("minimum Rust dependency fetch");
@@ -1108,11 +1112,10 @@ fn hosted_workflow_names_all_private_interop_evidence_boundaries() {
         .expect("minimum Rust exhaustive workspace target check");
     assert!(msrv_fetch < msrv_check);
     assert!(!msrv_job.contains("python3 scripts/ci-msrv.py --shard"));
-    let windows_environment = workflow
-        .split("- name: Resolve the authenticated Windows SDK and MSVC environment")
-        .nth(1)
-        .and_then(|tail| tail.split("      - ").next())
-        .expect("Windows SDK and linker environment step");
+    let windows_environment = ci_workflow::named_step(
+        verify_job,
+        "Resolve the authenticated Windows SDK and MSVC environment",
+    );
     assert!(windows_environment.contains("echo INCLUDE="));
     assert!(windows_environment.contains("echo LIB="));
     assert!(windows_environment.contains("echo SEMAPRAX_VCTOOLS="));
@@ -1121,11 +1124,10 @@ fn hosted_workflow_names_all_private_interop_evidence_boundaries() {
         !windows_environment.contains("echo PATH="),
         "Windows linker setup must not restore ambient PATH to child processes"
     );
-    let sanitizer_step = workflow
-        .split("- name: Require private Native Rust Interop ASan + UBSan round trip (Linux)")
-        .nth(1)
-        .and_then(|tail| tail.split("      - ").next())
-        .expect("private sanitizer workflow step");
+    let sanitizer_step = ci_workflow::named_step(
+        verify_job,
+        "Require private Native Rust Interop ASan + UBSan round trip (Linux)",
+    );
     assert!(
         !sanitizer_step.contains("CLANG:"),
         "sanitizer workflow must not bypass authenticated tool discovery with a bare CLANG path"

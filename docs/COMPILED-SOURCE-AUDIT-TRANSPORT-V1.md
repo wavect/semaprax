@@ -317,4 +317,6 @@ leave wall-time impact and application admission unmeasured.
 All 37 focused checks passed. They covered the whole immediate-predecessor
 source inverse, paid and hostile replay, exact and short budgets, loan
 precedence, the interpreter, native and Core Wasm traversal owners, and
-warm-cache replay. The full quality gate remains outstanding for #935.
+warm-cache replay. At `d647fee42`, the [hosted compiler CI run](https://github.com/wavect/semaprax/actions/runs/47896554163)
+passed the release gate. Its [Linux unit shard](https://github.com/wavect/semaprax/actions/runs/47896554163/job/146901833458)
+passed all ten byte-traversal tests, closing [#935](https://github.com/wavect/semaprax/issues/935).

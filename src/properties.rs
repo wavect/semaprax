@@ -4,18 +4,12 @@ mod scalar_types;
 use crate::ast::{
     BinaryOp, Expr, ExprKind, Function, ParamMode, Program, Statement, Type, UnaryOp,
 };
-use crate::bounded_output::{with_limit, BudgetedJoin as _};
+use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{format, graph, parse, patch, verify};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.property-tests.v1";
 

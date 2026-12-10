@@ -38,15 +38,9 @@ use std::path::Path;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::bounded_output::with_limit;
+use crate::bounded_output::{bformat, with_limit};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{graph, installed_diagnostics, installed_guidance, parse, patch, verify};
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 /// Schema identity of the compact capability discovery envelope.
 pub const DISCOVERY_SCHEMA: &str = "semaprax.semantic-discovery.v1";

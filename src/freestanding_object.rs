@@ -29,15 +29,9 @@
 use std::path::Path;
 
 use crate::ast::{Function, ParamMode, Program, Type};
-use crate::bounded_output::{with_limit, BudgetedJoin as _};
+use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{codegen, graph, hir, parse, patch, verify};
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.freestanding.v1";
 

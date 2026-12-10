@@ -456,6 +456,13 @@ fn reserve_optional_sink(captured: Option<&Rc<Budget>>, length: usize) -> bool {
     )
 }
 
+macro_rules! bformat {
+    ($($argument:tt)*) => {
+        $crate::bounded_output::budgeted_format(format_args!($($argument)*))
+    };
+}
+pub(crate) use bformat;
+
 /// Formats `arguments` in one pass, charging every append to the active
 /// budget before it is written.
 ///

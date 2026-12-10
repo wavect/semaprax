@@ -11,16 +11,10 @@
 
 use sha2::{Digest as _, Sha256};
 
-use crate::bounded_output::BudgetedJoin as _;
+use crate::bounded_output::{bformat, BudgetedJoin as _};
 use crate::diagnostic::quote_json;
 
 use super::super::smt_discharge::{Model, ModelValue, ReplayOutcome, BOUNDS_V1};
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.smt-proof-certificate.v1";
 

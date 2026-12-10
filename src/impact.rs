@@ -7,7 +7,7 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use crate::ast::Program;
-use crate::bounded_output::BudgetedJoin as _;
+use crate::bounded_output::{bformat, BudgetedJoin as _};
 use crate::call_index::{PersistentCallIndex, PersistentCallableKind};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::graph;
@@ -16,12 +16,6 @@ use crate::patch::{
     self, PatchPreflight, PreflightChange, PreflightOperation, SourceConsumerKey,
     SourceConsumerKind, SourceConsumerRole,
 };
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 const DEFAULT_DEPTH: usize = 1;
 const DEFAULT_MAX_BYTES: usize = 64 * 1024;

@@ -26,7 +26,7 @@ use std::path::Path;
 
 use crate::aggregate_layout;
 use crate::ast::{Function, Program};
-use crate::bounded_output::{with_limit, BudgetedJoin as _};
+use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{ResolvedProgram, ResolvedType};
 use crate::{codegen, graph, hir, parse, patch, verify};
@@ -34,12 +34,6 @@ use crate::{codegen, graph, hir, parse, patch, verify};
 pub(crate) mod scalar_export;
 
 use self::scalar_export::admission;
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.abi-report.v1";
 

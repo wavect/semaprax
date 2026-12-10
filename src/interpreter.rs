@@ -141,7 +141,7 @@ use std::{path::Path, sync::Arc};
 use sha2::{Digest as _, Sha256};
 
 use crate::ast::{BinaryOp, Function, ParamMode, Program, Type, UnaryOp};
-use crate::bounded_output::{with_limit, BudgetedJoin as _};
+use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::cleanup_plan::{ContractPhase, StatusCase};
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -158,12 +158,6 @@ pub(crate) use prepared::{
     PreparedResolvedEvaluationOutcome, PreparedResolvedI64, ResolvedTraceEvent, ResolvedTracePhase,
     MAX_PREPARED_INDEX_BYTES, MAX_PREPARED_ORIGIN_NODES,
 };
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.interpret.v1";
 

@@ -28,18 +28,12 @@ use std::path::Path;
 use sha2::{Digest as _, Sha256};
 
 use crate::ast::{Function, ParamMode, Program, Type};
-use crate::bounded_output::{with_limit, BudgetedJoin as _};
+use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{codegen, format, graph, parse, patch, verify};
 
 mod package;
 pub use package::{generate_package, verify_package_envelope, CxxPackage, PACKAGE_SCHEMA};
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.cxx-shim.v1";
 

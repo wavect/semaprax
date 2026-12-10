@@ -35,15 +35,9 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::bounded_output::with_limit;
+use crate::bounded_output::{bformat, with_limit};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{installed_diagnostics, installed_guidance, semantic_discovery};
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 /// Schema identity of the version-matched Agent Skill bundle.
 pub const AGENT_SKILL_SCHEMA: &str = "semaprax.agent-skill.v1";

@@ -46,15 +46,9 @@ use crate::ast::{
     Expr, ExprKind, FieldInitializer, Function, Param, ParamMode, Program, Span, Statement, Type,
     TypeDeclaration, TypeDeclarationKind,
 };
-use crate::bounded_output::{with_limit_usage, BudgetedJoin as _};
+use crate::bounded_output::{bformat, with_limit_usage, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{format, graph, patch, verify};
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.hygienic-gen.v1";
 

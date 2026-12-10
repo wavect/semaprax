@@ -38,16 +38,10 @@ use sha2::{Digest as _, Sha256};
 
 use crate::aggregate_layout::{self, AggregateTarget};
 use crate::ast::{Function, ParamMode, Type, TypeDeclaration, TypeDeclarationKind};
-use crate::bounded_output::{budgeted_clone, with_limit, BudgetedJoin as _};
+use crate::bounded_output::{bformat, budgeted_clone, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{self, ResolvedProgram, ResolvedType, ResolvedTypeDeclarationKind};
 use crate::{graph, parse, patch, verify};
-
-macro_rules! bformat {
-    ($($argument:tt)*) => {
-        crate::bounded_output::budgeted_format(format_args!($($argument)*))
-    };
-}
 
 pub const SCHEMA: &str = "semaprax.ui-dialect-schema.v1";
 

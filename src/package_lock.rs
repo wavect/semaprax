@@ -9,7 +9,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::package_report;
@@ -925,13 +924,9 @@ fn join(values: impl Iterator<Item = String>) -> String {
 }
 
 fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
     format!(
         "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
+        crate::digest_hex::length_prefixed_sha256(domain, bytes)
     )
 }
 

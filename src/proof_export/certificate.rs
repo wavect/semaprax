@@ -11,8 +11,6 @@
 //! digest, so a silently truncated render under an ambient output budget
 //! would be a determinism bug, not a nicety.
 
-use sha2::{Digest as _, Sha256};
-
 use crate::diagnostic::quote_json;
 
 use super::lean::{ExportedObligation, ModuleExport, ASSUMPTIONS, EXPORT_SCHEMA, NAMESPACE};
@@ -51,13 +49,9 @@ const NONCLAIMS_JSON: &str = "\"kernel_checked_covers_only_the_listed_obligation
 \"read_only_no_source_changes\"";
 
 pub fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
     format!(
         "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
+        crate::digest_hex::length_prefixed_sha256(domain, bytes)
     )
 }
 

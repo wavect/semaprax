@@ -25,6 +25,18 @@ impl<T: AsRef<[u8]>> fmt::LowerHex for LowerHex<T> {
     }
 }
 
+/// Hash an existing wire domain, the payload's little-endian u64 length, and its bytes.
+/// The caller controls the textual prefix and its output budget.
+pub(crate) fn length_prefixed_sha256(domain: &[u8], payload: &[u8]) -> LowerHex<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+
+    let mut hasher = Sha256::new();
+    hasher.update(domain);
+    hasher.update((payload.len() as u64).to_le_bytes());
+    hasher.update(payload);
+    LowerHex(hasher.finalize().into())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fmt::{self, Write as _};

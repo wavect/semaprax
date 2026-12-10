@@ -3,8 +3,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
-
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::ResolvedProgram;
 use crate::{codegen, graph, patch, review, wasm};
@@ -497,13 +495,9 @@ fn bound_artifact(label: &str, actual: usize, limit: usize) -> Result<(), Vec<Di
 }
 
 fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
     format!(
         "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
+        crate::digest_hex::length_prefixed_sha256(domain, bytes)
     )
 }
 

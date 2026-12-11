@@ -330,12 +330,7 @@ fn an_absent_tool_is_an_explicit_outcome_and_never_a_parity_pass() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// The module from issue #75, reduced there: `check` verifies it, the native
-/// and web backends execute it, and the interpreter refuses to admit the record
-/// construction. Records are outside this tranche's scalar grammar, so this is
-/// a demonstration that the checker detects a real, currently open divergence,
-/// not a gate on it. It stays `#[ignore]`d so that fixing #75 does not turn a
-/// green tree red.
+/// Copy-record construction and field reads from issue #75.
 const ISSUE_75: &str = r#"module audit.minrec;
 
 @id("audit.minrec.point")
@@ -355,8 +350,7 @@ fn main() -> i64
 "#;
 
 #[test]
-#[ignore = "demonstration against open issue #75; not a gate"]
-fn the_checker_detects_the_open_record_construction_divergence() {
+fn record_construction_returns_42_and_the_checker_detects_the_historical_refusal() {
     let root = temporary_root("issue-75");
     let path = root.join("minrec.spx");
     std::fs::write(&path, ISSUE_75).expect("the fixture is writable");
@@ -368,20 +362,49 @@ fn the_checker_detects_the_open_record_construction_divergence() {
     );
     let cases = vec![("app.main".to_owned(), Type::I64)];
     let (reference, _) = observe::observe_interpreter(&cases, &path, MAX_STEPS);
-    let program = program_of(ISSUE_75, &path);
-    let native = backends::observe_native(&cases, &program, &root, "-O0");
-    let wasm = backends::observe_core_wasm(&cases, &program, &root);
-    let comparison = observe::compare(&reference, &[native, wasm]);
-    println!("interpreter: {:?}", reference.status);
-    println!("findings: {:#?}", comparison.findings);
-    println!("unavailable: {:?}", comparison.unavailable);
-    assert!(
-        comparison
-            .findings
-            .iter()
-            .any(|finding| finding.class == CLASS_ADMISSION_DISAGREEMENT),
-        "the checker must classify issue #75 as an admission disagreement: {:?}",
-        comparison.findings
+    assert_eq!(
+        reference
+            .observations()
+            .and_then(|rows| rows.get("app.main")),
+        Some(&Observation::Returned {
+            scalar: "i64",
+            value: "42".to_owned()
+        })
     );
+
+    // Replay the historical admission failure against today's interpreter result.
+    let old_report = LaneReport {
+        lane: Lane::Interpreter,
+        status: LaneStatus::Observed(
+            [(
+                "app.main".to_owned(),
+                Observation::Refused {
+                    code: "SPX-F102".to_owned(),
+                    detail: "record_construction".to_owned(),
+                },
+            )]
+            .into(),
+        ),
+        commands: Vec::new(),
+    };
+    let replay = observe::compare(&old_report, std::slice::from_ref(&reference));
+    assert_eq!(classes(&replay.findings), [CLASS_ADMISSION_DISAGREEMENT]);
+    assert_eq!(replay.findings[0].case.as_deref(), Some("app.main"));
+
+    let program = program_of(ISSUE_75, &path);
+    if backends::tool_identity("clang").is_some() {
+        let lanes =
+            ["-O0", "-O2"].map(|opt| backends::observe_native(&cases, &program, &root, opt));
+        let comparison = observe::compare(&reference, &lanes);
+        assert!(comparison.agrees(), "{:?}", comparison.findings);
+        assert_eq!(comparison.compared, [Lane::NativeO0, Lane::NativeO2]);
+    }
+    let error = semaprax::wasm::build_web_with_scalar_exports(
+        &program,
+        &root.join("web"),
+        &["app.main".to_owned()],
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "SPX-W115");
     let _ = std::fs::remove_dir_all(root);
 }

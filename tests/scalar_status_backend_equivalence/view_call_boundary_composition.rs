@@ -13,7 +13,7 @@
 //! `SPX-T264` instead of counting a rejected view-return as execution support.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use semaprax::interpreter::{self, InterpreterOptions};
@@ -136,10 +136,6 @@ fn return_view(value: borrow Slice<u8>) -> Slice<u8> { value }
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-
-fn temporary_root() -> PathBuf {
-    super::temporary_root().join("view-call-boundary")
-}
 
 fn native_probe(cases: &[(&str, i64)]) -> String {
     let declarations = cases
@@ -314,8 +310,7 @@ fn borrowed_view_call_matrix_agrees_across_interpreter_native_and_core_wasm() {
             .all(|diagnostic| !diagnostic.severity.is_error()),
         "fixture verification failed: {diagnostics:?}"
     );
-    let root = temporary_root();
-    fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("view-call-boundary");
     let native = codegen::emit_c(&program).unwrap();
     let native_o0 = run_native(&native, &root, "-O0");
     let native_o2 = run_native(&native, &root, "-O2");
@@ -346,7 +341,6 @@ fn borrowed_view_call_matrix_agrees_across_interpreter_native_and_core_wasm() {
             wasm[index],
         );
     }
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]

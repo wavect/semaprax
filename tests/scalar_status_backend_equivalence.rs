@@ -9,6 +9,8 @@
 
 #[path = "scalar_status_backend_equivalence/differential.rs"]
 mod differential;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 /// Issue #103: a bounded feature-combination differential corpus (view
 /// origin x control-flow context x ownership route) across interpreter,
 /// native C11, and Core Wasm -- see that module's own header doc for the
@@ -16,9 +18,8 @@ mod differential;
 #[path = "scalar_status_backend_equivalence/view_ownership_composition.rs"]
 mod view_ownership_composition;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, parse, verify, wasm};
 
@@ -129,8 +130,6 @@ const EXPECTED_TRANSCRIPT: &str = concat!(
     "{\"id\":\"case.nested\",\"ok\":false,\"status\":{\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.contract.v1\",\"code\":1}}\n",
 );
 
-static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(0);
-
 fn tool_available(name: &str) -> bool {
     Command::new(name)
         .arg("--version")
@@ -156,14 +155,6 @@ fn require_tools_or_skip() -> bool {
         missing.join(", ")
     );
     false
-}
-
-fn temporary_root() -> PathBuf {
-    let ordinal = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-scalar-status-equivalence-{}-{ordinal}",
-        std::process::id()
-    ))
 }
 
 fn c_symbol(declaration_id: &str) -> String {
@@ -395,8 +386,7 @@ fn native_o0_o2_and_core_wasm_share_exact_scalar_status_results() {
         "fixture verification failed: {diagnostics:?}"
     );
     let generated = codegen::emit_c(&program).unwrap();
-    let root = temporary_root();
-    std::fs::create_dir(&root).unwrap();
+    let root = temp_dir::TempDir::new("scalar-status-equivalence");
 
     let native_o0 = run_native(&generated, &root, "-O0");
     let native_o2 = run_native(&generated, &root, "-O2");
@@ -404,8 +394,6 @@ fn native_o0_o2_and_core_wasm_share_exact_scalar_status_results() {
     assert_eq!(native_o0, native_o2, "native optimization changed results");
     assert_eq!(native_o0, core_wasm, "native and Core-Wasm results differ");
     assert_eq!(native_o0, EXPECTED_TRANSCRIPT.as_bytes());
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[path = "scalar_status_backend_equivalence/view_call_boundary_composition.rs"]

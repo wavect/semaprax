@@ -36,7 +36,6 @@ mod shrink;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::ast::Program;
 use semaprax::parse;
@@ -84,17 +83,8 @@ const CAMPAIGN_MIN_SEEDS: u64 = 1;
 const CAMPAIGN_MAX_SEEDS: u64 = 256;
 const GENERATED_BACKEND_LANES: [Lane; 3] = [Lane::NativeO0, Lane::NativeO2, Lane::CoreWasm];
 
-static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
-
 fn temporary_root(label: &str) -> PathBuf {
-    let ordinal = NEXT_ROOT.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-differential-{label}-{}-{ordinal}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("a temporary root is creatable");
-    root
+    crate::temp_dir::reserve_in(&std::env::temp_dir(), &format!("differential-{label}"))
 }
 
 /// Which lanes a run should attempt. The frontend and interpreter lanes need no

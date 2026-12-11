@@ -161,15 +161,22 @@ def v20_inverse(live, previous):
 
 
 def replay_byte_inverse(data, edits):
-    limit = len(data)
-    for start, end, prior in reversed(edits):
-        assert type(start) is int and type(end) is int and 0 <= start <= end <= limit
+    if not edits:
+        return data
+    restored = bytearray()
+    cursor = 0
+    for start, end, prior in edits:
+        assert type(start) is int and type(end) is int and cursor <= start <= end <= len(data)
         assert isinstance(prior, str)
-        data[:start].decode()
-        data[:end].decode()
-        data = data[:start] + prior.encode() + data[end:]
-        limit = start
-    return data
+        # Both endpoints must end valid UTF-8 prefixes of the original source.
+        retained = data[cursor:start]
+        retained.decode()
+        data[start:end].decode()
+        restored.extend(retained)
+        restored.extend(prior.encode())
+        cursor = end
+    restored.extend(data[cursor:])
+    return bytes(restored)
 
 
 def refresh_v20_ingress(repo):

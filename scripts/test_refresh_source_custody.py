@@ -248,6 +248,16 @@ class AuthorityCheckTests(unittest.TestCase):
 
 
 class V20IngressRefreshTests(unittest.TestCase):
+    def test_inverse_uses_original_utf8_offsets_and_preserves_unedited_suffix(self):
+        source = "aé文".encode() + b"\xff"
+        edits = [[1, 1, "<"], [1, 1, ">"], [1, 3, "new"], [3, 6, ""]]
+        self.assertEqual(CUSTODY.replay_byte_inverse(source, edits), b"a<>new\xff")
+        for start, end in [(2, 3), (1, 2), (3, 7)]:
+            with self.subTest(start=start, end=end), self.assertRaises(UnicodeDecodeError):
+                CUSTODY.replay_byte_inverse(source, [[start, end, ""]])
+        with self.assertRaises(AssertionError):
+            CUSTODY.replay_byte_inverse(source, [[1, 3, ""], [1, 1, "overlap"]])
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix='semaprax-v20-ingress-')
         self.addCleanup(directory.cleanup)

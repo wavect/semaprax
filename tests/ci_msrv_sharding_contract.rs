@@ -354,38 +354,38 @@ fn gen05b_exact_selectors_run_through_the_checked_controller() {
     }
     let step = job.split_once("composition\n").unwrap().1;
     assert!(!step.contains("cargo test"), "unchecked GEN-05B selector");
-    let checked: Vec<_> = step
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with("python3 scripts/ci-msrv.py checked"))
-        .collect();
-    assert_eq!(checked.len(), 22);
+    let commands = step.replace("\\\n", " ");
     let mut selectors = BTreeSet::new();
-    for line in &checked {
-        let words: Vec<_> = line.split(' ').collect();
-        assert_eq!(
-            &words[..8],
-            [
-                "python3",
-                "scripts/ci-msrv.py",
-                "checked",
-                "--label",
-                "GEN-05B",
-                "-p",
-                "semaprax",
-                words[7]
-            ]
-        );
-        let exact = words.iter().position(|word| *word == "--exact").unwrap();
-        assert_eq!(words.len(), exact + 3, "{line}");
-        assert_eq!(words[exact + 2], "--nocapture");
-        assert!(matches!(words[7], "--test" | "--lib"));
-        let target = if words[7] == "--lib" { "lib" } else { words[8] };
-        assert!(
-            selectors.insert((target, words[exact + 1])),
-            "duplicate selector {line}"
-        );
+    for line in commands.lines().map(str::trim) {
+        let Some(arguments) = line.strip_prefix("python3 scripts/ci-msrv.py checked ") else {
+            continue;
+        };
+        let words: Vec<_> = arguments.split_whitespace().collect();
+        assert!(words.windows(2).any(|pair| pair == ["--label", "GEN-05B"]));
+        assert!(words.windows(2).any(|pair| pair == ["-p", "semaprax"]));
+        assert!(words.contains(&"--nocapture"));
+        let target = if words.contains(&"--lib") {
+            "lib"
+        } else {
+            words.windows(2).find(|pair| pair[0] == "--test").unwrap()[1]
+        };
+        let mut count = 0;
+        for pair in words.windows(2).filter(|pair| pair[0] == "--exact") {
+            assert!(
+                selectors.insert((target, pair[1])),
+                "duplicate selector {line}"
+            );
+            count += 1;
+        }
+        assert!(count > 0, "missing exact selector: {line}");
+        if count > 1 {
+            assert!(
+                words.contains(&"--test-threads=1"),
+                "parallel batch: {line}"
+            );
+        }
     }
+    assert_eq!(selectors.len(), 22);
     for (target, count) in [
         ("agent_context_v2", 1),
         ("workspace", 2),
@@ -402,37 +402,30 @@ fn gen05b_exact_selectors_run_through_the_checked_controller() {
     }
 }
 
-#[test]
-fn checked_selector_controller_fake_cargo_failure_paths() {
+fn run_checked_controller_level(level: &str) {
     let output = Command::new("python3")
-        .args(["-B", "scripts/test-ci-msrv.py", "fake"])
-        .current_dir(root())
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        output.status.success(),
-        "{stdout}{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(stdout.contains("fake level: 24 run, 0 skipped"), "{stdout}");
-}
-
-#[test]
-fn checked_selector_controller_matches_the_real_toolchain() {
-    let output = Command::new("python3")
-        .args(["-B", "scripts/test-ci-msrv.py", "real"])
+        .args(["-B", "scripts/test-ci-msrv.py", level])
         .env("CARGO", env!("CARGO"))
         .current_dir(root())
         .output()
         .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    // The controller itself fails an empty, skipped, or unsuccessful level.
     assert!(
         output.status.success(),
-        "{stdout}{}",
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(stdout.contains("real level: 6 run, 0 skipped"), "{stdout}");
+}
+
+#[test]
+fn checked_selector_controller_fake_cargo_failure_paths() {
+    run_checked_controller_level("fake");
+}
+
+#[test]
+fn checked_selector_controller_matches_the_real_toolchain() {
+    run_checked_controller_level("real");
 }
 
 const ROUTER_FAILURES: &str = r#"

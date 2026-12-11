@@ -1,0 +1,3 @@
+neutral whole repeat=false current=(((4, 4), Metrics { allocations: 50, reallocations: 24, allocated: 2601, freed: 2601, live: 0, highwater: 1201, invalid: false }), false, 43998, None) old=(((4, 4), Metrics { allocations: 50, reallocations: 24, allocated: 2601, freed: 2601, live: 0, highwater: 1201, invalid: false }), false, 49514, None)
+neutral whole repeat=true current=(((8, 8), Metrics { allocations: 51, reallocations: 24, allocated: 2713, freed: 2713, live: 0, highwater: 1201, invalid: false }), false, 74889, None) old=(((8, 8), Metrics { allocations: 51, reallocations: 24, allocated: 2713, freed: 2713, live: 0, highwater: 1201, invalid: false }), false, 85921, None)
+original selector PASS

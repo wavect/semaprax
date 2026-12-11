@@ -1,0 +1,35 @@
+{
+  "binary_sha256": "6d1e42fcc192454ad54c907996b4e874c9e7879217ce0e02ad3ae42346126de1",
+  "selectors": [
+    {
+      "selector": "neutral_complete_caller_preserves_cached_work_every_cut_and_whole_drop",
+      "status": 0,
+      "sha256": "a86a61f28f16855548f57caaf54ea8b83b97d16b1ae50e9abe9c7c1b928ff344",
+      "passed": true
+    },
+    {
+      "selector": "neutral_old_caller_source_is_whole_and_unchanged",
+      "status": 0,
+      "sha256": "f8914d07be086f2f253318b175d84f1ff6c48b1c6afe73ec248b8f519c484cfa",
+      "passed": true
+    },
+    {
+      "selector": "neutral_exact_short_positive_floor_and_all_refusal_owners_drop",
+      "status": 0,
+      "sha256": "cc325ee093b38f1d0ab882ccab42d0ddbdf7c9a7f2a548677a34fda60c5ce4fc",
+      "passed": true
+    },
+    {
+      "selector": "neutral_many_complete_caller_preserves_all_work_cuts_cache_outputs_and_drop",
+      "status": 0,
+      "sha256": "934bdf55db98a9177f25c738942bb3a2f0135aa43fa314332243fb5647cdb8fe",
+      "passed": true
+    },
+    {
+      "selector": "neutral_many_exact_short_and_positive_floor_keep_complete_drop",
+      "status": 0,
+      "sha256": "b59b8c2c3738c34cda5161acc730b4edea38bb21c1de7f1e691720dfafbc771c",
+      "passed": true
+    }
+  ]
+}

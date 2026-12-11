@@ -172,8 +172,8 @@ entire original emitter expansion in the same sequence caller. It does not add
 a forwarding old-call frame or charge the new selector to the old invoice.
 The owning controls retain whole old source, exercise subsequent shared-query
 work, all work cuts and complete owner Drop, and require an actual full-caller
-reservation reduction. These controls are source-authored and unexecuted;
-application admission and the earlier static module forecast remain separate.
+reservation reduction. Application admission and the earlier static module
+forecast remain separate.
 
 The additional multiple-suffix candidate accepts the same single neutral prefix
 and more than one Normal suffix only when each suffix has an actual shared DAG,
@@ -194,8 +194,12 @@ Observations, path, continuation, vector/push and cursor packet. The inherited
 singleton branch and independently executable full old caller are unchanged.
 The additional controls compare whole ordinary caller invoices, cached work,
 ordered outputs, every work cut, exact/short/floor reservations and full Drop.
-They are unexecuted: this source change does not establish a positive net result
-or application admission, and it removes no completed census tariff.
+All five original neutral-sequence controls passed on arm64 macOS and Rust
+1.98.0 using diagnostic tables generated from the clean recorded checkout.
+The repeated eight-suffix fixture saved 10,836 cumulative reservation
+bytes. The flat-tail fallback added 6,648 bytes. The owning application gate
+at the original cap remains open.
+[Scoped results and replay procedure](evidence/opt892-neutral-sequence-20261211/README.md)
 
 ## Focused replay and application results
 

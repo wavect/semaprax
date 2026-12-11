@@ -1,0 +1,3 @@
+neutral byte frontier old=false ample=(((4, 4), Metrics { allocations: 50, reallocations: 24, allocated: 2601, freed: 2601, live: 0, highwater: 1201, invalid: false }), false, 43998, None)
+neutral byte frontier old=true ample=(((4, 4), Metrics { allocations: 50, reallocations: 24, allocated: 2601, freed: 2601, live: 0, highwater: 1201, invalid: false }), false, 49514, None)
+original selector PASS

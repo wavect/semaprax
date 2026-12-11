@@ -1,0 +1,205 @@
+{
+  "source_revision": "af09c90183514296972b1965c454c0d02b61c3fa",
+  "compiler_bind": [
+    "commit-hash: 88d9e12ae178fab0fb5cc050a94da85685d449ea",
+    "host: aarch64-apple-darwin"
+  ],
+  "owners": {
+    "src/lib.rs": {
+      "original": "484fe83f689c6ca5d6597d2a92887336fbea5ba059f4273dd59cd26581e075eb",
+      "staged": "a7d78208b12ba19c203b2980eeaaed1284db9c5452d2434f938a2ae4a507421c"
+    },
+    "src/cleanup_plan.rs": {
+      "original": "1206d61a86c189d2ced5300a43fcdcbcd6f5cd11e5912725cfde6329b92c2b7c",
+      "staged": "2e4a6dcf3200f043b3e9f4f313f30b205d69e6d83ad9fbe8bf95bc8831a573c2"
+    },
+    "src/cleanup_plan/replay.rs": {
+      "original": "895d337ea268c3a94f269429a15204a421a3b9006ca18f6fcf67d16d74e1d63d",
+      "staged": "ba0d406474067e418724bd4fa9946cc3ad34e00564a9b07a71070aecf5061e26"
+    },
+    "src/diagnostic.rs": {
+      "original": "028ee6f9753c7c70c88cf146f35f7b7c61c692d6b4035d3abc03260456eefaa1",
+      "staged": "c16ab6652edfe60b0f880f150c2c77f93d0b94e18bbcc64a10a1e71d70809ae8"
+    },
+    "src/cleanup_plan/replay/allocation.rs": {
+      "original": "d627c1a440260ce449cf8f9c7846bcbc6e4a4188edd439e1e20faed2015da33b",
+      "staged": "a633e8e0a45a9d96fc33298915361374d99cf8fdd41d7566b0174dff5447e800"
+    },
+    "src/cleanup_plan/replay/skeleton_work.rs": {
+      "original": "153cf10381688f7a8a7a1bb2149866e1c5ff6d1d89bd210de0a60aea3467f11d",
+      "staged": "e8d1a5b631252f6c0c3518747c3c93963fdbbfbccf61cb878ff68f5ffd1b449b"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/scope_fixture.rs": {
+      "original": null,
+      "staged": "e4cf7945c2480059002023ea2387afbfb033d68c739c28ed7468326a61166a7c"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history.rs": {
+      "original": "c4e3eaf627f03d25f8cd9cc8464262c763281be1769997dc000b88cf6050601b",
+      "staged": "f19bc1a59e1cc8ed5108da2ffa9855ab8fbd43e590cf8d434fe42bde5c234345"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/scope_fixture.rs": {
+      "original": null,
+      "staged": "803a426088862096a371c3f133e311af58a63c44959cdfc2afeb0d8b50ba8452"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork.rs": {
+      "original": "7e46966c5fd312a67b221adba57110447e20788af5c999133798a07d8003e761",
+      "staged": "eec974093ee3193336bdfe36bde123b783f6f122f6ba0937a80fd46a8ec5278d"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/neutral.rs": {
+      "original": "3205cbdbb7ee119777ff276ef78644e60b5709d3a9080e89be4946e7fcbefd77",
+      "staged": "7d83528786e9fe5df8ea8d582d96f89f9cdde3c7d670da158faef9b85e06e462"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/neutral/tests.rs": {
+      "original": "9656e4e56712ddaf65648c2174e106ce0cc33e8e6e0c247a3ee686d5a7a5e081",
+      "staged": "6f6050dfa2ddbe61cd41b300866c9508769c43b38a4f18d07970f34df0dfec5a"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/retained.rs": {
+      "original": "262e37fa84df2930b24b16801a4a5adba016b70f084ddbe5722354f3d540674b",
+      "staged": "1d5d7de2aab94ffb60e96abd293222996245266ab8051b754c1c8f076a51eea0"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission.rs": {
+      "original": "06ee0fe4b5a2d87a04ff0355bd86570602da97581393c357579d8488437833a1"
+    },
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/neutral/emission.before.rs.txt": {
+      "original": "f2539cb9f7408df422dd81ddf360625e2a54fcc4ca9c330288e81147ffa894eb"
+    },
+    "build.rs": {
+      "original": "75826a34fc5ae6a84fa42899578df84addd28a0ac5c0ace650514769684b6302"
+    }
+  },
+  "selectors": [
+    "neutral_complete_caller_preserves_cached_work_every_cut_and_whole_drop",
+    "neutral_old_caller_source_is_whole_and_unchanged",
+    "neutral_exact_short_positive_floor_and_all_refusal_owners_drop",
+    "neutral_many_complete_caller_preserves_all_work_cuts_cache_outputs_and_drop",
+    "neutral_many_exact_short_and_positive_floor_keep_complete_drop"
+  ],
+  "dependencies": {
+    "deps/libargon2-a3588449553c8cfa.rlib": "954d5a449c46b754269a64a6881967ad992736c6fa24e7074e4e3148c7c0483f",
+    "deps/libed25519_dalek-a591b87b0925b292.rlib": "a2278d6587f8413e8dd4ad168cf7f4273b6401e94c371e90efa9040f5cab12f5",
+    "deps/libfs2-fcc9709e407816a5.rlib": "e2e8287260d545d661ac945198b40caf2a75c6de97b95ee4d088db93669c4ce6",
+    "deps/libgetrandom-b454bc6c761cc013.rlib": "f13aa7f46e9d1e4a5fc2803731083f3f5900337f0fcfa342025fc7573d6d9ebf",
+    "deps/libhmac-17ff36570b543d60.rlib": "da18f96dd1c36163feb7bc72dd62655b26d54202b71f57a084d32a004b3bd129",
+    "deps/liblibc-4e0e9ef2d7e772c4.rlib": "aff8a87805ecab045f3d3273e1a89a2752428a066a2525e65c4ffc2b5dc22249",
+    "deps/libreqwest-d1d169096db14960.rlib": "923cad952de2a8a91fc8f9f66a24adf9836579c5630e36716db35c61abb59075",
+    "deps/librustix-864ef7c0c0ce908d.rlib": "a8dc3abac56c569b892cb38875b619600f9edd2b03c1b36fcbeb36af91a12000",
+    "deps/librustls-0c740476cc65ce72.rlib": "dcf9792ed0a3984d2a8e0cca20cfe74e8b83b4c600b5f833b652cf719562c7ca",
+    "deps/libsame_file-e01cc21bc61a4944.rlib": "a81abbb6a1e53b79371491cdc3f7551c7ced76e591b19c69ddae03126249679f",
+    "deps/libserde-b23dd1f2df07a36e.rlib": "410a8c5454f407f32c5e9817e3e9c39abd523a5c79619ebd0fb646595c522c6f",
+    "deps/libserde_json-058195489951a2e1.rlib": "5b20f4e2445a0dd9004e26977e5d8fc62a61fedcbd0f5d7e54b20230142527b3",
+    "deps/libsha2-f7ff47f9727bcc2d.rlib": "dcd99ae2ab44a8c89a4a9bd325e0bd80b529745e246b3d17d936b3aa1b3103c4",
+    "deps/libsigstore_verify-6202e6182bbf61ac.rlib": "9b33c8f32cf3ac6abdabd0cf58f7957bbd576f10f66f8abacf18e47fb3817886",
+    "deps/libwasm_encoder-350d268514fd7e1a.rlib": "e0127f5ebb8407186430ddc87e67c50eec8558039482776b50d0eb794d7ab99a",
+    "deps/libwasmparser-40ccd6af19931384.rlib": "da88c9dfcce88ed0471fbd6302bbc5112e37e17d4065957d18b6f770a493ec3a",
+    "deps/libwebpki_roots-2d7329e334a2bdad.rlib": "223fa818d5941de15a299a903f27e80794221fe079449c81c624c8386d44ef88",
+    "deps/libx509_cert-2827aa94780f5b8a.rlib": "b936a064a2d63612349bfbfa05c7741390ef5cad86cc0b03b8d29f6e05940441",
+    "deps/libzeroize-146e018e42670ae9.rlib": "054485ec86d138eacd01b5fc5af1a5ec8976057bfe7dc096119dbfe19b25987a",
+    "build/ring-535d37916db6622c/out/libring_core_0_17_14__test.a": "36d847596bf4cca7b3dc626c0e352fcf73b6754f9853d0e2216e86170bab940c",
+    "build/ring-535d37916db6622c/out/libring_core_0_17_14_.a": "a932946c33b158ca69c128064f6add2122a9b73a8c4f293799c9cbdef947dbc3",
+    "build/aws-lc-sys-aafba76f4c525f79/out/libaws_lc_0_47_0_crypto.a": "40ce8c64ccbf844598be43c17aa8fe689698b30e5538a3aedec3e982f55af47e"
+  },
+  "arguments": [
+    "rustc",
+    "--crate-name",
+    "semaprax_opt892_scope",
+    "--edition=2021",
+    "<SCRATCH>/stage/src/lib.rs",
+    "--crate-type",
+    "bin",
+    "-C",
+    "embed-bitcode=no",
+    "--deny=unsafe_code",
+    "--allow=clippy::result_large_err",
+    "--cfg",
+    "feature=\"default\"",
+    "--check-cfg",
+    "cfg(docsrs,test)",
+    "--check-cfg",
+    "cfg(feature, values(\"default\", \"metal-device\", \"unstable-native-host-internal\", \"unstable-rust-source-lowering\", \"unstable-wit-component-harness\", \"unstable-workflow-profiling\"))",
+    "-C",
+    "strip=debuginfo",
+    "-L",
+    "dependency=<DEBUG>/deps",
+    "--extern",
+    "argon2=<DEBUG>/deps/libargon2-a3588449553c8cfa.rlib",
+    "--extern",
+    "ed25519_dalek=<DEBUG>/deps/libed25519_dalek-a591b87b0925b292.rlib",
+    "--extern",
+    "fs2=<DEBUG>/deps/libfs2-fcc9709e407816a5.rlib",
+    "--extern",
+    "getrandom=<DEBUG>/deps/libgetrandom-b454bc6c761cc013.rlib",
+    "--extern",
+    "hmac=<DEBUG>/deps/libhmac-17ff36570b543d60.rlib",
+    "--extern",
+    "libc=<DEBUG>/deps/liblibc-4e0e9ef2d7e772c4.rlib",
+    "--extern",
+    "reqwest=<DEBUG>/deps/libreqwest-d1d169096db14960.rlib",
+    "--extern",
+    "rustix=<DEBUG>/deps/librustix-864ef7c0c0ce908d.rlib",
+    "--extern",
+    "rustls=<DEBUG>/deps/librustls-0c740476cc65ce72.rlib",
+    "--extern",
+    "same_file=<DEBUG>/deps/libsame_file-e01cc21bc61a4944.rlib",
+    "--extern",
+    "serde=<DEBUG>/deps/libserde-b23dd1f2df07a36e.rlib",
+    "--extern",
+    "serde_json=<DEBUG>/deps/libserde_json-058195489951a2e1.rlib",
+    "--extern",
+    "sha2=<DEBUG>/deps/libsha2-f7ff47f9727bcc2d.rlib",
+    "--extern",
+    "sigstore_verify=<DEBUG>/deps/libsigstore_verify-6202e6182bbf61ac.rlib",
+    "--extern",
+    "wasm_encoder=<DEBUG>/deps/libwasm_encoder-350d268514fd7e1a.rlib",
+    "--extern",
+    "wasmparser=<DEBUG>/deps/libwasmparser-40ccd6af19931384.rlib",
+    "--extern",
+    "webpki_roots=<DEBUG>/deps/libwebpki_roots-2d7329e334a2bdad.rlib",
+    "--extern",
+    "x509_cert=<DEBUG>/deps/libx509_cert-2827aa94780f5b8a.rlib",
+    "--extern",
+    "zeroize=<DEBUG>/deps/libzeroize-146e018e42670ae9.rlib",
+    "-L",
+    "native=<DEBUG>/build/ring-535d37916db6622c/out",
+    "-L",
+    "native=<DEBUG>/build/aws-lc-sys-aafba76f4c525f79/out",
+    "-C",
+    "codegen-units=256",
+    "-A",
+    "warnings",
+    "--emit=link",
+    "-o",
+    "<SCRATCH>/runner",
+    "--cfg",
+    "opt892_scope",
+    "--check-cfg",
+    "cfg(opt892_scope)",
+    "-Awarnings"
+  ],
+  "environment": {
+    "TMPDIR": "<SCRATCH>",
+    "CARGO_CRATE_NAME": "semaprax",
+    "CARGO_MANIFEST_DIR": "<REPO>",
+    "CARGO_MANIFEST_PATH": "<REPO>/Cargo.toml",
+    "CARGO_PKG_AUTHORS": "",
+    "CARGO_PKG_DESCRIPTION": "The agent-native systems programming language",
+    "CARGO_PKG_HOMEPAGE": "https://wavect.io/semaprax/",
+    "CARGO_PKG_LICENSE": "Apache-2.0",
+    "CARGO_PKG_LICENSE_FILE": "",
+    "CARGO_PKG_NAME": "semaprax",
+    "CARGO_PKG_README": "README.md",
+    "CARGO_PKG_REPOSITORY": "https://github.com/wavect/semaprax",
+    "CARGO_PKG_RUST_VERSION": "1.88",
+    "CARGO_PKG_VERSION": "0.10.1",
+    "CARGO_PKG_VERSION_MAJOR": "0",
+    "CARGO_PKG_VERSION_MINOR": "10",
+    "CARGO_PKG_VERSION_PATCH": "1",
+    "CARGO_PKG_VERSION_PRE": "",
+    "CARGO_PRIMARY_PACKAGE": "1",
+    "OUT_DIR": "<SCRATCH>/generated",
+    "CARGO_BUILD_JOBS": "1"
+  },
+  "diagnostic_tables": {
+    "installed_dynamic_diagnostic_sites.rs": "aeed7da013815753758a3c157b0e701833d1725d3a81b12bf5d36a75b92125a2",
+    "installed_diagnostic_codes.rs": "b887c26f4418a3884f40b72943fcb11b4e1c336736c55e717d93fcf2f04df310"
+  }
+}

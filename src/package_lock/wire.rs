@@ -1,9 +1,14 @@
+//! Shared envelope layout and bounded validation for semantic lock versions.
 use serde_json::Value;
 
 use crate::bounded_output::bformat as bf;
 use crate::diagnostic::{quote_json, Diagnostic};
 pub(super) use crate::digest_hex::budgeted_payload_digest as domain_digest;
 
+pub(super) use super::diagnostics::{
+    authentication_error, confusion_error, cycle_error, limit_error, option_error, replay_error,
+    wire_error,
+};
 use super::{MAX_JSON_DEPTH, MAX_WORK_UNITS};
 
 pub(super) fn required_str<'a>(value: &'a Value, key: &str) -> Result<&'a str, Diagnostic> {
@@ -106,26 +111,4 @@ fn validate_json_depth(wire: &str) -> Result<(), Diagnostic> {
         return Err(wire_error("JSON nesting is incomplete"));
     }
     Ok(())
-}
-
-pub(super) fn option_error(m: impl Into<String>) -> Diagnostic {
-    Diagnostic::io("SPX-PL501", m.into())
-}
-pub(super) fn wire_error(m: impl Into<String>) -> Diagnostic {
-    Diagnostic::io("SPX-PL502", m.into())
-}
-pub(super) fn authentication_error(m: impl Into<String>) -> Diagnostic {
-    Diagnostic::io("SPX-PL503", m.into())
-}
-pub(super) fn confusion_error(m: impl Into<String>) -> Diagnostic {
-    Diagnostic::io("SPX-PL504", m.into())
-}
-pub(super) fn cycle_error(m: impl Into<String>) -> Diagnostic {
-    Diagnostic::io("SPX-PL505", m.into())
-}
-pub(super) fn limit_error(m: impl Into<String>) -> Diagnostic {
-    Diagnostic::io("SPX-PL506", m.into())
-}
-pub(super) fn replay_error(m: impl Into<String>) -> Diagnostic {
-    Diagnostic::io("SPX-PL507", m.into())
 }

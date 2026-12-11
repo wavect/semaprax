@@ -6,9 +6,11 @@ use serde_json::Value;
 
 use crate::diagnostic::Diagnostic;
 
+mod diagnostics;
 mod graph;
 mod model;
 mod subject;
+#[path = "package_lock/wire.rs"]
 mod wire;
 
 pub const SCHEMA: &str = "semaprax.offline-semantic-package-lock.v3";

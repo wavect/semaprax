@@ -271,12 +271,7 @@ fn selected_project_future_awaits_locked_reqwest_and_cancel_does_not_undo_reques
             let _ = socket.write_all(header.as_bytes());
             let _ = socket.write_all(response);
         }
-        listener.set_nonblocking(true).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock
-        );
+        listener
     });
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -317,7 +312,17 @@ fn selected_project_future_awaits_locked_reqwest_and_cancel_does_not_undo_reques
         assert!(task.await.unwrap_err().is_cancelled());
         release_tx.send(()).unwrap();
     });
-    server.join().unwrap();
+
+    // Shut down the client tasks before checking the server's pending
+    // connections, so no connection attempt can still be scheduled locally.
+    drop(local);
+    drop(runtime);
+    let listener = server.join().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
 
 fn exact_cargo() -> PathBuf {

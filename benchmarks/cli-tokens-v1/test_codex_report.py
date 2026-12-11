@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -94,6 +95,72 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(acceptance_times(receipt), (17, 14))
         del receipt['acceptance']['checks'][0]['seconds']
         self.assertEqual(acceptance_times(receipt), (17, None))
+
+    def test_recount_preserves_exact_extreme_receipts_and_refuses_saved_drift(self):
+        large = 10 ** 400
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "archive"
+            archive.mkdir()
+            source = archive / "candidate.txt"
+            source.write_bytes(b"fixture\n")
+            source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+            outputs = [large + 1, large + 2]
+            trials = []
+            for number, tokens in enumerate(outputs, 1):
+                usage = {"input_tokens": 10, "cached_input_tokens": 0, "cache_write_input_tokens": 0,
+                         "output_tokens": tokens, "reasoning_output_tokens": tokens}
+                stream, trace = root / f"exec-{number}.jsonl", root / f"rollout-{number}.jsonl"
+                stream.write_text(json.dumps({"type": "turn.completed", "usage": usage}))
+                trace.write_text(json.dumps({"type": "token_usage_record", "payload": {
+                    "response_id": "r1", "usage": usage,
+                }}))
+                trials.append({
+                    "arm": "semaprax", "number": number, "status": "accepted", "failure": None,
+                    "transcript": str(stream), "rollout_trace": str(trace),
+                    "observed": {"model_request_count": 1, "request_usage_sum": usage,
+                                 "legacy_net_input_tokens": 0, "model_observed": None, "effort_observed": None},
+                    "list_price": {"standard_short_context_api_equivalent_usd": 0.0, "actual_billed_usd": None,
+                                   "cache_write_tokens": 0, "cache_write_cost_usd": 0.0, "reason": None,
+                                   "assumptions": "each request input <=272k; input/cache-read/cache-write/output use published standard rates"},
+                    "candidate_archive": str(archive), "candidate_files_sha256": {source.name: source_sha},
+                    "final_candidate_source_metrics": {"total_tokens": 1, "files": [
+                        {"path": source.name, "sha256": source_sha, "tokens": 1},
+                    ]},
+                    "elapsed_seconds": 1.7e308, "acceptance_elapsed_seconds": large,
+                    "acceptance": {"accepted": True, "build": {"seconds": 1.7e308},
+                                   "candidate_tests": {"seconds": 1.7e308}},
+                    **{f"workspace_integrity_before_{phase}": {"status": "passed"}
+                       for phase in ("acceptance", "archive", "cleanup")},
+                })
+            trials.append({"arm": "typescript", "number": 1, "status": "failed", "failure": "missing trace"})
+            data = {"campaign": {"trial_order": ["semaprax", "semaprax", "typescript"], "price_book": {
+                "date": "2026-10-08", "standard_short_context_usd_per_million": {
+                    "input": 0.0, "cache_read": 0.0, "cache_write": 0.0, "output": 0.0,
+                },
+            }}, "calibration": {}, "trials": trials}
+            path = root / "results.json"
+            path.write_text(json.dumps(data))
+            report = json.loads(json.dumps(recount(path), allow_nan=False))
+            verified = report["trials"][:2]
+            self.assertEqual([attempt["output_tokens"] for attempt in verified], outputs)
+            self.assertEqual([attempt["acceptance_wall_seconds"] for attempt in verified], [large, large])
+            self.assertEqual([attempt["acceptance_subprocess_seconds"] for attempt in verified], [None, None])
+            arm = report["arms"]["semaprax"]
+            token_summary = {"total": sum(outputs), "mean_per_attempt": None, "median_per_attempt": None}
+            self.assertEqual(arm["metrics_all_attempts"]["output_tokens"], token_summary)
+            self.assertEqual(arm["additional_metrics_all_attempts"]["reasoning_output_tokens_subset"], token_summary)
+            self.assertIsNone(arm["additional_metrics_per_accepted_task_including_failures"]["reasoning_output_tokens_subset"])
+            self.assertEqual(arm["wall_seconds_per_accepted_task_including_failures"], {
+                "agent_wall_seconds": 1.7e308, "acceptance_wall_seconds": None,
+            })
+            self.assertEqual(arm["conditional_api_equivalent_usd_per_accepted_task"], 0.0)
+            self.assertIsNone(report["arms"]["typescript"]["conditional_api_equivalent_usd_all_attempts"])
+
+            trials[0]["observed"]["request_usage_sum"]["output_tokens"] = large
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "saved request_usage_sum differs from trace"):
+                recount(path)
 
     def test_per_accepted_wall_includes_rejected_attempts_and_unknown_is_null(self):
         data = {'campaign': {'trial_order': ['semaprax', 'typescript', 'typescript', 'semaprax']}}

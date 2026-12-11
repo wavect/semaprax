@@ -53,6 +53,7 @@ HARNESS_SOURCE_FILES = (
     "benchmarks/cli-tokens-v1/codex_campaign.py",
     "benchmarks/codex_accounting.py",
     "benchmarks/codex_help_evidence.py",
+    "benchmarks/codex_report_metrics.py",
     "benchmarks/cli-tokens-v1/codex_report.py",
     "benchmarks/cli-tokens-v1/live_campaign.py",
     "benchmarks/cli-tokens-v1/measurement_evidence.py",

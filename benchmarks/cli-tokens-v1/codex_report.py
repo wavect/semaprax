@@ -4,10 +4,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
-import statistics
 from pathlib import Path
 import codex_campaign as campaign
+from codex_report_metrics import duration, known_total, metric_summary, per_accepted, report_number
 
 
 def digest(path: Path) -> str:
@@ -21,16 +20,13 @@ def require(condition: bool, message: str) -> None:
 
 def acceptance_times(original: dict) -> tuple[float | None, float | None]:
     """Full measured harness wall and historical subprocess subtotal are distinct."""
-    def duration(value):
-        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0 else None
     acceptance = original.get('acceptance')
     if not isinstance(acceptance, dict):
         return None, None
     phases = [acceptance.get(key) for key in ('build', 'candidate_tests')]
     phases += acceptance.get('checks', []) + acceptance.get('boundary_checks', [])
     times = [duration(phase.get('seconds')) if isinstance(phase, dict) else None for phase in phases]
-    subtotal = sum(times) if times and all(value is not None for value in times) else None
-    return duration(original.get('acceptance_elapsed_seconds')), subtotal
+    return duration(original.get('acceptance_elapsed_seconds')), known_total(times)
 
 
 def input_slices(usage: dict) -> dict:
@@ -48,7 +44,7 @@ def completed_items(rows: list[dict]) -> dict | None:
             type(key) is not str or type(count) is not int or count < 0
             for key, count in value.items()) for value in values):
         return None
-    return {key: sum(value.get(key, 0) for value in values)
+    return {key: known_total([value.get(key, 0) for value in values])
             for key in sorted({key for value in values for key in value})}
 
 
@@ -64,34 +60,35 @@ def summarize(data: dict, rows: list[dict]) -> dict:
         attempted = [row for row in rows if row['arm'] == arm]
         accepted = sum(row['status'] == 'accepted' for row in attempted)
         costs = [row['conditional_api_equivalent_usd'] for row in attempted]
-        total_cost = sum(costs) if costs and all(cost is not None for cost in costs) else None
-        def metric(key):
-            values = [row.get(key) for row in attempted]
-            return {'total': sum(values), 'mean_per_attempt': statistics.mean(values),
-                    'median_per_attempt': statistics.median(values)} if values and all(value is not None for value in values) else None
+        total_cost = known_total(costs)
         additional_keys = ('outer_cli_turns', 'uncached_input_tokens_excluding_cache_reads',
                            'reasoning_output_tokens_subset')
-        additional = {key: metric(key) for key in additional_keys}
+        metric_keys = (
+            'model_requests', 'raw_input_tokens', 'cached_input_tokens', 'cache_write_input_tokens',
+            'legacy_net_input_tokens', 'output_tokens', 'final_authored_tokens_proxy',
+            'agent_wall_seconds', 'acceptance_wall_seconds',
+        )
+        values = {key: [row.get(key) for row in attempted] for key in (*additional_keys, *metric_keys)}
+        metrics = {key: metric_summary(series) for key, series in values.items()}
         arms[arm] = {
             'planned': order.count(arm), 'attempted': len(attempted), 'accepted': accepted,
             'failed_or_rejected': len(attempted) - accepted,
             'conditional_api_equivalent_usd_all_attempts': total_cost,
-            'conditional_api_equivalent_usd_per_accepted_task': total_cost / accepted if total_cost is not None and accepted else None,
+            'conditional_api_equivalent_usd_per_accepted_task': per_accepted(costs, total_cost, accepted),
             'actual_billed_usd_per_accepted_task': None,
             'wall_seconds_per_accepted_task_including_failures': {
-                key: (sum(values) / accepted if accepted and values and all(value is not None for value in values) else None)
+                key: per_accepted(values[key], metrics[key]['total'], accepted)
+                if metrics[key] is not None else None
                 for key in ('agent_wall_seconds', 'acceptance_wall_seconds')
-                for values in ([row[key] for row in attempted],)
             },
             'exec_completed_item_counts_all_attempts': completed_items(attempted),
-            'additional_metrics_all_attempts': additional,
+            'additional_metrics_all_attempts': {key: metrics[key] for key in additional_keys},
             'additional_metrics_per_accepted_task_including_failures': {
-                key: value['total'] / accepted if value is not None and accepted else None
-                for key, value in additional.items()},
+                key: per_accepted(values[key], metrics[key]['total'], accepted)
+                if metrics[key] is not None else None
+                for key in additional_keys},
             'task_only_net_input_tokens': None,
-            'metrics_all_attempts': {key: metric(key) for key in (
-                'model_requests', 'raw_input_tokens', 'cached_input_tokens', 'cache_write_input_tokens',
-                'legacy_net_input_tokens', 'output_tokens', 'final_authored_tokens_proxy', 'agent_wall_seconds', 'acceptance_wall_seconds')},
+            'metrics_all_attempts': {key: metrics[key] for key in metric_keys},
         }
         if any('help_output' in row for row in rows):
             arms[arm]['help_output'] = campaign.codex_help_evidence.summarize(attempted, accepted)
@@ -152,9 +149,9 @@ def recount(path: Path) -> dict:
             'raw_input_tokens': usage.get('input_tokens'), 'cached_input_tokens': usage.get('cached_input_tokens'),
             'cache_write_input_tokens': usage.get('cache_write_input_tokens'), 'output_tokens': usage.get('output_tokens'),
             'reasoning_output_tokens_subset': usage.get('reasoning_output_tokens'),
-            'legacy_net_input_tokens': observed.get('legacy_net_input_tokens'),
-            'final_authored_tokens_proxy': metrics.get('total_tokens'),
-            'agent_wall_seconds': original.get('elapsed_seconds'),
+            'legacy_net_input_tokens': report_number(observed.get('legacy_net_input_tokens')),
+            'final_authored_tokens_proxy': report_number(metrics.get('total_tokens')),
+            'agent_wall_seconds': report_number(original.get('elapsed_seconds')),
             'acceptance_wall_seconds': acceptance_wall,
             'acceptance_subprocess_seconds': acceptance_subprocess,
             'conditional_api_equivalent_usd': price['standard_short_context_api_equivalent_usd'],

@@ -3,6 +3,7 @@ import copy
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,36 @@ class AccountingReadinessTests(unittest.TestCase):
                 'encoding_identity': common.TOKENIZER_ENCODING,
                 'tokenizer_dir': str(root / 'tokenizer'), 'fingerprint_sha256': 'a' * 64,
                 'claim': 'legacy-Claude tokenizer proxy; not exact current-model or billing tokenization'}
+
+    def test_frozen_codex_reports_run_with_their_snapshotted_metric_module(self):
+        helper = "benchmarks/codex_report_metrics.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            results = root / "results.json"
+            results.write_text(json.dumps({
+                "campaign": {"trial_order": []}, "trials": [], "calibration": {},
+            }), encoding="utf-8")
+            for name, inventory_paths, schema in (
+                ("cli-tokens-v1", cli.HARNESS_SOURCE_FILES, "semaprax.codex-matched-recount.v1"),
+                ("event-sim-tokens-v1", shift.HARNESS_SOURCE_FILES, "semaprax.event-sim-codex-report.v1"),
+            ):
+                with self.subTest(adapter=name):
+                    artifacts = root / name
+                    artifacts.mkdir()
+                    inventory = cli.harness_source_inventory(cli.REPO, inventory_paths)
+                    frozen = cli.snapshot_harness_sources(
+                        cli.REPO, artifacts, inventory, "fixture-spec-sha256",
+                        relative_files=inventory_paths, spec_path=f"benchmarks/{name}/SPEC.md",
+                    )
+                    source = artifacts / "harness-source"
+                    self.assertEqual(frozen["files_sha256"][helper], inventory[helper])
+                    self.assertEqual((source / helper).read_bytes(), (cli.REPO / helper).read_bytes())
+                    report = subprocess.run(
+                        [sys.executable, "-E", "-B", str(source / f"benchmarks/{name}/codex_report.py"),
+                         str(results)],
+                        cwd=root, capture_output=True, text=True, check=True,
+                    )
+                    self.assertEqual(json.loads(report.stdout)["schema"], schema)
 
     def test_configured_session_root_preserves_thread_and_cwd_authentication(self):
         thread = '11111111-2222-3333-4444-555555555555'

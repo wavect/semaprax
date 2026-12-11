@@ -677,16 +677,58 @@ fn npm_metadata_binds_one_descriptor_and_private_settlement() {
 
 #[test]
 fn transport_v4_rejects_v9_before_target_or_carrier_selection() {
-    let workflow = include_str!("../../src/project_transport/session/workflow.rs");
-    let rejection = workflow
-        .find("ProjectProfile::FlatOwnedRecordApiV1")
-        .expect("Transport v4 must close Project v9 builds");
-    let target = workflow[rejection..]
-        .find("take_string(&mut params, \"target\")")
-        .expect("target parsing remains after the Project v9 rejection");
-    let carrier = workflow[rejection..]
-        .find("snapshot.build_npm_inline(max_bytes)")
-        .expect("carrier selection remains after the Project v9 rejection");
-    assert!(target > 0 && carrier > target);
-    assert!(workflow[rejection..rejection + target].contains("not admitted by Agent Transport v4"));
+    use serde_json::json;
+
+    let root = crate::temp_dir::TempDir::new("transport-v4-flat-record");
+    let manifest = crate::flat_record_product::write_project(root.path(), false);
+    let mut daemon = crate::agent_workflow::Daemon::start_manifest(&manifest);
+    let protocol = daemon.call(json!({"jsonrpc": "2.0", "id": 1, "method": "protocol"}));
+    let open = daemon.call(json!({"jsonrpc": "2.0", "id": 2, "method": "workspace/open"}));
+    // Malformed parameters and a one-byte cap exercise competing refusal paths.
+    let cases = [
+        (json!(false), json!(1)),
+        (json!("npm"), json!(false)),
+        (json!("npm"), json!(1)),
+        (json!("web"), json!(1)),
+        (
+            json!("npm"),
+            json!(semaprax::project::MAX_PROJECT_NPM_BUILD_BYTES),
+        ),
+    ];
+    let mut responses = Vec::new();
+    for (id, (target, max_bytes)) in (3..).zip(cases) {
+        let response = daemon.call(json!({
+            "jsonrpc": "2.0", "id": id, "method": "build",
+            "params": {
+                "project_revision": open["result"]["project_revision"],
+                "workspace_revision": open["result"]["workspace_revision"],
+                "target": target,
+                "max_bytes": max_bytes,
+            },
+        }));
+        responses.push((id, response));
+    }
+    daemon.finish();
+
+    assert_eq!(
+        protocol["result"]["protocol"],
+        "semaprax.agent-transport.v4"
+    );
+    assert_eq!(
+        protocol["result"]["bound_manifest"]["project_schema"],
+        FLAT_OWNED_RECORD_PROJECT_SCHEMA
+    );
+    assert_eq!(open["result"]["opened"], true);
+    for (id, response) in responses {
+        assert_eq!(response["jsonrpc"], "2.0");
+        assert_eq!(response["id"], id);
+        assert_eq!(response["error"]["code"], -32602);
+        assert!(response.get("result").is_none());
+        let message = response["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with("SPX-J105:"), "{message}");
+        assert!(
+            message.contains("v9") && message.contains("flat owned-record"),
+            "{message}"
+        );
+    }
 }

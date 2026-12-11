@@ -148,7 +148,7 @@ impl Drop for Fixture {
     }
 }
 
-struct Daemon {
+pub(super) struct Daemon {
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -156,10 +156,14 @@ struct Daemon {
 
 impl Daemon {
     fn start(fixture: &Fixture) -> Self {
+        Self::start_manifest(&fixture.manifest())
+    }
+
+    pub(super) fn start_manifest(manifest: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_semapraxd"))
             .arg("--stdio")
             .arg("--manifest-path")
-            .arg(fixture.manifest())
+            .arg(manifest)
             .arg("--allow-project-workflow")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -173,7 +177,7 @@ impl Daemon {
         }
     }
 
-    fn call(&mut self, request: Value) -> Value {
+    pub(super) fn call(&mut self, request: Value) -> Value {
         self.input
             .write_all(&serde_json::to_vec(&request).unwrap())
             .unwrap();
@@ -202,7 +206,7 @@ impl Daemon {
         self.input.flush().unwrap();
     }
 
-    fn finish(mut self) {
+    pub(super) fn finish(mut self) {
         let response = self.call(json!({"jsonrpc":"2.0","id":99,"method":"shutdown"}));
         assert_eq!(response["result"]["ok"], true);
         drop(self.input);

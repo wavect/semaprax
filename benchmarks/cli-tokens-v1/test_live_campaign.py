@@ -20,6 +20,17 @@ import cli_typescript_bootstrap as ts_bootstrap
 
 
 class LiveCampaignTests(unittest.TestCase):
+    def test_receipt_logs_fit_the_utf8_byte_cap_including_the_marker(self):
+        marker = "\n[truncated by campaign harness]\n"
+        with patch.object(shared, "MAX_LOG_BYTES", 64):
+            prefix = "x" * (64 - len(marker) - 1)
+            for log in ("é" * 32, ("é" * 32).encode(), b"hello\xff"):
+                expected = log if isinstance(log, str) else log.decode(errors="replace")
+                self.assertEqual(live_campaign.bounded_text(log), expected)
+            for log in (prefix + "🚀" * 16, (prefix + "🚀" * 16).encode(), prefix.encode() + b"\xff" * 32):
+                self.assertEqual(live_campaign.bounded_text(log), prefix + marker)
+            self.assertEqual(live_campaign.bounded_text("x" * 65), "x" * (64 - len(marker)) + marker)
+
     def test_nested_codec_capture_requires_both_canonical_profile_bounds(self):
         base = ["json-codec", "semaprax.toml", "--source", "src/schema.spx",
                 "--type", "app.root", "--output", "derived.spx"]

@@ -62,11 +62,16 @@ process.stdout.write(JSON.stringify({version: pkg.version, counts}) + '\n');
 
 
 def bounded_text(value: bytes | str) -> str:
-    if isinstance(value, bytes):
-        value = value.decode("utf-8", errors="replace")
-    if len(value.encode("utf-8")) > MAX_LOG_BYTES:
-        value = value[:MAX_LOG_BYTES] + "\n[truncated by campaign harness]\n"
-    return value
+    """Keep the rendered UTF-8 log, including its truncation marker, within the cap."""
+    head = value[:MAX_LOG_BYTES + 1]
+    if isinstance(head, bytes):
+        head = head.decode("utf-8", errors="replace")
+    encoded = head.encode("utf-8")
+    if len(encoded) <= MAX_LOG_BYTES:
+        return head
+    marker = "\n[truncated by campaign harness]\n"
+    prefix = encoded[:MAX_LOG_BYTES - len(marker)]
+    return prefix.decode("utf-8", errors="ignore") + marker
 
 
 def digest(path: Path) -> str:

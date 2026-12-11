@@ -42,7 +42,7 @@ PRICE_USD_PER_MTOK = {
 }
 ARMS = ("semaprax", "typescript")
 MIN_TRIALS_PER_ARM = 5
-MAX_LOG_BYTES = 1_000_000
+MAX_LOG_BYTES = shared.MAX_LOG_BYTES
 TOKENIZER_PACKAGE = "@anthropic-ai/tokenizer"
 TOKENIZER_VERSION = "0.0.4"
 TOKENIZER_ENCODING = "package-bundled Claude BPE (`claude.json`), NFKC-normalized by countTokens"
@@ -598,8 +598,7 @@ def launch_calibration(
     return row
 
 
-def bounded_text(value: bytes | str) -> str:
-    return shared.bounded_text(value)
+bounded_text = shared.bounded_text
 
 
 def check_program(

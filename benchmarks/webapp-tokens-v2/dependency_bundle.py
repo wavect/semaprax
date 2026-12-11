@@ -16,7 +16,11 @@ from typing import Any
 def digest(path: Path) -> str:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"expected regular file: {path}")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def dependency_inventory(bundle: Path, *, allow_other: bool = False) -> dict[str, list[dict[str, Any]]]:
@@ -96,7 +100,7 @@ def copy_dependency_bundle(bundle: Path, destination: Path, expected: dict[str, 
     copied = dependency_inventory(destination, allow_other=True)
     if copied != before or dependency_inventory(bundle) != before:
         raise ValueError("dependency bundle drifted while copying")
-    return hashlib.sha256(json.dumps(copied, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
+    return dependency_fingerprint(copied)
 
 
 def dependency_fingerprint(inventory: dict[str, list[dict[str, Any]]]) -> str:

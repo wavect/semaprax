@@ -33,6 +33,7 @@ if _dependency_spec is None or _dependency_spec.loader is None:
     raise RuntimeError("cannot load trusted rescore dependency sibling")
 dependencies = importlib.util.module_from_spec(_dependency_spec)
 _dependency_spec.loader.exec_module(dependencies)
+digest = dependencies.digest
 dependency_inventory = dependencies.dependency_inventory
 copy_dependency_bundle = dependencies.copy_dependency_bundle
 dependency_fingerprint = dependencies.dependency_fingerprint
@@ -41,12 +42,6 @@ SCHEMA = "semaprax.teamdesk.codex-rescore.v1"
 TERMINAL_SCHEMA = "semaprax.codex-campaign-terminal.v1"
 DEPENDENCY_SCHEMA = "semaprax.rescore.dependencies.v1"
 ARCHIVE_EXCLUDED = set(campaign.ARCHIVE_EXCLUDED_DIRS)
-
-
-def digest(path: Path) -> str:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"expected regular file: {path}")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def load_json(path: Path) -> dict[str, Any]:

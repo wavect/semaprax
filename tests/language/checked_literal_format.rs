@@ -127,10 +127,20 @@ fn checked_literal_format_wasm_repeats_success_and_after_commit_failure() {
         Command::new("node").arg("--version").output().is_ok(),
         "checked literal format standalone Wasm gate requires Node.js"
     );
-    let program = parse(SOURCE, Path::new("literal-format-wasm.spx")).unwrap();
+    let source = format!(
+        r#"{SOURCE}
+@id("format.reuse")
+fn reuse() -> i64 {{ string_len(string_format("{{}}", 1)) }}
+"#
+    );
+    let program = parse(&source, Path::new("literal-format-wasm.spx")).unwrap();
     let artifact = emit_module(
         &program,
-        &["format.success".into(), "format.failure".into()],
+        &[
+            "format.success".into(),
+            "format.failure".into(),
+            "format.reuse".into(),
+        ],
         InternalStringOptions {
             max_cumulative_bytes: 2,
             ..InternalStringOptions::default()
@@ -146,7 +156,7 @@ fn checked_literal_format_wasm_repeats_success_and_after_commit_failure() {
     assert!(artifact
         .runtime_source()
         .contains("status===34)result=Object.freeze({kind:\"failure\",domain:\"semaprax.string-format.v1\",code:1})"));
-    let mut fixture = Fixture::new(SOURCE);
+    let mut fixture = Fixture::new(&source);
     fixture.write("program.wasm", artifact.wasm_bytes());
     fixture.write("program.mjs", artifact.runtime_source());
     let script = fixture.write("probe.mjs", r#"import {readFileSync} from 'node:fs';
@@ -155,6 +165,8 @@ const api = await instantiate(Uint8Array.from(readFileSync('program.wasm')));
 for (let i=0;i<8;i++) {
   const result=api.call('format.failure');
   if(result.kind!=='failure'||result.domain!=='semaprax.string-format.v1'||result.code!==1) throw Error(JSON.stringify(result));
+  const reused=api.call('format.reuse');
+  if(reused.kind!=='success'||reused.value!==1n) throw Error('literal formatter did not recover on the same instance');
 }
 "#);
     let output = Command::new("node")

@@ -13,6 +13,10 @@ use crate::hir::{
     ResolvedRecordMatchFieldPattern, ResolvedType, ResolvedTypeDeclarationKind,
 };
 
+use super::component_status::{
+    emit_contract_status_fields, emit_normalized_contract_status, store_i32_byte_const,
+    store_i32_const, CONTRACT_DOMAIN,
+};
 use super::{
     aggregate, intern_type, section, write_bytes, write_i64, write_name, write_u32, Signature, I32,
     I64,
@@ -33,17 +37,9 @@ pub(crate) const CANONICAL_EXPORTS: [&str; 4] = [
     "cabi_invert_pattern_phantom_bool_v8",
 ];
 
-const CONTRACT_DOMAIN: &str = "semaprax.contract.v1";
 const POISON_I32: i32 = 0xa5a5_a5a5_u32 as i32;
 const CUSTOM_SECTION: &str = "semaprax.component-record-pattern-v8";
 const PLAN_DOMAIN: &[u8] = b"semaprax.component-record-pattern-plan.v8\0";
-const CONTRACT_REQUIRES: i32 = status_word(1, 1);
-const CONTRACT_ENSURES: i32 = status_word(1, 2);
-
-const fn status_word(class: i32, code: i32) -> i32 {
-    (class << 24) | code
-}
-
 pub(crate) const SOURCE_V8: &str = r#"module test.component_record_pattern_v8;
 
 @id("component.pattern.phantom")
@@ -593,14 +589,14 @@ fn canonical_adapter_body(shape: Shape, selected_index: u32) -> Vec<u8> {
     write_u32(&mut body, flag);
     body.extend([0x41, 0x01, 0x4b, 0x04, 0x40, 0x00, 0x0b]);
     store_i32_byte_local(&mut body, shape.result() + 4, flag);
-    store_tag(&mut body, shape.result(), 0);
+    store_i32_byte_const(&mut body, shape.result(), 0);
     body.push(0x05);
-    emit_normalized_status(&mut body, status);
+    emit_normalized_contract_status(&mut body, status);
     body.push(0x21);
     write_u32(&mut body, status);
     trap_invalid_status(&mut body, status);
-    emit_status_fields(&mut body, status, shape.result() + 4);
-    store_tag(&mut body, shape.result(), 1);
+    emit_contract_status_fields(&mut body, status, shape.result() + 4);
+    store_i32_byte_const(&mut body, shape.result(), 1);
     body.push(0x0b);
     body.push(0x41);
     write_i64(&mut body, i64::from(shape.result()));
@@ -616,14 +612,6 @@ fn trap_invalid_status(output: &mut Vec<u8>, status: u32) {
     output.extend([0x46, 0x04, 0x40, 0x00, 0x0b]);
 }
 
-fn store_i32_const(output: &mut Vec<u8>, address: i32, value: i32) {
-    output.push(0x41);
-    write_i64(output, i64::from(address));
-    output.push(0x41);
-    write_i64(output, i64::from(value));
-    output.extend([0x36, 0x02, 0x00]);
-}
-
 fn store_i32_local(output: &mut Vec<u8>, address: i32, local: u32) {
     output.push(0x41);
     write_i64(output, i64::from(address));
@@ -637,59 +625,6 @@ fn store_i32_byte_local(output: &mut Vec<u8>, address: i32, local: u32) {
     write_i64(output, i64::from(address));
     output.push(0x20);
     write_u32(output, local);
-    output.extend([0x3a, 0x00, 0x00]);
-}
-
-fn store_tag(output: &mut Vec<u8>, address: i32, tag: i32) {
-    output.push(0x41);
-    write_i64(output, i64::from(address));
-    output.push(0x41);
-    write_i64(output, i64::from(tag));
-    output.extend([0x3a, 0x00, 0x00]);
-}
-
-fn emit_normalized_status(output: &mut Vec<u8>, status: u32) {
-    output.push(0x20);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_REQUIRES_FALSE));
-    output.extend([0x46, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(CONTRACT_REQUIRES));
-    output.extend([0x05, 0x20]);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_ENSURES_FALSE));
-    output.extend([0x46, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(CONTRACT_ENSURES));
-    output.extend([0x05, 0x41]);
-    write_i64(output, i64::from(aggregate::STATUS_INTERNAL_INVALID_TAG));
-    output.extend([0x0b, 0x0b]);
-}
-
-fn emit_status_fields(output: &mut Vec<u8>, status: u32, base: i32) {
-    store_i32_const(output, base, 0);
-    store_i32_const(output, base + 4, CONTRACT_DOMAIN.len() as i32);
-    output.push(0x41);
-    write_i64(output, i64::from(base + 8));
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([0x41]);
-    write_i64(output, 0x00ff_ffff);
-    output.extend([0x71, 0x36, 0x02, 0x00]);
-    output.push(0x41);
-    write_i64(output, i64::from(base + 12));
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([0x41, 0x18, 0x76, 0x3a, 0x00, 0x00]);
-    store_i32_byte_const(output, base + 13, 1);
-    store_i32_byte_const(output, base + 14, 0);
-}
-
-fn store_i32_byte_const(output: &mut Vec<u8>, address: i32, value: i32) {
-    output.push(0x41);
-    write_i64(output, i64::from(address));
-    output.push(0x41);
-    write_i64(output, i64::from(value));
     output.extend([0x3a, 0x00, 0x00]);
 }
 

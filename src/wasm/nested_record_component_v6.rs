@@ -11,6 +11,9 @@ use crate::hir::{
     ResolvedType, ResolvedTypeDeclarationKind,
 };
 
+use super::component_status::{
+    emit_normalized_status, emit_status_fields, ARITHMETIC_DOMAIN, CONTRACT_DOMAIN,
+};
 use super::{
     aggregate, intern_type, section, write_bytes, write_i64, write_name, write_u32, Signature, I32,
     I64,
@@ -20,21 +23,11 @@ const FUNCTION_ID: &str = "component.transform";
 const INNER_ID: &str = "component.inner";
 const OUTER_ID: &str = "component.outer";
 pub(crate) const CANONICAL_EXPORT: &str = "cabi_transform_nested_record_v6";
-const CONTRACT_DOMAIN: &str = "semaprax.contract.v1";
-const ARITHMETIC_DOMAIN: &str = "semaprax.arithmetic.v1";
 const INPUT_AREA: i32 = 128;
 const INTERNAL_RESULT_AREA: i32 = 192;
 pub(crate) const RESULT_AREA: i32 = 256;
 const POISON_I64: i64 = 0xa5a5_a5a5_a5a5_a5a5_u64 as i64;
 const CUSTOM_SECTION: &str = "semaprax.component-nested-record-v6";
-
-const CONTRACT_REQUIRES: i32 = status_word(1, 1);
-const CONTRACT_ENSURES: i32 = status_word(1, 2);
-const ARITHMETIC_BASE: i32 = status_word(2, 0);
-
-const fn status_word(class: i32, code: i32) -> i32 {
-    (class << 24) | code
-}
 
 pub(crate) const SOURCE_V6: &str = r#"module test.component_nested_record_v6;
 
@@ -474,73 +467,6 @@ fn copy_i64(output: &mut Vec<u8>, source: i32, target: i32) {
     output.push(0x41);
     write_i64(output, i64::from(source));
     output.extend([0x29, 0x03, 0x00, 0x37, 0x03, 0x00]);
-}
-
-fn emit_normalized_status(output: &mut Vec<u8>, status: u32) {
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([0x41, 0x01, 0x4e, 0x20]);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_NEG_OVERFLOW));
-    output.extend([0x4c, 0x71, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(ARITHMETIC_BASE));
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([0x72, 0x05, 0x20]);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_REQUIRES_FALSE));
-    output.extend([0x46, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(CONTRACT_REQUIRES));
-    output.extend([0x05, 0x20]);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_ENSURES_FALSE));
-    output.extend([0x46, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(CONTRACT_ENSURES));
-    output.extend([0x05, 0x41]);
-    write_i64(output, i64::from(aggregate::STATUS_INTERNAL_INVALID_TAG));
-    output.extend([0x0b, 0x0b, 0x0b]);
-}
-
-fn emit_status_fields(output: &mut Vec<u8>, status: u32, base: i32) {
-    output.push(0x41);
-    write_i64(output, i64::from(base));
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([
-        0x41, 0x18, 0x76, 0x41, 0x01, 0x46, 0x04, I32, 0x41, 0x00, 0x05, 0x41,
-    ]);
-    write_i64(output, 32);
-    output.extend([0x0b, 0x36, 0x02, 0x00]);
-    output.push(0x41);
-    write_i64(output, i64::from(base + 4));
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([0x41, 0x18, 0x76, 0x41, 0x01, 0x46, 0x04, I32, 0x41]);
-    write_i64(output, CONTRACT_DOMAIN.len() as i64);
-    output.extend([0x05, 0x41]);
-    write_i64(output, ARITHMETIC_DOMAIN.len() as i64);
-    output.extend([0x0b, 0x36, 0x02, 0x00]);
-    output.push(0x41);
-    write_i64(output, i64::from(base + 8));
-    output.push(0x20);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, 0x00ff_ffff);
-    output.extend([0x71, 0x36, 0x02, 0x00]);
-    output.push(0x41);
-    write_i64(output, i64::from(base + 12));
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([0x41, 0x18, 0x76, 0x3a, 0x00, 0x00]);
-    output.push(0x41);
-    write_i64(output, i64::from(base + 13));
-    output.extend([0x41, 0x01, 0x3a, 0x00, 0x00]);
-    output.push(0x41);
-    write_i64(output, i64::from(base + 14));
-    output.extend([0x41, 0x00, 0x3a, 0x00, 0x00]);
 }
 
 fn first_error(diagnostics: Vec<Diagnostic>) -> Diagnostic {

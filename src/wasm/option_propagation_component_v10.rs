@@ -14,6 +14,10 @@ use crate::hir::{
 use crate::prelude;
 use crate::variant_layout::{VariantLayoutCache, VariantTarget};
 
+use super::component_status::{
+    emit_normalized_status_preserving_invalid_tag, emit_status_fields, ARITHMETIC_DOMAIN,
+    CONTRACT_DOMAIN,
+};
 use super::{
     aggregate, intern_type, section, write_bytes, write_i64, write_name, write_u32, Signature, I32,
     I64,
@@ -24,8 +28,6 @@ pub(crate) const STATUS_OUT_EXPORT: &str = "semaprax_evaluate_option_propagation
 pub(crate) const CANONICAL_EXPORT: &str = "cabi_evaluate_option_propagation_v10";
 const TEST_SELECTED_EXPORT: &str = "__spx_test_option_propagation_selected_v10";
 const TEST_VALIDATE_EXPORT: &str = "__spx_test_validate_option_bool_v10";
-const CONTRACT_DOMAIN: &str = "semaprax.contract.v1";
-const ARITHMETIC_DOMAIN: &str = "semaprax.arithmetic.v1";
 const INTERNAL_RESULT_AREA: i32 = 128;
 const INTERNAL_INPUT_AREA: i32 = 64;
 pub(crate) const RESULT_AREA: i32 = 256;
@@ -34,14 +36,6 @@ const CUSTOM_SECTION: &str = "semaprax.component-option-propagation-v10";
 const PLAN_DOMAIN: &[u8] = b"semaprax.component-option-propagation-plan.v10\0";
 
 pub(crate) const SOURCE_V10: &str = include_str!("../../platform-tests/component-runtime/v10.spx");
-
-const CONTRACT_REQUIRES: i32 = status_word(1, 1);
-const CONTRACT_ENSURES: i32 = status_word(1, 2);
-const ARITHMETIC_BASE: i32 = status_word(2, 0);
-
-const fn status_word(class: i32, code: i32) -> i32 {
-    (class << 24) | code
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PrivateOptionPropagationCoreArtifactV10 {
@@ -577,43 +571,9 @@ fn status_out_body(selected_index: u32, validate_index: u32) -> Vec<u8> {
     body.push(0x10);
     write_u32(&mut body, validate_index);
     body.push(0x05);
-    emit_normalized_status(&mut body, status);
+    emit_normalized_status_preserving_invalid_tag(&mut body, status);
     body.extend([0x0b, 0x0b]);
     body
-}
-
-fn emit_normalized_status(output: &mut Vec<u8>, status: u32) {
-    output.push(0x20);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_INTERNAL_INVALID_TAG));
-    output.extend([0x46, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(aggregate::STATUS_INTERNAL_INVALID_TAG));
-    output.extend([0x05, 0x20]);
-    write_u32(output, status);
-    output.extend([0x41, 0x01, 0x4e, 0x20]);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_NEG_OVERFLOW));
-    output.extend([0x4c, 0x71, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(ARITHMETIC_BASE));
-    output.push(0x20);
-    write_u32(output, status);
-    output.extend([0x72, 0x05, 0x20]);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_REQUIRES_FALSE));
-    output.extend([0x46, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(CONTRACT_REQUIRES));
-    output.extend([0x05, 0x20]);
-    write_u32(output, status);
-    output.push(0x41);
-    write_i64(output, i64::from(aggregate::STATUS_ENSURES_FALSE));
-    output.extend([0x46, 0x04, I32, 0x41]);
-    write_i64(output, i64::from(CONTRACT_ENSURES));
-    output.extend([0x05, 0x41]);
-    write_i64(output, i64::from(aggregate::STATUS_INTERNAL_INVALID_TAG));
-    output.extend([0x0b, 0x0b, 0x0b, 0x0b]);
 }
 
 fn canonical_adapter_body(status_out_index: u32) -> Vec<u8> {
@@ -668,42 +628,7 @@ fn canonical_adapter_body(status_out_index: u32) -> Vec<u8> {
     write_i64(&mut body, i64::from(RESULT_AREA));
     body.extend([0x41, 0x00, 0x3a, 0x00, 0x00, 0x05]);
     // Outer Err: publish normalized status fields, then the outer tag.
-    body.push(0x41);
-    write_i64(&mut body, i64::from(RESULT_AREA + 4));
-    body.push(0x20);
-    write_u32(&mut body, status);
-    body.extend([
-        0x41, 0x18, 0x76, 0x41, 0x01, 0x46, 0x04, I32, 0x41, 0x00, 0x05, 0x41,
-    ]);
-    write_i64(&mut body, 32);
-    body.extend([0x0b, 0x36, 0x02, 0x00]);
-    body.push(0x41);
-    write_i64(&mut body, i64::from(RESULT_AREA + 8));
-    body.push(0x20);
-    write_u32(&mut body, status);
-    body.extend([0x41, 0x18, 0x76, 0x41, 0x01, 0x46, 0x04, I32, 0x41]);
-    write_i64(&mut body, CONTRACT_DOMAIN.len() as i64);
-    body.extend([0x05, 0x41]);
-    write_i64(&mut body, ARITHMETIC_DOMAIN.len() as i64);
-    body.extend([0x0b, 0x36, 0x02, 0x00]);
-    body.push(0x41);
-    write_i64(&mut body, i64::from(RESULT_AREA + 12));
-    body.push(0x20);
-    write_u32(&mut body, status);
-    body.push(0x41);
-    write_i64(&mut body, 0x00ff_ffff);
-    body.extend([0x71, 0x36, 0x02, 0x00]);
-    body.push(0x41);
-    write_i64(&mut body, i64::from(RESULT_AREA + 16));
-    body.push(0x20);
-    write_u32(&mut body, status);
-    body.extend([0x41, 0x18, 0x76, 0x3a, 0x00, 0x00]);
-    body.push(0x41);
-    write_i64(&mut body, i64::from(RESULT_AREA + 17));
-    body.extend([0x41, 0x01, 0x3a, 0x00, 0x00]);
-    body.push(0x41);
-    write_i64(&mut body, i64::from(RESULT_AREA + 18));
-    body.extend([0x41, 0x00, 0x3a, 0x00, 0x00]);
+    emit_status_fields(&mut body, status, RESULT_AREA + 4);
     body.push(0x41);
     write_i64(&mut body, i64::from(RESULT_AREA));
     body.extend([0x41, 0x01, 0x3a, 0x00, 0x00, 0x0b]);

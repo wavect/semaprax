@@ -18,6 +18,8 @@ use std::path::Path;
 mod aggregate;
 mod arithmetic;
 mod command_io;
+#[cfg(any(test, feature = "unstable-wit-component-harness"))]
+mod component_status;
 mod data_exports;
 pub(crate) mod environment_io;
 mod filesystem_ops;

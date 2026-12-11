@@ -3,10 +3,10 @@
 
 Run from a checkout whose edited sources are final:
 
-    uv run --no-project --with zopfli==0.4.3 python scripts/refresh-source-custody.py --label <short-change-label>
+    python3 scripts/refresh-source-custody.py --label <short-change-label>
 
-`--check` and all overlay readers use only the standard library.
-Repacking a V22 or V23 page uses pinned Zopfli to fit the existing physical cap.
+V24 packing, `--check` and the Python overlay readers use the standard library.
+The legacy V22/V23 packing fallback requires zopfli==0.4.3.
 
 The script never edits the sources you changed.  It rebinds only the custody
 records that authenticate *current* bytes, in this order:
@@ -713,7 +713,13 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
     # page below still enforce their own decoded and physical transport caps.
     v12 = ov['encode_v12_view_labels'](v11, ov['SOURCE_CAP'])
     v20 = ov['encode_v20'](ov['encode_v20_compact_inner'](v12, cap), successor, cap)
-    page = ov['canonical'](encode_overlay_page(ov, v20, ov['V23_SCHEMA']))
+    # Older checkouts only expose V23. For current pages, group digest bytes
+    # before compression so ordinary source updates have room under the cap.
+    encode_v24 = ov.get('try_encode_v24')
+    encoded = encode_v24(v20) if encode_v24 is not None else None
+    if encoded is None:
+        encoded = encode_overlay_page(ov, v20, ov['V23_SCHEMA'])
+    page = ov['canonical'](encoded)
     policy['page'] = dict(path=PAGE, length=len(page), sha256=sha(page))
     policy_bytes = ov['canonical'](policy)
     assert len(policy_bytes) <= ov['PAGE_CAP']

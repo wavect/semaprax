@@ -1492,7 +1492,8 @@ def encode_v20(page,compiled_successor,transport_cap=PAGE_CAP):
 V21_SCHEMA = 'semaprax.finite-source-overlay-page.v21'
 V22_SCHEMA = 'semaprax.finite-source-overlay-page.v22'
 V23_SCHEMA = 'semaprax.finite-source-overlay-page.v23'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA)
+V24_SCHEMA = 'semaprax.finite-source-overlay-page.v24'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1528,6 +1529,28 @@ def decode_base92(encoded):
   result.extend(value.to_bytes(width, 'big'))
  return bytes(result)
 
+# V24 replaces each quoted 32-byte, unpadded base64url token with SOH,
+# then appends NUL and the original digests in binary, in encounter order.
+# Both markers are absent from canonical JSON. The last sextet of each
+# matched token has zero padding bits, so restoring it recovers exact bytes.
+_V24_DIGEST_LITERAL = re.compile(rb'"([A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])"')
+_V24_DIGEST_BYTES = 32
+_V24_MARKER_GROWTH = 44
+
+def _expand_v24_digest_trailer(packed, length):
+ skeleton, separator, trailer = packed.partition(b'\0')
+ count = skeleton.count(b'\1')
+ assert separator and count and len(trailer) == count * _V24_DIGEST_BYTES, 'v24 digest trailer'
+ assert len(skeleton) + count * _V24_MARKER_GROWTH == length, 'v24 reconstructed length'
+ chunks = iter(skeleton.split(b'\1'))
+ raw = bytearray(next(chunks))
+ for offset, chunk in enumerate(chunks):
+  start = offset * _V24_DIGEST_BYTES
+  digest = trailer[start:start+_V24_DIGEST_BYTES]
+  raw.extend(b'"' + base64.urlsafe_b64encode(digest)[:-1] + b'"')
+  raw.extend(chunk)
+ return bytes(raw)
+
 def expand_compressed_page(page):
  import zlib
  assert keys(page, ('schema','length','sha256','payload')) and page['schema'] in COMPRESSED_SCHEMAS, 'compressed closed envelope'
@@ -1547,13 +1570,41 @@ def expand_compressed_page(page):
  stream=zlib.decompressobj()
  raw=stream.decompress(compressed,length+1)
  assert stream.eof and not stream.unused_data and not stream.unconsumed_tail, 'v21 complete single stream'
+ if page['schema']==V24_SCHEMA:
+  raw=_expand_v24_digest_trailer(raw,length)
  assert len(raw)==length and H(raw)==page['sha256'], 'v21 complete logical bytes'
  value=parse(raw)
  assert value.get('schema')==V20_SCHEMA, 'v21 complete v20 page'
  return value
 
+def try_encode_v24(page):
+ import zlib
+ assert page.get('schema') == V20_SCHEMA, 'v24 complete v20 page'
+ raw = canonical(page)
+ assert len(raw) <= V21_OUTPUT_CAP, 'v24 output bound'
+ trailer = bytearray()
+ def replace_digest(match):
+  trailer.extend(base64.urlsafe_b64decode(match[1] + b'='))
+  return b'\1'
+ skeleton = _V24_DIGEST_LITERAL.sub(replace_digest, raw)
+ if not trailer:
+  return None
+ compressor = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS, 7)
+ compressed = (compressor.compress(skeleton + b'\0') + compressor.flush(zlib.Z_BLOCK)
+               + compressor.compress(trailer) + compressor.flush())
+ result = dict(schema=V24_SCHEMA, length=len(raw), sha256=H(raw),
+               payload=encode_base92(compressed).decode('ascii'))
+ if len(canonical(result)) > PAGE_CAP:
+  return None
+ assert expand_compressed_page(result) == page, 'ENTIRE compressed v20 inverse'
+ return result
+
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V24_SCHEMA:
+  result=try_encode_v24(page)
+  assert result is not None, 'v24 no digest trailer or exceeds the one-page cap'
+  return result
  assert page.get('schema')==V20_SCHEMA, 'v21 complete v20 page'
  raw=canonical(page)
  assert len(raw)<=V21_OUTPUT_CAP, 'v21 output bound'

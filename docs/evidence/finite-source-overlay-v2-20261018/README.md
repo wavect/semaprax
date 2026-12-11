@@ -198,3 +198,18 @@ The physical page limit remains 262144 bytes and the decompressed limit
 remains 524288 bytes. The readers authenticate the exact decompressed length
 and SHA-256 before composing the complete V20 page. V21 and V22 remain
 independently readable.
+
+
+## V24 compressed transport
+
+The V24 writer groups digest bytes before compression. It replaces each quoted
+canonical 43-character base64url digest in the V20 JSON with one SOH byte
+(0x01). A NUL byte (0x00) separates that text from the concatenated 32-byte
+digests in encounter order. Canonical JSON escapes both control bytes. The
+writer compresses both parts in one zlib stream and encodes it with V23's
+base92 alphabet.
+
+The Python and Rust readers check the number of digest bytes and the exact
+reconstructed size before restoring the quoted strings. The envelope binds
+the SHA-256 and length of the complete canonical V20 JSON. The physical page
+limit is 262,144 bytes and the decoded limit is 524,288 bytes.

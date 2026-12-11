@@ -833,14 +833,14 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let payload = wire["payload"].as_str().unwrap();
     let schema = wire["schema"].as_str().unwrap();
     let mut compressed = match schema {
-        SCHEMA_V23 => decode_base92(payload).unwrap(),
+        SCHEMA_V23 | SCHEMA_V24 => decode_base92(payload).unwrap(),
         SCHEMA_V22 => decode_base85(payload).unwrap(),
         SCHEMA_V21 => engine.decode(payload).unwrap(),
         _ => panic!("expected compressed page"),
     };
     compressed.push(0);
     let damaged = match schema {
-        SCHEMA_V23 => encode_base92(&compressed),
+        SCHEMA_V23 | SCHEMA_V24 => encode_base92(&compressed),
         SCHEMA_V22 => {
             let mut encoded = Vec::new();
             for chunk in compressed.chunks(4) {
@@ -904,6 +904,92 @@ fn encode_base92(bytes: &[u8]) -> String {
         encoded.extend_from_slice(&digits[..width]);
     }
     String::from_utf8(encoded).unwrap()
+}
+
+fn v24_envelope(logical: &[u8], framed: &[u8]) -> Value {
+    let mut stream = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    stream.write_all(framed).unwrap();
+    serde_json::json!({
+        "schema":SCHEMA_V24,"length":logical.len(),"sha256":digest(logical),
+        "payload":encode_base92(&stream.finish().unwrap())
+    })
+}
+
+fn v24_fixture() -> (Vec<u8>, Vec<u8>) {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    let digests = [[0; 32], [1; 32], [255; 32]];
+    let literal = URL_SAFE_NO_PAD.encode([127; 32]);
+    let logical = canonical(&serde_json::json!({
+        "page":[URL_SAFE_NO_PAD.encode(digests[0]),literal,
+                URL_SAFE_NO_PAD.encode(digests[1]),URL_SAFE_NO_PAD.encode(digests[2])],
+        "schema":SCHEMA_V20
+    }));
+    let mut framed =
+        format!("{{\"page\":[\x01,\"{literal}\",\x01,\x01],\"schema\":\"{SCHEMA_V20}\"}}\n\0")
+            .into_bytes();
+    framed.extend(digests.into_iter().flatten());
+    (logical, framed)
+}
+
+#[test]
+fn v24_reconstructs_exact_v20_bytes_including_binary_delimiter_values() {
+    let (logical, framed) = v24_fixture();
+    let wire = v24_envelope(&logical, &framed);
+    assert!(is_successor20(&wire));
+    let (decoded, cap) = decoded20(&wire).unwrap();
+    assert_eq!(cap, V21_OUTPUT_CAP);
+    assert_eq!(canonical(&decoded), logical);
+
+    let mut noncanonical = logical.clone();
+    let mut framed = framed;
+    noncanonical.insert(0, b' ');
+    framed.insert(0, b' ');
+    assert_eq!(
+        decoded20(&v24_envelope(&noncanonical, &framed)).unwrap_err(),
+        "noncanonical or duplicate JSON"
+    );
+}
+
+#[test]
+fn v24_refuses_framing_digest_and_stream_drift() {
+    let (logical, framed) = v24_fixture();
+    let separator = framed.iter().position(|&byte| byte == 0).unwrap();
+    let mut extra = framed.clone();
+    extra.push(0);
+    for bad in [
+        &framed[..separator],
+        b"\0",
+        &framed[..framed.len() - 1],
+        &extra,
+    ] {
+        assert_eq!(
+            decoded20(&v24_envelope(&logical, bad)).unwrap_err(),
+            "v24 digest trailer"
+        );
+    }
+
+    let wire = v24_envelope(&logical, &framed);
+    let mut bad = wire.clone();
+    bad["length"] = (logical.len() - 1).into();
+    assert_eq!(decoded20(&bad).unwrap_err(), "v24 reconstructed length");
+
+    let mut wrong_hash = framed;
+    wrong_hash[separator + 1] ^= 1;
+    assert_eq!(
+        decoded20(&v24_envelope(&logical, &wrong_hash)).unwrap_err(),
+        "v21 complete logical bytes"
+    );
+
+    let mut compressed = decode_base92(wire["payload"].as_str().unwrap()).unwrap();
+    compressed.push(0);
+    let mut bad = wire;
+    bad["payload"] = encode_base92(&compressed).into();
+    assert_eq!(decoded20(&bad).unwrap_err(), "v21 complete single stream");
+    assert_eq!(
+        decoded20(&v24_envelope(&logical, &vec![0; logical.len() + 2])).unwrap_err(),
+        "v21 complete single stream"
+    );
 }
 
 #[test]

@@ -1,14 +1,17 @@
-"""Read-only custody checks must cover authority pins and their domain hashes."""
+"""Exercise source custody checks, refreshes, and the bounded overlay codec."""
+import base64
 import contextlib
 import hashlib
 import importlib.util
 import io
 import json
 from pathlib import Path
+import random
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zlib
 
 
 SPEC = importlib.util.spec_from_file_location(
@@ -369,6 +372,87 @@ class DeclaredHistoryRefreshTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             CUSTODY.refresh_declared_history(CUSTODY.Repo(self.root, False))
         self.assertEqual(self.snapshot(), before)
+
+
+class OverlayV24Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[1]
+        cls.codec = CUSTODY.load_guard(CUSTODY.Repo(root, True))['_OVERLAY_NS']
+
+    def setUp(self):
+        self.digests = [bytes(range(32)), b'\xff' * 32]
+        self.page = {
+            'schema': self.codec['V20_SCHEMA'],
+            'pins': [base64.urlsafe_b64encode(value)[:-1].decode() for value in self.digests],
+            'text': 'Non-ASCII é and escaped controls \0\1',
+        }
+        self.raw = self.codec['canonical'](self.page)
+        self.wire = self.codec['try_encode_v24'](self.page)
+
+    def packed(self):
+        return zlib.decompress(self.codec['decode_base92'](self.wire['payload'].encode()))
+
+    def with_compressed(self, compressed, **fields):
+        return self.wire | {
+            'payload': self.codec['encode_base92'](compressed).decode(),
+        } | fields
+
+    def test_complete_canonical_bytes_and_prior_compressed_versions(self):
+        skeleton, separator, trailer = self.packed().partition(b'\0')
+        self.assertEqual(separator, b'\0')
+        self.assertEqual(trailer, b''.join(self.digests))
+        for token in self.page['pins']:
+            self.assertNotIn(token.encode(), skeleton)
+        self.assertEqual(skeleton.count(b'\1'), len(self.digests))
+        self.assertEqual(self.wire['sha256'], digest(self.raw))
+        for schema in self.codec['COMPRESSED_SCHEMAS']:
+            with self.subTest(schema=schema):
+                wire = self.codec['encode_compressed_page'](self.page, schema)
+                self.assertEqual(wire['schema'], schema)
+                decoded = self.codec['expand_compressed_page'](wire)
+                self.assertEqual(self.codec['canonical'](decoded), self.raw)
+
+    def test_rejects_bad_framing_stream_extent_and_logical_digest(self):
+        packed = self.packed()
+        skeleton, _, trailer = packed.partition(b'\0')
+        compressed = zlib.compress(packed)
+        invalid = (
+            ('missing separator', self.with_compressed(zlib.compress(skeleton))),
+            ('short trailer', self.with_compressed(zlib.compress(packed[:-1]))),
+            ('extra digest', self.with_compressed(zlib.compress(packed + bytes(32)))),
+            ('wrong marker count', self.with_compressed(zlib.compress(skeleton + b'\1\0' + trailer))),
+            ('wrong length', self.wire | {'length': len(self.raw) + 1}),
+            ('wrong digest', self.wire | {'sha256': '0' * 64}),
+            ('truncated stream', self.with_compressed(compressed[:-1])),
+            ('trailing bytes', self.with_compressed(compressed + b'\0')),
+            ('second stream', self.with_compressed(compressed + zlib.compress(b''))),
+            ('physical cap', self.wire | {'payload': '!' * self.codec['PAGE_CAP']}),
+            ('decoded cap', self.wire | {'length': self.codec['V21_OUTPUT_CAP'] + 1}),
+        )
+        for scenario, wire in invalid:
+            with self.subTest(scenario=scenario), self.assertRaises((AssertionError, zlib.error)):
+                self.codec['expand_compressed_page'](wire)
+
+        # A hash of noncanonical V20 bytes cannot substitute for canonical JSON.
+        with self.assertRaisesRegex(AssertionError, 'noncanonical JSON'):
+            self.codec['expand_compressed_page'](self.with_compressed(
+                zlib.compress(b' ' + packed), length=len(self.raw) + 1, sha256=digest(b' ' + self.raw)))
+
+    def test_encoder_fallback_and_exact_decoded_limit(self):
+        self.assertIsNone(self.codec['try_encode_v24']({
+            'schema': self.codec['V20_SCHEMA'], 'pins': ['A' * 42 + 'B'],
+        }))
+        noisy = base64.b64encode(random.Random(24).randbytes(240_000)).decode()
+        self.assertIsNone(self.codec['try_encode_v24'](self.page | {'text': noisy}))
+        page = self.page | {'padding': ''}
+        padding = self.codec['V21_OUTPUT_CAP'] - len(self.codec['canonical'](page))
+        page['padding'] = 'x' * padding
+        wire = self.codec['try_encode_v24'](page)
+        self.assertEqual(wire['length'], self.codec['V21_OUTPUT_CAP'])
+        self.assertEqual(self.codec['expand_compressed_page'](wire), page)
+        with self.assertRaisesRegex(AssertionError, 'v24 output bound'):
+            self.codec['try_encode_v24'](page | {'padding': page['padding'] + 'x'})
 
 
 if __name__ == '__main__':

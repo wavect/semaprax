@@ -317,12 +317,13 @@ pub(super) const SCHEMA_V20: &str = "semaprax.finite-source-overlay-page.v20";
 pub(super) const SCHEMA_V21: &str = "semaprax.finite-source-overlay-page.v21";
 pub(super) const SCHEMA_V22: &str = "semaprax.finite-source-overlay-page.v22";
 const SCHEMA_V23: &str = "semaprax.finite-source-overlay-page.v23";
+const SCHEMA_V24: &str = "semaprax.finite-source-overlay-page.v24";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23)
+        Some(SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24)
     )
 }
 
@@ -419,8 +420,52 @@ fn decode_base92(encoded: &str) -> Result<Vec<u8>, &'static str> {
 pub(super) fn is_successor20(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V20 | SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23)
+        Some(SCHEMA_V20 | SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24)
     )
+}
+
+// NUL ends the skeleton. Each SOH in that skeleton replaces one complete
+// quoted, unpadded base64url digest, with the binary digests in source order.
+fn expand_digest_trailer(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    const DIGEST_BYTES: usize = 32;
+    const ENCODED_BYTES: usize = 43;
+    let separator = raw
+        .iter()
+        .position(|&byte| byte == 0)
+        .ok_or("v24 digest trailer")?;
+    let skeleton = &raw[..separator];
+    let trailer = &raw[separator + 1..];
+    let markers = skeleton.iter().filter(|&&byte| byte == 1).count();
+    require!(
+        markers > 0 && markers.checked_mul(DIGEST_BYTES) == Some(trailer.len()),
+        "v24 digest trailer"
+    );
+    require!(
+        markers
+            .checked_mul(ENCODED_BYTES + 1)
+            .and_then(|extra| skeleton.len().checked_add(extra))
+            == Some(length),
+        "v24 reconstructed length"
+    );
+
+    let mut expanded = Vec::with_capacity(length);
+    let mut hashes = trailer.chunks_exact(DIGEST_BYTES);
+    let mut encoded = [0; ENCODED_BYTES];
+    for text in skeleton.split(|&byte| byte == 1) {
+        expanded.extend_from_slice(text);
+        if let Some(hash) = hashes.next() {
+            let written = URL_SAFE_NO_PAD
+                .encode_slice(hash, &mut encoded)
+                .map_err(|_| "v24 digest trailer")?;
+            require!(written == ENCODED_BYTES, "v24 digest trailer");
+            expanded.push(b'"');
+            expanded.extend_from_slice(&encoded);
+            expanded.push(b'"');
+        }
+    }
+    Ok(expanded)
 }
 
 pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'static str> {
@@ -443,7 +488,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     let encoded = page["payload"].as_str().ok_or("v21 payload type")?;
     let compressed = if page["schema"] == SCHEMA_V22 {
         decode_base85(encoded)?
-    } else if page["schema"] == SCHEMA_V23 {
+    } else if matches!(page["schema"].as_str(), Some(SCHEMA_V23 | SCHEMA_V24)) {
         decode_base92(encoded)?
     } else {
         let engine = base64::engine::general_purpose::STANDARD;
@@ -463,11 +508,15 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    require!(
-        decoder.total_out() == length as u64,
-        "v21 complete logical bytes"
-    );
-    raw.truncate(length);
+    if page["schema"] == SCHEMA_V24 {
+        raw = expand_digest_trailer(&raw[..decoder.total_out() as usize], length)?;
+    } else {
+        require!(
+            decoder.total_out() == length as u64,
+            "v21 complete logical bytes"
+        );
+        raw.truncate(length);
+    }
     require!(digest(&raw) == page["sha256"], "v21 complete logical bytes");
     let value = json(std::str::from_utf8(&raw).map_err(|_| "v21 logical UTF-8")?)?;
     require!(value["schema"] == SCHEMA_V20, "v21 complete v20 page");

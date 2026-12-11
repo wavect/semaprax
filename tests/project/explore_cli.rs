@@ -379,6 +379,36 @@ fn include_source_is_rejected_for_non_standalone_formats() {
     }
 }
 
+fn assert_calculator_add_source(
+    files: &[Value],
+    side: &str,
+    path: &str,
+    expected_name: Option<&str>,
+) {
+    let mut files = files
+        .iter()
+        .filter(|file| file["side"] == side && file["path"] == path);
+    let file = files
+        .next()
+        .unwrap_or_else(|| panic!("missing {side} {path}"));
+    assert!(files.next().is_none(), "duplicate {side} {path}");
+    let program = semaprax::parse(file["text"].as_str().unwrap(), path).unwrap();
+    let mut names = program
+        .functions
+        .iter()
+        .filter(|function| function.stable_id == "calculator.add")
+        .map(|function| function.name.as_str());
+    assert_eq!(
+        names.next(),
+        expected_name,
+        "calculator.add in {side} {path}"
+    );
+    assert!(
+        names.next().is_none(),
+        "duplicate calculator.add in {side} {path}"
+    );
+}
+
 #[test]
 fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
     let renamed = Fixture::new();
@@ -430,12 +460,8 @@ fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
                     .as_str()
                     .is_some_and(|diff| diff.contains("plus"))
         }));
-    assert!(rename_sources.iter().any(|file| file["side"] == "candidate"
-        && file["path"] == "src/core.spx"
-        && file["text"].as_str().unwrap().contains("fn plus(")));
-    assert!(rename_sources.iter().any(|file| file["side"] == "base"
-        && file["path"] == "src/core.spx"
-        && file["text"].as_str().unwrap().contains("fn add(")));
+    assert_calculator_add_source(rename_sources, "candidate", "src/core.spx", Some("plus"));
+    assert_calculator_add_source(rename_sources, "base", "src/core.spx", Some("add"));
 
     let moved = Fixture::new();
     let manifest_path = moved.0.join("semaprax.toml");
@@ -475,12 +501,10 @@ fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
     let moved: Value =
         serde_json::from_slice(&std::fs::read(moved.0.join("move.json")).unwrap()).unwrap();
     let move_sources = moved["source_files"].as_array().unwrap();
-    assert!(move_sources.iter().any(|file| file["side"] == "base"
-        && file["path"] == "src/core.spx"
-        && file["text"].as_str().unwrap().contains("fn add(")));
-    assert!(move_sources.iter().any(|file| file["side"] == "candidate"
-        && file["path"] == "src/support.spx"
-        && file["text"].as_str().unwrap().contains("fn add(")));
+    assert_calculator_add_source(move_sources, "base", "src/core.spx", Some("add"));
+    assert_calculator_add_source(move_sources, "base", "src/support.spx", None);
+    assert_calculator_add_source(move_sources, "candidate", "src/core.spx", None);
+    assert_calculator_add_source(move_sources, "candidate", "src/support.spx", Some("add"));
 }
 
 #[test]

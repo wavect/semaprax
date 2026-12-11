@@ -195,6 +195,17 @@ program text independently of a model tokenizer or billing.
 | ShiftSim moves worker availability into `Worker.free_at` (`model.spx`, `schedule.spx`) | 13,355 → 14,334 | 2,441 → 2,655 | 15/15 at C11 O0 and O2 |
 | ShiftSim removes two unused full scans from the shipped `schedule.spx` | 14,845 → 13,594 | 2,734 → 2,492 | 15/15 at C11 O0 and O2 |
 
+The same module pairs give the following tokenizer counts. Each file was
+encoded separately from its exact UTF-8 bytes with tiktoken 0.12.0 and
+`disallowed_special=()`, then the file counts were summed. Both local
+vocabulary assets matched the SHA-256 digests pinned by tiktoken.
+
+| Changed application sources | cl100k_base before → after | o200k_base before → after |
+| --- | ---: | ---: |
+| Catalog five-key ordering | 924 → 734 | 923 → 734 |
+| ShiftSim worker availability | 3,346 → 3,629 | 3,385 → 3,673 |
+| ShiftSim removal of unused scans | 3,745 → 3,419 | 3,776 → 3,447 |
+
 The Catalog pair uses the two original files under
 [`catalog_sort_adoption`](../tests/project/standard_library/application_json/owned/catalog_sort_adoption)
 and the two corresponding `catalog_*_wrapper.txt` files under

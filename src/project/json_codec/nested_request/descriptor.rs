@@ -1,6 +1,7 @@
 //! Field paths, policy bounds, and concrete Vec shapes come only from source.
 use super::*;
-use std::collections::BTreeSet;
+
+const MAX_RECORD_DEPTH: usize = 8;
 
 pub(in crate::project::json_codec) struct Shape<'a> {
     pub root: Record<'a>,
@@ -21,7 +22,8 @@ pub(in crate::project::json_codec) enum Kind<'a> {
     Record(Box<Record<'a>>),
     Vector { element: Type, kind: Box<Kind<'a>> },
 }
-struct Census {
+struct Census<'a> {
+    active_records: Vec<&'a str>,
     ordinal: usize,
     arrays: usize,
     strings: usize,
@@ -63,6 +65,7 @@ fn validate_policy<'a>(
         ));
     }
     let mut census = Census {
+        active_records: Vec::with_capacity(MAX_RECORD_DEPTH),
         ordinal: 0,
         arrays: 0,
         strings: 0,
@@ -70,16 +73,7 @@ fn validate_policy<'a>(
         array_limit,
         decoded_string_limit,
     };
-    let root = record(
-        program,
-        root,
-        0,
-        1,
-        1,
-        array_bound,
-        &mut BTreeSet::new(),
-        &mut census,
-    )?;
+    let root = record(program, root, 0, 1, array_bound, &mut census)?;
     if census.owners == 0 {
         return Err(refusal(
             "nested request requires an owning String or existing Vec carrier in its root closure",
@@ -97,22 +91,21 @@ fn find<'a>(program: &'a Program, name: &str) -> Result<&'a TypeDeclaration, Vec
     }
     Ok(record)
 }
-#[allow(clippy::too_many_arguments)]
 fn record<'a>(
     program: &'a Program,
     declaration: &'a TypeDeclaration,
     ordinal: usize,
-    depth: usize,
     multiplier: usize,
     array_bound: usize,
-    active: &mut BTreeSet<String>,
-    census: &mut Census,
+    census: &mut Census<'a>,
 ) -> Result<Record<'a>, Vec<Diagnostic>> {
-    if depth > 8 || !active.insert(declaration.stable_id.clone()) {
+    let id = declaration.stable_id.as_str();
+    if census.active_records.len() == MAX_RECORD_DEPTH || census.active_records.contains(&id) {
         return Err(refusal(
             "nested request record closure is cyclic or exceeds depth 8",
         ));
     }
+    census.active_records.push(id);
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return Err(refusal(
             "nested request children must be monomorphic invariant-free records",
@@ -130,10 +123,8 @@ fn record<'a>(
             program,
             &field.ty,
             field_ordinal,
-            depth,
             multiplier,
             array_bound,
-            active,
             census,
         )?;
         output.push(Field {
@@ -142,23 +133,20 @@ fn record<'a>(
             kind,
         });
     }
-    active.remove(&declaration.stable_id);
+    census.active_records.pop();
     Ok(Record {
         declaration,
         ordinal,
         fields: output,
     })
 }
-#[allow(clippy::too_many_arguments)]
 fn kind<'a>(
     program: &'a Program,
     ty: &Type,
     ordinal: usize,
-    depth: usize,
     multiplier: usize,
     array_bound: usize,
-    active: &mut BTreeSet<String>,
-    census: &mut Census,
+    census: &mut Census<'a>,
 ) -> Result<Kind<'a>, Vec<Diagnostic>> {
     match ty {
         Type::I64 | Type::U8 | Type::Usize | Type::Bool => Ok(Kind::Scalar(ty.clone())),
@@ -217,16 +205,10 @@ fn kind<'a>(
                     ));
                 }
             }
-            let element_kind = kind(
-                program,
-                element,
-                ordinal,
-                depth,
-                multiplier.checked_mul(array_bound).ok_or_else(|| refusal("nested codec element census overflow"))?,
-                array_bound,
-                active,
-                census,
-            )?;
+            let element_multiplier = multiplier
+                .checked_mul(array_bound)
+                .ok_or_else(|| refusal("nested codec element census overflow"))?;
+            let element_kind = kind(program, element, ordinal, element_multiplier, array_bound, census)?;
             Ok(Kind::Vector {
                 element: element.clone(),
                 kind: Box::new(element_kind),
@@ -237,11 +219,9 @@ fn kind<'a>(
                 program,
                 find(program, name)?,
                 ordinal,
-                depth + 1,
                 multiplier,
                 array_bound,
-                active,
-                census,
+                    census,
             )?)))
         }
         _ => Err(refusal(

@@ -2,6 +2,12 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
 
+/// Preserve versions already selected by the compiler's lockfile, including yanked releases.
+pub(super) fn seed_lockfile(directory: &Path) {
+    let compiler_lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock");
+    std::fs::copy(compiler_lock, directory.join("Cargo.lock")).expect("seed consumer lockfile");
+}
+
 /// Check a separate consumer against the same dependency versions as the compiler.
 /// Cargo can adapt the copied lockfile to the fixture's own root package offline.
 #[allow(
@@ -16,8 +22,7 @@ pub(super) fn check(directory: &Path) -> Command {
 }
 
 pub(super) fn check_with_cargo(directory: &Path, cargo: impl AsRef<OsStr>) -> Command {
-    let compiler_lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock");
-    std::fs::copy(compiler_lock, directory.join("Cargo.lock")).expect("seed consumer lockfile");
+    seed_lockfile(directory);
     let mut command = Command::new(cargo);
     command
         .args(["check", "--offline", "--manifest-path"])

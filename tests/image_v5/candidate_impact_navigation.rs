@@ -1,86 +1,18 @@
 //! Candidate-bound compact semantic-impact navigation: authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::image_transport::{
     ImageHostCapability, ImageSession, McpSession, VNextPolicy, VNextSession,
 };
 use semaprax::project::{
-    with_authenticated_project, CandidateImpactPageOptions, CandidateImpactView, ProjectCandidate,
-    ProjectCandidateArchive, SemanticChange,
+    CandidateImpactPageOptions, CandidateImpactView, ProjectCandidate, SemanticChange,
 };
 use semaprax::workspace_analysis::WorkspaceImpactOptions;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "calculator.add";
 const IMPACT_DEPTH: usize = 16;
 const IMPACT_MAX_BYTES: usize = 1_048_576;
 const IMPACT_MAX_NODES: usize = 1024;
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-impact-navigation-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn base(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn session(&self, candidates: &[&ProjectCandidate]) -> VNextSession {
-        let mut session = VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        for candidate in candidates {
-            let archive =
-                ProjectCandidateArchive::prepare(candidate, candidate.candidate_digest()).unwrap();
-            session
-                .restore_candidate_archive(
-                    archive.to_json().as_bytes(),
-                    archive.archive_digest(),
-                    archive.candidate_digest(),
-                )
-                .unwrap();
-        }
-        session
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn changed(base: &ProjectCandidate, target: &str, value: i64) -> ProjectCandidate {
     let change = SemanticChange::new(
@@ -131,11 +63,11 @@ fn inventory(session: &mut VNextSession, project: &str) -> Value {
 
 #[test]
 fn candidate_summary_and_pages_equal_library_reports_without_retaining_results() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.base();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.base_candidate();
     let candidate = changed(&base, "calculator.multiply", 41);
-    let mut session = fixture.session(&[&candidate]);
+    let mut session = fixture.session_with_candidates(&[&candidate]);
     let before = inventory(&mut session, base.revision().project_revision());
     assert_eq!(before, json!([candidate.candidate_digest()]));
     let expected: Value = serde_json::from_str(
@@ -208,14 +140,14 @@ fn candidate_summary_and_pages_equal_library_reports_without_retaining_results()
         inventory(&mut session, base.revision().project_revision()),
         before
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn candidate_grant_selects_closed_schemas_clients_and_mcp_tools_without_widening_old_profiles() {
-    let fixture = Fixture::new();
-    let mut readonly = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = fixture.vnext_session(VNextPolicy::default());
     for method in ["candidate/impact-summary", "candidate/impact-page"] {
         assert_eq!(
             call(&mut readonly, method, json!({}))["error"]["code"],
@@ -244,7 +176,7 @@ fn candidate_grant_selects_closed_schemas_clients_and_mcp_tools_without_widening
             assert_eq!(response["error"]["code"], -32601);
         }
     }
-    let mut session = fixture.session(&[]);
+    let mut session = fixture.session_with_candidates(&[]);
     let bundle = payload(call(&mut session, "protocol/schemas", json!({})));
     for (method_name, parameter_count, schema) in [
         (
@@ -346,7 +278,7 @@ fn candidate_grant_selects_closed_schemas_clients_and_mcp_tools_without_widening
         }
         assert_eq!(client["io"], false);
     }
-    let mut mcp = McpSession::new(fixture.session(&[])).unwrap();
+    let mut mcp = McpSession::new(fixture.session_with_candidates(&[])).unwrap();
     let initialized = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"candidate-impact-evidence","version":"1"}}});
     let response: Value = serde_json::from_slice(
@@ -389,9 +321,9 @@ fn candidate_grant_selects_closed_schemas_clients_and_mcp_tools_without_widening
 
 #[test]
 fn sequential_and_parallel_candidate_navigation_are_byte_identical_without_registry_mutation() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.base();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.base_candidate();
     let left = changed(&base, "calculator.multiply", 41);
     let right = changed(&base, "calculator.subtract", 43);
     let left_summary: Value = serde_json::from_str(
@@ -414,8 +346,8 @@ fn sequential_and_parallel_candidate_navigation_are_byte_identical_without_regis
             .unwrap(),
     )
     .unwrap();
-    let mut sequential = fixture.session(&[&left, &right]);
-    let mut parallel = fixture.session(&[&left, &right]);
+    let mut sequential = fixture.session_with_candidates(&[&left, &right]);
+    let mut parallel = fixture.session_with_candidates(&[&left, &right]);
     let before = inventory(&mut parallel, base.revision().project_revision());
     let requests = [
         frame(
@@ -466,19 +398,19 @@ fn sequential_and_parallel_candidate_navigation_are_byte_identical_without_regis
         inventory(&mut parallel, base.revision().project_revision()),
         before
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     sequential.finish().unwrap();
     parallel.finish().unwrap();
 }
 
 #[test]
 fn stale_candidates_foreign_references_and_changed_options_fail_without_poisoning_valid_reads() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.base();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.base_candidate();
     let left = changed(&base, "calculator.multiply", 41);
     let right = changed(&base, "calculator.subtract", 43);
-    let mut session = fixture.session(&[&left, &right]);
+    let mut session = fixture.session_with_candidates(&[&left, &right]);
     let left_summary = payload(call(
         &mut session,
         "candidate/impact-summary",
@@ -572,6 +504,6 @@ fn stale_candidates_foreign_references_and_changed_options_fail_without_poisonin
         payload(call(&mut session, "candidate/impact-page", valid)),
         first
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }

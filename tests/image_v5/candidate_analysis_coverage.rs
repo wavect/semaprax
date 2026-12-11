@@ -1,82 +1,14 @@
 //! Candidate-bound analysis coverage transport; authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::image_transport::{
     ImageHostCapability, ImageSession, McpSession, VNextPolicy, VNextSession,
 };
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateArchive, SemanticChange,
-    PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA,
+    ProjectCandidate, SemanticChange, PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "candidate/analysis-coverage";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-analysis-coverage-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn base(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn session(&self, candidates: &[&ProjectCandidate]) -> VNextSession {
-        let mut session = VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        for candidate in candidates {
-            let archive =
-                ProjectCandidateArchive::prepare(candidate, candidate.candidate_digest()).unwrap();
-            session
-                .restore_candidate_archive(
-                    archive.to_json().as_bytes(),
-                    archive.archive_digest(),
-                    archive.candidate_digest(),
-                )
-                .unwrap();
-        }
-        session
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn changed(base: &ProjectCandidate, target: &str, value: i64) -> ProjectCandidate {
     let change = SemanticChange::new(
@@ -126,9 +58,9 @@ fn inventory(session: &mut VNextSession, project: &str) -> Value {
 
 #[test]
 fn candidate_reports_match_library_and_parallel_reads_without_registry_mutation() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.base();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.base_candidate();
     let left = changed(&base, "calculator.multiply", 41);
     let right = changed(&base, "calculator.subtract", 43);
     let left_json = left.to_json().to_owned();
@@ -144,8 +76,8 @@ fn candidate_reports_match_library_and_parallel_reads_without_registry_mutation(
             .unwrap()
         })
         .collect::<Vec<_>>();
-    let mut sequential = fixture.session(&[&left, &right]);
-    let mut parallel = fixture.session(&[&left, &right]);
+    let mut sequential = fixture.session_with_candidates(&[&left, &right]);
+    let mut parallel = fixture.session_with_candidates(&[&left, &right]);
     let before = inventory(&mut parallel, base.revision().project_revision());
     let requests = [
         frame(&parallel, 7, left.candidate_digest()),
@@ -188,15 +120,15 @@ fn candidate_reports_match_library_and_parallel_reads_without_registry_mutation(
     );
     assert_eq!(left.to_json(), left_json);
     assert_eq!(right.to_json(), right_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     sequential.finish().unwrap();
     parallel.finish().unwrap();
 }
 
 #[test]
 fn candidate_grant_selects_closed_schema_clients_and_mcp_without_widening_old_profiles() {
-    let fixture = Fixture::new();
-    let mut readonly = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = fixture.vnext_session(VNextPolicy::default());
     assert_eq!(call(&mut readonly, json!({}))["error"]["code"], -32601);
     let readonly_bundle = payload({
         let request = json!({"jsonrpc":"2.0","id":1,"method":"protocol/schemas","params":{}});
@@ -227,7 +159,7 @@ fn candidate_grant_selects_closed_schema_clients_and_mcp_without_widening_old_pr
                 .unwrap();
         assert_eq!(response["error"]["code"], -32601);
     }
-    let mut session = fixture.session(&[]);
+    let mut session = fixture.session_with_candidates(&[]);
     let bundle = payload({
         let request = json!({"jsonrpc":"2.0","id":1,"method":"protocol/schemas","params":{}});
         serde_json::from_slice(
@@ -292,7 +224,7 @@ fn candidate_grant_selects_closed_schema_clients_and_mcp_without_widening_old_pr
         }
         assert_eq!(client["io"], false);
     }
-    let mut mcp = McpSession::new(fixture.session(&[])).unwrap();
+    let mut mcp = McpSession::new(fixture.session_with_candidates(&[])).unwrap();
     let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"candidate-coverage-evidence","version":"1"}
     }});
@@ -333,11 +265,11 @@ fn candidate_grant_selects_closed_schema_clients_and_mcp_without_widening_old_pr
 
 #[test]
 fn stale_image_unknown_candidate_and_extra_parameters_fail_before_valid_recovery() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.base();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.base_candidate();
     let candidate = changed(&base, "calculator.multiply", 41);
-    let mut session = fixture.session(&[&candidate]);
+    let mut session = fixture.session_with_candidates(&[&candidate]);
     let unknown = format!("sha256:{}", "0".repeat(64));
     let stale = call(
         &mut session,
@@ -364,27 +296,27 @@ fn stale_image_unknown_candidate_and_extra_parameters_fail_before_valid_recovery
         json!({"candidate_revision":candidate.candidate_digest()}),
     ));
     assert_eq!(valid["candidate_revision"], candidate.candidate_digest());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn live_source_drift_blocks_transport_while_candidate_report_remains_immutable() {
-    let fixture = Fixture::new();
-    let base = fixture.base();
+    let fixture = ProjectFixture::calculator();
+    let base = fixture.base_candidate();
     let candidate = changed(&base, "calculator.multiply", 41);
     let before = candidate
         .analysis_coverage(candidate.candidate_digest())
         .unwrap();
-    let mut session = fixture.session(&[&candidate]);
+    let mut session = fixture.session_with_candidates(&[&candidate]);
     payload(call(
         &mut session,
         json!({"candidate_revision":candidate.candidate_digest()}),
     ));
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let changed = std::fs::read_to_string(&path).unwrap() + "\n// external source drift\n";
     std::fs::write(&path, changed).unwrap();
-    let disk = fixture.bytes();
+    let disk = fixture.calculator_bytes();
     let error = call(
         &mut session,
         json!({"candidate_revision":candidate.candidate_digest()}),
@@ -396,5 +328,5 @@ fn live_source_drift_blocks_transport_while_candidate_report_remains_immutable()
             .unwrap(),
         before
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

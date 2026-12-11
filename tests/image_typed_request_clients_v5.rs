@@ -1,52 +1,18 @@
 //! Recursive request-client generation and actual Python admission evidence.
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
+#[path = "support/image_project.rs"]
+mod image_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
+use image_project::ProjectFixture;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::CandidateTestPolicy;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-typed-request-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, policy: VNextPolicy) -> VNextSession {
-        VNextSession::open(&self.0.join("semaprax.toml"), policy).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
     let request = json!({"jsonrpc":"2.0","id":"typed-request","method":method,"params":params});
     let response: Value = serde_json::from_slice(
@@ -90,8 +56,8 @@ fn test_python() -> PathBuf {
 
 #[test]
 fn selected_recursive_request_types_are_deterministic_and_preserve_legacy_helpers() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
     for policy in [
         VNextPolicy {
             candidate_prepare: true,
@@ -104,11 +70,11 @@ fn selected_recursive_request_types_are_deterministic_and_preserve_legacy_helper
             test_policy: Some(CandidateTestPolicy::new(100, 4096, 16384).unwrap()),
         },
     ] {
-        let mut session = fixture.session(policy);
+        let mut session = fixture.vnext_session(policy);
         for language in ["typescript", "python", "rust"] {
             let generated = client(&mut session, language);
             assert_eq!(client(&mut session, language), generated);
-            let mut cold = fixture.session(policy);
+            let mut cold = fixture.vnext_session(policy);
             assert_eq!(client(&mut cold, language), generated);
             cold.finish().unwrap();
             let source = generated["source"].as_str().unwrap();
@@ -138,13 +104,13 @@ fn selected_recursive_request_types_are_deterministic_and_preserve_legacy_helper
         }
         session.finish().unwrap();
     }
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn read_only_clients_cannot_acquire_constructor_or_publication_helpers() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(VNextPolicy::default());
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     for language in ["typescript", "python", "rust"] {
         let generated = client(&mut session, language);
         let source = generated["source"].as_str().unwrap();
@@ -166,9 +132,9 @@ fn read_only_clients_cannot_acquire_constructor_or_publication_helpers() {
 #[test]
 fn generated_python_resolves_recursive_types_and_submits_exact_intent_for_compiler_admission() {
     // Generation itself never executes Python; this consumer harness does.
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(VNextPolicy {
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.vnext_session(VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     });
@@ -184,16 +150,16 @@ fn generated_python_resolves_recursive_types_and_submits_exact_intent_for_compil
         "body":{"kind":"let","name":"answer","value":{"kind":"i64","value":7},"body":{"kind":"place","name":"answer"}}
     }});
     std::fs::write(
-        fixture.0.join("generated.py"),
+        fixture.path().join("generated.py"),
         generated["source"].as_str().unwrap(),
     )
     .unwrap();
-    std::fs::write(fixture.0.join("params.json"), params.to_string()).unwrap();
-    std::fs::write(fixture.0.join("check.py"), PYTHON_EVIDENCE).unwrap();
+    std::fs::write(fixture.path().join("params.json"), params.to_string()).unwrap();
+    std::fs::write(fixture.path().join("check.py"), PYTHON_EVIDENCE).unwrap();
     let output = Command::new(test_python())
         .arg("-I")
-        .arg(fixture.0.join("check.py"))
-        .current_dir(&fixture.0)
+        .arg(fixture.path().join("check.py"))
+        .current_dir(fixture.path())
         .output()
         .unwrap();
     assert!(
@@ -229,7 +195,7 @@ fn generated_python_resolves_recursive_types_and_submits_exact_intent_for_compil
         "structural types cannot admit an unbound place"
     );
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 const PYTHON_EVIDENCE: &str = r#"
@@ -301,9 +267,9 @@ fn admit_external_frame(session: &mut VNextSession, output: &[u8], params: &Valu
 
 #[test]
 fn generated_rust_resolves_recursive_types_and_submits_exact_intent_for_compiler_admission() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(VNextPolicy {
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.vnext_session(VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     });
@@ -315,7 +281,7 @@ fn generated_rust_resolves_recursive_types_and_submits_exact_intent_for_compiler
         json!({"image_revision":image}),
     );
     let params = request_params(&image, &candidate);
-    let root = fixture.0.join("rust-request-client");
+    let root = fixture.path().join("rust-request-client");
     std::fs::create_dir_all(root.join("src")).unwrap();
     let locked_version = |name: &str| {
         let selected = format!("name = \"{name}\"");
@@ -355,9 +321,18 @@ incremental = false
     .unwrap();
     std::fs::write(root.join("params.json"), params.to_string()).unwrap();
     std::fs::write(root.join("src/main.rs"), RUST_REQUEST_EVIDENCE).unwrap();
+    cargo_consumer::seed_lockfile(&root);
     let cargo = selected_command("SEMAPRAX_TEST_CARGO", "cargo");
+    // Adapt the compiler lock to this generated package before the locked run.
+    // generate-lockfile would discard its already selected, possibly yanked versions.
     let locked = Command::new(&cargo)
-        .args(["generate-lockfile", "--offline", "--manifest-path"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--offline",
+            "--manifest-path",
+        ])
         .arg(root.join("Cargo.toml"))
         .current_dir(&root)
         .output()
@@ -381,14 +356,14 @@ incremental = false
     );
     admit_external_frame(&mut session, &output.stdout, &params);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 #[ignore = "requires provisioned absolute SEMAPRAX_TEST_TSC 5.8.3 and SEMAPRAX_TEST_NODE >=22"]
 fn provisioned_typescript_submits_exact_typed_request_for_compiler_admission() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
     let tsc = selected_command("SEMAPRAX_TEST_TSC", "");
     let node = selected_command("SEMAPRAX_TEST_NODE", "");
     assert!(
@@ -411,7 +386,7 @@ fn provisioned_typescript_submits_exact_typed_request_for_compiler_admission() {
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap();
     assert!(major >= 22, "provisioned Node must be >=22");
-    let mut session = fixture.session(VNextPolicy {
+    let mut session = fixture.vnext_session(VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     });
@@ -423,7 +398,7 @@ fn provisioned_typescript_submits_exact_typed_request_for_compiler_admission() {
         json!({"image_revision":image}),
     );
     let params = request_params(&image, &candidate);
-    let root = fixture.0.join("typescript-request-client");
+    let root = fixture.path().join("typescript-request-client");
     std::fs::create_dir_all(&root).unwrap();
     let mut source = generated["source"].as_str().unwrap().to_owned();
     source.push_str("\nconst EVIDENCE_PARAMS = ");
@@ -473,7 +448,7 @@ console.log(EVIDENCE_FRAME.slice(0, -1));
     );
     admit_external_frame(&mut session, &output.stdout, &params);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 const RUST_REQUEST_EVIDENCE: &str = r#"

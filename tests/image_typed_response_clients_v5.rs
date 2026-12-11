@@ -1,51 +1,17 @@
 //! Generated response-client evidence; exact local execution is separately archived.
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
+#[path = "support/image_project.rs"]
+mod image_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
+use image_project::ProjectFixture;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::CandidateTestPolicy;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-typed-response-clients-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, policy: VNextPolicy) -> VNextSession {
-        VNextSession::open(&self.0.join("semaprax.toml"), policy).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
     let bytes =
         json!({"jsonrpc":"2.0","id":"typed-evidence","method":method,"params":params}).to_string();
@@ -114,8 +80,8 @@ fn locked_version(name: &str) -> &'static str {
 
 #[test]
 fn all_languages_emit_deterministic_typed_responses_for_only_selected_methods() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     for policy in [
         VNextPolicy::default(),
         VNextPolicy {
@@ -129,13 +95,13 @@ fn all_languages_emit_deterministic_typed_responses_for_only_selected_methods() 
             test_policy: Some(CandidateTestPolicy::new(100, 4096, 16384).unwrap()),
         },
     ] {
-        let mut session = fixture.session(policy);
+        let mut session = fixture.vnext_session(policy);
         let schemas = call(&mut session, "protocol/schemas", json!({}));
         let methods = payload(&schemas)["methods"].as_array().unwrap();
         for language in ["typescript", "python", "rust"] {
             let generated = client(&mut session, language);
             assert_eq!(client(&mut session, language), generated);
-            let mut independent = fixture.session(policy);
+            let mut independent = fixture.vnext_session(policy);
             assert_eq!(client(&mut independent, language), generated);
             independent.finish().unwrap();
             let source = generated["source"].as_str().unwrap();
@@ -202,13 +168,13 @@ fn all_languages_emit_deterministic_typed_responses_for_only_selected_methods() 
         }
         session.finish().unwrap();
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn concrete_chunk_schemas_keep_required_null_distinct_from_omission_and_opaque_contexts() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(VNextPolicy {
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.vnext_session(VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     });
@@ -276,9 +242,9 @@ fn concrete_chunk_schemas_keep_required_null_distinct_from_omission_and_opaque_c
 fn generated_python_typed_decoders_preserve_runtime_validation_and_opaque_report_boundaries() {
     // This authored test runs Python only when explicitly executed later. The
     // generator itself never runs a client or acquires filesystem authority.
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(VNextPolicy {
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut session = fixture.vnext_session(VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     });
@@ -322,16 +288,16 @@ fn generated_python_typed_decoders_preserve_runtime_validation_and_opaque_report
     assert!(payload(&preview).get("frontend_work").is_none());
     let fixtures = json!({"workspace_open":workspace,"candidate_open":candidate,"candidate_query":final_chunk,"hole_open":draft,"hole_query":context,"workspace_refresh_preview":preview});
     std::fs::write(
-        fixture.0.join("generated_client.py"),
+        fixture.path().join("generated_client.py"),
         generated["source"].as_str().unwrap(),
     )
     .unwrap();
-    std::fs::write(fixture.0.join("responses.json"), fixtures.to_string()).unwrap();
-    std::fs::write(fixture.0.join("check_client.py"), PYTHON_EVIDENCE).unwrap();
+    std::fs::write(fixture.path().join("responses.json"), fixtures.to_string()).unwrap();
+    std::fs::write(fixture.path().join("check_client.py"), PYTHON_EVIDENCE).unwrap();
     let output = Command::new(test_python())
         .arg("-I")
-        .arg(fixture.0.join("check_client.py"))
-        .current_dir(&fixture.0)
+        .arg(fixture.path().join("check_client.py"))
+        .current_dir(fixture.path())
         .output()
         .unwrap();
     assert!(
@@ -341,16 +307,16 @@ fn generated_python_typed_decoders_preserve_runtime_validation_and_opaque_report
     );
     assert_eq!(output.stdout, b"typed-response-evidence-ok\n");
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn generated_rust_typed_errors_preserve_closed_application_diagnostics() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(VNextPolicy::default());
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let generated = client(&mut session, "rust");
-    let root = fixture.0.join("typed-error-rust");
+    let root = fixture.path().join("typed-error-rust");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
         root.join("Cargo.toml"),
@@ -376,6 +342,7 @@ incremental = false
     )
     .unwrap();
     std::fs::write(root.join("src/main.rs"), RUST_ERROR_EVIDENCE).unwrap();
+    cargo_consumer::seed_lockfile(&root);
     let output = Command::new(selected_command("SEMAPRAX_TEST_CARGO", "cargo"))
         .args(["run", "--offline", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))
@@ -391,14 +358,14 @@ incremental = false
     );
     assert_eq!(output.stdout, b"typed-rust-error-evidence-ok\n");
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 #[ignore = "requires provisioned absolute SEMAPRAX_TEST_TSC 5.8.3 and SEMAPRAX_TEST_NODE >=22"]
 fn provisioned_typescript_typed_errors_preserve_closed_application_diagnostics() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     let tsc = selected_command("SEMAPRAX_TEST_TSC", "");
     let node = selected_command("SEMAPRAX_TEST_NODE", "");
     assert!(tsc.is_absolute(), "SEMAPRAX_TEST_TSC must be provided");
@@ -411,9 +378,9 @@ fn provisioned_typescript_typed_errors_preserve_closed_application_diagnostics()
             .trim_end_matches(['\r', '\n']),
         "Version 5.8.3"
     );
-    let mut session = fixture.session(VNextPolicy::default());
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let generated = client(&mut session, "typescript");
-    let root = fixture.0.join("typed-error-typescript");
+    let root = fixture.path().join("typed-error-typescript");
     let output = root.join("out");
     std::fs::create_dir_all(&root).unwrap();
     let mut source = generated["source"].as_str().unwrap().to_owned();
@@ -455,7 +422,7 @@ fn provisioned_typescript_typed_errors_preserve_closed_application_diagnostics()
     );
     assert_eq!(executed.stdout, b"typed-typescript-error-evidence-ok\n");
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 const RUST_ERROR_EVIDENCE: &str = r#"

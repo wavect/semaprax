@@ -1,64 +1,46 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project;
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::temp_dir::{self, TempDir};
+
+#[path = "../support/image_project.rs"]
+mod image_project;
+use image_project::{ProjectFixture, CALCULATOR_FILES};
+
 const BUILD_MAX_BYTES: usize = 512 * 1024;
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
-    fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-workflow-v1-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for relative in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(relative), root.join(relative)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+    fn calculator(label: &str) -> Self {
+        Self(ProjectFixture::from_example(
+            &format!("project-workflow-v1-{label}"),
+            "calculator-project",
+            &CALCULATOR_FILES,
+        ))
     }
 
     fn config_validator(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-workflow-v2-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/config-validator-project");
-        for relative in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/rules.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(relative), root.join(relative)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::from_example(
+            &format!("project-workflow-v2-{label}"),
+            "config-validator-project",
+            &[
+                "semaprax.toml",
+                "src/app.spx",
+                "src/core.spx",
+                "src/rules.spx",
+                "src/tests.spx",
+            ],
+        ))
     }
 
     fn owned_data(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-workflow-v8-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let fixture = ProjectFixture::new(&format!("project-workflow-v8-{label}"));
+        let root = fixture.path();
         std::fs::write(
             root.join("semaprax.toml"),
             "schema = \"semaprax.project.v8\"\nname = \"agent-owned\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"agent_owned.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"agent-owned.payload\"]\ntests = [\"agent_owned.tests\"]\n",
@@ -74,11 +56,15 @@ impl Fixture {
             "module agent_owned.tests;\n\n@id(\"agent-owned.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
         )
         .unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(fixture)
+    }
+
+    fn path(&self) -> PathBuf {
+        self.0.path().canonicalize().unwrap()
     }
 
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.path().join("semaprax.toml")
     }
 }
 
@@ -140,12 +126,6 @@ fn daemon_v1_does_not_widen_to_v8_builds_and_preserves_existing_test_execution()
         project::PROJECT_SCHEMA_V8
     );
     daemon.finish();
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 pub(super) struct Daemon {
@@ -266,12 +246,7 @@ fn hex_bytes(value: &str) -> Vec<u8> {
 }
 
 fn materialize_and_run(build: &Value) {
-    let output = std::env::temp_dir().join(format!(
-        "semaprax-project-workflow-inline-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&output).unwrap();
+    let output = TempDir::new("project-workflow-inline");
     let paths = build["artifacts"]
         .as_array()
         .unwrap()
@@ -315,10 +290,9 @@ assert.deepEqual(runtime.call("calculator.not", true), {ok:true,value:false});
     .unwrap();
     let node = Command::new("node")
         .arg("workflow-consumer.mjs")
-        .current_dir(&output)
+        .current_dir(output.path())
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&output);
     assert!(
         node.status.success(),
         "inline stable-ID consumer failed: {}",
@@ -328,7 +302,7 @@ assert.deepEqual(runtime.call("calculator.not", true), {ok:true,value:false});
 
 #[test]
 fn daemon_derives_reviews_applies_and_rebuilds_the_stable_web_api() {
-    let fixture = Fixture::new("vertical");
+    let fixture = Fixture::calculator("vertical");
     let mut daemon = Daemon::start(&fixture);
     let protocol = daemon.call(json!({"jsonrpc":"2.0","id":1,"method":"protocol"}));
     assert_eq!(
@@ -492,7 +466,7 @@ fn daemon_derives_reviews_applies_and_rebuilds_the_stable_web_api() {
     }));
     let ping = daemon.call(json!({"jsonrpc":"2.0","id":24,"method":"ping"}));
     assert_eq!(ping["result"]["state"], "prepared");
-    assert!(std::fs::read_to_string(fixture.0.join("src/core.spx"))
+    assert!(std::fs::read_to_string(fixture.path().join("src/core.spx"))
         .unwrap()
         .contains("fn add("));
 
@@ -570,7 +544,7 @@ fn daemon_derives_reviews_applies_and_rebuilds_the_stable_web_api() {
 
 #[test]
 fn drift_after_derivation_invalidates_before_change_artifacts_can_render() {
-    let fixture = Fixture::new("derived-drift");
+    let fixture = Fixture::calculator("derived-drift");
     let mut daemon = Daemon::start(&fixture);
     let opened = daemon.call(json!({"jsonrpc":"2.0","id":1,"method":"workspace/open"}));
     let project = opened["result"]["project_revision"].as_str().unwrap();
@@ -588,7 +562,7 @@ fn drift_after_derivation_invalidates_before_change_artifacts_can_render() {
         .as_str()
         .unwrap();
 
-    let core = fixture.0.join("src/core.spx");
+    let core = fixture.path().join("src/core.spx");
     let source = std::fs::read_to_string(&core).unwrap();
     std::fs::write(&core, format!("{source}\n// authenticated drift\n")).unwrap();
     let response = daemon.call(json!({

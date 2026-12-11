@@ -70,34 +70,54 @@ apply.
 
 ## Reproduce the scope
 
-Use the Semaprax repository and an existing verbose Cargo production
-library log from the same toolchain, locked default features and dev
-profile. The log can come from a prior `cargo rustc --locked --offline
---lib -vv` using the repository's existing dependency target. The
-replay command reuses those Rust and native dependency paths and runs
-one direct `rustc` invocation. The checkout and scratch directory for
-this experiment were on the external SSD.
+Use the current packet scripts with the two replay revisions below.
+`9f859f6594781b7b919dac93b6c94ca9b52f34a0` retains the source owners for
+the financed, semantic, and arm-context receipts.
+`a33528de87aa25ecd3ecacc1fcee5a011a7e62b9` retains the frame receipt's
+source owners. Changing a bound byte produces a source-drift refusal.
+
+Set `cargo_log` to the absolute path of a verbose, locked, default-feature
+production library build from the recorded toolchain. The log supplies the
+existing Rust and native dependencies. The frame replay uses the five archived
+dependency files in the original build's `deps` directory and checks their
+hashes against its receipt.
+
+Each scratch repository reads Git objects through an absolute alternate to
+the original checkout. Both revisions and their checkout objects must already
+be present locally. The checkouts disable lazy fetching, including when the
+original checkout is shallow or partial.
 
 ```sh
-packet=docs/evidence/opt903-loan-release-20261113/opt904-scoped
-python3 "$packet/replay.py" verify
+repo=$(git rev-parse --show-toplevel)
+packet="$repo/docs/evidence/opt903-loan-release-20261113/opt904-scoped"
+scratch=$(mktemp -d "/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-replay.XXXXXX")
+export TMPDIR="$scratch"
+objects=$(git -C "$repo" rev-parse --path-format=absolute --git-path objects)
+sources="$scratch/sources"
+frame_sources="$scratch/frame-sources"
 
-scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-replay"
-python3 "$packet/replay.py" link --scratch "$scratch" --cargo-log "$cargo_log"
-python3 "$packet/replay.py" run --scratch "$scratch"
+checkout_sources() {
+    git init --quiet --template= "$1"
+    printf '%s\n' "$objects" > "$1/.git/objects/info/alternates"
+    GIT_NO_LAZY_FETCH=1 git -C "$1" checkout --quiet --detach "$2"
+}
 
-semantic_scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-semantic-replay"
-python3 "$packet/replay.py" link --suite semantic --scratch "$semantic_scratch" --cargo-log "$cargo_log"
-python3 "$packet/replay.py" run --suite semantic --scratch "$semantic_scratch"
+checkout_sources "$sources" 9f859f6594781b7b919dac93b6c94ca9b52f34a0
+checkout_sources "$frame_sources" a33528de87aa25ecd3ecacc1fcee5a011a7e62b9
 
-custody_scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-custody-replay"
-python3 -B "$packet/custody/replay.py" link --scratch "$custody_scratch" --cargo-log "$cargo_log"
-python3 -B "$packet/custody/replay.py" run --scratch "$custody_scratch"
+python3 -B "$packet/replay.py" verify --repo "$sources"
+for suite in financed semantic; do
+    python3 -B "$packet/replay.py" link --suite "$suite" --repo "$sources" --scratch "$scratch/$suite" --cargo-log "$cargo_log"
+    python3 -B "$packet/replay.py" run --suite "$suite" --repo "$sources" --scratch "$scratch/$suite"
+done
 
-frame_scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-frame-replay"
-python3 -B "$packet/frame/replay.py" verify
-python3 -B "$packet/frame/replay.py" link --scratch "$frame_scratch" --deps target/maintenance/debug/deps
-python3 -B "$packet/frame/replay.py" run --scratch "$frame_scratch"
+python3 -B "$packet/custody/replay.py" verify --repo "$sources"
+python3 -B "$packet/custody/replay.py" link --repo "$sources" --scratch "$scratch/custody" --cargo-log "$cargo_log"
+python3 -B "$packet/custody/replay.py" run --repo "$sources" --scratch "$scratch/custody"
+
+python3 -B "$packet/frame/replay.py" verify --repo "$frame_sources"
+python3 -B "$packet/frame/replay.py" link --repo "$frame_sources" --scratch "$scratch/frame" --deps "$repo/target/maintenance/debug/deps"
+python3 -B "$packet/frame/replay.py" run --repo "$frame_sources" --scratch "$scratch/frame"
 ```
 
 `prepare` and `metadata` produce the same overlay in their own fresh

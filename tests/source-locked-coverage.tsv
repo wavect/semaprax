@@ -1,6 +1,3 @@
-# Source-locked contracts that do not bind every submodule of the module they read,
-# with the number of submodules each currently misses. Counts may fall and entries may
-# disappear; a count that rises means a split moved audited text out from under a contract.
-tests/agent_runtime_v1/agent_proposal_schema_v1.rs	src/agent_proposal.rs	1
-tests/native_rust_interop_ci_contract.rs	crates/semaprax-native-rust-interop-builder/src/implementation.rs	4
-tests/projections/public_api_descriptor.rs	src/wasm.rs	19
+# Reader, module root, and the specific child modules the reader historically omits.
+# Remove a name when the reader starts covering that child.
+tests/projections/public_api_descriptor.rs	src/wasm.rs	aggregate command_io data_exports filesystem_v3 generic_function_component_v9 generic_record_component_v7 host_output internal_strings line_command_io nested_record_component_v6 option_propagation_component_v10 owned owned_data_exports record_pattern_component_v8 result_component_v3 scalar_algebra_component_v5 scalar_exports source_result_component_v4 text_exports

@@ -26,9 +26,9 @@
 //! coverage is being *lost*, which is the failure that matters. So the existing
 //! shortfall is frozen in `tests/source-locked-coverage.tsv` and this gate fails
 //! when it grows: when a split moves text out from under a contract, that
-//! contract's uncovered count rises and the gate names it.
+//! gate names the specific uncovered module.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -203,11 +203,12 @@ fn repository_root() -> PathBuf {
 }
 
 fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    let entries =
+        fs::read_dir(dir).unwrap_or_else(|error| panic!("scan {}: {error}", dir.display()));
+    for entry in entries {
+        let path = entry
+            .unwrap_or_else(|error| panic!("scan {}: {error}", dir.display()))
+            .path();
         if path.is_dir() {
             if path.file_name().is_some_and(|name| name == "target") {
                 continue;
@@ -307,20 +308,19 @@ fn a_contract_that_reads_a_module_root_also_reads_its_submodules() {
     let repository = repository_root();
     let mut readers = Vec::new();
     rust_files(&repository.join("tests"), &mut readers);
-    for entry in fs::read_dir(repository.join("crates"))
-        .into_iter()
-        .flatten()
-    {
-        let Ok(entry) = entry else { continue };
-        rust_files(&entry.path().join("src"), &mut readers);
-        rust_files(&entry.path().join("tests"), &mut readers);
+    for entry in fs::read_dir(repository.join("crates")).expect("scan workspace crates") {
+        let member = entry.expect("workspace crate entry").path();
+        for directory in [member.join("src"), member.join("tests")] {
+            if directory.is_dir() {
+                rust_files(&directory, &mut readers);
+            }
+        }
     }
 
-    let mut measured: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut measured = BTreeSet::new();
     for reader in readers {
-        let Ok(text) = fs::read_to_string(&reader) else {
-            continue;
-        };
+        let text = fs::read_to_string(&reader)
+            .unwrap_or_else(|error| panic!("read {}: {error}", reader.display()));
         if !text.contains("include_str!") && !text.contains("ci_str!") && !text.contains("read(") {
             continue;
         }
@@ -353,99 +353,56 @@ fn a_contract_that_reads_a_module_root_also_reads_its_submodules() {
             {
                 continue;
             }
-            let uncovered = owned
-                .iter()
-                .filter(|module| {
-                    !referenced.contains(&module.from_repository)
-                        && !module
-                            .from_reader
-                            .as_ref()
-                            .is_some_and(|path| referenced.contains(path))
-                        && !text.contains(&format!("\"{}\"", module.stem))
-                })
-                .count();
-            if uncovered > 0 {
-                measured.insert((reader_relative.clone(), candidate.clone()), uncovered);
+            for module in owned {
+                if !referenced.contains(&module.from_repository)
+                    && !module
+                        .from_reader
+                        .as_ref()
+                        .is_some_and(|path| referenced.contains(path))
+                    && !text.contains(&format!("\"{}\"", module.stem))
+                {
+                    measured.insert(format!("{reader_relative}\t{candidate}\t{}", module.stem));
+                }
             }
         }
     }
 
-    let mut baseline: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for (number, line) in COVERAGE.lines().enumerate() {
-        let line = line.trim_end();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
+    let mut baseline = BTreeSet::new();
+    for line in COVERAGE
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    {
         let mut columns = line.split('\t');
-        let (Some(reader), Some(root), Some(count)) =
-            (columns.next(), columns.next(), columns.next())
-        else {
-            panic!(
-                "coverage line {} is not <reader>\\t<root>\\t<uncovered>",
-                number + 1
-            );
+        let (Some(reader), Some(root), Some(modules), None) = (
+            columns.next(),
+            columns.next(),
+            columns.next(),
+            columns.next(),
+        ) else {
+            panic!("expected reader, root and uncovered modules in {line:?}");
         };
-        let count = count
-            .parse::<usize>()
-            .unwrap_or_else(|_| panic!("coverage line {} has a non-numeric count", number + 1));
-        baseline.insert((reader.to_owned(), root.to_owned()), count);
-    }
-
-    let mut grew = Vec::new();
-    for ((reader, root), count) in &measured {
-        match baseline.get(&(reader.clone(), root.clone())) {
-            Some(recorded) if count <= recorded => {}
-            Some(recorded) => grew.push(format!(
-                "  {reader} now misses {count} submodules of {root}, was {recorded}"
-            )),
-            None => grew.push(format!(
-                "  {reader} misses {count} submodules of {root}, previously covered all of them"
-            )),
+        for module in modules.split_whitespace() {
+            assert!(
+                baseline.insert(format!("{reader}\t{root}\t{module}")),
+                "duplicate uncovered module {module} in {line:?}"
+            );
         }
     }
-    let stale: Vec<_> = baseline
-        .iter()
-        .filter(|((reader, root), recorded)| {
-            measured
-                .get(&((*reader).clone(), (*root).clone()))
-                .is_none_or(|count| count < *recorded)
-        })
-        .map(|((reader, root), recorded)| {
-            let now = measured
-                .get(&(reader.clone(), root.clone()))
-                .copied()
-                .unwrap_or(0);
-            format!("  {reader} / {root}: recorded {recorded}, now {now}")
-        })
-        .collect();
 
-    let mut failures = String::new();
-    if !grew.is_empty() {
-        failures.push_str(&format!(
-            "these source-locked contracts cover less of the module they bind than they did. The \
-             text they assert over has moved into submodules, so the assertions still pass while \
-             checking less. Join the submodules into the string the contract reads — in original \
-             source order when it slices regions:\n{}\n",
-            grew.join("\n")
-        ));
-    }
-    if !stale.is_empty() {
-        failures.push_str(&format!(
-            "these coverage entries improved; lower the recorded counts in \
-             tests/source-locked-coverage.tsv so the ledger keeps shrinking:\n{}\n",
-            stale.join("\n")
-        ));
-    }
-    assert!(failures.is_empty(), "{failures}");
+    let missing: Vec<_> = measured.difference(&baseline).collect();
+    let covered: Vec<_> = baseline.difference(&measured).collect();
+    assert!(
+        missing.is_empty() && covered.is_empty(),
+        "Join newly uncovered modules into their reader in source order: {missing:#?}\n\
+         Remove newly covered modules from tests/source-locked-coverage.tsv: {covered:#?}"
+    );
 }
 
 /// Every `#[ignore]` carries a reason.
 ///
 /// An ignored test runs in no default profile, so the only thing standing
 /// between it and being forgotten is the note saying why it is ignored and how
-/// to reach it. This repository already observes that without exception — all
-/// 115 ignore attributes are `#[ignore = "..."]` — and this makes the
-/// discipline enforceable rather than habitual.
+/// to reach it.
 ///
 /// The cost of losing it is not hypothetical.
 /// `clean_installed_toolchain_walks_the_documented_journey` was `#[ignore]`d
@@ -455,52 +412,31 @@ fn a_contract_that_reads_a_module_root_also_reads_its_submodules() {
 /// string is what made that gap findable at all.
 #[test]
 fn every_ignored_test_states_why_it_is_ignored() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut bare = Vec::new();
-    let mut counted = 0usize;
+    let root = repository_root();
+    let mut files = Vec::new();
     for directory in ["src", "tests", "crates"] {
-        let mut stack = vec![root.join(directory)];
-        while let Some(path) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&path) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let entry_path = entry.path();
-                if entry_path.is_dir() {
-                    stack.push(entry_path);
-                    continue;
-                }
-                if entry_path.extension().is_none_or(|ext| ext != "rs") {
-                    continue;
-                }
-                let Ok(source) = std::fs::read_to_string(&entry_path) else {
-                    continue;
-                };
-                for (index, line) in source.lines().enumerate() {
-                    let trimmed = line.trim_start();
-                    if !trimmed.starts_with("#[ignore") {
-                        continue;
-                    }
-                    counted += 1;
-                    if !trimmed.starts_with("#[ignore = ") {
-                        bare.push(format!(
-                            "{}:{}",
-                            entry_path
-                                .strip_prefix(root)
-                                .unwrap_or(&entry_path)
-                                .display(),
-                            index + 1
-                        ));
-                    }
-                }
+        let before = files.len();
+        rust_files(&root.join(directory), &mut files);
+        assert!(
+            files.len() > before,
+            "found no Rust source under {directory}"
+        );
+    }
+    let mut bare = Vec::new();
+    for path in files {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+        for (index, line) in source.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("#[ignore") && !trimmed.starts_with("#[ignore = ") {
+                bare.push(format!(
+                    "{}:{}",
+                    path.strip_prefix(&root).unwrap().display(),
+                    index + 1
+                ));
             }
         }
     }
-    assert!(
-        counted > 100,
-        "this gate found only {counted} ignore attributes; it is no longer \
-         scanning what it thinks it is"
-    );
     assert!(
         bare.is_empty(),
         "these tests are ignored without saying why, so nothing records how to \

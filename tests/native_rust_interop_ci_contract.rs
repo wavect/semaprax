@@ -59,13 +59,31 @@ fn read_module(root: &str, submodules: &[&str]) -> String {
     source
 }
 
-/// The private implementation module is split across submodules. Source-shape
-/// contracts below bind the complete module, so the root is read first and the
-/// submodules follow in declaration order.
+/// Join the private admission and capacity bodies ahead of the existing
+/// build-stage sequence. The physical checks slice the original suffix from
+/// `platform_publication_error`. Artifacts and exact replay are checked separately.
 fn read_private_implementation() -> String {
     read_module(
         "crates/semaprax-native-rust-interop-builder/src/implementation.rs",
         &[
+            "canonical_input",
+            "hir_analysis",
+            "hir_analysis/calls",
+            "hir_analysis/closure",
+            "hir_analysis/fingerprint",
+            "hir_analysis/scalars",
+            "hir_analysis/type_identity",
+            "phase_a",
+            "capacity",
+            "capacity/source_budget",
+            "capacity/ast_walk",
+            "capacity/ast_census",
+            "capacity/declaration_dag",
+            "capacity/cleanup_events",
+            "capacity/cleanup_retained",
+            "capacity/cleanup_retained/closure",
+            "capacity/hir_pre_resolve",
+            "capacity/hir_owned",
             "observability",
             "facts_capacity",
             "bundle_facts",

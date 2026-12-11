@@ -46,7 +46,8 @@ class AuthorityCheckTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.source = 'src/example.rs'
-        source = b'pub fn example() {}\n'
+        normalized_source = '// café\npub fn example() {}\n'.encode()
+        source = normalized_source.replace(b'\n', b'\r\n')
         self.put(self.source, source)
         self.put(CUSTODY.GUARD, b'unchanged overlay guard\n')
         self.put(CUSTODY.OVERLAY_PY, b'unchanged overlay decoder\n')
@@ -85,8 +86,8 @@ class AuthorityCheckTests(unittest.TestCase):
                 'production_members': [self.source],
                 'fully_authenticated_outside_production': [],
                 'full_manifest_sha256': digest(manifest),
-                'full_raw_sha256': digest(source),
-                'full_authenticated_production_sha256': digest(source),
+                'full_raw_sha256': digest(normalized_source),
+                'full_authenticated_production_sha256': digest(normalized_source),
             }
         self.put(CUSTODY.DOMAINS, (json.dumps({'domains': domains}, indent=2) + '\n').encode())
 

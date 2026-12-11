@@ -44,6 +44,7 @@ reported, not admitted: add it by hand as in d70e4af22 (policy/page additions,
 both ADDITIONS constants and a `main_e177_overlay_compiled.rs` arm), then rerun.
 """
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 import argparse, base64, copy, hashlib, json, re, subprocess, sys
 
@@ -967,22 +968,26 @@ def rebind(repo, holder, target, old_raw):
 
 
 # -------------------------------------------------------------- authority ---
-def relocate(repo, classes):
-    cache = {}
+def registration_edges(classes):
     for row in classes.values():
         for chain in row['chains']:
-            for edge in chain['edges']:
-                parent = edge['parent']
-                if parent not in cache:
-                    cache[parent] = repo.raw(parent)
-                text = cache[parent]
-                needle = edge['text'].encode()
-                if text[edge['start']:edge['start'] + len(needle)] == needle:
-                    continue
-                hits = [m.start() for m in re.finditer(re.escape(needle), text)]
-                assert hits, f'edge text vanished from {parent}: {edge["text"][:80]!r}'
-                # The edge moved with its parent bytes: take the nearest occurrence.
-                edge['start'] = min(hits, key=lambda h: abs(h - edge['start']))
+            yield from chain['edges']
+
+
+def relocate(repo, classes):
+    cache = {}
+    for edge in registration_edges(classes):
+        parent = edge['parent']
+        if parent not in cache:
+            cache[parent] = repo.raw(parent)
+        text = cache[parent]
+        needle = edge['text'].encode()
+        if text[edge['start']:edge['start'] + len(needle)] == needle:
+            continue
+        hits = [m.start() for m in re.finditer(re.escape(needle), text)]
+        assert hits, f'edge text vanished from {parent}: {edge["text"][:80]!r}'
+        # The edge moved with its parent bytes: take the nearest occurrence.
+        edge['start'] = min(hits, key=lambda h: abs(h - edge['start']))
 
 
 def refresh_authority(repo, fast):
@@ -990,7 +995,7 @@ def refresh_authority(repo, fast):
     manifests = {}
     if not fast:
         out.mkdir(parents=True, exist_ok=True)
-        subprocess.run([sys.executable, str(repo.root / AUTHORITY_GENERATOR), '--repo', str(repo.root),
+        subprocess.run([sys.executable, '-X', 'utf8', str(repo.root / AUTHORITY_GENERATOR), '--repo', str(repo.root),
                         '--out', str(out)], check=True)
     for name in ('hir', 'projection'):
         path = f'{AUTHORITY_DIR}/{name}.json'
@@ -1002,7 +1007,7 @@ def refresh_authority(repo, fast):
                 data = (repo.root / p).read_bytes()
                 pin['length'], pin['sha256'] = len(data), sha(data)
         else:
-            generated = json.loads((out / f'{name}.json').read_text())
+            generated = json.loads((out / f'{name}.json').read_bytes())
             assert generated['parser_sha256'] == manifest['parser_sha256']
             # Registration can change its exact text or cfg boundary after a
             # merge. Authenticate the current complete graph rather than
@@ -1050,6 +1055,7 @@ def compiled_edge(text):
 def refresh_domains(repo, manifests=None):
     raw = repo.raw(DOMAINS)
     domains = json.loads(raw)
+    is_compiled = cache(compiled_edge)
     for name, (base_path, base_sha) in DOMAIN_BASE.items():
         base_raw = repo.raw(base_path)
         assert sha(base_raw) == base_sha
@@ -1059,11 +1065,9 @@ def refresh_domains(repo, manifests=None):
         full = json.loads(manifest_raw)
         classes = full['classes']
         edges = {}
-        for row in classes.values():
-            for chain in row['chains']:
-                for edge in chain['edges']:
-                    if compiled_edge(edge['text']):
-                        edges.setdefault(edge['parent'], set()).add(edge['child'])
+        for edge in registration_edges(classes):
+            if is_compiled(edge['text']):
+                edges.setdefault(edge['parent'], set()).add(edge['child'])
         members, pending = set(roots), list(roots)
         while pending:
             for child in edges.get(pending.pop(), ()):
@@ -1072,7 +1076,7 @@ def refresh_domains(repo, manifests=None):
                     members.add(child)
                     pending.append(child)
         # Preserve text-mode newline normalization before hashing UTF-8 bytes.
-        sources = {p: (repo.root / p).read_text().encode() for p in full['sources']}
+        sources = {p: (repo.root / p).read_text(encoding='utf-8').encode() for p in full['sources']}
         raw_digest = hashlib.sha256()
         production_digest = hashlib.sha256()
         for chunk in full['chunks']:

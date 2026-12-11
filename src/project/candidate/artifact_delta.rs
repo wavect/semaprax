@@ -1,13 +1,13 @@
 //! Actual pathless carrier differences; no artifact or package publication.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 use super::{wire, ProjectCandidate};
 use crate::diagnostic::Diagnostic;
+use crate::project::bounded_json::serialized_len;
 use crate::project::{
     ImageArtifactKind, ProjectRevision, ProjectSemanticImage, IMAGE_ARTIFACT_PROJECTION_SCHEMA,
     MAX_IMAGE_ARTIFACT_BUILD_BYTES, MAX_IMAGE_ARTIFACT_REPORT_BYTES,
@@ -33,22 +33,9 @@ struct Budget {
 }
 impl Budget {
     fn fact(&mut self, value: &Value) -> Result<()> {
-        struct Count(usize);
-        impl Write for Count {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                if bytes.len() > MAX_PROJECT_CANDIDATE_ARTIFACT_DELTA_BYTES.saturating_sub(self.0) {
-                    return Err(io::Error::other("artifact fact limit"));
-                }
-                self.0 += bytes.len();
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut count = Count(1);
-        serde_json::to_writer(&mut count, value).map_err(|_| capacity())?;
-        self.bytes = self.bytes.checked_add(count.0).ok_or_else(capacity)?;
+        let bytes = serialized_len(value, MAX_PROJECT_CANDIDATE_ARTIFACT_DELTA_BYTES, true)
+            .ok_or_else(capacity)?;
+        self.bytes = self.bytes.checked_add(bytes).ok_or_else(capacity)?;
         if self.bytes > MAX_FACT_BYTES {
             return Err(capacity());
         }

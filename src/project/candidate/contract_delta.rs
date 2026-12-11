@@ -1,7 +1,6 @@
 //! Whole-candidate, source-bound contract comparisons. No predicate is proved.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -10,6 +9,7 @@ use super::{interface_delta, parse_revision, wire, ProjectCandidate};
 use crate::ast::{Span, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExpr, ResolvedMatchPattern, ResolvedRecordMatchFieldPattern};
+use crate::project::bounded_json::serialized_len;
 use crate::project::{ProjectRevision, ProjectSource};
 
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
@@ -35,29 +35,10 @@ struct Budget {
     walks: usize,
 }
 impl Budget {
-    fn fact(&mut self, value: &Value) -> Result<()> {
-        self.serialized_fact(|writer| serde_json::to_writer(writer, value))
-    }
-    fn serialized_fact(
-        &mut self,
-        serialize: impl FnOnce(&mut dyn Write) -> serde_json::Result<()>,
-    ) -> Result<()> {
-        struct Count(usize);
-        impl Write for Count {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                if bytes.len() > MAX_PROJECT_CANDIDATE_CONTRACT_DELTA_BYTES.saturating_sub(self.0) {
-                    return Err(io::Error::other("contract fact bound"));
-                }
-                self.0 += bytes.len();
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut count = Count(1);
-        serialize(&mut count).map_err(|_| capacity())?;
-        self.bytes = self.bytes.checked_add(count.0).ok_or_else(capacity)?;
+    fn fact<T: serde::Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
+        let bytes = serialized_len(value, MAX_PROJECT_CANDIDATE_CONTRACT_DELTA_BYTES, true)
+            .ok_or_else(capacity)?;
+        self.bytes = self.bytes.checked_add(bytes).ok_or_else(capacity)?;
         self.items = self.items.checked_add(1).ok_or_else(capacity)?;
         if self.bytes > MAX_FACT_BYTES || self.items > MAX_ITEMS {
             return Err(capacity());
@@ -256,7 +237,7 @@ fn inventory(revision: &ProjectRevision, budget: &mut Budget) -> Result<Inventor
                     if fragment.len() > MAX_PROJECT_CANDIDATE_CONTRACT_DELTA_BYTES {
                         return Err(capacity());
                     }
-                    budget.serialized_fact(|writer| serde_json::to_writer(writer, fragment))?;
+                    budget.fact(fragment)?;
                     let (projection, roots) = if let Some(resolved) = resolved {
                         let roots = preflight(resolved, budget)?;
                         let (projection, overflow) = crate::bounded_output::with_limit(

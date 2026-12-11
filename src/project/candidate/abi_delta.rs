@@ -2,7 +2,6 @@
 //! never a compatibility decision, runtime witness, or deployment authority.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -13,6 +12,7 @@ use crate::hir::{
     DeclarationIndex, OwnershipMode, ResolvedParam, ResolvedType, ResolvedTypeDeclaration,
     ResolvedTypeDeclarationKind, TypeFacts,
 };
+use crate::project::bounded_json::serialized_len;
 use crate::project::ProjectRevision;
 use crate::workspace_graph::WorkspaceGraphProjectionModule;
 
@@ -46,28 +46,9 @@ impl Budget {
     }
 
     fn fact(&mut self, value: &Value) -> Result<()> {
-        struct Count {
-            bytes: usize,
-            limit: usize,
-        }
-        impl Write for Count {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                if bytes.len() > self.limit.saturating_sub(self.bytes) {
-                    return Err(io::Error::other("ABI fact limit"));
-                }
-                self.bytes += bytes.len();
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut count = Count {
-            bytes: 0,
-            limit: MAX_FACT_BYTES.saturating_sub(self.bytes),
-        };
-        serde_json::to_writer(&mut count, value).map_err(|_| capacity())?;
-        self.bytes = self.bytes.checked_add(count.bytes).ok_or_else(capacity)?;
+        let bytes = serialized_len(value, MAX_FACT_BYTES.saturating_sub(self.bytes), false)
+            .ok_or_else(capacity)?;
+        self.bytes = self.bytes.checked_add(bytes).ok_or_else(capacity)?;
         self.items = self.items.checked_add(1).ok_or_else(capacity)?;
         if self.bytes > MAX_FACT_BYTES || self.items > MAX_ITEMS {
             return Err(capacity());

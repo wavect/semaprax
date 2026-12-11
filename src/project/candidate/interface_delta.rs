@@ -1,6 +1,5 @@
 //! Complete source-backed static implementation comparisons. No dispatch proof.
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -9,6 +8,7 @@ use super::{parse_revision, wire, ProjectCandidate};
 use crate::ast::{Function, Span, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, OwnershipMode, ResolvedExpr, ResolvedParam, ResolvedType};
+use crate::project::bounded_json::serialized_len;
 use crate::project::ProjectRevision;
 
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
@@ -64,23 +64,8 @@ struct Budget {
 }
 impl Budget {
     fn fact(&mut self, value: &Value) -> Result<()> {
-        struct Count(usize);
-        impl Write for Count {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                if bytes.len() > MAX_PROJECT_CANDIDATE_INTERFACE_DELTA_BYTES.saturating_sub(self.0)
-                {
-                    return Err(io::Error::other("interface fact size"));
-                }
-                self.0 += bytes.len();
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut count = Count(1); // canonical report terminal LF
-        serde_json::to_writer(&mut count, value).map_err(|_| capacity())?;
-        let bytes = count.0;
+        let bytes = serialized_len(value, MAX_PROJECT_CANDIDATE_INTERFACE_DELTA_BYTES, true)
+            .ok_or_else(capacity)?;
         self.bytes = self.bytes.checked_add(bytes).ok_or_else(capacity)?;
         self.items = self.items.checked_add(1).ok_or_else(capacity)?;
         if self.bytes > 32 * 1024 * 1024 || self.items > MAX_ITEMS {

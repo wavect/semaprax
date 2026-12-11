@@ -57,6 +57,7 @@ use serde_json::{json, Value};
 
 use super::{wire, ProjectCandidate};
 use crate::diagnostic::Diagnostic;
+use crate::project::bounded_json::serialized_len;
 use crate::project::ProjectRevision;
 use crate::public_generic_abi::classifier;
 use crate::public_generic_abi::descriptor::producer as descriptor_producer;
@@ -124,9 +125,8 @@ impl Budget {
     }
 
     fn fact(&mut self, value: &Value) -> Result<()> {
-        let bytes = wire::render(value.clone(), MAX_FACT_BYTES.saturating_sub(self.bytes))
-            .map_err(|_| capacity())?
-            .len();
+        let bytes = serialized_len(value, MAX_FACT_BYTES.saturating_sub(self.bytes), true)
+            .ok_or_else(capacity)?;
         self.bytes = self.bytes.checked_add(bytes).ok_or_else(capacity)?;
         self.facts = self.facts.checked_add(1).ok_or_else(capacity)?;
         if self.bytes > MAX_FACT_BYTES || self.facts > MAX_FACTS {

@@ -1,7 +1,6 @@
 //! Exact descriptive ownership proof differences, never runtime observations.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -15,6 +14,7 @@ use crate::hir::{
     DeclarationIndex, OwnershipMode, ResolvedFieldDeclaration, ResolvedFunction, ResolvedParam,
     ResolvedType, ResolvedTypeDeclaration, ResolvedTypeDeclarationKind, TypeFacts, ValueId,
 };
+use crate::project::bounded_json::serialized_len;
 use crate::project::ProjectRevision;
 
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
@@ -59,33 +59,10 @@ impl Budget {
         }
         Ok(())
     }
-    fn fact(&mut self, value: &Value) -> Result<()> {
-        self.serialized_fact(|writer| serde_json::to_writer(writer, value))
-    }
-    fn string_fact(&mut self, value: &str) -> Result<()> {
-        self.serialized_fact(|writer| serde_json::to_writer(writer, value))
-    }
-    fn serialized_fact(
-        &mut self,
-        serialize: impl FnOnce(&mut dyn Write) -> serde_json::Result<()>,
-    ) -> Result<()> {
-        struct Counter(usize);
-        impl Write for Counter {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                if bytes.len() > MAX_PROJECT_CANDIDATE_OWNERSHIP_DELTA_BYTES.saturating_sub(self.0)
-                {
-                    return Err(io::Error::other("ownership fact size limit"));
-                }
-                self.0 += bytes.len();
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut count = Counter(1);
-        serialize(&mut count).map_err(|_| capacity())?;
-        self.bytes(count.0)
+    fn fact<T: serde::Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
+        let bytes = serialized_len(value, MAX_PROJECT_CANDIDATE_OWNERSHIP_DELTA_BYTES, true)
+            .ok_or_else(capacity)?;
+        self.bytes(bytes)
     }
     fn copy(&mut self, value: &Value) -> Result<Value> {
         self.fact(value)?;
@@ -219,8 +196,8 @@ fn inventory(revision: &ProjectRevision, budget: &mut Budget) -> Result<Inventor
                 .source()
                 .get(declaration.span.start..declaration.span.end)
                 .ok_or_else(invalid)?;
-            budget.string_fact(declaration.stable_id.as_str())?;
-            budget.string_fact(declaration.name.as_str())?;
+            budget.fact(declaration.stable_id.as_str())?;
+            budget.fact(declaration.name.as_str())?;
             let row = json!({"id":declaration.stable_id,"name":declaration.name,
                 "provenance":{"path":source.path(),"module":program.module,"source_revision":source.source_revision(),
                     "source_digest":source.source_digest(),"span":{"start":declaration.span.start,"end":declaration.span.end}},
@@ -249,8 +226,8 @@ fn inventory(revision: &ProjectRevision, budget: &mut Budget) -> Result<Inventor
                 .source()
                 .get(function.span.start..function.span.end)
                 .ok_or_else(invalid)?;
-            budget.string_fact(function.stable_id.as_str())?;
-            budget.string_fact(function.name.as_str())?;
+            budget.fact(function.stable_id.as_str())?;
+            budget.fact(function.name.as_str())?;
             let row = json!({"id":function.stable_id,"name":function.name,
                 "provenance":{"path":source.path(),"module":program.module,"source_revision":source.source_revision(),
                     "source_digest":source.source_digest(),"span":{"start":function.span.start,"end":function.span.end}},
@@ -404,8 +381,8 @@ fn attach_type(
             budget.items(cases.len())?;
             let mut rows = Vec::new();
             for case in cases {
-                budget.string_fact(case.id.as_str())?;
-                budget.string_fact(case.name.as_str())?;
+                budget.fact(case.id.as_str())?;
+                budget.fact(case.name.as_str())?;
                 rows.push(
                     json!({"id":case.id.as_str(),"name":case.name,"index":case.index,
                     "fields":resolved_fields(&case.fields,budget)?}),
@@ -438,8 +415,8 @@ fn resolved_fields(fields: &[ResolvedFieldDeclaration], budget: &mut Budget) -> 
     budget.items(fields.len())?;
     let mut rows = Vec::new();
     for field in fields {
-        budget.string_fact(field.id.as_str())?;
-        budget.string_fact(field.name.as_str())?;
+        budget.fact(field.id.as_str())?;
+        budget.fact(field.name.as_str())?;
         rows.push(
             json!({"id":field.id.as_str(),"name":field.name,"index":field.index,
             "type_id":type_key(&field.ty,budget)?}),
@@ -449,7 +426,7 @@ fn resolved_fields(fields: &[ResolvedFieldDeclaration], budget: &mut Budget) -> 
 }
 
 fn type_facts(facts: &TypeFacts, budget: &mut Budget) -> Result<Value> {
-    budget.string_fact(&facts.layout_key)?;
+    budget.fact(&facts.layout_key)?;
     Ok(json!({"copy":facts.copy,"needs_drop":facts.needs_drop,
         "contains_resource":facts.contains_resource,"sized":facts.sized,
         "layout_key":facts.layout_key}))
@@ -464,8 +441,8 @@ fn signature(
     budget.items(params.len())?;
     let mut parameters = Vec::new();
     for (index, param) in params.iter().enumerate() {
-        budget.string_fact(param.id.as_str())?;
-        budget.string_fact(param.name.as_str())?;
+        budget.fact(param.id.as_str())?;
+        budget.fact(param.name.as_str())?;
         parameters.push(
             json!({"index":index,"id":param.id.as_str(),"name":param.name,
             "type_id":type_key(&param.ty,budget)?,"ownership":ownership(param.ownership)}),
@@ -536,7 +513,7 @@ fn attach_function(
 fn type_key(ty: &ResolvedType, budget: &mut Budget) -> Result<String> {
     preflight_type(ty, budget, 0)?;
     let key = ty.identity_key();
-    budget.string_fact(&key)?;
+    budget.fact(&key)?;
     Ok(key)
 }
 fn preflight_type(ty: &ResolvedType, budget: &mut Budget, depth: usize) -> Result<()> {
@@ -546,7 +523,7 @@ fn preflight_type(ty: &ResolvedType, budget: &mut Budget, depth: usize) -> Resul
         arguments,
     } = ty
     {
-        budget.string_fact(declaration.as_str())?;
+        budget.fact(declaration.as_str())?;
         for arg in arguments {
             preflight_type(arg, budget, depth + 1)?;
         }

@@ -28,23 +28,8 @@ pub(super) fn ownership_at_expression_payload(
     let revision = snapshot.generation().revision();
     let mut facts = Vec::new();
     for program in programs(revision) {
-        for function in &program.functions {
-            if function.id.as_str() == stable_id {
-                facts.push(ownership_fact(
-                    stable_id,
-                    expression_id,
-                    function_parts(function),
-                )?);
-            }
-        }
-        for template in &program.function_templates {
-            if template.id.as_str() == stable_id {
-                facts.push(ownership_fact(
-                    stable_id,
-                    expression_id,
-                    template_parts(template),
-                )?);
-            }
+        for function in function_parts(program).filter(|function| function.id == stable_id) {
+            facts.push(ownership_fact(stable_id, expression_id, function)?);
         }
     }
     let Some(first) = facts.first() else {
@@ -80,14 +65,41 @@ pub(super) fn ownership_at_expression_payload(
 }
 
 struct FunctionParts<'a> {
+    id: &'a str,
+    name: &'a str,
+    params: &'a [crate::hir::ResolvedParam],
+    result: &'a ResolvedType,
     requires: &'a [ResolvedExpr],
     body: &'a ResolvedExpr,
     ensures: &'a [ResolvedExpr],
     loan_plan: Option<&'a crate::loan_plan::LoanPlan>,
 }
 
-fn function_parts(function: &ResolvedFunction) -> FunctionParts<'_> {
+fn function_parts(
+    program: &crate::hir::ResolvedProgram,
+) -> impl Iterator<Item = FunctionParts<'_>> {
+    program
+        .functions
+        .iter()
+        .map(resolved_parts)
+        .chain(program.function_templates.iter().map(template_parts))
+}
+
+impl<'a> FunctionParts<'a> {
+    fn roots(&self) -> impl Iterator<Item = &'a ResolvedExpr> {
+        self.requires
+            .iter()
+            .chain(std::iter::once(self.body))
+            .chain(self.ensures)
+    }
+}
+
+fn resolved_parts(function: &ResolvedFunction) -> FunctionParts<'_> {
     FunctionParts {
+        id: function.id.as_str(),
+        name: &function.name,
+        params: &function.params,
+        result: &function.return_type,
         requires: &function.requires,
         body: &function.body,
         ensures: &function.ensures,
@@ -97,6 +109,10 @@ fn function_parts(function: &ResolvedFunction) -> FunctionParts<'_> {
 
 fn template_parts(function: &ResolvedFunctionTemplate) -> FunctionParts<'_> {
     FunctionParts {
+        id: function.id.as_str(),
+        name: &function.name,
+        params: &function.params,
+        result: &function.return_type,
         requires: &function.requires,
         body: &function.body,
         ensures: &function.ensures,
@@ -107,12 +123,7 @@ fn template_parts(function: &ResolvedFunctionTemplate) -> FunctionParts<'_> {
 fn ownership_fact(stable_id: &str, expression_id: &str, parts: FunctionParts<'_>) -> Result<Value> {
     let mut matches = Vec::new();
     let mut visited = 0usize;
-    for root in parts
-        .requires
-        .iter()
-        .chain(std::iter::once(parts.body))
-        .chain(parts.ensures)
-    {
+    for root in parts.roots() {
         walk_expression(root, &mut visited, &mut |expression| {
             if expression.id.as_str() == expression_id {
                 matches.push(expression);
@@ -163,63 +174,28 @@ pub(super) fn declaration_consumers_payload(
             "semantic consumer query stable declaration is unknown",
         ));
     }
-    let mut consumers = BTreeMap::<String, Consumer>::new();
+    let mut consumers = BTreeMap::new();
     let mut visited = 0usize;
     for program in programs(revision) {
-        for function in &program.functions {
+        for function in function_parts(program) {
             index_consumer(
                 &program.module,
-                function.id.as_str(),
-                &function.name,
-                &function
-                    .params
-                    .iter()
-                    .map(|param| &param.ty)
-                    .collect::<Vec<_>>(),
-                &function.return_type,
-                function
-                    .requires
-                    .iter()
-                    .chain(std::iter::once(&function.body))
-                    .chain(&function.ensures),
-                stable_id,
-                &mut visited,
-                &mut consumers,
-            )?;
-        }
-        for function in &program.function_templates {
-            index_consumer(
-                &program.module,
-                function.id.as_str(),
-                &function.name,
-                &function
-                    .params
-                    .iter()
-                    .map(|param| &param.ty)
-                    .collect::<Vec<_>>(),
-                &function.return_type,
-                function
-                    .requires
-                    .iter()
-                    .chain(std::iter::once(&function.body))
-                    .chain(&function.ensures),
+                function,
                 stable_id,
                 &mut visited,
                 &mut consumers,
             )?;
         }
     }
-    let rows = consumers
-        .into_values()
-        .filter(|consumer| !consumer.use_kinds.is_empty())
-        .map(|consumer| consumer.value(revision))
-        .collect::<Vec<_>>();
-    let end = offset.saturating_add(limit).min(rows.len());
-    let page = if offset < rows.len() {
-        rows[offset..end].to_vec()
-    } else {
-        Vec::new()
-    };
+    consumers.retain(|_, consumer| !consumer.use_kinds.is_empty());
+    let total = consumers.len();
+    let end = offset.saturating_add(limit).min(total);
+    let page: Vec<_> = consumers
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|(id, consumer)| consumer.value(id, revision))
+        .collect();
     let generation = snapshot.generation();
     render(
         json!({
@@ -230,7 +206,7 @@ pub(super) fn declaration_consumers_payload(
                 "max_items_per_page": MAX_SEMANTIC_QUERY_CONSUMER_LIMIT,
                 "max_walk": MAX_FACT_WALK,
             },
-            "next_offset": (end < rows.len()).then_some(end),
+            "next_offset": (end < total).then_some(end),
             "nonclaims": [
                 "direct_static_retained_HIR_uses_only",
                 "no_transitive_runtime_path_feasibility_or_dynamic_dispatch_claim",
@@ -241,7 +217,7 @@ pub(super) fn declaration_consumers_payload(
             "project_revision": generation.revision().project_revision(),
             "schema": SEMANTIC_QUERY_DECLARATION_CONSUMERS_SCHEMA,
             "stable_id": stable_id,
-            "total_consumers": rows.len(),
+            "total_consumers": total,
             "workspace_revision": generation.workspace_revision(),
         }),
         MAX_SEMANTIC_QUERY_RESULT_BYTES,
@@ -249,16 +225,20 @@ pub(super) fn declaration_consumers_payload(
     )
 }
 
-struct Consumer {
-    id: String,
-    name: String,
-    modules: BTreeSet<String>,
+struct Consumer<'a> {
+    name: &'a str,
+    modules: BTreeSet<&'a str>,
     use_kinds: BTreeSet<&'static str>,
 }
 
-impl Consumer {
-    fn value(self, revision: &ProjectRevision) -> Value {
-        let visibility = if revision.manifest().web_exports().contains(&self.id) {
+impl Consumer<'_> {
+    fn value(self, id: &str, revision: &ProjectRevision) -> Value {
+        let visibility = if revision
+            .manifest()
+            .web_exports()
+            .iter()
+            .any(|export| export == id)
+        {
             "exported"
         } else if self.modules.contains(revision.manifest().test_module()) {
             "test"
@@ -266,7 +246,7 @@ impl Consumer {
             "local"
         };
         json!({
-            "consumer_id": self.id,
+            "consumer_id": id,
             "modules": self.modules,
             "name": self.name,
             "use_kinds": self.use_kinds,
@@ -275,34 +255,33 @@ impl Consumer {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn index_consumer<'a>(
-    module: &str,
-    id: &str,
-    name: &str,
-    params: &[&ResolvedType],
-    result: &ResolvedType,
-    roots: impl Iterator<Item = &'a ResolvedExpr>,
+    module: &'a str,
+    function: FunctionParts<'a>,
     target: &str,
     visited: &mut usize,
-    consumers: &mut BTreeMap<String, Consumer>,
+    consumers: &mut BTreeMap<&'a str, Consumer<'a>>,
 ) -> Result<()> {
-    let consumer = consumers.entry(id.to_owned()).or_insert_with(|| Consumer {
-        id: id.to_owned(),
-        name: name.to_owned(),
+    let consumer = consumers.entry(function.id).or_insert_with(|| Consumer {
+        name: function.name,
         modules: BTreeSet::new(),
         use_kinds: BTreeSet::new(),
     });
-    if consumer.name != name {
+    if consumer.name != function.name {
         return Err(invalid(
             "semantic consumer query found conflicting retained function facts",
         ));
     }
-    consumer.modules.insert(module.to_owned());
-    if params.iter().any(|ty| type_references(ty, target)) || type_references(result, target) {
+    consumer.modules.insert(module);
+    if function
+        .params
+        .iter()
+        .any(|param| type_references(&param.ty, target))
+        || type_references(function.result, target)
+    {
         consumer.use_kinds.insert("signature_type");
     }
-    for root in roots {
+    for root in function.roots() {
         walk_expression(root, visited, &mut |expression| {
             collect_expression_uses(expression, target, &mut consumer.use_kinds)
         })?;
@@ -311,10 +290,9 @@ fn index_consumer<'a>(
 }
 
 fn declaration_exists(revision: &ProjectRevision, target: &str) -> bool {
-    let id = DeclarationId::new(target);
     programs(revision)
         .iter()
-        .any(|program| program.declarations.declaration(&id).is_some())
+        .any(|program| program.declarations.declaration_by_text(target).is_some())
 }
 
 pub(super) fn programs(revision: &ProjectRevision) -> [&crate::hir::ResolvedProgram; 3] {

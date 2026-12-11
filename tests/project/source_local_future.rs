@@ -1,5 +1,6 @@
 //! RI-09: held-input Project admission to an interpreter-backed Rust Future.
 
+use crate::temp_dir::TempDir;
 use semaprax::project::{with_authenticated_project, ProjectManifest, ProjectProfile};
 use semaprax::resumable_effects::source_local_future::SourceLocalFuture;
 use std::future::Future;
@@ -7,13 +8,13 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+#[path = "../support/cargo_consumer.rs"]
+mod cargo_consumer;
 
 const MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"local-future\"\nversion = \"1.0.0\"\nprofile = \"source-local-future.v1\"\n\n[modules]\nentry = \"local_future.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"local_future.tests\"]\n\n[exports]\nweb = []\nrust_async = [\"local_future.ask\"]\n";
 
@@ -26,34 +27,33 @@ const RI13_APP: &str = include_str!("../../examples/ri13-combined-app/unified-pr
 const RI13_TESTS: &str =
     include_str!("../../examples/ri13-combined-app/unified-project/src/tests.spx");
 
-struct Fixture(PathBuf);
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+struct Fixture(TempDir);
+
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-ri09-project-future-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-        for (name, source) in [("app.spx", APP), ("tests.spx", TESTS)] {
-            let path = Path::new(name);
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(
-                root.join("src").join(name),
-                semaprax::format::canonical(&parsed),
-            )
-            .unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self::with_sources("ri09-project-future", MANIFEST, APP, TESTS)
     }
+
+    fn with_sources(label: &str, manifest: &str, app: &str, tests: &str) -> Self {
+        let fixture = Self(TempDir::new(label));
+        std::fs::create_dir(fixture.0.join("src")).unwrap();
+        std::fs::write(fixture.manifest(), manifest).unwrap();
+        fixture.write_source("app.spx", app);
+        fixture.write_source("tests.spx", tests);
+        fixture
+    }
+
     fn manifest(&self) -> PathBuf {
         self.0.join("semaprax.toml")
+    }
+
+    fn write_source(&self, name: &str, source: &str) {
+        let parsed = semaprax::parse(source, Path::new(name)).unwrap();
+        std::fs::write(
+            self.0.join("src").join(name),
+            semaprax::format::canonical(&parsed),
+        )
+        .unwrap();
     }
 }
 
@@ -121,23 +121,8 @@ fn authenticated_project_selected_async_export_awaits_host_future_and_refuses_dr
 
 #[test]
 fn ri13_closed_indexed_rust_profile_requires_authenticated_indexed_selections() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-ri13-unified-future-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let root = root.canonicalize().unwrap();
-    std::fs::write(root.join("semaprax.toml"), RI13_MANIFEST).unwrap();
-    for (name, source) in [("app.spx", RI13_APP), ("tests.spx", RI13_TESTS)] {
-        let parsed = semaprax::parse(source, Path::new(name)).unwrap();
-        std::fs::write(
-            root.join("src").join(name),
-            semaprax::format::canonical(&parsed),
-        )
-        .unwrap();
-    }
-    let manifest = root.join("semaprax.toml");
+    let fixture = Fixture::with_sources("ri13-unified-future", RI13_MANIFEST, RI13_APP, RI13_TESTS);
+    let manifest = fixture.manifest();
     let refusal = with_authenticated_project(&manifest, |_snapshot| Ok(())).unwrap_err();
     assert_eq!(refusal[0].code, "SPX-H006");
     assert!(refusal[0]
@@ -156,7 +141,6 @@ fn ri13_closed_indexed_rust_profile_requires_authenticated_indexed_selections() 
     std::fs::write(&manifest, unsupported).unwrap();
     let refusal = with_authenticated_project(&manifest, |_snapshot| Ok(())).unwrap_err();
     assert_eq!(refusal[0].code, "SPX-J100");
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -175,12 +159,7 @@ fn source_local_future_binding_is_construction_bound_and_refuses_stale_or_forged
         .unwrap();
 
     let changed = APP.replace("answer + seed", "answer - seed");
-    let parsed = semaprax::parse(&changed, Path::new("app.spx")).unwrap();
-    std::fs::write(
-        fixture.0.join("src/app.spx"),
-        semaprax::format::canonical(&parsed),
-    )
-    .unwrap();
+    fixture.write_source("app.spx", &changed);
     let rebuilt = with_authenticated_project(&fixture.manifest(), |snapshot| {
         Ok(snapshot.retain_revision())
     })
@@ -325,15 +304,20 @@ fn selected_project_future_awaits_locked_reqwest_and_cancel_does_not_undo_reques
     );
 }
 
-fn exact_cargo() -> PathBuf {
+fn exact_cargo() -> (PathBuf, String) {
     let cargo = PathBuf::from(
         std::env::var_os("CARGO").unwrap_or_else(|| "/opt/homebrew/bin/cargo".into()),
     );
     assert!(cargo.is_absolute() && cargo.is_file());
-    let output = Command::new(&cargo).arg("--version").output().unwrap();
+    let output = Command::new(&cargo).arg("-vV").output().unwrap();
     assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).starts_with("cargo 1."));
-    cargo
+    let version = String::from_utf8(output.stdout).unwrap();
+    assert!(version.starts_with("cargo 1."));
+    let host = version
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .expect("Cargo host triple");
+    (cargo, host.to_owned())
 }
 
 #[test]
@@ -347,7 +331,7 @@ fn generated_project_future_module_registers_source_import_and_refuses_stale_pro
     .unwrap();
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(target.starts_with(checkout.join("target")));
-    let cargo = exact_cargo();
+    let (cargo, host) = exact_cargo();
 
     let fixture = Fixture::new();
     let rendered = with_authenticated_project(&fixture.manifest(), |snapshot| {
@@ -365,18 +349,34 @@ fn generated_project_future_module_registers_source_import_and_refuses_stale_pro
     let consumer = fixture.0.join("consumer");
     std::fs::create_dir_all(consumer.join("src")).unwrap();
     let checkout_toml = serde_json::to_string(&checkout.display().to_string()).unwrap();
+    let compiler_lock = cargo_consumer::read_lockfile();
+    let compiler_version = cargo_consumer::lockfile_version(&compiler_lock, "semaprax");
+    let tokio_version = cargo_consumer::lockfile_version(&compiler_lock, "tokio");
     let manifest = format!(
-        "[package]\nname = \"semaprax-ri09-generated-project-sdk\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[dependencies]\nsemaprax = {{ path = {checkout_toml}, version = \"=0.7.0\" }}\ntokio = {{ version = \"=1.53.3\", features = [\"rt\", \"time\"] }}\n"
+        "[package]\nname = \"semaprax-ri09-generated-project-sdk\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[dependencies]\nsemaprax = {{ path = {checkout_toml}, version = \"={compiler_version}\" }}\ntokio = {{ version = \"={tokio_version}\", features = [\"rt\", \"time\"] }}\n"
     );
     std::fs::write(consumer.join("Cargo.toml"), manifest).unwrap();
-    let consumer_lock = include_str!("ri09_generated_consumer.Cargo.lock");
-    std::fs::write(consumer.join("Cargo.lock"), consumer_lock).unwrap();
     std::fs::write(
         consumer.join("src/main.rs"),
         include_str!("ri09_generated_consumer.rs.txt"),
     )
     .unwrap();
     std::fs::write(consumer.join("src/generated.rs"), rendered).unwrap();
+
+    // The consumer runs on Cargo's host. Resolve that target offline so lock
+    // adaptation needs only the archives used by the executable.
+    let adapted = cargo_consumer::adapt_lockfile_with_cargo(&consumer, &cargo)
+        .args(["--filter-platform", &host])
+        .current_dir(&consumer)
+        .stdout(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        adapted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&adapted.stderr)
+    );
+    let consumer_lock = std::fs::read(consumer.join("Cargo.lock")).unwrap();
 
     let run = |expect_stale: bool| {
         let mut command = Command::new(&cargo);
@@ -412,17 +412,12 @@ fn generated_project_future_module_registers_source_import_and_refuses_stale_pro
         );
         assert_eq!(
             std::fs::read(consumer.join("Cargo.lock")).unwrap(),
-            consumer_lock.as_bytes()
+            consumer_lock
         );
     };
     run(false);
 
     let changed = APP.replace("answer + seed", "answer - seed");
-    let parsed = semaprax::parse(&changed, Path::new("app.spx")).unwrap();
-    std::fs::write(
-        fixture.0.join("src/app.spx"),
-        semaprax::format::canonical(&parsed),
-    )
-    .unwrap();
+    fixture.write_source("app.spx", &changed);
     run(true);
 }

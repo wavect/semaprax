@@ -93,8 +93,8 @@ fn standalone_manifests(root: &Path) -> Vec<String> {
 }
 
 // Evidence copies are immutable partial snapshots, not runnable projects. Named
-// lock fixtures (for example `ri09_generated_consumer.Cargo.lock`) are consumed
-// by their owning harness and do not have adjacent Cargo.toml manifests.
+// lock fixtures (for example `ri06-regex-1.13.1.Cargo.lock`) are consumed
+// by their owning code and do not have adjacent Cargo.toml manifests.
 fn standalone_manifest(lock: &str) -> Option<String> {
     if lock.starts_with("docs/evidence/") {
         return None;
@@ -115,7 +115,7 @@ fn discovery_distinguishes_projects_from_archives_and_named_lock_fixtures() {
     );
     for lock in [
         "Cargo.lock",
-        "tests/project/ri09_generated_consumer.Cargo.lock",
+        "crates/semaprax-toolchain/src/fixtures/ri06-regex-1.13.1.Cargo.lock",
         "docs/evidence/snapshot/before/Cargo.lock",
     ] {
         assert_eq!(standalone_manifest(lock), None, "{lock}");

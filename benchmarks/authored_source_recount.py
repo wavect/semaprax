@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -125,9 +126,22 @@ def classify(inventory: dict[str, dict[str, Any]], candidate: Path, sidecar: dic
         classified[path] = row
     if set(classified) != set(inventory):
         raise ValueError("classification is incomplete")
-    def prove_generated(path: str, chain: set[str]) -> None:
-        if path in chain:
-            raise ValueError("generated output provenance has a cycle")
+
+    evidence_hashes: dict[str, str] = {}
+    compiler_outputs: dict[str, str] = {}
+
+    def check_compiler_outputs(expected: dict[str, str]) -> None:
+        if trusted_compiler is None or compiler_receipt is None:
+            raise ValueError("generated compiler output lacks trusted compiler evidence")
+        outputs = compiler_provenance.validate(*compiler_receipt, candidate, *trusted_compiler)
+        if any(outputs.get(path) != sha256 for path, sha256 in expected.items()):
+            raise ValueError("generated compiler output differs from captured raw output")
+
+    def check_evidence(relative: Path, expected_hash: str) -> None:
+        if digest(candidate / relative) != expected_hash:
+            raise ValueError("generated output provenance differs from candidate inventory")
+
+    def dependencies(path: str) -> Iterator[str]:
         row = classified[path]
         if row["classification"] == "authored_source":
             return
@@ -135,13 +149,12 @@ def classify(inventory: dict[str, dict[str, Any]], candidate: Path, sidecar: dic
             raise ValueError("generated output provenance does not end in authored source")
         receipt = row.get("compiler_output_receipt")
         if receipt is not None:
-            if receipt is not True or trusted_compiler is None or compiler_receipt is None:
+            if receipt is not True:
                 raise ValueError("generated compiler output lacks trusted compiler evidence")
-            outputs = compiler_provenance.validate(*compiler_receipt, candidate, *trusted_compiler)
-            if outputs.get(path) != inventory[path]["sha256"]:
-                raise ValueError("generated compiler output differs from captured raw output")
+            sha256 = inventory[path]["sha256"]
+            check_compiler_outputs({path: sha256})
+            compiler_outputs[path] = sha256
             return
-        next_chain = {*chain, path}
         for path_key, hash_key in (("recipe_path", "recipe_sha256"), ("entrypoint_path", "entrypoint_sha256")):
             evidence_path, evidence_hash = row.get(path_key), row.get(hash_key)
             if not isinstance(evidence_path, str) or not isinstance(evidence_hash, str):
@@ -150,14 +163,38 @@ def classify(inventory: dict[str, dict[str, Any]], candidate: Path, sidecar: dic
             if relative.is_absolute() or ".." in relative.parts or evidence_path == path:
                 raise ValueError("generated output provenance is unsafe")
             evidence = inventory.get(evidence_path)
-            if (evidence is None or evidence["sha256"] != evidence_hash
-                    or digest(candidate / relative) != evidence_hash):
+            if evidence is None or evidence["sha256"] != evidence_hash:
                 raise ValueError("generated output provenance differs from candidate inventory")
-            prove_generated(evidence_path, next_chain)
+            check_evidence(relative, evidence_hash)
+            evidence_hashes[evidence_path] = evidence_hash
+            yield evidence_path
 
+    proved: set[str] = set()
     for path, row in classified.items():
-        if row["classification"] == "generated_output":
-            prove_generated(path, set())
+        if row["classification"] != "generated_output" or path in proved:
+            continue
+        # Resume a parent's next edge only after its current subtree is proved.
+        stack = [(path, dependencies(path))]
+        active = {path}
+        while stack:
+            current, edges = stack[-1]
+            dependency = next(edges, None)
+            if dependency is None:
+                active.remove(current)
+                proved.add(current)
+                stack.pop()
+            elif dependency in active:
+                raise ValueError("generated output provenance has a cycle")
+            elif dependency not in proved:
+                active.add(dependency)
+                stack.append((dependency, dependencies(dependency)))
+
+    # A completed traversal caches only the proof shape. Recheck evidence that
+    # a shared subtree could otherwise skip on a later visit.
+    if compiler_outputs:
+        check_compiler_outputs(compiler_outputs)
+    for path, expected_hash in evidence_hashes.items():
+        check_evidence(Path(path), expected_hash)
     return [classified[path] for path in sorted(classified)]
 
 

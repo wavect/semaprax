@@ -1813,6 +1813,59 @@ sys.stdout.write(json_line(report) if as_json else text(report))
         self.assertTrue(archive.called)
         self.assertTrue(cleanup.called)
 
+    def test_authored_recount_proves_deep_shared_dependencies_and_rechecks_evidence(self):
+        depth = sys.getrecursionlimit() + 50
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory)
+            terminals = {"author.ts": "authored_source", "package-lock.json": "dependency_lock",
+                         "unknown.ts": "unresolved"}
+            generated = [f"generated-{index}.js" for index in range(depth)]
+            for name in (*terminals, *generated):
+                (candidate / name).write_text(name, encoding="utf-8")
+            inventory = authored_recount.source_inventory(candidate)
+            metrics = {"status": "measured_proxy", "tokenizer": {}, "total_tokens": len(inventory),
+                       "files": [{**row, "tokens": 1} for row in inventory.values()]}
+            rows = [{**inventory[name], "classification": kind} for name, kind in terminals.items()]
+            previous = "author.ts"
+            for name in generated:
+                previous_hash = inventory[previous]["sha256"]
+                rows.append({**inventory[name], "classification": "generated_output",
+                             "recipe_path": previous, "recipe_sha256": previous_hash,
+                             "entrypoint_path": previous, "entrypoint_sha256": previous_hash})
+                previous = name
+            sidecar = {"schema": authored_recount.CLASSIFICATION_SCHEMA, "origin": {"kind": "fixture"},
+                       "files": rows[::-1]}
+            with patch.object(authored_recount, "digest", wraps=authored_recount.digest) as digest:
+                report = authored_recount.recount(candidate, metrics, sidecar)
+            self.assertLessEqual(digest.call_count, 5 * depth)
+            self.assertEqual(report["components"], {
+                "authored_source": 1, "dependency_lock": 1, "unresolved": 1, "generated_output": depth,
+            })
+            self.assertEqual([row["path"] for row in report["files"]], sorted(inventory))
+
+            for terminal in ("package-lock.json", "unknown.ts"):
+                with self.subTest(terminal=terminal):
+                    bad_rows = [dict(row) for row in sidecar["files"]]
+                    bad_rows[depth - 1].update(recipe_path=terminal, recipe_sha256=inventory[terminal]["sha256"])
+                    del bad_rows[0]["entrypoint_sha256"]
+                    with self.assertRaisesRegex(ValueError, "provenance does not end in authored source"):
+                        authored_recount.classify(inventory, candidate, {**sidecar, "files": bad_rows})
+
+            digest = authored_recount.digest
+            root_edge_reads = 0
+
+            def drift_before_reuse(path):
+                nonlocal root_edge_reads
+                if path == candidate / generated[-2]:
+                    root_edge_reads += 1
+                    if root_edge_reads == 2:
+                        (candidate / "author.ts").write_text("changed after proof", encoding="utf-8")
+                return digest(path)
+
+            with patch.object(authored_recount, "digest", side_effect=drift_before_reuse):
+                with self.assertRaisesRegex(ValueError, "provenance differs from candidate inventory"):
+                    authored_recount.classify(inventory, candidate, sidecar)
+
 
 class TypeScriptBootstrapTests(unittest.TestCase):
     def fixture(self, root: Path) -> tuple[Path, Path, str, str]:

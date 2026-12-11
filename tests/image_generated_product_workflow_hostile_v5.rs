@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 #[path = "support/calculator_git_workflow.rs"]
 mod calculator_git_workflow;
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
 use calculator_git_workflow::{Fixture, BRANCH};
 
 fn sha256(bytes: &[u8]) -> String {
@@ -331,16 +333,14 @@ fn main(){let line=fs::read_to_string("response.json").unwrap();let id=client::R
     )
     .unwrap();
     let cargo = selected_command("SEMAPRAX_TEST_CARGO", "cargo");
-    let generated = Command::new(&cargo)
-        .args(["generate-lockfile", "--offline", "--manifest-path"])
-        .arg(root.join("Cargo.toml"))
+    let checked = cargo_consumer::check_with_cargo(&root, &cargo)
         .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .unwrap();
     assert!(
-        generated.status.success(),
+        checked.status.success(),
         "{}",
-        String::from_utf8_lossy(&generated.stderr)
+        String::from_utf8_lossy(&checked.stderr)
     );
     let output = Command::new(&cargo)
         .args(["run", "--locked", "--offline", "--quiet", "--manifest-path"])

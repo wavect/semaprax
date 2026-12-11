@@ -18,6 +18,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "support/calculator_git_workflow.rs"]
 mod calculator_git_workflow;
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
 use calculator_git_workflow::{Fixture, BRANCH};
 const REVIEW_METHODS: [&str; 13] = [
     "workspace/open",
@@ -259,16 +261,14 @@ impl GeneratedHarness {
         };
         fs::write(root.join("Cargo.toml"), format!("[package]\nname=\"generated-product-client\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={{version=\"={}\",features=[\"derive\"]}}\nserde_json=\"={}\"\n", version("serde"), version("serde_json"))).unwrap();
         let cargo = selected_command("SEMAPRAX_TEST_CARGO", "cargo");
-        let generated = Command::new(&cargo)
-            .args(["generate-lockfile", "--offline", "--manifest-path"])
-            .arg(root.join("Cargo.toml"))
+        let checked = cargo_consumer::check_with_cargo(&root, &cargo)
             .env("CARGO_TARGET_DIR", root.join("target"))
             .output()
             .unwrap();
         assert!(
-            generated.status.success(),
+            checked.status.success(),
             "{}",
-            String::from_utf8_lossy(&generated.stderr)
+            String::from_utf8_lossy(&checked.stderr)
         );
         let built = Command::new(&cargo)
             .args([

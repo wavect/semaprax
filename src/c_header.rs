@@ -29,6 +29,7 @@ use crate::abi_report::scalar_export::admission;
 use crate::ast::{Function, Program};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::payload_digest as domain_digest;
 use crate::{codegen, format, graph, parse, patch, verify};
 
 pub(crate) mod native_prototype;
@@ -518,17 +519,6 @@ fn include_guard(ids: &[String]) -> String {
 
 fn source_digest(source: &str) -> String {
     domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 #[allow(clippy::too_many_arguments)]

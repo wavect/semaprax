@@ -29,6 +29,7 @@ use crate::ast::{Function, Program};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::c_header::native_prototype::{c_function_symbol, find_native_prototype};
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::payload_digest as domain_digest;
 use crate::hir::{ResolvedProgram, ResolvedType};
 use crate::{codegen, graph, hir, parse, patch, verify};
 
@@ -570,18 +571,6 @@ fn raw_wasm_export(stable_id: &str) -> String {
 
 fn source_digest(source: &str) -> String {
     domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    use sha2::{Digest as _, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 /// The exact canonical-object bytes whose domain-separated digest is embedded

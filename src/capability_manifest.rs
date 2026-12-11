@@ -40,10 +40,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use sha2::{Digest as _, Sha256};
-
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::payload_digest as domain_digest;
 use crate::{graph, parse, patch, verify};
 
 pub const SCHEMA: &str = "semaprax.capability-manifest.v1";
@@ -421,17 +420,6 @@ pub(crate) fn ambient_authority_json(tokens: &BTreeSet<String>) -> String {
 
 fn source_digest(source: &str) -> String {
     domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn render(

@@ -37,6 +37,11 @@ pub(crate) fn length_prefixed_sha256(domain: &[u8], payload: &[u8]) -> LowerHex<
     LowerHex(hasher.finalize().into())
 }
 
+/// Render the framed fingerprint for reports that allocate the digest separately.
+pub(crate) fn payload_digest(domain: &[u8], payload: &[u8]) -> String {
+    format!("sha256:{:x}", length_prefixed_sha256(domain, payload))
+}
+
 /// Render the framed payload fingerprint on the active builder budget.
 pub(crate) fn budgeted_payload_digest(domain: &[u8], payload: &[u8]) -> String {
     crate::bounded_output::bformat!("sha256:{:x}", length_prefixed_sha256(domain, payload))

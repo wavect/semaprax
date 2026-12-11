@@ -47,45 +47,25 @@ pub(in crate::workspace_graph) fn checked_retention_prebound_with_uncached_peak_
     allow_uncached_peak: bool,
     registry: Option<&LayoutRegistry<'_>>,
 ) -> Result<(usize, usize), Vec<Diagnostic>> {
-    match retention_prebound_with_registry(programs, authored, false, registry) {
-        Ok(costs) => Ok(costs),
-        Err(errors) if cost::is_builder_refusal(&errors) => {
-            match retention_prebound_with_registry(programs, authored, true, registry) {
-                Ok(costs) => Ok(costs),
-                Err(errors) if cost::is_builder_refusal(&errors) => {
-                    match retention_prebound_mode_with_registry(
-                        programs, authored, true, 2, registry,
-                    ) {
-                        Ok(costs) => Ok(costs),
-                        Err(errors) if cost::is_builder_refusal(&errors) => {
-                            match retention_prebound_mode_with_registry(
-                                programs, authored, true, 3, registry,
-                            ) {
-                                Err(errors) if cost::is_builder_refusal(&errors) => {
-                                    match retention_prebound_mode_with_registry(
-                                        programs, authored, true, 4, registry,
-                                    ) {
-                                        Err(errors)
-                                            if cost::is_builder_refusal(&errors)
-                                                && allow_uncached_peak =>
-                                        {
-                                            uncached_peak_prebound_with_registry(
-                                                programs, authored, registry,
-                                            )
-                                        }
-                                        result => result,
-                                    }
-                                }
-                                result => result,
-                            }
-                        }
-                        Err(errors) => Err(errors),
-                    }
-                }
-                Err(errors) => Err(errors),
-            }
+    // The dependency-scoped pass uses layout zero too. Modes two and three
+    // then refine that inventory before the final summed estimate in mode four.
+    for (dependency_scoped, mode) in [(false, 0), (true, 0), (true, 2), (true, 3)] {
+        match retention_prebound_mode_with_registry(
+            programs,
+            authored,
+            dependency_scoped,
+            mode,
+            registry,
+        ) {
+            Err(errors) if cost::is_builder_refusal(&errors) => continue,
+            result => return result,
         }
-        Err(errors) => Err(errors),
+    }
+    match retention_prebound_mode_with_registry(programs, authored, true, 4, registry) {
+        Err(errors) if cost::is_builder_refusal(&errors) && allow_uncached_peak => {
+            uncached_peak_prebound_with_registry(programs, authored, registry)
+        }
+        result => result,
     }
 }
 

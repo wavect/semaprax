@@ -157,6 +157,20 @@ const I64: u8 = 0x7e;
 const F32: u8 = 0x7d;
 const F64: u8 = 0x7c;
 const SCALAR_IMPORT_COUNT: u32 = 7;
+#[cfg(any(test, feature = "unstable-wit-component-harness"))]
+fn require_component_source(
+    program: &Program,
+    source: &str,
+    path: &str,
+    mismatch: impl FnOnce() -> Diagnostic,
+) -> Result<(), Diagnostic> {
+    let expected = crate::parse(source, Path::new(path))?;
+    if crate::format::canonical(program) != crate::format::canonical(&expected) {
+        return Err(mismatch());
+    }
+    Ok(())
+}
+
 /// Host imports backing owned strings, appended after the scalar imports:
 /// `spx_string_new`, `spx_string_eq`, `spx_string_clone`.
 const STRING_IMPORT_COUNT: u32 = 3;

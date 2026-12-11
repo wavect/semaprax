@@ -163,7 +163,12 @@ pub(crate) struct PrivateGenericFunctionCoreArtifactV9 {
 pub(crate) fn emit_private_generic_function_core_v9(
     program: &Program,
 ) -> Result<PrivateGenericFunctionCoreArtifactV9, Diagnostic> {
-    require_exact_source(program)?;
+    super::require_component_source(
+        program,
+        SOURCE_V9,
+        "generic-function-v9-profile.spx",
+        || profile_error("generic-function v9 requires exact frozen source"),
+    )?;
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     let ordered = validate_profile(&resolved)?;
@@ -190,19 +195,6 @@ pub(crate) fn emit_private_generic_function_core_v9(
         graph_digest,
         plan_digest,
     })
-}
-
-fn require_exact_source(program: &Program) -> Result<(), Diagnostic> {
-    let expected = crate::parse(
-        SOURCE_V9,
-        std::path::Path::new("generic-function-v9-profile.spx"),
-    )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "generic-function v9 requires exact frozen source",
-        ));
-    }
-    Ok(())
 }
 
 fn validate_profile(program: &ResolvedProgram) -> Result<Vec<FunctionInstanceId>, Diagnostic> {

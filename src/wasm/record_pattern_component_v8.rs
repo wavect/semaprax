@@ -163,7 +163,9 @@ pub(crate) struct PrivateRecordPatternCoreArtifactV8 {
 pub(crate) fn emit_private_record_pattern_core_v8(
     program: &Program,
 ) -> Result<PrivateRecordPatternCoreArtifactV8, Diagnostic> {
-    require_exact_source(program)?;
+    super::require_component_source(program, SOURCE_V8, "record-pattern-v8-profile.spx", || {
+        profile_error("record-pattern v8 requires exact monomorphic frozen source")
+    })?;
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     let ordered = validate_profile(&resolved)?;
@@ -220,19 +222,6 @@ pub(crate) fn emit_private_record_pattern_core_v8(
         plan_digest,
         layout_digests,
     })
-}
-
-fn require_exact_source(program: &Program) -> Result<(), Diagnostic> {
-    let expected = crate::parse(
-        SOURCE_V8,
-        std::path::Path::new("record-pattern-v8-profile.spx"),
-    )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "record-pattern v8 requires exact monomorphic frozen source",
-        ));
-    }
-    Ok(())
 }
 
 fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Diagnostic> {

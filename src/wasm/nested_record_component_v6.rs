@@ -69,7 +69,9 @@ pub(crate) struct PrivateNestedRecordCoreArtifactV6 {
 pub(crate) fn emit_private_nested_record_core_v6(
     program: &Program,
 ) -> Result<PrivateNestedRecordCoreArtifactV6, Diagnostic> {
-    require_exact_source(program)?;
+    super::require_component_source(program, SOURCE_V6, "nested-record-v6-profile.spx", || {
+        profile_error("nested-record v6 requires the exact frozen source semantics")
+    })?;
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     validate_profile(&resolved)?;
@@ -102,19 +104,6 @@ pub(crate) fn emit_private_nested_record_core_v6(
         inner_layout_digest,
         outer_layout_digest,
     })
-}
-
-fn require_exact_source(program: &Program) -> Result<(), Diagnostic> {
-    let expected = crate::parse(
-        SOURCE_V6,
-        std::path::Path::new("nested-record-v6-profile.spx"),
-    )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "nested-record v6 requires the exact frozen source semantics",
-        ));
-    }
-    Ok(())
 }
 
 fn validate_profile(program: &ResolvedProgram) -> Result<(), Diagnostic> {

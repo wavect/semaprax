@@ -60,7 +60,12 @@ struct ProfileRoots<'a> {
 pub(crate) fn emit_private_option_propagation_core_v10(
     program: &Program,
 ) -> Result<PrivateOptionPropagationCoreArtifactV10, Diagnostic> {
-    require_exact_source(program)?;
+    super::require_component_source(
+        program,
+        SOURCE_V10,
+        "option-propagation-v10-profile.spx",
+        || profile_error("option-propagation v10 requires exact frozen source"),
+    )?;
     emit_profile(program, false)
 }
 
@@ -252,19 +257,6 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         ));
     }
     Ok(vec![selected_id])
-}
-
-fn require_exact_source(program: &Program) -> Result<(), Diagnostic> {
-    let expected = crate::parse(
-        SOURCE_V10,
-        std::path::Path::new("option-propagation-v10-profile.spx"),
-    )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "option-propagation v10 requires exact frozen source",
-        ));
-    }
-    Ok(())
 }
 
 fn plan_digest(plan_json: &str) -> [u8; 32] {

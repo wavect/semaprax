@@ -178,7 +178,9 @@ pub(crate) struct PrivateGenericRecordCoreArtifactV7 {
 pub(crate) fn emit_private_generic_record_core_v7(
     program: &Program,
 ) -> Result<PrivateGenericRecordCoreArtifactV7, Diagnostic> {
-    require_exact_source(program)?;
+    super::require_component_source(program, SOURCE_V7, "generic-record-v7-profile.spx", || {
+        profile_error("generic-record v7 requires the exact frozen source semantics")
+    })?;
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     let ordered = validate_profile(&resolved)?;
@@ -234,19 +236,6 @@ pub(crate) fn emit_private_generic_record_core_v7(
         plan_digest,
         layout_digests,
     })
-}
-
-fn require_exact_source(program: &Program) -> Result<(), Diagnostic> {
-    let expected = crate::parse(
-        SOURCE_V7,
-        std::path::Path::new("generic-record-v7-profile.spx"),
-    )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "generic-record v7 requires the exact frozen source semantics",
-        ));
-    }
-    Ok(())
 }
 
 fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Diagnostic> {

@@ -1,3 +1,4 @@
+use super::ci_workflow::job;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -79,21 +80,6 @@ fn workflow() -> String {
 fn docs_workflow() -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/docs.yml"))
         .expect("Docs workflow must be readable")
-}
-
-fn job<'a>(workflow: &'a str, name: &str) -> &'a str {
-    let marker = format!("  {name}:\n");
-    let tail = workflow
-        .split_once(&marker)
-        .unwrap_or_else(|| panic!("missing `{name}` job"))
-        .1;
-    tail.match_indices('\n')
-        .find_map(|(end, _)| {
-            let line = tail[end + 1..].lines().next()?;
-            (line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':'))
-                .then_some(&tail[..end])
-        })
-        .unwrap_or(tail)
 }
 
 fn named_step_positions(job: &str, names: &[&str]) -> Result<Vec<usize>, String> {
@@ -386,25 +372,15 @@ fn desktop_product_is_an_exact_dedicated_release_blocker() {
 fn release_gate_fails_closed_over_the_complete_blocker_set() {
     let workflow = workflow();
     let release = job(&workflow, "release-gate");
-    let needs = release
-        .split_once("    needs:\n")
-        .expect("release gate must declare needs")
-        .1
-        .split_once("    runs-on:")
-        .expect("release needs must precede runs-on")
-        .0;
-
+    let needs = release_gate_needs(&workflow);
     for blocker in RELEASE_BLOCKERS {
         assert!(
-            release.contains(&format!("      - {blocker}\n")),
+            needs.contains(blocker),
             "release gate must depend on `{blocker}`"
         );
     }
     assert_eq!(
-        needs
-            .lines()
-            .filter(|line| line.starts_with("      - "))
-            .count(),
+        needs.len(),
         RELEASE_BLOCKERS.len(),
         "release gate dependency inventory must stay exact"
     );
@@ -574,7 +550,7 @@ fn a_not_yet_hosted_job_declares_that_status_in_the_workflow() {
              workflow what cannot run hosted yet"
         );
         assert!(
-            !release_gate_needs(&workflow).contains(&exempt.to_string()),
+            !release_gate_needs(&workflow).contains(&exempt),
             "`{exempt}` claims not-yet-hosted status but *is* listed in \
              `release-gate`'s `needs:`; a job cannot be both exempt and a \
              blocker -- drop it from NOT_YET_HOSTED once it is wired in"
@@ -651,13 +627,14 @@ fn the_lean_gates_run_a_real_kernel_rather_than_taking_their_skip_path() {
 }
 
 /// The job identifiers listed under `release-gate`'s `needs:`.
-fn release_gate_needs(workflow: &str) -> Vec<String> {
+fn release_gate_needs(workflow: &str) -> Vec<&str> {
     let gate = job(workflow, "release-gate");
-    gate.split_once("    needs:\n")
+    super::ci_workflow::block_body(gate, "    needs:")
         .expect("release-gate must declare needs")
-        .1
         .lines()
-        .map_while(|line| line.strip_prefix("      - ").map(str::to_owned))
+        .map(|line| line.split_once(" #").map_or(line, |(item, _)| item).trim())
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.strip_prefix("- ").expect("expected a release blocker"))
         .collect()
 }
 

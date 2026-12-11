@@ -1,3 +1,4 @@
+use super::ci_workflow::job;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -5,21 +6,6 @@ use std::process::Command;
 fn read(path: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
         .unwrap_or_else(|error| panic!("failed to read {path}: {error}"))
-}
-
-fn job<'a>(workflow: &'a str, name: &str) -> &'a str {
-    let marker = format!("  {name}:\n");
-    let tail = workflow
-        .split_once(&marker)
-        .unwrap_or_else(|| panic!("missing `{name}` job"))
-        .1;
-    tail.match_indices('\n')
-        .find_map(|(end, _)| {
-            let line = tail[end + 1..].lines().next()?;
-            (line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':'))
-                .then_some(&tail[..end])
-        })
-        .unwrap_or(tail)
 }
 
 #[test]

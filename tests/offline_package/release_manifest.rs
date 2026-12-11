@@ -16,7 +16,7 @@ fn root() -> &'static Path {
 
 /// The manifest's required-check inventory must be parsed from the real CI
 /// workflow, not restated: it must exactly equal (as a set, and in count)
-/// the same 22-job list `tests/offline_package/ci_release_gate.rs`
+/// the same blocker list `tests/offline_package/ci_release_gate.rs`
 /// independently pins from the same `release-gate` `needs:` block.
 /// `RELEASE_BLOCKERS`'s own declared order there is not itself the
 /// authoritative order (that Rust test only checks membership and count,
@@ -96,6 +96,22 @@ WORKFLOW = (
     "    runs-on: ubuntu-latest\n"
 )
 assert m.parse_required_checks(WORKFLOW) == ["alpha", "beta", "gamma"]
+
+# Job and sibling field ordering, comments, and CRLF do not change dependencies.
+reordered = WORKFLOW.replace("    runs-on: ubuntu-24.04\n", "").replace(
+    "    if: ", "    runs-on: ubuntu-24.04\n    if: "
+).replace("needs:\n", "needs: # blocker list\n").replace(
+    "      - beta", "      # platform checks\n      - beta # second blocker"
+)
+decoy = "env:\n  release-gate:\n    needs:\n      - wrong-job\n"
+assert m.parse_required_checks((decoy + reordered).replace("\n", "\r\n")) == ["alpha", "beta", "gamma"]
+
+for invalid in ("      - beta#suffix", "        - beta", "      nested: beta"):
+    try:
+        m.parse_required_checks(WORKFLOW.replace("      - beta", invalid))
+        raise AssertionError("malformed dependency entries must fail closed")
+    except ValueError as error:
+        assert "unexpected line" in str(error)
 
 # An empty needs: list must fail closed, not silently produce zero checks.
 EMPTY = WORKFLOW.replace(

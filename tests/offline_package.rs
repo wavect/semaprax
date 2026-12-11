@@ -11,6 +11,8 @@ mod build;
 mod c_header_emission;
 #[path = "offline_package/ci_release_gate.rs"]
 mod ci_release_gate;
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
 #[path = "offline_package/effect_free_wasm_build.rs"]
 mod effect_free_wasm_build;
 #[path = "offline_package/linked_scalar_wasm_build.rs"]

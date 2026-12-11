@@ -99,35 +99,31 @@ def changelog_section_digest(changelog_text, version):
     return sha256_digest(changelog_section(changelog_text, version).encode("utf-8"))
 
 
-def job_block(workflow_text, name):
-    """The exact text of one top-level workflow job, `name:` through the line
-    before the next top-level (2-space-indented) key.
+def _block_body(source, header):
+    """Select the body of an exact block key at its declared indentation."""
+    indent = len(header) - len(header.lstrip())
+    lines = iter(source.splitlines(keepends=True))
+    for line in lines:
+        if line.partition(" #")[0].rstrip() == header:
+            break
+    else:
+        return None
+    body = []
+    for line in lines:
+        stripped = line.lstrip()
+        if stripped and not stripped.startswith("#") and len(line) - len(stripped) <= indent:
+            break
+        body.append(line)
+    return "".join(body)
 
-    Ported from the identical `job()` helper in
-    `tests/offline_package/ci_release_gate.rs` and
-    `tests/offline_package/release_workflow.rs` -- both walk the same
-    `.github/workflows/ci.yml` text the same way, so a future workflow
-    restructuring that breaks one breaks the other too, rather than only one
-    silently reading a stale job boundary.
-    """
-    marker = f"  {name}:\n"
-    index = workflow_text.find(marker)
-    if index == -1:
+
+def job_block(workflow_text, name):
+    """Read the selected job from the workflow's jobs mapping."""
+    jobs = _block_body(workflow_text, "jobs:")
+    job = _block_body(jobs, f"  {name}:") if jobs is not None else None
+    if job is None:
         reject(f"missing `{name}` job in the CI workflow")
-    tail = workflow_text[index + len(marker) :]
-    lines = tail.splitlines(keepends=True)
-    position = 0
-    for line_index, line in enumerate(lines):
-        if line_index > 0:
-            content = line.rstrip("\n")
-            if (
-                content.startswith("  ")
-                and not content.startswith("    ")
-                and content.endswith(":")
-            ):
-                return tail[:position]
-        position += len(line)
-    return tail
+    return job
 
 
 def parse_required_checks(workflow_text):
@@ -141,23 +137,20 @@ def parse_required_checks(workflow_text):
     drifting from what the gate actually requires.
     """
     block = job_block(workflow_text, "release-gate")
-    marker = "    needs:\n"
-    start = block.find(marker)
-    if start == -1:
+    needs = _block_body(block, "    needs:")
+    if needs is None:
         reject("release-gate job has no `needs:` list")
-    tail = block[start + len(marker) :]
-    end = tail.find("    runs-on:")
-    if end == -1:
-        reject("release-gate job's `needs:` list has no following `runs-on:`")
-    needs_block = tail[:end]
     checks = []
-    for line in needs_block.splitlines():
-        stripped = line.strip()
-        if not stripped:
+    item_indent = None
+    for line in needs.splitlines():
+        content = line.partition(" #")[0].rstrip()
+        if not content or content.lstrip().startswith("#"):
             continue
-        if not stripped.startswith("- "):
+        entry = re.fullmatch(r"( +)- ([a-zA-Z_][a-zA-Z0-9_-]*)", content)
+        if entry is None or (item_indent is not None and len(entry[1]) != item_indent):
             reject(f"unexpected line in release-gate's needs: list: {line!r}")
-        checks.append(stripped[2:])
+        item_indent = len(entry[1])
+        checks.append(entry[2])
     if not checks:
         reject("release-gate job's needs: list is empty")
     return checks

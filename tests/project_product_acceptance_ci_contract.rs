@@ -1,30 +1,13 @@
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
+use ci_workflow::job;
+
 use std::fs;
 use std::path::Path;
 
 fn workflow() -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/ci.yml"))
         .expect("read the pinned CI workflow")
-}
-
-fn job<'a>(workflow: &'a str, name: &str) -> &'a str {
-    let marker = format!("  {name}:\n");
-    let (_, after_job) = workflow
-        .split_once(&marker)
-        .unwrap_or_else(|| panic!("missing {name} job"));
-    let end = after_job
-        .match_indices('\n')
-        .map(|(index, _)| index + 1)
-        .find(|start| {
-            let line = &after_job[*start..];
-            line.starts_with("  ")
-                && line.as_bytes().get(2).is_some_and(|byte| *byte != b' ')
-                && line
-                    .split_once('\n')
-                    .map_or(line, |(line, _)| line)
-                    .ends_with(':')
-        })
-        .unwrap_or(after_job.len());
-    &after_job[..end]
 }
 
 #[test]

@@ -13,7 +13,7 @@ pub fn named_step<'a>(job: &'a str, name: &str) -> &'a str {
 
 // Keep the source text and offsets intact for exact command and ordering checks.
 // The CI workflow uses block mappings and block sequence entries at fixed indents.
-fn block_body<'a>(source: &'a str, header: &str) -> Option<&'a str> {
+pub(crate) fn block_body<'a>(source: &'a str, header: &str) -> Option<&'a str> {
     let header_indent = header.len() - header.trim_start().len();
     let mut start = 0;
     for line in source.split_inclusive('\n') {

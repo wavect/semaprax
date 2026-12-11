@@ -166,6 +166,23 @@ pub fn compile_source_agent_proposal_schema(
 /// Lower an exact Project-owned Program set, reject cross-module stable-ID
 /// collisions, and place complete compiler products in stable Agent-ID order.
 pub fn compile_source_project_agents(programs: &[&Program]) -> Result<CompiledSourceAgents> {
+    let declarations = source_agent_declarations(programs)?;
+    let mut agents = Vec::with_capacity(declarations.len());
+    let mut definitions = Vec::with_capacity(declarations.len());
+    for (program, declaration) in declarations {
+        let compiled = compile_source_agent_declaration(declaration)?;
+        agents.push(resolve_source_agent(program, declaration));
+        definitions.push(compiled);
+    }
+    Ok(CompiledSourceAgents {
+        agents,
+        definitions,
+    })
+}
+
+type SourceAgent<'a> = (&'a Program, &'a AgentDeclaration);
+
+fn source_agent_declarations<'a>(programs: &[&'a Program]) -> Result<Vec<SourceAgent<'a>>> {
     let count = programs
         .iter()
         .try_fold(0usize, |count, program| {
@@ -209,17 +226,50 @@ pub fn compile_source_project_agents(programs: &[&Program]) -> Result<CompiledSo
             .as_bytes()
             .cmp(right.1.stable_id.as_bytes())
     });
-    let mut agents = Vec::with_capacity(declarations.len());
-    let mut definitions = Vec::with_capacity(declarations.len());
-    for (program, declaration) in declarations {
-        let compiled = compile_source_agent_declaration(declaration)?;
-        agents.push(resolve_source_agent(program, declaration));
-        definitions.push(compiled);
+    Ok(declarations)
+}
+
+/// Project needs the definition products and the held source declarations
+/// for an independent comparison with the already owned checked HIR.
+pub(super) fn compile_source_agent_definitions<'a>(
+    programs: &[&'a Program],
+) -> Result<(Vec<SourceAgent<'a>>, Vec<CompiledAgentDefinition>)> {
+    let source = source_agent_declarations(programs)?;
+    let mut definitions = Vec::with_capacity(source.len());
+    for (_, declaration) in &source {
+        definitions.push(compile_source_agent_declaration(declaration)?);
     }
-    Ok(CompiledSourceAgents {
-        agents,
-        definitions,
-    })
+    Ok((source, definitions))
+}
+
+pub(super) fn source_agents_match_selected_hir(
+    sources: &[SourceAgent<'_>],
+    functions: &[crate::hir::ResolvedFunction],
+    agents: &[ResolvedSourceAgent],
+) -> bool {
+    let mut selected = sources.iter().copied().filter(|(_, declaration)| {
+        !declaration.has_execution_metadata()
+            || declaration
+                .operations
+                .iter()
+                .filter(|operation| operation.kind == AgentOperationKind::Deterministic)
+                .map(|operation| operation.stable_id.as_str())
+                .chain(
+                    declaration
+                        .model_wait
+                        .iter()
+                        .map(|binding| binding.helper_id.as_str()),
+                )
+                .all(|id| functions.iter().any(|function| function.id.as_str() == id))
+    });
+    let mut retained = agents.iter();
+    selected.all(|(program, declaration)| {
+        retained.next().is_some_and(|agent| {
+            agent
+                .replay_source_declaration(declaration, &program.module)
+                .is_ok()
+        })
+    }) && retained.next().is_none()
 }
 
 fn resolve_source_agent(program: &Program, declaration: &AgentDeclaration) -> ResolvedSourceAgent {
@@ -500,4 +550,49 @@ fn malformed(message: impl Into<String>) -> Vec<Diagnostic> {
 
 fn invariant(message: impl Into<String>) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-G559", message)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retained_agent_matches_source_owned_hir_and_selected_helpers() {
+        let source = crate::parser::agent_embedded_tests::source().replace(
+            "runtime_v1",
+            "model_wait_v1 { propose = \"helper\"; } runtime_v1",
+        )
+            + "\n@id(\"helper\") fn wait(value:i64)->i64 yields i64 -> i64 { yield value }";
+        let program = crate::check(&source, "selected-agent.spx").unwrap();
+        let resolved = crate::hir::resolve(&program).unwrap();
+        let sources = source_agent_declarations(&[&program]).unwrap();
+        let expected = resolve_source_agent(&program, &program.agents[0]);
+        assert_eq!(resolved.agents.as_slice(), std::slice::from_ref(&expected));
+        assert!(source_agents_match_selected_hir(
+            &sources,
+            &resolved.functions,
+            &resolved.agents,
+        ));
+        assert!(!source_agents_match_selected_hir(
+            &sources,
+            &resolved.functions,
+            &[],
+        ));
+
+        let mut wrong = expected;
+        wrong.source_association.as_mut().unwrap().module.push('x');
+        assert!(!source_agents_match_selected_hir(
+            &sources,
+            &resolved.functions,
+            &[wrong],
+        ));
+        let mut remaining = resolved.functions;
+        remaining.retain(|function| function.id.as_str() != "helper");
+        assert!(source_agents_match_selected_hir(&sources, &remaining, &[]));
+        assert!(!source_agents_match_selected_hir(
+            &sources,
+            &remaining,
+            &resolved.agents,
+        ));
+    }
 }

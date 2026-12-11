@@ -114,7 +114,28 @@ pub(crate) fn replay_agent_source_associations(
         let agent = matches
             .next()
             .ok_or_else(|| invalid("retained source Agent is missing"))?;
-        if matches.next().is_some()
+        if matches.next().is_some() {
+            return Err(invalid(
+                "checked Agent metadata does not replay against original source",
+            ));
+        }
+        agent
+            .replay_source_declaration(declaration, &original.module)
+            .map_err(invalid)?;
+    }
+    Ok(())
+}
+
+impl ResolvedAgentDeclaration {
+    /// Compare every retained field with its source spelling and role without
+    /// constructing another HIR Agent or granting authority to an identity.
+    pub(crate) fn replay_source_declaration(
+        &self,
+        declaration: &crate::ast::AgentDeclaration,
+        module: &str,
+    ) -> Result<(), &'static str> {
+        let agent = self;
+        if agent.stable_id.as_str() != declaration.stable_id
             || agent.name != declaration.name
             || agent.runtime_v1_json != declaration.runtime_v1_json
             || agent.types.len() != declaration.types.len()
@@ -146,28 +167,23 @@ pub(crate) fn replay_agent_source_associations(
                     .as_ref()
                     .map(|binding| binding.helper_id.as_str())
         {
-            return Err(invalid(
-                "checked Agent metadata does not replay against original source",
-            ));
+            return Err("checked Agent metadata does not replay against original source");
         }
         match (
             &agent.source_association,
             declaration.has_execution_metadata(),
         ) {
             (Some(source), true)
-                if source.module == original.module
+                if source.module == module
                     && source.operations == agent.operations
                     && source.model_wait == agent.model_wait
                     && source.helper_top_level == declaration.model_wait.is_some() => {}
             (None, false) => {}
-            _ => {
-                return Err(invalid(
-                    "checked Agent source association has no original module provenance",
-                ))
-            }
+            _ => return Err("checked Agent source association has no original module provenance"),
         }
+
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(test)]

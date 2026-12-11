@@ -207,7 +207,7 @@ fn finish_build(
     };
     validate_native_laws(&law_source_facts, &program_refs)?;
     let (source_agents, agent_definitions) =
-        super::compile_source_project_agents(&program_refs)?.into_parts();
+        super::agent_lowering::compile_source_agent_definitions(&program_refs)?;
     let canonical_manifest = manifest.to_canonical_toml();
     let project_revision = project_revision(manifest, &canonical_manifest, &workspace_revision);
     let graph_source_facts = files
@@ -268,11 +268,11 @@ fn finish_build(
             dependency_anchors: !manifest.dependency_sources().is_empty(),
         },
     )?;
-    let selected_source_agents = source_agents.iter().filter(|agent| {
-        !agent.has_execution_metadata()
-            || agent.execution_functions_present(&semantic_parts.entry_program.functions)
-    });
-    if !selected_source_agents.eq(semantic_parts.entry_program.agents.iter()) {
+    if !super::agent_lowering::source_agents_match_selected_hir(
+        &source_agents,
+        &semantic_parts.entry_program.functions,
+        &semantic_parts.entry_program.agents,
+    ) {
         return Err(vec![Diagnostic::io(
             "SPX-G559",
             "source Agent lowering disagrees with the retained linked HIR inventory",

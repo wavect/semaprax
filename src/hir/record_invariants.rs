@@ -53,6 +53,23 @@ const RECORD: &str = "#record";
 /// A clone of `program` whose record productions call their invariant
 /// checks, or `None` when no record declares an invariant.
 pub(super) fn desugar(program: &Program, resolved: &ResolvedProgram) -> Option<Program> {
+    desugar_with_identity(program, resolved, |declaration| {
+        // A detached index can name a different type, or carry the authored
+        // stable ID under another name. Preserve the authored lookup then.
+        resolved
+            .declarations
+            .type_id(&declaration.name)
+            .filter(|id| id.as_str() == declaration.stable_id)
+            .cloned()
+            .unwrap_or_else(|| super::DeclarationId::new(declaration.stable_id.clone()))
+    })
+}
+
+fn desugar_with_identity(
+    program: &Program,
+    resolved: &ResolvedProgram,
+    identity: impl Fn(&crate::ast::TypeDeclaration) -> super::DeclarationId,
+) -> Option<Program> {
     let declared = program
         .types
         .iter()
@@ -69,7 +86,7 @@ pub(super) fn desugar(program: &Program, resolved: &ResolvedProgram) -> Option<P
         .iter()
         .filter(|(declaration, _)| {
             let ty = ResolvedType::Nominal {
-                declaration: super::DeclarationId::new(declaration.stable_id.clone()),
+                declaration: identity(declaration),
                 arguments: Vec::new(),
             };
             resolved
@@ -546,3 +563,42 @@ fn check_function(
 
 #[path = "record_invariants/source.rs"]
 pub(super) mod source;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invariant_rewrite_matches_the_owned_identity_with_detached_indexes() {
+        let authored = r#"module invariant.test;
+            @id("item") record Item { @id("n") n:i64, } requires n>0
+            @id("main") fn main()->i64 { let item=Item{n:2};item.n }"#;
+        let program = crate::parse(authored, "authored.spx").unwrap();
+        for (fields, has_check) in [
+            (r#"@id("item") record Item { @id("i") i:i64, }"#, true),
+            (r#"@id("item") record Item { @id("s") s:string, }"#, false),
+            (r#"@id("item") record Alias { @id("i") i:i64, }"#, true),
+            (r#"@id("other") record Item { @id("i") i:i64, }"#, false),
+            (
+                r#"@id("other") record Item { @id("s") s:string, }
+                @id("item") record Alias { @id("i") i:i64, }"#,
+                true,
+            ),
+            ("", false),
+        ] {
+            let source = format!("module detached; {fields} @id(\"main\") fn main()->i64 {{0}}");
+            let index_program = crate::parse(&source, "index.spx").unwrap();
+            let index = crate::hir::resolve(&index_program).unwrap();
+            let old = desugar_with_identity(&program, &index, |declaration| {
+                crate::hir::DeclarationId::new(declaration.stable_id.clone())
+            })
+            .unwrap();
+            assert_eq!(
+                old.functions.iter().any(|f| f.stable_id == "item#check"),
+                has_check,
+                "{fields}"
+            );
+            assert_eq!(desugar(&program, &index).unwrap(), old, "{fields}");
+        }
+    }
+}

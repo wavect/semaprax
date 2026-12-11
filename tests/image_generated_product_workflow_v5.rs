@@ -252,14 +252,16 @@ impl GeneratedHarness {
         fs::write(root.join("src/review_client.rs"), review).unwrap();
         fs::write(root.join("src/publish_client.rs"), publish).unwrap();
         fs::write(root.join("src/main.rs"), RUST_HARNESS).unwrap();
-        let lock =
-            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
-        let version = |name: &str| {
-            let marker = format!("name = \"{name}\"\nversion = \"");
-            let rest = lock.split(&marker).nth(1).unwrap();
-            rest.split('"').next().unwrap().to_owned()
-        };
-        fs::write(root.join("Cargo.toml"), format!("[package]\nname=\"generated-product-client\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={{version=\"={}\",features=[\"derive\"]}}\nserde_json=\"={}\"\n", version("serde"), version("serde_json"))).unwrap();
+        let lock = cargo_consumer::read_lockfile();
+        fs::write(
+            root.join("Cargo.toml"),
+            format!(
+                "[package]\nname=\"generated-product-client\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={{version=\"={}\",features=[\"derive\"]}}\nserde_json=\"={}\"\n",
+                cargo_consumer::lockfile_version(&lock, "serde"),
+                cargo_consumer::lockfile_version(&lock, "serde_json"),
+            ),
+        )
+        .unwrap();
         let cargo = selected_command("SEMAPRAX_TEST_CARGO", "cargo");
         let checked = cargo_consumer::check_with_cargo(&root, &cargo)
             .env("CARGO_TARGET_DIR", root.join("target"))

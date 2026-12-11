@@ -189,17 +189,6 @@ where
     output
 }
 
-fn dependency_version(name: &str) -> String {
-    let lock =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
-    let marker = format!("name = \"{name}\"\nversion = \"");
-    lock.split(&marker)
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .unwrap_or_else(|| panic!("{name} is absent from Cargo.lock"))
-        .to_owned()
-}
-
 struct ExecutableClients {
     root: TempDir,
     node: PathBuf,
@@ -339,11 +328,12 @@ impl ExecutableClients {
         fs::write(rust_root.join("src/record.rs"), record_rust).unwrap();
         fs::write(rust_root.join("src/variant.rs"), variant_rust).unwrap();
         fs::write(rust_root.join("src/main.rs"), RUST_RUNNER).unwrap();
+        let lock = cargo_consumer::read_lockfile();
         fs::write(
             rust_root.join("Cargo.toml"),
             format!(
                 "[package]\nname=\"generated-proposal-client\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde_json=\"={}\"\n",
-                dependency_version("serde_json")
+                cargo_consumer::lockfile_version(&lock, "serde_json")
             ),
         )
         .unwrap();

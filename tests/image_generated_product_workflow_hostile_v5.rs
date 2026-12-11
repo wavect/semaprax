@@ -297,19 +297,6 @@ sys.stdout.buffer.write(json.dumps({'rejected':rejected,'request_line':request},
     value["request_line"].as_str().unwrap().to_owned()
 }
 
-fn lock_version(name: &str) -> String {
-    let lock =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
-    let marker = format!("name = \"{name}\"\nversion = \"");
-    lock.split(&marker)
-        .nth(1)
-        .unwrap()
-        .split('"')
-        .next()
-        .unwrap()
-        .to_owned()
-}
-
 fn generated_malformed_rust(fixture: &Fixture, source: &str, malformed: &str) -> String {
     let root = fixture.root.join("hostile-rust");
     fs::create_dir_all(root.join("src")).unwrap();
@@ -323,12 +310,13 @@ fn main(){let line=fs::read_to_string("response.json").unwrap();let id=client::R
     )
     .unwrap();
     fs::write(root.join("response.json"), malformed).unwrap();
+    let lock = cargo_consumer::read_lockfile();
     fs::write(
         root.join("Cargo.toml"),
         format!(
             "[package]\nname=\"hostile-generated-client\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={{version=\"={}\",features=[\"derive\"]}}\nserde_json=\"={}\"\n",
-            lock_version("serde"),
-            lock_version("serde_json")
+            cargo_consumer::lockfile_version(&lock, "serde"),
+            cargo_consumer::lockfile_version(&lock, "serde_json")
         ),
     )
     .unwrap();

@@ -8,11 +8,14 @@ from argparse import Namespace
 from unittest.mock import patch
 
 import codex_campaign as adapter
+from test_campaign_resources import healthy_host
+
 catalog = adapter.catalog
 
 
 class CatalogCampaignTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("campaign_resources.host_snapshot", side_effect=healthy_host))
         self.enterContext(patch("campaign_resources.snapshot", return_value=[
             {"device": 1, "path": "/fixture", "free_bytes": 10 * 1024**3}]))
 

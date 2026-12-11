@@ -1228,3 +1228,41 @@ The follow-up diagnostic log SHA-256 is
 `e7878e4669d5fe0b472a4185395dad62eb7b08c06de945a09115e03529ab0f86`.
 The observer source diff SHA-256 is
 `cad5654303abf1ec3979b4fcb2d9d7b8e881de1cdd76194f5ae83584109d5855`.
+
+#### Current production replay of the 64-call control
+
+At `846f6b1c2dd275cd6a08b93a94efb388adf7f5d2`, both public HIR
+calls completed on the original 64 MiB account. Two production builds
+used the same 392-byte source identified above, Rust 1.98.0
+(`88d9e12ae178fab0fb5cc050a94da85685d449ea`), the locked default
+features and the arm64 macOS target. The comparison build changed only
+`FLAT_VISITS` in
+`src/cleanup_plan/replay/skeleton_work/enumerated_prefix/receiving_sort.rs`
+from the published 32,768 to its earlier 8,192. This bounds the sorter's
+flattening attempt before it falls back to repeated traversal.
+
+| Sorter visit bound | Primary account | Charged bytes | Result |
+| ---: | ---: | ---: | --- |
+| 32,768 | 64 MiB | 47,535,624 | Both passes completed |
+| 32,768 | 256 MiB | 47,535,624 | Both passes completed |
+| 8,192 | 64 MiB | 67,108,471 | Second validation refused 456 bytes with 393 remaining |
+| 8,192 | 128 MiB | 134,216,571 | Second validation refused 1,216 bytes with 1,157 remaining |
+| 8,192 | 256 MiB | 150,819,375 | Both passes completed |
+
+The driver checked the source with the path `witness.spx` before opening
+one `bounded_output::with_limit_usage_refusal` account with a zero floor.
+Inside that account it called `hir::resolve(&checked)` and then
+`hir::validate(&resolved)`. At exactly 47,535,624 bytes, the published
+sorter completed both passes. One byte below that, the second validation
+returned `SPX-H006` on a 121-byte request with 120 remaining. At zero,
+resolution returned `SPX-H006` on its first 12-byte request.
+
+The fully admitted pair isolates 103,283,751 bytes of cumulative debit
+on this fixture. Both builds used the same frame and witness implementation.
+The figures cover production execution. The independently financed
+test-only comparison and the application owners have separate receipts.
+
+The production and 8,192-visit control executables had SHA-256 values
+`ca11e994fc6695dd6acd78844ab1b8419cf3ccf281453c468a60cabc173f0d76`
+and `07f6bf286966d60a0e133f57cbbe566c6e85ae4e6e776103f494f63ec622844c`,
+respectively.

@@ -43,9 +43,9 @@ impl ProjectCandidate {
             "candidate_digest":self.candidate_digest(),
             "candidate_project_revision":self.revision.project_revision(),
         });
-        let bytes = render(payload.clone())?;
+        let bytes = render(&mut payload)?;
         payload["capsule_digest"] = json!(wire::digest(DOMAIN, bytes.as_bytes()));
-        render(payload)
+        render(&mut payload)
     }
 
     /// Rebuild solely from the caller's independently admitted original base.
@@ -94,7 +94,7 @@ impl ProjectCandidate {
         }
         // Canonical reserialization rejects duplicate keys, alternate integer
         // spellings, whitespace, unknown fields and missing/extra terminal LF.
-        if render(capsule.clone())?.as_bytes() != bytes {
+        if render(&mut capsule)?.as_bytes() != bytes {
             return Err(invalid(
                 "candidate recovery capsule must have exact canonical bytes",
             ));
@@ -112,12 +112,12 @@ impl ProjectCandidate {
             .as_object_mut()
             .expect("closed object checked")
             .remove("capsule_digest");
-        let payload = render(capsule.clone())?;
+        let payload = render(&mut capsule)?;
         if wire::digest(DOMAIN, payload.as_bytes()) != expected_capsule {
             return Err(stale("candidate recovery content digest does not match"));
         }
         let changes = capsule["changes"]
-            .as_array()
+            .as_array_mut()
             .ok_or_else(|| invalid("candidate recovery changes must be an ordered array"))?;
         if changes.len() > MAX_CHANGES {
             return Err(capacity("candidate recovery exceeds its history bound"));
@@ -126,9 +126,9 @@ impl ProjectCandidate {
         // single-change limits to the entire multi-change capsule would reject
         // legitimate histories; the raw scan above bounds the total instead.
         let changes = changes
-            .iter()
+            .iter_mut()
             .map(|value| {
-                let json = wire::render(value.clone(), MAX_SEMANTIC_CHANGE_BYTES)
+                let json = wire::render_mut(value, MAX_SEMANTIC_CHANGE_BYTES)
                     .map_err(|_| capacity("recovered change exceeds its byte bound"))?;
                 let base = value
                     .get("base_revision")
@@ -188,8 +188,8 @@ fn digest<'a>(value: &'a Value, field: &str) -> Result<&'a str, Vec<Diagnostic>>
     Ok(text)
 }
 
-fn render(value: Value) -> Result<String, Vec<Diagnostic>> {
-    wire::render(value, MAX_PROJECT_CANDIDATE_RECOVERY_BYTES)
+fn render(value: &mut Value) -> Result<String, Vec<Diagnostic>> {
+    wire::render_mut(value, MAX_PROJECT_CANDIDATE_RECOVERY_BYTES)
         .map_err(|_| capacity("candidate recovery output exceeds its byte bound"))
 }
 

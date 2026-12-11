@@ -125,8 +125,7 @@ impl ProjectCandidate {
             });
             // The row LF costs the same one byte as its array separator; the
             // final complete render independently checks root and digest bytes.
-            let encoded = wire::render(row.clone(), remaining)?;
-            remaining -= encoded.len();
+            remaining -= wire::rendered_len(&row, remaining)?;
             files.push(row);
         }
         let mut report = json!({
@@ -137,7 +136,7 @@ impl ProjectCandidate {
             "source_authority":false,
             "files":files,
         });
-        let core = wire::render(report.clone(), MAX_PROJECT_CANDIDATE_SOURCE_REVIEW_BYTES)?;
+        let core = wire::render_mut(&mut report, MAX_PROJECT_CANDIDATE_SOURCE_REVIEW_BYTES)?;
         report["report_revision"] = json!(wire::digest(REPORT_DOMAIN, core.as_bytes()));
         wire::render(report, MAX_PROJECT_CANDIDATE_SOURCE_REVIEW_BYTES)
     }

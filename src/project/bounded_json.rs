@@ -61,13 +61,18 @@ pub(super) fn serialized_len<T: serde::Serialize + ?Sized>(
 /// A JSON value already has valid string keys and UTF-8. Its only fallible
 /// output is the bounded writer, including the format's optional final LF.
 pub(super) fn render(mut value: Value, limit: usize, terminal_lf: bool) -> Option<String> {
+    render_mut(&mut value, limit, terminal_lf)
+}
+
+/// Sort a retained document's keys in place and render its canonical bytes.
+pub(super) fn render_mut(value: &mut Value, limit: usize, terminal_lf: bool) -> Option<String> {
     // Cargo feature unification can enable serde_json's insertion-order maps.
     value.sort_all_objects();
     let mut writer = BoundedWriter {
         bytes: Vec::new(),
         limit,
     };
-    serde_json::to_writer(&mut writer, &value).ok()?;
+    serde_json::to_writer(&mut writer, value).ok()?;
     if terminal_lf {
         writer.write_all(b"\n").ok()?;
     }

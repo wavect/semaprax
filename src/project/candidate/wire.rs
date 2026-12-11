@@ -85,6 +85,10 @@ pub(super) fn render(value: Value, limit: usize) -> Result<String, Vec<Diagnosti
     crate::project::bounded_json::render(value, limit, true).ok_or_else(output_limit)
 }
 
+pub(super) fn render_mut(value: &mut Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
+    crate::project::bounded_json::render_mut(value, limit, true).ok_or_else(output_limit)
+}
+
 pub(super) fn rendered_len(value: &Value, limit: usize) -> Result<usize, Vec<Diagnostic>> {
     crate::project::bounded_json::serialized_len(value, limit, true).ok_or_else(output_limit)
 }

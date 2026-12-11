@@ -4,7 +4,6 @@
 import hashlib
 import importlib.util
 import json
-import stat
 import sys
 import tempfile
 import unittest
@@ -107,24 +106,30 @@ class BoundaryTests(unittest.TestCase):
             directory = Path(directory)
             source = directory / "secret.spx"
             source.write_text("TOP_SECRET_123\n", encoding="utf-8")
-            executable = directory / "fake-semaprax"
-            executable.write_text(
-                "#!" + sys.executable + "\n"
+            # Python executes each mock subcommand from the fixture directory.
+            # Pass the interpreter as an argv element so spaces in its path survive.
+            (directory / "version").write_text(
                 "import json, sys\n"
-                "if sys.argv[1:3] == ['version', '--json']:\n"
-                " print(json.dumps({'schema':'semaprax.version.v1','version':'0.test','commit':None}))\n"
-                "elif '--replay' in sys.argv:\n"
+                "assert sys.argv[1:] == ['--json']\n"
+                "print(json.dumps({'schema':'semaprax.version.v1','version':'0.test','commit':None}))\n",
+                encoding="utf-8",
+            )
+            (directory / "compact").write_text(
+                "import sys\n"
+                "if '--replay' in sys.argv:\n"
                 " sys.stdout.buffer.write(b'{\\\"selected\\\":true}')\n"
                 "else:\n"
                 " sys.stdout.buffer.write(b'SEMAPRAX-COMPACT 1\\nprofile 5 graph\\nroot 1 *\\nsource_revision 3 rev\\nsource_digest 1 x\\ndict 0\\nbody\\n{}')\n",
                 encoding="utf-8",
             )
-            executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
             args = report.parser().parse_args([
-                "projection", "--semaprax", str(executable), "--input", str(source), "--profile", "graph",
+                "projection", "--semaprax", sys.executable, "--input", str(source), "--profile", "graph",
                 "--encoding", "model-text", "--measurement-tokenizer", "cl100k_base", "--output", str(directory / "out.json"),
             ])
-            with mock.patch.object(report, "measure_utf8", side_effect=[(5, {"name": "cl100k_base"}), (4, {"name": "cl100k_base"})]):
+            counts = [(5, {"name": "cl100k_base"}), (4, {"name": "cl100k_base"})]
+            with mock.patch.object(Path, "cwd", return_value=directory), mock.patch.object(
+                report, "measure_utf8", side_effect=counts
+            ):
                 document = report.projection(args)
             rendered = json.dumps(document)
             self.assertEqual(document["baseline_kind"], "same_selected_json")

@@ -12,6 +12,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
+use serde_json::Value;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -62,19 +63,73 @@ fn graph_json_exposes_deterministic_string_operation_nodes() {
     let first = graph::to_json(&program).unwrap();
     let second = graph::to_json(&program).unwrap();
     assert_eq!(first, second);
-    // Intrinsic calls project as ordinary monomorphic call nodes bound to
-    // their reserved compiler-owned identities.
-    assert!(first.contains("\"kind\":\"call\",\"callee\":\"core.string.concat\""));
-    assert!(first.contains("\"kind\":\"call\",\"callee\":\"core.string.len\""));
-    assert!(first.contains("\"kind\":\"call\",\"callee\":\"core.string.is_empty\""));
-    // Concatenation of two literals carries both exact operand leaves.
-    assert!(
-        first.contains(
-            "\"callee\":\"core.string.concat\",\"args\":[{\"id\":\
-             \"declaration:8:app.main:expression:19:body.s0.value.arg.0\""
+    let document: Value = serde_json::from_str(&first).unwrap();
+    let calls = string_call_nodes(&document);
+    for intrinsic in [
+        "core.string.concat",
+        "core.string.len",
+        "core.string.is_empty",
+    ] {
+        assert!(
+            calls.iter().any(|call| call["callee"] == intrinsic),
+            "missing call to {intrinsic}"
+        );
+    }
+
+    // The first concatenation in main carries the exact ordered literal operands.
+    let concat = calls
+        .iter()
+        .find(|call| call["id"] == "declaration:8:app.main:expression:13:body.s0.value")
+        .unwrap();
+    assert_eq!(concat["callee"], "core.string.concat");
+    let args = concat["args"].as_array().unwrap();
+    assert_eq!(args.len(), 2);
+    for (argument, id, value) in [
+        (
+            &args[0],
+            "declaration:8:app.main:expression:19:body.s0.value.arg.0",
+            "hello",
         ),
-        "concat operand layout must stay pinned: {first}"
-    );
+        (
+            &args[1],
+            "declaration:8:app.main:expression:19:body.s0.value.arg.1",
+            " ",
+        ),
+    ] {
+        assert_eq!(argument["id"], id);
+        assert_eq!(argument["kind"], "string");
+        assert_eq!(argument["value"], value);
+    }
+}
+
+/// String calls are expressions inside function bodies. Cleanup slots and
+/// declaration summaries also carry builtin names as metadata.
+pub(super) fn string_call_nodes(document: &Value) -> Vec<&Value> {
+    let mut pending = document["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|node| node["kind"] == "function")
+        .map(|node| node.get("body").unwrap())
+        .collect::<Vec<_>>();
+    let mut calls = Vec::new();
+    while let Some(expression) = pending.pop() {
+        match expression {
+            Value::Object(fields) => {
+                if expression["kind"] == "call"
+                    && expression["callee"]
+                        .as_str()
+                        .is_some_and(|callee| callee.starts_with("core.string."))
+                {
+                    calls.push(expression);
+                }
+                pending.extend(fields.values());
+            }
+            Value::Array(children) => pending.extend(children),
+            _ => {}
+        }
+    }
+    calls
 }
 
 #[test]

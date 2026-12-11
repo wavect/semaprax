@@ -9,11 +9,15 @@
 //! execution equality, and the group gating that keeps programs without v2
 //! operations byte-identical.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
+use serde_json::Value;
+
+use super::string_ops_v1::string_call_nodes;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -112,18 +116,24 @@ fn string_ops_v2_programs_round_trip_canonically_and_hash_stably() {
 }
 
 #[test]
-#[ignore = "String variant graph pending (plain_json contains core.string)"]
 fn graph_json_exposes_deterministic_breadth_v2_operation_nodes() {
     let program = parse(STRING_OPS_V2, Path::new("string_ops_v2.spx")).unwrap();
     let first = graph::to_json(&program).unwrap();
     let second = graph::to_json(&program).unwrap();
     assert_eq!(first, second);
-    // Breadth-v2 intrinsic calls project as ordinary monomorphic call nodes
-    // bound to their reserved compiler-owned identities.
-    assert!(first.contains("\"kind\":\"call\",\"callee\":\"core.string.starts_with\""));
-    assert!(first.contains("\"kind\":\"call\",\"callee\":\"core.string.contains\""));
-    assert!(first.contains("\"kind\":\"call\",\"callee\":\"core.string.len_chars\""));
-    assert!(first.contains("\"kind\":\"call\",\"callee\":\"core.string.from_char\""));
+    let document: Value = serde_json::from_str(&first).unwrap();
+    let calls = string_call_nodes(&document);
+    for intrinsic in [
+        "core.string.starts_with",
+        "core.string.contains",
+        "core.string.len_chars",
+        "core.string.from_char",
+    ] {
+        assert!(
+            calls.iter().any(|call| call["callee"] == intrinsic),
+            "missing call to {intrinsic}"
+        );
+    }
 
     // Programs without breadth-v2 operations keep projections free of the new
     // identities while first-wave nodes stay exactly as pinned by the v1
@@ -138,15 +148,28 @@ fn graph_json_exposes_deterministic_breadth_v2_operation_nodes() {
         graph::revision(&v1_only),
         graph::revision(&parse(V1_ONLY, Path::new("v1_only.spx")).unwrap())
     );
-    assert!(v1_only_json.contains("\"callee\":\"core.string.concat\""));
-    assert!(!v1_only_json.contains("core.string.starts_with"));
-    assert!(!v1_only_json.contains("core.string.contains\""));
-    assert!(!v1_only_json.contains("core.string.len_chars"));
-    assert!(!v1_only_json.contains("core.string.from_char"));
+    let v1_document: Value = serde_json::from_str(&v1_only_json).unwrap();
+    let v1_callees: BTreeSet<_> = string_call_nodes(&v1_document)
+        .into_iter()
+        .map(|call| call["callee"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        v1_callees,
+        BTreeSet::from([
+            "core.string.concat",
+            "core.string.is_empty",
+            "core.string.len"
+        ]),
+    );
 
     let plain = parse(PLAIN_STRINGS, Path::new("plain_strings.spx")).unwrap();
     let plain_json = graph::to_json(&plain).unwrap();
-    assert!(!plain_json.contains("core.string."));
+    let plain_document: Value = serde_json::from_str(&plain_json).unwrap();
+    let plain_calls = string_call_nodes(&plain_document);
+    assert!(
+        plain_calls.is_empty(),
+        "unexpected string calls: {plain_calls:?}"
+    );
 }
 
 #[test]

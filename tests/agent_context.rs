@@ -1,7 +1,12 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde_json::{json, Value};
+
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 
 use semaprax::graph::{
     self, AgentContextFilter, AgentContextOptions, MAX_AGENT_CONTEXT_BYTES, MIN_AGENT_CONTEXT_BYTES,
@@ -30,7 +35,9 @@ fn root(value: i64) -> i64 uses { clock.read } ensures result >= value {
 fn main() -> i64 uses { clock.read } { root(40) }
 "#;
 
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
+fn document(json: &str) -> Value {
+    serde_json::from_str(json).expect("agent-context JSON document")
+}
 
 fn program() -> semaprax::ast::Program {
     parse(SOURCE, Path::new("agent-context.spx")).unwrap()
@@ -69,10 +76,16 @@ fn canonical_agent_context_v1_matches_golden_and_replays_exactly() {
         format!("{first}\n"),
         include_str!("snapshots/agent_context.v1.json")
     );
-    assert!(first.contains("\"used_bytes\":"));
-    assert_eq!(first.len(), used_bytes(&first));
-    assert!(first.contains("\"reasons\":[\"depth\",\"unavailable_filters\"]"));
-    assert!(first.contains("\"unavailable\":[\"targets\",\"tests\"]"));
+    let envelope = document(&first);
+    assert_eq!(envelope["budget"]["used_bytes"], first.len());
+    assert_eq!(
+        envelope["truncation"]["reasons"],
+        json!(["depth", "unavailable_filters"])
+    );
+    assert_eq!(
+        envelope["filter_support"]["unavailable"],
+        json!(["targets", "tests"])
+    );
 }
 
 #[test]
@@ -83,17 +96,24 @@ fn budgets_emit_exact_counts_reasons_and_reexpandable_frontier() {
         .unwrap()
         .unwrap();
     assert!(json.len() <= bounded.max_bytes());
-    assert_eq!(json.len(), used_bytes(&json));
-    assert!(json.contains("\"used_nodes\":1"));
-    assert!(json.contains("\"reasons\":[\"max_nodes\"]"));
+    let envelope = document(&json);
+    assert_eq!(envelope["budget"]["used_bytes"], json.len());
+    assert_eq!(envelope["budget"]["used_nodes"], 1);
+    assert_eq!(
+        envelope["truncation"]["reasons"],
+        json!(["depth", "max_nodes"])
+    );
     for id in ["ctx.left", "ctx.right"] {
-        assert!(json.contains(&format!("\"id\":\"{id}\",\"kind\":\"function\"")));
-        assert!(json.contains(&format!("\"symbol\":\"{id}\"")));
+        let frontier = declaration(&envelope, "frontier", id);
+        assert_eq!(frontier["kind"], "function");
+        assert_eq!(frontier["reasons"], json!(["max_nodes"]));
+        assert_eq!(frontier["resume"]["symbol"], id);
         let expanded = graph::agent_context_json(&program, id, &bounded)
             .unwrap()
             .unwrap();
-        assert!(expanded.contains(&format!("\"root\":\"{id}\"")));
-        assert!(expanded.contains(&format!("\"id\":\"{id}\",\"kind\":\"function\"")));
+        let expanded = document(&expanded);
+        assert_eq!(expanded["root"], id);
+        assert_eq!(declaration(&expanded, "facts", id)["kind"], "function");
     }
 
     let meaning = parse(
@@ -116,10 +136,14 @@ fn budgets_emit_exact_counts_reasons_and_reexpandable_frontier() {
         .unwrap()
         .unwrap();
     assert!(json.len() <= MIN_AGENT_CONTEXT_BYTES);
-    assert_eq!(json.len(), used_bytes(&json));
-    assert!(json.contains("\"reasons\":[\"max_bytes\"]"));
-    assert!(json.contains("\"omitted_fact_bytes\":"));
-    assert!(json.contains("\"symbol\":\"math.add\""));
+    let envelope = document(&json);
+    assert_eq!(envelope["budget"]["used_bytes"], json.len());
+    assert_eq!(envelope["truncation"]["reasons"], json!(["max_bytes"]));
+    assert!(envelope["truncation"]["omitted_fact_bytes"].is_u64());
+    assert_eq!(
+        declaration(&envelope, "frontier", "math.add")["resume"]["symbol"],
+        "math.add"
+    );
 
     let long_name = "a".repeat(MIN_AGENT_CONTEXT_BYTES);
     let long_leaf_name = "b".repeat(MIN_AGENT_CONTEXT_BYTES);
@@ -140,18 +164,23 @@ fn budgets_emit_exact_counts_reasons_and_reexpandable_frontier() {
         .unwrap()
         .unwrap();
     assert!(minimum_json.len() <= MIN_AGENT_CONTEXT_BYTES);
-    assert_eq!(minimum_json.len(), used_bytes(&minimum_json));
-    assert!(minimum_json.contains("\"used_nodes\":0"));
-    assert!(minimum_json.contains(
-        "\"frontier\":[{\"id\":\"ctx.root\",\"kind\":\"function\",\"reasons\":[\"max_bytes\"]"
-    ));
-    assert!(minimum_json.contains("\"deferred_known_nodes\":1"));
-    assert!(minimum_json.contains(
-        "\"resume_contract\":{\"depth\":\"query.depth\",\"max_nodes\":\"query.max_nodes\",\"filters\":\"query.filters\",\"max_bytes\":\"frontier.resume.min_bytes\"}"
-    ));
+    let envelope = document(&minimum_json);
+    assert_eq!(envelope["budget"]["used_bytes"], minimum_json.len());
+    assert_eq!(envelope["budget"]["used_nodes"], 0);
+    let cursor = declaration(&envelope, "frontier", "ctx.root");
+    assert_eq!(cursor["kind"], "function");
+    assert_eq!(cursor["reasons"], json!(["max_bytes"]));
+    assert_eq!(envelope["truncation"]["deferred_known_nodes"], 1);
+    assert_eq!(
+        envelope["resume_contract"],
+        json!({
+            "depth": "query.depth", "max_nodes": "query.max_nodes", "filters": "query.filters",
+            "max_bytes": "frontier.resume.min_bytes",
+        })
+    );
     assert_independent_json_parse(&minimum_json);
 
-    let resume_bytes = json_number(&minimum_json, "\"min_bytes\":");
+    let resume_bytes = resume_budget(cursor);
     assert!(resume_bytes > minimum.max_bytes());
     let resumed_options = options(
         minimum.depth(),
@@ -162,8 +191,12 @@ fn budgets_emit_exact_counts_reasons_and_reexpandable_frontier() {
     let resumed = graph::agent_context_json(&minimum_program, "ctx.root", &resumed_options)
         .unwrap()
         .unwrap();
-    assert!(resumed.contains("\"used_nodes\":1"), "{resumed}");
-    assert!(resumed.contains("\"facts\":[{\"id\":\"ctx.root\",\"kind\":\"function\""));
+    let envelope = document(&resumed);
+    assert_eq!(envelope["budget"]["used_nodes"], 1);
+    assert_eq!(
+        declaration(&envelope, "facts", "ctx.root")["kind"],
+        "function"
+    );
     assert_independent_json_parse(&resumed);
 
     let multi_callee = (MIN_AGENT_CONTEXT_BYTES..=4096)
@@ -183,19 +216,23 @@ fn budgets_emit_exact_counts_reasons_and_reexpandable_frontier() {
             let json = graph::agent_context_json(&program, "ctx.root", &bounded)
                 .ok()
                 .flatten()?;
-            (json.contains("\"used_nodes\":1")
-                && json.contains("\"reasons\":[\"depth\",\"max_bytes\"]"))
-            .then_some(json)
+            let envelope = document(&json);
+            (envelope["budget"]["used_nodes"] == 1
+                && envelope["truncation"]["reasons"] == json!(["depth", "max_bytes"]))
+            .then_some(envelope)
         });
-    let multi_callee = multi_callee.expect("a bounded root-only page must exist");
-    assert!(multi_callee.contains("\"calls\":[\"ctx.left\",\"ctx.right\"]"));
+    let page = multi_callee.expect("a bounded root-only page must exist");
+    assert_eq!(
+        declaration(&page, "facts", "ctx.root")["calls"],
+        json!(["ctx.left", "ctx.right"])
+    );
     for id in ["ctx.left", "ctx.right"] {
-        assert!(multi_callee.contains(&format!(
-            "\"id\":\"{id}\",\"kind\":\"function\",\"reasons\":[\"max_bytes\"]"
-        )));
+        let entry = declaration(&page, "frontier", id);
+        assert_eq!(entry["kind"], "function");
+        assert_eq!(entry["reasons"], json!(["max_bytes"]));
     }
-    assert!(multi_callee.contains("\"omitted_known_nodes\":3"));
-    assert!(multi_callee.contains("\"deferred_known_nodes\":0"));
+    assert_eq!(page["truncation"]["omitted_known_nodes"], 3);
+    assert_eq!(page["truncation"]["deferred_known_nodes"], 0);
 }
 
 #[test]
@@ -257,10 +294,9 @@ fn aggregate_larger_than_contract_maximum_paginates_individually_small_facts() {
     let first = graph::agent_context_json(&program, "app.main", &minimum)
         .unwrap()
         .unwrap();
-    assert!(first.contains("\"used_nodes\":0"));
-    assert!(first.contains("\"id\":\"app.main\""));
-
-    let root_budget = json_number(&first, "\"min_bytes\":");
+    let first = document(&first);
+    assert_eq!(first["budget"]["used_nodes"], 0);
+    let root_budget = resume_budget(declaration(&first, "frontier", "app.main"));
     assert!(root_budget < MAX_AGENT_CONTEXT_BYTES);
     let root_page = graph::agent_context_json(
         &program,
@@ -274,13 +310,12 @@ fn aggregate_larger_than_contract_maximum_paginates_individually_small_facts() {
     )
     .unwrap()
     .unwrap();
-    assert!(root_page.contains("\"facts\":[{\"id\":\"app.main\",\"kind\":\"function\""));
-    assert!(root_page.contains(&format!(
-        "\"id\":{}",
-        semaprax::diagnostic::quote_json(&ids[0])
-    )));
-
-    let next_budget = json_number(&root_page, "\"min_bytes\":");
+    let root_page = document(&root_page);
+    assert_eq!(
+        declaration(&root_page, "facts", "app.main")["kind"],
+        "function"
+    );
+    let next_budget = resume_budget(declaration(&root_page, "frontier", &ids[0]));
     let next_page = graph::agent_context_json(
         &program,
         &ids[0],
@@ -293,10 +328,10 @@ fn aggregate_larger_than_contract_maximum_paginates_individually_small_facts() {
     )
     .unwrap()
     .unwrap();
-    assert!(next_page.contains(&format!(
-        "\"facts\":[{{\"id\":{},\"kind\":\"function\"",
-        semaprax::diagnostic::quote_json(&ids[0])
-    )));
+    assert_eq!(
+        declaration(&document(&next_page), "facts", &ids[0])["kind"],
+        "function"
+    );
 }
 
 #[test]
@@ -344,44 +379,41 @@ fn session_protocol_filter_is_envelope_level_declaration_independent_and_opt_in(
     let json_without = graph::agent_context_json(&program, "ctx.root", &without)
         .unwrap()
         .unwrap();
-    assert!(!json_without.contains("session_protocol_kernel"));
+    assert!(document(&json_without)
+        .get("session_protocol_kernel")
+        .is_none());
 
     let json_with = graph::agent_context_json(&program, "ctx.root", &with)
         .unwrap()
         .unwrap();
-    assert!(json_with.contains("\"included\":[\"effects\",\"session_protocol\"]"));
-    assert!(json_with.contains("\"session_protocol_kernel\":{\"note\":"));
+    let envelope = document(&json_with);
+    assert_eq!(
+        envelope["filter_support"]["included"],
+        json!(["effects", "session_protocol"])
+    );
+    let kernel = &envelope["session_protocol_kernel"];
+    let specs = kernel["specs"].as_array().unwrap();
+    for spec in specs {
+        assert_eq!(spec["well_formed"], true, "{spec}");
+        assert_eq!(spec["model_checked"], true, "{spec}");
+        assert!(spec.get("transitions").is_none(), "{spec}");
+    }
     for name in [
         "model-stream-v1",
         "resource-transaction-v1",
         "project-agent-session-v1",
         "database-transaction-v1",
     ] {
-        assert!(
-            json_with.contains(&format!("\"name\":\"{name}\"")),
-            "{json_with}"
+        assert_eq!(
+            specs.iter().filter(|spec| spec["name"] == name).count(),
+            1,
+            "{name}"
         );
     }
-    assert!(!json_with.contains("\"well_formed\":false"), "{json_with}");
-    assert!(
-        !json_with.contains("\"model_checked\":false"),
-        "{json_with}"
-    );
-    // The `context` envelope is bounded: the summary carries no transition
-    // detail (unlike `graph::session_protocol_kernel_json()`'s full catalog).
-    assert!(!json_with.contains("\"transitions\""), "{json_with}");
-    assert!(
-        json_with.contains("not a fact about the queried .spx source"),
-        "{json_with}"
-    );
-    assert!(
-        json_with.contains("Two real runtime subsystems run on this kernel"),
-        "{json_with}"
-    );
-    assert!(
-        !json_with.contains("no runtime subsystem calls into"),
-        "{json_with}"
-    );
+    let note = kernel["note"].as_str().unwrap();
+    assert!(note.contains("not a fact about the queried .spx source"));
+    assert!(note.contains("Two real runtime subsystems run on this kernel"));
+    assert!(!note.contains("no runtime subsystem calls into"));
     assert_independent_json_parse(&json_with);
 
     // Determinism: identical query, identical bytes, on two independent calls.
@@ -395,12 +427,7 @@ fn session_protocol_filter_is_envelope_level_declaration_independent_and_opt_in(
     let json_leaf = graph::agent_context_json(&program, "ctx.leaf", &with)
         .unwrap()
         .unwrap();
-    let extract = |json: &str| -> String {
-        let start = json.find("\"session_protocol_kernel\":").unwrap();
-        let end = json[start..].find(",\"frontier\"").unwrap() + start;
-        json[start..end].to_owned()
-    };
-    assert_eq!(extract(&json_with), extract(&json_leaf));
+    assert_eq!(*kernel, document(&json_leaf)["session_protocol_kernel"]);
 }
 
 #[test]
@@ -460,17 +487,10 @@ fn source_revision_references_and_mutations_are_bound_deterministically() {
         .unwrap()
         .unwrap();
     assert_eq!(first_json, whitespace_json);
-    assert!(first_json.contains(&format!(
-        "\"revision\":{}",
-        semaprax::diagnostic::quote_json(&graph::revision(&first))
-    )));
-    for reference in ["ctx.left", "ctx.right"] {
-        assert!(
-            first_json.contains(&format!("\"calls\":[\"{reference}"))
-                || first_json.contains(&format!(",\"{reference}\"]"))
-                || first_json.contains(&format!("\"{reference}\""))
-        );
-    }
+    let envelope = document(&first_json);
+    assert_eq!(envelope["revision"], graph::revision(&first));
+    let root = declaration(&envelope, "facts", "ctx.root");
+    assert_eq!(root["calls"], json!(["ctx.left", "ctx.right"]));
 
     let mutated_source = SOURCE.replace("root(40)", "root(41)");
     let mutated = parse(&mutated_source, Path::new("agent-context-mutated.spx")).unwrap();
@@ -485,10 +505,10 @@ fn source_revision_references_and_mutations_are_bound_deterministically() {
             .unwrap()
             .unwrap()
     );
-    assert!(mutated_json.contains(&format!(
-        "\"revision\":{}",
-        semaprax::diagnostic::quote_json(&graph::revision(&mutated))
-    )));
+    assert_eq!(
+        document(&mutated_json)["revision"],
+        graph::revision(&mutated)
+    );
 }
 
 #[test]
@@ -557,22 +577,31 @@ fn option_api_and_cli_reject_unknown_duplicate_and_malformed_inputs() {
     ]);
     assert!(success.status.success());
     let stdout = String::from_utf8(success.stdout).unwrap();
-    assert!(stdout.starts_with("{\"schema\":\"semaprax.agent-context.v1\""));
-    assert!(stdout.contains("\"unavailable\":[\"targets\"]"));
-    assert!(stdout.len() - 1 <= 2048);
+    let payload = stdout.strip_suffix('\n').expect("CLI line terminator");
+    let envelope = document(payload);
+    assert_eq!(envelope["schema"], "semaprax.agent-context.v1");
+    assert_eq!(
+        envelope["filter_support"]["unavailable"],
+        json!(["targets"])
+    );
+    assert!(payload.len() <= 2048);
 }
 
-fn used_bytes(json: &str) -> usize {
-    json_number(json, "\"used_bytes\":")
+fn declaration<'a>(page: &'a Value, section: &str, id: &str) -> &'a Value {
+    page[section]
+        .as_array()
+        .expect("declaration array")
+        .iter()
+        .find(|entry| entry["id"] == id)
+        .unwrap_or_else(|| panic!("missing {id} in {section}"))
 }
 
-fn json_number(json: &str, marker: &str) -> usize {
-    let start = json.find(marker).unwrap() + marker.len();
-    let end = json[start..]
-        .find(|byte: char| !byte.is_ascii_digit())
-        .map(|offset| start + offset)
-        .unwrap_or(json.len());
-    json[start..end].parse().unwrap()
+fn resume_budget(cursor: &Value) -> usize {
+    cursor["resume"]["min_bytes"]
+        .as_u64()
+        .unwrap()
+        .try_into()
+        .unwrap()
 }
 
 fn assert_independent_json_parse(json: &str) {
@@ -589,37 +618,22 @@ fn assert_independent_json_parse(json: &str) {
     );
 }
 
-struct CliFixture {
-    directory: PathBuf,
-    source: PathBuf,
-}
+struct CliFixture(TempDir);
 
 impl CliFixture {
     fn new() -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-agent-context-cli-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory).unwrap();
-        let source = directory.join("context.spx");
-        fs::write(&source, SOURCE).unwrap();
-        Self { directory, source }
+        let directory = TempDir::new("agent-context-cli");
+        fs::write(directory.join("context.spx"), SOURCE).unwrap();
+        Self(directory)
     }
 
     fn run(&self, options: &[&str]) -> std::process::Output {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("context")
-            .arg(&self.source)
+            .arg(self.0.join("context.spx"))
             .arg("ctx.root")
             .args(options)
             .output()
             .unwrap()
-    }
-}
-
-impl Drop for CliFixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).unwrap();
     }
 }

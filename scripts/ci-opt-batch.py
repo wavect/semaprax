@@ -8,13 +8,13 @@ import json
 import os
 from functools import partial
 from pathlib import Path
-import re
 import signal
 import subprocess
 import sys
 import time
 
 import cargo_test_image
+import libtest_summary
 import opt_batch_profiles
 from opt_batch_profiles import SELECTIONS
 from cargo_test_image import file_digest as sha
@@ -34,10 +34,6 @@ PROFILE = {
            'INCREMENTAL': 'false', 'LTO': 'false',
        }.items()},
 }
-SUMMARY = re.compile(
-    r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; '
-    r'(\d+) measured; (\d+) filtered out'
-)
 
 
 def text(args: list[str]) -> str:
@@ -205,6 +201,25 @@ def unavailable_filter(row: dict, index: int, image: dict) -> dict:
             'image_error': image.get('error'), 'image_build': image.get('build')}
 
 
+def terse_test_names(output: bytes, selector: str, exact: bool) -> list[str]:
+    """Accept only the complete LF-delimited test rows emitted by libtest."""
+    if output and not output.endswith(b'\n'):
+        raise ValueError('incomplete terse test listing')
+    names = []
+    for line in output.decode('utf-8').split('\n')[:-1]:
+        name, separator, kind = line.rpartition(': ')
+        if (not separator or kind != 'test' or not name
+                or name != name.strip() or not name.isprintable()):
+            raise ValueError('malformed terse test listing row')
+        matches = name == selector if exact else selector in name
+        if not matches:
+            raise ValueError(f'listed test {name!r} does not match selector {selector!r}')
+        names.append(name)
+    if len(set(names)) != len(names):
+        raise ValueError('duplicate test in terse listing')
+    return names
+
+
 def qualification_passed(receipt: dict, filters: int, tests: int) -> bool:
     return (all(image['status'] == 'available' for image in receipt['images'].values())
             and all(item['status'] == 'available'
@@ -321,6 +336,7 @@ def main() -> int:
         receipt['profile_environment'] = {**PROFILE, 'CARGO_TARGET_DIR': str(TARGET)}
         receipt['runner_sha256'] = sha(Path(__file__))
         receipt['cargo_test_image_sha256'] = sha(Path(cargo_test_image.__file__))
+        receipt['libtest_summary_sha256'] = sha(Path(libtest_summary.__file__))
         receipt['selection'] = {'profile': options.selection, 'path': str(selection.relative_to(ROOT)),
                                 'expected_filters': expected_filters, 'expected_tests': expected_tests}
         receipt['opt_batch_profiles_sha256'] = sha(Path(opt_batch_profiles.__file__))
@@ -415,13 +431,17 @@ def main() -> int:
             if not unchanged_binary(kind):
                 record.update(discovery=discovery, discovery_log=listed.name)
                 continue
-            names = [line.removesuffix(': test').strip()
-                     for line in listed.read_text(errors='replace').splitlines() if line.endswith(': test')]
-            record.update(listed_tests=names, discovered_count=len(names), discovery=discovery)
+            try:
+                names = terse_test_names(listed.read_bytes(), row['filter'], row['exact'])
+            except ValueError as error:
+                names = None
+                record['discovery_error'] = str(error)
+            record.update(listed_tests=names, discovered_count=None if names is None else len(names),
+                          discovery=discovery)
             if (discovery.get('exit_code') != 0 or discovery.get('timed_out')
-                    or len(names) != row['expected_tests'] or not names):
+                    or not names or len(names) != row['expected_tests']):
                 record['status'] = 'discovery-failed'
-                record['error'] = 'failed discovery or exact nonzero count mismatch; filter not executed'
+                record['error'] = 'discovery failed or did not list the expected tests; filter not executed'
                 record['completed'] = True
                 continue
             record.update(status='failed', executed=True)
@@ -435,32 +455,19 @@ def main() -> int:
             summaries = []
             with log.open(errors='replace') as stream:
                 for line in stream:
-                    match = SUMMARY.search(line)
-                    if match:
-                        summaries.append({'result': match[1], **dict(zip(
-                            ('passed', 'failed', 'ignored', 'measured', 'filtered_out'),
-                            map(int, match.groups()[1:])))})
+                    summary = libtest_summary.parse_summary(line)
+                    if summary is not None:
+                        summaries.append(summary)
             record['summaries'] = summaries
             if len(summaries) == 1:
                 summary = summaries[0]
                 record.update(summary)
                 if (command['exit_code'] == 0 and not command.get('timed_out')
-                        and summary['result'] == 'ok'
-                        and (summary['passed'], summary['failed'], summary['ignored'], summary['measured'])
-                        == (row['expected_tests'], 0, 0, 0)):
+                        and libtest_summary.passed_selection(summary, row['expected_tests'])):
                     record['status'] = 'passed'
             if record['status'] != 'passed':
                 record['error'] = 'nonzero exit, timeout, missing/ambiguous summary, or nonpassing exact count'
             record['completed'] = True
-        receipt['completed_filters'] = len(receipt['tests'])
-        receipt['passed_filters'] = sum(row['status'] == 'passed' for row in receipt['tests'])
-        receipt['failed_filters'] = sum(row['status'] != 'passed' for row in receipt['tests'])
-        # Observed partial test counts are retained even when a filter fails.
-        # A missing/ambiguous summary is unknown, never invented zero passes.
-        receipt['observed_passed_tests'] = sum(row.get('passed', 0) for row in receipt['tests'])
-        receipt['observed_failed_tests'] = sum(row.get('failed', 0) for row in receipt['tests'])
-        receipt['filters_without_unique_summary'] = [row['index'] for row in receipt['tests']
-                                                     if len(row.get('summaries', [])) != 1]
         state(expected)
         for kind in tuple(binaries):
             unchanged_binary(kind)

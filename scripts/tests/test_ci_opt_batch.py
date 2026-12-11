@@ -231,7 +231,8 @@ class FocusedBatch(unittest.TestCase):
                    'clippy': {'passed': True}}
         self.assertFalse(RUNNER['qualification_passed'](receipt, 1, 1))
 
-    def orchestration(self, *, failed_image=None, tamper_after_list=False, clippy_code=0):
+    def orchestration(self, *, failed_image=None, tamper_after_list=False, clippy_code=0,
+                      test_output=None, lib_list_output=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); target = root / 'target/private'; out = root / 'diagnostics'
             (root / 'scripts').mkdir()
@@ -262,11 +263,16 @@ class FocusedBatch(unittest.TestCase):
                         self.returncode = clippy_code
                     elif args[0] != 'cargo':
                         if '--list' in args:
+                            if args[1] == 'lib_case' and lib_list_output is not None:
+                                stdout.write(lib_list_output)
+                                return
                             output = args[1] + ': test\n'
                             if tamper_after_list and args[1] == 'lib_case':
                                 Path(args[0]).write_bytes(b'tampered after discovery')
                         else:
-                            output = 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n'
+                            output = test_output if test_output is not None else (
+                                'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n'
+                            )
                     stdout.write(output.encode())
                 def wait(self, timeout=None):
                     return self.returncode
@@ -306,6 +312,40 @@ class FocusedBatch(unittest.TestCase):
             if command[:2] in (['cargo', 'test'], ['cargo', 'clippy']):
                 self.assertEqual(command[command.index('--jobs') + 1], '1')
 
+    def test_terse_discovery_checks_exact_names_and_keeps_substring_filters(self):
+        names = RUNNER['terse_test_names']
+        listing = 'owning::before_needle_after: test\nowning::needle_é: test\n'.encode()
+        self.assertEqual(names(listing, 'needle', False),
+                         ['owning::before_needle_after', 'owning::needle_é'])
+        self.assertEqual(names('owning::needle_é: test\n'.encode(), 'owning::needle_é', True),
+                         ['owning::needle_é'])
+        self.assertEqual(names(b'', 'missing', False), [])
+        with self.assertRaisesRegex(ValueError, 'does not match selector'):
+            names(listing, 'needle', True)
+        with self.assertRaisesRegex(ValueError, 'duplicate test'):
+            names(listing + listing, 'needle', False)
+
+    def test_invalid_discovery_does_not_execute_the_filter(self):
+        for output, error in (
+            (b'sibling::lib_case: test\n', 'does not match selector'),
+            (b'warning\nlib_case: test\n', 'malformed'),
+            ('warning\u2028lib_case: test\n'.encode(), 'malformed'),
+            (b'warning\rlib_case: test\n', 'malformed'),
+            (b'lib_case: test', 'incomplete'),
+            (b'\xff: test\n', 'invalid start byte'),
+        ):
+            with self.subTest(output=output):
+                code, receipt, calls = self.orchestration(lib_list_output=output)
+                self.assertEqual(code, 1)
+                row = receipt['tests'][0]
+                self.assertEqual(row['status'], 'discovery-failed')
+                self.assertFalse(row['executed'])
+                self.assertIsNone(row['discovered_count'])
+                self.assertIn(error, row['discovery_error'])
+                self.assertFalse(any('lib_case' in command and '--nocapture' in command
+                                     for command in calls))
+                self.assertEqual(receipt['tests'][1]['status'], 'passed')
+
     def test_discovery_time_tamper_quarantines_owner_but_collects_other_outcomes(self):
         code, receipt, calls = self.orchestration(tamper_after_list=True)
         self.assertEqual(code, 1)
@@ -325,3 +365,17 @@ class FocusedBatch(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(receipt['status'], 'failed')
         self.assertFalse(receipt['clippy']['passed'])
+
+    def test_only_a_single_complete_libtest_summary_qualifies_the_selection(self):
+        line = 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n'
+        for output, complete in (
+            ('sample: ' + line + line, True),
+            ('sample: ' + line, False),
+            (line + line, False),
+            (line.rstrip() + ' example\n', False),
+            (line.replace('0 ignored', '1 ignored'), False),
+        ):
+            with self.subTest(output=output):
+                code, receipt, _ = self.orchestration(test_output=output)
+                self.assertEqual(code, 0 if complete else 1)
+                self.assertEqual(receipt['status'], 'passed' if complete else 'failed')

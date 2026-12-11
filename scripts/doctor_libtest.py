@@ -3,15 +3,11 @@
 import re
 from collections import Counter
 
+from libtest_summary import parse_summary
+
 
 _RUNNING = re.compile(r"running (\d+) tests?")
 _RECORD = re.compile(r"test (?P<name>\S+)(?: - should panic)? \.\.\. (?P<verdict>\S.*?)\s*")
-_SUMMARY = re.compile(
-    r"test result: (?P<verdict>\S+)\. (?P<passed>\d+) passed; "
-    r"(?P<failed>\d+) failed; (?P<ignored>\d+) ignored; "
-    r"(?P<measured>\d+) measured; (?P<filtered>\d+) filtered out"
-    r"(?:; finished in [0-9]+(?:\.[0-9]+)?s)?\s*"
-)
 _CAPTURE_SECTIONS = {"successes:": "ok", "failures:": "FAILED"}
 _FOOTER_NAME = re.compile(r"    (\S+)")
 
@@ -32,7 +28,7 @@ def libtest_failures(expected, stdout, exit_code):
     footer = None
     names = []
     for line in stdout.splitlines():
-        summary = _SUMMARY.fullmatch(line)
+        summary = parse_summary(line)
         if phase == "output":
             # Captured test text can contain record-looking lines. The final
             # section header lists the named outcomes before the summary.
@@ -77,19 +73,19 @@ def libtest_failures(expected, stdout, exit_code):
     elif len(summaries) != 1:
         reasons.append(f"expected one libtest summary; saw {len(summaries)}")
     for summary in summaries:
-        if summary["verdict"] != "ok":
-            reasons.append(f"test harness verdict is {summary['verdict']!r}, not 'ok'")
-        if int(summary["failed"]):
+        if summary["result"] != "ok":
+            reasons.append(f"test harness verdict is {summary['result']!r}, not 'ok'")
+        if summary["failed"]:
             reasons.append(f"{summary['failed']} test(s) failed")
-        if int(summary["ignored"]):
+        if summary["ignored"]:
             reasons.append(
                 f"{summary['ignored']} test(s) were ignored rather than run; "
                 "a skip is not a passing confinement result"
             )
-        if int(summary["measured"]):
+        if summary["measured"]:
             reasons.append(f"{summary['measured']} benchmark(s) ran outside the selection")
 
-    passed = sum(int(summary["passed"]) for summary in summaries)
+    passed = sum(summary["passed"] for summary in summaries)
     if passed != len(expected):
         reasons.append(
             f"{passed} test(s) passed, expected exactly {len(expected)}; "

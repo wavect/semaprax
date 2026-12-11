@@ -280,6 +280,7 @@ jobs:
               "repository":os.environ["GITHUB_REPOSITORY"],"run_id":os.environ["GITHUB_RUN_ID"],
               "runner_sha256":sha("scripts/opt904-matched-observation.py"),
               "cargo_test_image_sha256":sha("scripts/cargo_test_image.py"),
+              "libtest_summary_sha256":sha("scripts/libtest_summary.py"),
               "manifest_sha256":sha("scripts/opt904-matched-observation/manifest.json"),
               "qualification":"historical image observation only; no current-head application or OPT904-only total invoice gain"
           },indent=2)+"\n")

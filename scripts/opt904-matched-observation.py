@@ -8,12 +8,12 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import stat
 import subprocess
 import tempfile
 
 import cargo_test_image
+import libtest_summary
 from cargo_test_image import binary_snapshot, file_digest
 
 PACKAGE = Path(__file__).resolve().with_suffix("")
@@ -161,10 +161,12 @@ def read_records(log, image, manifest):
                 require(line.count(MARKER) == 1, "ambiguous record prefix")
                 require(len(records) < manifest["records_per_image"], "too many matched records")
                 records.append(json.loads(line.partition(MARKER)[2]))
-            found = re.search(r"test result: ok\. (\d+) passed; (\d+) failed;", line)
-            if found:
-                summary = tuple(map(int, found.groups()))
-    require(summary == (image["tests"], 0), "selected test count/status mismatch")
+            found = libtest_summary.parse_summary(line)
+            if found is not None:
+                require(summary is None, "ambiguous test harness summary")
+                summary = found
+    require(summary is not None and libtest_summary.passed_selection(summary, image["tests"]),
+            "selected test count/status mismatch")
     require(len(records) == manifest["records_per_image"], "need exactly 66 complete matched records")
     groups = {}
     for row in records:
@@ -247,6 +249,7 @@ def main():
     result = {"schema": SCHEMA, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "runner_sha256": file_digest(Path(__file__)), "manifest_sha256": digest(manifest_bytes),
               "cargo_test_image_sha256": file_digest(Path(cargo_test_image.__file__)),
+              "libtest_summary_sha256": file_digest(Path(libtest_summary.__file__)),
               "host": platform.platform(), "host_lock": "/tmp/semaprax-heavy-job.lock",
               "available_physical_pages_bytes_before_jobs": available_memory(),
               "dependency_fetch_opted_in": args.fetch_dependencies,

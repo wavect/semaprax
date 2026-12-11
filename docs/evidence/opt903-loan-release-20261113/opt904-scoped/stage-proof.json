@@ -1,0 +1,10 @@
+{
+  "adjusted_files_only_by_activation_include_or_local_adapters": 71,
+  "immutable_reference_owners": {
+    "src/cleanup_plan/replay/workspace_oracle.rs": "6c63393760f3fda3393673428df55a615bac6b25068b6d3d3d21f30aae7594bc",
+    "src/cleanup_plan/replay/allocation/oracle.rs": "c8e86dc490a3d9299f0668d9480d78cd0afe30ad21b237828b13ae9e6afce510",
+    "src/cleanup_plan/replay/allocation/oracle/invocation.rs": "e1e8d7a397a8333b31556338eaa6a23fbb2852f4b850091a514ac3509eb07ade",
+    "src/cleanup_plan/replay/factored/oracle_hook.rs": "3ad18e24e9f7546af639b073dc9de429192ac393bf602be082030f2717e828dd",
+    "src/cleanup_plan/replay/skeleton_work/oracle_entry.rs": "d7a2928b7c09748eb1e8c1ee50bdb3498c0cd95fbd96aef047c8c2d7e92b971e"
+  }
+}

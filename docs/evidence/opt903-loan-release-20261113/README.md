@@ -1267,6 +1267,22 @@ The production and 8,192-visit control executables had SHA-256 values
 and `07f6bf286966d60a0e133f57cbbe566c6e85ae4e6e776103f494f63ec622844c`,
 respectively.
 
+#### Scoped lexical-exit controls with independent financing
+
+Eleven original #904 tests passed in the scoped source image. Five
+executed their original independently financed validation comparisons.
+The unchanged `calls64` fixture completed its two HIR passes on the
+original 64 MiB account and charged 47,536,210 bytes. The separate
+reference account completed all eight comparisons and charged
+9,762,916 bytes, with no byte, work, or physical refusal. The
+[scoped evidence and replay instructions](opt904-scoped/README.md)
+bind all 17 historical selectors, the scoped compiler inputs and the
+actual receipts. A separate scoped image passed four original semantic
+comparisons against the complete recursive, owned, and prior
+frame-reuse validators. In total 15 of 17 historical selectors passed.
+The two full source-inverse cases, frozen paired images and
+original-cap application checks remain outstanding.
+
 #### Application owners after the December refactors
 
 Production library sources at `9218322eb` passed the unchanged

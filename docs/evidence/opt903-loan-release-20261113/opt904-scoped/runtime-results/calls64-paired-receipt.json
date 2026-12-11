@@ -1,0 +1,33 @@
+{
+  "primary": {
+    "acquired_capacity": 494,
+    "allocated": 12099852,
+    "arm_views": 0,
+    "complete": true,
+    "finishes": 0,
+    "frame_align": 8,
+    "frame_size": 144,
+    "freed": 12099852,
+    "invalid": false,
+    "joins": 0,
+    "live": 0,
+    "overflow": false,
+    "paid": 47536210,
+    "replacement_bill": 0,
+    "requested_capacity": 494,
+    "requests": 14,
+    "source_bytes": 392,
+    "source_sha256": "5c73ba5f6ff61f92bca916bf88899327b9bd86bf601ca481ef858447b62b2ace",
+    "variant_views": 0
+  },
+  "reference": {
+    "allowance": 268435456,
+    "charged": 9762916,
+    "started": 8,
+    "completed": 8,
+    "calls": 102258,
+    "work_allowance": 512000000,
+    "work": 2890614,
+    "work_calls": 2444466
+  }
+}

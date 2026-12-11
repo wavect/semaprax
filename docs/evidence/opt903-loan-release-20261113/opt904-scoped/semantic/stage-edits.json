@@ -1,0 +1,450 @@
+{
+  "src/hir/declared_collection.rs": [
+    {
+      "line": 45,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 115,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/inspection.rs": [
+    {
+      "line": 1021,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/iterator_loop/renewal.rs": [
+    {
+      "line": 16,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/iterator_loop.rs": [
+    {
+      "line": 4,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 275,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/borrowed_argument.rs": [
+    {
+      "line": 147,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/branch_merge.rs": [
+    {
+      "line": 24,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/call_parameters.rs": [
+    {
+      "line": 160,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 174,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 261,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/closure.rs": [
+    {
+      "line": 192,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/contract_owners.rs": [
+    {
+      "line": 3,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 124,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/effect_keys.rs": [
+    {
+      "line": 6,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 13,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/frame_reuse.rs": [
+    {
+      "line": 3,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 6,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 11,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/function_lookup/permits.rs": [
+    {
+      "line": 2,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 15,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/function_lookup.rs": [
+    {
+      "line": 33,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/function_scope.rs": [
+    {
+      "line": 14,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 39,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/host_command.rs": [
+    {
+      "line": 12,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/identity_directory/iter.rs": [
+    {
+      "line": 79,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 87,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 94,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 103,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/identity_directory.rs": [
+    {
+      "line": 6,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 31,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 38,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 43,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 50,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 69,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 77,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 83,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 87,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 95,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 103,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/identity_insert.rs": [
+    {
+      "line": 3,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/lexical_exit/arm_context_tests.rs": [
+    {
+      "line": 241,
+      "before": "#[test]\nfn scalar_constructor_contexts_and_late_arm_mutations_match_both_complete_validators() {\n",
+      "after": "pub(crate) fn scalar_constructor_contexts_and_late_arm_mutations_match_both_complete_validators() {\n"
+    },
+    {
+      "line": 329,
+      "before": "#[test]\nfn guarded_variant_contexts_preserve_guard_before_value_and_exhaustiveness() {\n",
+      "after": "pub(crate) fn guarded_variant_contexts_preserve_guard_before_value_and_exhaustiveness() {\n"
+    },
+    {
+      "line": 371,
+      "before": "#[test]\nfn generic_result_and_borrowed_arm_release_keep_complete_function_publication() {\n",
+      "after": "pub(crate) fn generic_result_and_borrowed_arm_release_keep_complete_function_publication() {\n"
+    },
+    {
+      "line": 436,
+      "before": "",
+      "after": "#[cfg(test)]\n"
+    }
+  ],
+  "src/hir/validation/lexical_exit.rs": [
+    {
+      "line": 22,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 495,
+      "before": "    #[test]\n    fn complete_recursive_validator_keeps_forged_cached_types_and_late_arm_failures_independent() {\n",
+      "after": "    pub(crate) fn complete_recursive_validator_keeps_forged_cached_types_and_late_arm_failures_independent() {\n"
+    },
+    {
+      "line": 1114,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1133,
+      "before": "",
+      "after": "        \"scalar_constructor_contexts_and_late_arm_mutations_match_both_complete_validators\" => arm_context_tests::scalar_constructor_contexts_and_late_arm_mutations_match_both_complete_validators(),\n        \"guarded_variant_contexts_preserve_guard_before_value_and_exhaustiveness\" => arm_context_tests::guarded_variant_contexts_preserve_guard_before_value_and_exhaustiveness(),\n        \"generic_result_and_borrowed_arm_release_keep_complete_function_publication\" => arm_context_tests::generic_result_and_borrowed_arm_release_keep_complete_function_publication(),\n        \"complete_recursive_validator_keeps_forged_cached_types_and_late_arm_failures_independent\" => witness_tests::complete_recursive_validator_keeps_forged_cached_types_and_late_arm_failures_independent(),\n"
+    }
+  ],
+  "src/hir/validation/nominal_facts.rs": [
+    {
+      "line": 7,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 197,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/owner_renewal.rs": [
+    {
+      "line": 3,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/ownership_flags.rs": [
+    {
+      "line": 136,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 140,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 142,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 146,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 148,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 154,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/record_pattern.rs": [
+    {
+      "line": 4,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/scope_checkpoint.rs": [
+    {
+      "line": 209,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 238,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/unsafe_scan.rs": [
+    {
+      "line": 7,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation/variant_or.rs": [
+    {
+      "line": 7,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/validation.rs": [
+    {
+      "line": 13,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 72,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1701,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1725,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5858,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 8194,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 8207,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 8448,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir.rs": [
+    {
+      "line": 304,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 327,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 543,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 550,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 571,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "scope": "original scope-activated lexical exit and independently financed reference controls",
+  "historic_test_revision": "fcc9ae0ad98c5782d97388242681d0872d0fadb5",
+  "independently_financed_run_public_executed": true,
+  "historical_matched_frame_images_executed": false,
+  "applications_passed_original_cap": false,
+  "historic_selector_inventory_sha256": "d13e8f761f00e63147f32ec97f00adb091a5a9b1e895090bc738270d8f3ff23f",
+  "source_bindings_sha256": "93e11b30467953b8bb8119d3262af6901f4ac5555e1d30b70f047705273e7bde",
+  "runtime_binary_sha256": "44e5f76cf091ff06459ba5f1f94454c80ae04468f480c9891c959cc1ea60240a",
+  "financed_selectors": [
+    "complete_current_and_old_join_callers_keep_every_check_and_exact_bank_delta",
+    "complete_public_caller_reports_real_backing_replacement_bill_and_drop_for_matched_sources",
+    "complete_public_cold_sequential_and_nested_match_callers_report_actual_frame_and_replacement_bills",
+    "first_lexical_join_keeps_exact_short_floor_zero_sticky_and_drop",
+    "real_new_witness_frontiers_exact_short_zero_floor_sticky_and_drop_are_not_layout_guesses"
+  ],
+  "results": [
+    {
+      "selector": "hir::validation::lexical_exit::witness_tests::borrowed_join_keeps_first_normal_latest_never_and_complete_old_errors",
+      "status": 0,
+      "log": "runtime-results/borrowed_join_keeps_first_normal_latest_never_and_complete_old_errors.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::witness_tests::real_new_witness_frontiers_exact_short_zero_floor_sticky_and_drop_are_not_layout_guesses",
+      "status": 0,
+      "log": "runtime-results/real_new_witness_frontiers_exact_short_zero_floor_sticky_and_drop_are_not_layout_guesses.log",
+      "sha256": "6afaa23ea113f4886e937809f3d0ab0b054f415f923ab999f7a196bb769a9658"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::witness_tests::complete_public_caller_reports_real_backing_replacement_bill_and_drop_for_matched_sources",
+      "status": 0,
+      "log": "runtime-results/complete_public_caller_reports_real_backing_replacement_bill_and_drop_for_matched_sources.log",
+      "sha256": "23a4241f6645d85bf2609bbc6f8380a050469448cebcf393b3f3144ec14a8117"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::witness_tests::real_complete_frame_layout_and_every_capacity_request_are_reported_without_248_assumption",
+      "status": 0,
+      "log": "runtime-results/real_complete_frame_layout_and_every_capacity_request_are_reported_without_248_assumption.log",
+      "sha256": "a58ecbedb7a68590de0b871bb64ed8551ce6d0845b1cfad71436039e03d36a5f"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::witness_tests::actual_live_witness_unwind_and_counter_overflow_preserve_full_owner_drop",
+      "status": 0,
+      "log": "runtime-results/actual_live_witness_unwind_and_counter_overflow_preserve_full_owner_drop.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::witness_tests::complete_public_cold_sequential_and_nested_match_callers_report_actual_frame_and_replacement_bills",
+      "status": 0,
+      "log": "runtime-results/complete_public_cold_sequential_and_nested_match_callers_report_actual_frame_and_replacement_bills.log",
+      "sha256": "b1d5cd07e6b396d128c5b8bd6e5176c224b2bfc46448da7418253c38368a47a5"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::witness_tests::invocation_reuse_unwinds_live_scopes_and_witness_before_publication_drop",
+      "status": 0,
+      "log": "runtime-results/invocation_reuse_unwinds_live_scopes_and_witness_before_publication_drop.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::lexical_join::tests::lexical_join_keeps_every_old_selection_and_complete_diagnostic",
+      "status": 0,
+      "log": "runtime-results/lexical_join_keeps_every_old_selection_and_complete_diagnostic.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::lexical_join::tests::complete_current_and_old_join_callers_keep_every_check_and_exact_bank_delta",
+      "status": 0,
+      "log": "runtime-results/complete_current_and_old_join_callers_keep_every_check_and_exact_bank_delta.log",
+      "sha256": "b20ac82ec46e166b61dddba932ee6d387b1441c113390900a7455e569e644550"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::lexical_join::tests::first_lexical_join_keeps_exact_short_floor_zero_sticky_and_drop",
+      "status": 0,
+      "log": "runtime-results/first_lexical_join_keeps_exact_short_floor_zero_sticky_and_drop.log",
+      "sha256": "aa230e21d88e8aee0ec2a8603bcb72993ce611e7adfb2f26b2a779764a767e24"
+    },
+    {
+      "selector": "hir::validation::lexical_exit::lexical_join::tests::whole_immediate_sources_and_new_child_are_physically_authenticated",
+      "status": 0,
+      "log": "runtime-results/whole_immediate_sources_and_new_child_are_physically_authenticated.log",
+      "sha256": "bd46c4ad77bb7e41b0142543aa38969b2b217b9127cb5bd698b1106afe49932f"
+    }
+  ]
+}

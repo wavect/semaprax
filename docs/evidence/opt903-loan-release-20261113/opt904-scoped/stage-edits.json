@@ -1,0 +1,1725 @@
+{
+  "src/lib.rs": [
+    {
+      "line": 26,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 629,
+      "before": "",
+      "after": "\nfn main() {\n    // Match the historical per-test libtest thread's default; individual\n    // retained tests still spawn and own their original 32 MiB oracle stacks.\n    let name = std::env::args().nth(1).expect(\"one exact test selector\");\n    std::thread::Builder::new().name(name.clone()).stack_size(2 << 20)\n        .spawn(move || hir::opt904_run(&name)).unwrap().join()\n        .unwrap_or_else(|payload| std::panic::resume_unwind(payload));\n}\n"
+    }
+  ],
+  "src/hir.rs": [
+    {
+      "line": 1495,
+      "before": "",
+      "after": "\n#[cfg(opt904_scope)]\npub(crate) use validation::opt904_run;\n"
+    }
+  ],
+  "src/hir/validation.rs": [
+    {
+      "line": 114,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 118,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1806,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 4744,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 4747,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 4774,
+      "before": "                        #[cfg(test)]\n",
+      "after": "                        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 4780,
+      "before": "                        #[cfg(test)]\n",
+      "after": "                        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5024,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5027,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5070,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5129,
+      "before": "                        #[cfg(test)]\n",
+      "after": "                        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5135,
+      "before": "                        #[cfg(test)]\n",
+      "after": "                        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 5325,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 8502,
+      "before": "",
+      "after": "\n#[cfg(opt904_scope)]\npub(crate) use lexical_exit::opt904_run;\n"
+    }
+  ],
+  "src/hir/validation/lexical_exit.rs": [
+    {
+      "line": 99,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 158,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 178,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 217,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 240,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 246,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 265,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 270,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 291,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 320,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 340,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 364,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 390,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 397,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 429,
+      "before": "    #[test]\n    fn borrowed_join_keeps_first_normal_latest_never_and_complete_old_errors() {\n",
+      "after": "    pub(crate) fn borrowed_join_keeps_first_normal_latest_never_and_complete_old_errors() {\n"
+    },
+    {
+      "line": 717,
+      "before": "    #[test]\n    fn real_new_witness_frontiers_exact_short_zero_floor_sticky_and_drop_are_not_layout_guesses() {\n",
+      "after": "    pub(crate) fn real_new_witness_frontiers_exact_short_zero_floor_sticky_and_drop_are_not_layout_guesses() {\n"
+    },
+    {
+      "line": 779,
+      "before": "    #[test]\n    fn complete_public_caller_reports_real_backing_replacement_bill_and_drop_for_matched_sources() {\n",
+      "after": "    pub(crate) fn complete_public_caller_reports_real_backing_replacement_bill_and_drop_for_matched_sources() {\n"
+    },
+    {
+      "line": 840,
+      "before": "    #[test]\n    fn real_complete_frame_layout_and_every_capacity_request_are_reported_without_248_assumption() {\n",
+      "after": "    pub(crate) fn real_complete_frame_layout_and_every_capacity_request_are_reported_without_248_assumption() {\n"
+    },
+    {
+      "line": 878,
+      "before": "    #[test]\n    fn actual_live_witness_unwind_and_counter_overflow_preserve_full_owner_drop() {\n",
+      "after": "    pub(crate) fn actual_live_witness_unwind_and_counter_overflow_preserve_full_owner_drop() {\n"
+    },
+    {
+      "line": 914,
+      "before": "    #[test]\n    fn complete_public_cold_sequential_and_nested_match_callers_report_actual_frame_and_replacement_bills(\n",
+      "after": "    pub(crate) fn complete_public_cold_sequential_and_nested_match_callers_report_actual_frame_and_replacement_bills(\n"
+    },
+    {
+      "line": 1082,
+      "before": "    #[test]\n    fn invocation_reuse_unwinds_live_scopes_and_witness_before_publication_drop() {\n",
+      "after": "    pub(crate) fn invocation_reuse_unwinds_live_scopes_and_witness_before_publication_drop() {\n"
+    },
+    {
+      "line": 1124,
+      "before": "",
+      "after": "\n#[cfg(opt904_scope)]\npub(crate) fn opt904_run(name: &str) {\n    match name {\n        \"borrowed_join_keeps_first_normal_latest_never_and_complete_old_errors\" => witness_tests::borrowed_join_keeps_first_normal_latest_never_and_complete_old_errors(),\n        \"real_new_witness_frontiers_exact_short_zero_floor_sticky_and_drop_are_not_layout_guesses\" => witness_tests::real_new_witness_frontiers_exact_short_zero_floor_sticky_and_drop_are_not_layout_guesses(),\n        \"complete_public_caller_reports_real_backing_replacement_bill_and_drop_for_matched_sources\" => witness_tests::complete_public_caller_reports_real_backing_replacement_bill_and_drop_for_matched_sources(),\n        \"real_complete_frame_layout_and_every_capacity_request_are_reported_without_248_assumption\" => witness_tests::real_complete_frame_layout_and_every_capacity_request_are_reported_without_248_assumption(),\n        \"actual_live_witness_unwind_and_counter_overflow_preserve_full_owner_drop\" => witness_tests::actual_live_witness_unwind_and_counter_overflow_preserve_full_owner_drop(),\n        \"complete_public_cold_sequential_and_nested_match_callers_report_actual_frame_and_replacement_bills\" => witness_tests::complete_public_cold_sequential_and_nested_match_callers_report_actual_frame_and_replacement_bills(),\n        \"invocation_reuse_unwinds_live_scopes_and_witness_before_publication_drop\" => witness_tests::invocation_reuse_unwinds_live_scopes_and_witness_before_publication_drop(),\n        \"lexical_join_keeps_every_old_selection_and_complete_diagnostic\" => lexical_join::tests::lexical_join_keeps_every_old_selection_and_complete_diagnostic(),\n        \"complete_current_and_old_join_callers_keep_every_check_and_exact_bank_delta\" => lexical_join::tests::complete_current_and_old_join_callers_keep_every_check_and_exact_bank_delta(),\n        \"first_lexical_join_keeps_exact_short_floor_zero_sticky_and_drop\" => lexical_join::tests::first_lexical_join_keeps_exact_short_floor_zero_sticky_and_drop(),\n        \"whole_immediate_sources_and_new_child_are_physically_authenticated\" => lexical_join::tests::whole_immediate_sources_and_new_child_are_physically_authenticated(),\n\n        _ => panic!(\"unknown lexical-exit test {name}\"),\n    }\n}\n"
+    }
+  ],
+  "src/hir/validation/lexical_exit/lexical_join.rs": [
+    {
+      "line": 33,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 36,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 44,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 53,
+      "before": "        #[cfg(not(test))]\n",
+      "after": "        #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 58,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 60,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 63,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 141,
+      "before": "#[cfg(test)]\nmod tests {\n",
+      "after": "#[cfg(opt904_scope)]\npub(crate) mod tests {\n"
+    },
+    {
+      "line": 165,
+      "before": "    #[test]\n    fn lexical_join_keeps_every_old_selection_and_complete_diagnostic() {\n",
+      "after": "    pub(crate) fn lexical_join_keeps_every_old_selection_and_complete_diagnostic() {\n"
+    },
+    {
+      "line": 213,
+      "before": "    #[test]\n    fn complete_current_and_old_join_callers_keep_every_check_and_exact_bank_delta() {\n",
+      "after": "    pub(crate) fn complete_current_and_old_join_callers_keep_every_check_and_exact_bank_delta() {\n"
+    },
+    {
+      "line": 259,
+      "before": "    #[test]\n    fn first_lexical_join_keeps_exact_short_floor_zero_sticky_and_drop() {\n",
+      "after": "    pub(crate) fn first_lexical_join_keeps_exact_short_floor_zero_sticky_and_drop() {\n"
+    },
+    {
+      "line": 288,
+      "before": "    #[test]\n    fn whole_immediate_sources_and_new_child_are_physically_authenticated() {\n",
+      "after": "    pub(crate) fn whole_immediate_sources_and_new_child_are_physically_authenticated() {\n"
+    }
+  ],
+  "src/hir/validation/scope_checkpoint/storage.rs": [
+    {
+      "line": 19,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 23,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/diagnostic.rs": [
+    {
+      "line": 27,
+      "before": "#[cfg_attr(test, derive(Eq, PartialEq))]\n",
+      "after": "#[cfg_attr(opt904_scope, derive(Eq, PartialEq))]\n"
+    },
+    {
+      "line": 349,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/bounded_output.rs": [
+    {
+      "line": 11,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 183,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 249,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 269,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan.rs": [
+    {
+      "line": 909,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/renewal_profile.rs": [
+    {
+      "line": 11,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 13,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/funded.rs": [
+    {
+      "line": 612,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/lexical_exit.rs": [
+    {
+      "line": 187,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/lexical_exit/owner_funded.rs": [
+    {
+      "line": 371,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 373,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/literal_format.rs": [
+    {
+      "line": 258,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/literal_format/funded.rs": [
+    {
+      "line": 94,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/string_ops/conditions.rs": [
+    {
+      "line": 120,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 123,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/string_ops/conditions/funded.rs": [
+    {
+      "line": 180,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay.rs": [
+    {
+      "line": 4,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 29,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 56,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 117,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 238,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 241,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 320,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 326,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 330,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 335,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2704,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2717,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2722,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2736,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2744,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2760,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2763,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2806,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2829,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2835,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2853,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 2855,
+      "before": "    #[cfg(not(test))]\n",
+      "after": "    #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 3091,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 6752,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 6758,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7822,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7842,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7900,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7904,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7962,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7972,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 7976,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/allocation.rs": [
+    {
+      "line": 16,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 19,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 21,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 97,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 122,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 145,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 162,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 177,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 196,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 207,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 220,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 317,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/physical_budget.rs": [
+    {
+      "line": 67,
+      "before": "    #[cfg(not(test))]\n",
+      "after": "    #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 93,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 129,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 151,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 165,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 191,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 227,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 270,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 280,
+      "before": "        #[cfg(not(test))]\n",
+      "after": "        #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 361,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 364,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 534,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 590,
+      "before": "    #[cfg(not(test))]\n",
+      "after": "    #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 616,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 655,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 677,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 691,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 717,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 756,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 805,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 815,
+      "before": "        #[cfg(not(test))]\n",
+      "after": "        #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 902,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 970,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1003,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1010,
+      "before": "                        #[cfg(test)]\n",
+      "after": "                        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1039,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/physical_budget/authentication.rs": [
+    {
+      "line": 35,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 98,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/ordinary_receiving.rs": [
+    {
+      "line": 39,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 127,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 185,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 207,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 230,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 241,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 264,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 300,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/skeleton_work.rs": [
+    {
+      "line": 20,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 290,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 417,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/skeleton_work/enumerated_prefix/receiving_sort.rs": [
+    {
+      "line": 123,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 138,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 161,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/factored.rs": [
+    {
+      "line": 29,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 36,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 217,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 260,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 322,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 351,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 368,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 374,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 376,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 382,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 384,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 398,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 400,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 406,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 408,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 431,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 433,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 436,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 442,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 463,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 465,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 468,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 488,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 490,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 493,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 506,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 527,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 529,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 532,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 569,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 577,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 592,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 594,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 613,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 616,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 618,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 666,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 668,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 670,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1259,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1267,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1327,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1452,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1455,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/factored/strategy.rs": [
+    {
+      "line": 71,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 82,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/factored/canonical_shared/lexical_successors.rs": [
+    {
+      "line": 562,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/continuation_storage.rs": [
+    {
+      "line": 3,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 40,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 76,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 89,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 296,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 553,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/semantic_refusal.rs": [
+    {
+      "line": 102,
+      "before": "                    #[cfg(test)]\n",
+      "after": "                    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/expression_facts.rs": [
+    {
+      "line": 9,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 190,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/paid_type_facts.rs": [
+    {
+      "line": 73,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 96,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 101,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 119,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 148,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 167,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 170,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 213,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 238,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 271,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 434,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/nested_shape/paid.rs": [
+    {
+      "line": 42,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 451,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/record_destructure/funded.rs": [],
+  "src/cleanup_plan/replay/record_destructure/funded/admission/byte.rs": [],
+  "src/cleanup_plan/replay/ordinary_inventory.rs": [],
+  "src/cleanup_plan/replay/ordinary_inventory/substitute.rs": [
+    {
+      "line": 15,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 56,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/factored/oracle_order.rs": [
+    {
+      "line": 515,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/bounded_output/classifier_string.rs": [
+    {
+      "line": 302,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 531,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 536,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/lexical_exit/walk.rs": [
+    {
+      "line": 327,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/ids.rs": [
+    {
+      "line": 672,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 677,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/ids/metered_owner.rs": [],
+  "src/hir/function_value.rs": [
+    {
+      "line": 407,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/function_value/funded.rs": [
+    {
+      "line": 167,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/declaration_index/flags/paid/storage.rs": [
+    {
+      "line": 16,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 20,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 29,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 55,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 59,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 63,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 135,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 159,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 175,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 191,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 216,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 240,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 262,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 272,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/string_ops.rs": [
+    {
+      "line": 1224,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 1227,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/string_ops/take.rs": [
+    {
+      "line": 49,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/string_ops/concat_funded.rs": [
+    {
+      "line": 637,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/renewal_profile/funded.rs": [
+    {
+      "line": 58,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 79,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 125,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/continuation_storage/paid_receiving.rs": [
+    {
+      "line": 43,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/physical_clone.rs": [
+    {
+      "line": 19,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 32,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 42,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 55,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 79,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 90,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 108,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 125,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 142,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 159,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 177,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 285,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 463,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 514,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 540,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 555,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/lexical_skeleton.rs": [
+    {
+      "line": 83,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/typed_storage.rs": [
+    {
+      "line": 55,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission.rs": [
+    {
+      "line": 457,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 501,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/shipping/flat_admission.rs": [
+    {
+      "line": 16,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/expression_facts/capacity.rs": [
+    {
+      "line": 15,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 22,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/iterator_loop.rs": [
+    {
+      "line": 8,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/iterator_loop/renewal.rs": [
+    {
+      "line": 97,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/hir/iterator_loop/renewal/funded.rs": [
+    {
+      "line": 91,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/paid_type_facts/droppability/paid.rs": [
+    {
+      "line": 79,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 160,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 174,
+      "before": "                #[cfg(not(test))]\n",
+      "after": "                #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 193,
+      "before": "                            #[cfg(test)]\n",
+      "after": "                            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 221,
+      "before": "                        #[cfg(test)]\n",
+      "after": "                        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 236,
+      "before": "                        #[cfg(not(test))]\n",
+      "after": "                        #[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 253,
+      "before": "                            #[cfg(test)]\n",
+      "after": "                            #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 258,
+      "before": "                                #[cfg(test)]\n",
+      "after": "                                #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/paid_type_facts/inventory_encoded.rs": [
+    {
+      "line": 19,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 30,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 48,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 66,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/paid_type_facts/droppability/text.rs": [
+    {
+      "line": 28,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 70,
+      "before": "                #[cfg(test)]\n",
+      "after": "                #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 86,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 102,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 127,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 158,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 181,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/loop_calls/byte_writer.rs": [
+    {
+      "line": 27,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/loop_calls/byte_writer/resolved.rs": [
+    {
+      "line": 8,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/loop_calls/byte_writer/resolved/funded.rs": [
+    {
+      "line": 58,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/trailing_active.rs": [
+    {
+      "line": 82,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 85,
+      "before": "#[cfg(not(test))]\n",
+      "after": "#[cfg(not(opt904_scope))]\n"
+    },
+    {
+      "line": 87,
+      "before": "#[cfg(test)]\n",
+      "after": "#[cfg(opt904_scope)]\n"
+    },
+    {
+      "line": 89,
+      "before": "#[cfg(not(test))]\n",
+      "after": "#[cfg(not(opt904_scope))]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/path_array/sequence.rs": [
+    {
+      "line": 38,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/factored/borrowed_canonical/dictionary/keys.rs": [
+    {
+      "line": 92,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/ordinary_plan_history/completed_fork.rs": [
+    {
+      "line": 143,
+      "before": "    #[cfg(test)]\n",
+      "after": "    #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/ordinary_plan_history/comparison_owner.rs": [
+    {
+      "line": 262,
+      "before": "            #[cfg(test)]\n",
+      "after": "            #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/expression_facts/saved.rs": [
+    {
+      "line": 10,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ],
+  "src/cleanup_plan/replay/expression_facts/arena/invocation.rs": [
+    {
+      "line": 229,
+      "before": "        #[cfg(test)]\n",
+      "after": "        #[cfg(opt904_scope)]\n"
+    }
+  ]
+}

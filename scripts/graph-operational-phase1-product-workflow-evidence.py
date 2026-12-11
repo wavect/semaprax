@@ -10,12 +10,11 @@ import platform
 import re
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 
+from graph_evidence import ROOT, EvidenceError as Failure, canonical, run, sha256
 
-ROOT = Path(__file__).resolve().parent.parent
 GIT = shutil.which("git")
 SCHEMA = "semaprax.graph-operational-phase1-product-workflow-execution-evidence.v1"
 DOMAIN = b"semaprax.graph-operational-phase1-product-workflow-execution-evidence.bundle.v1\0"
@@ -142,42 +141,6 @@ HOSTILE_ROWS = (
     ("malformed_response_rust", "transport_uncertain_no_publish_claim", False, "unchanged"),
     ("malformed_response_typescript", "transport_uncertain_no_publish_claim", False, "unchanged"),
 )
-
-
-class Failure(Exception):
-    """A condition that prevents an honest evidence archive."""
-
-
-def canonical(value):
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-
-
-def sha256(body):
-    return "sha256:" + hashlib.sha256(body).hexdigest()
-
-
-def run(arguments, *, env=None, timeout=60, combine=False):
-    try:
-        return subprocess.run(
-            arguments,
-            cwd=ROOT,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT if combine else subprocess.PIPE,
-            check=False,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise Failure(
-            f"command exceeded its {timeout}-second bound: {arguments[0]}"
-        ) from error
 
 
 def command(arguments, label, *, env=None):

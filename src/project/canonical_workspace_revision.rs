@@ -3,6 +3,7 @@
 //! This module is authority-free. It projects retained compiler facts, never
 //! reads paths, and exact replay always rebuilds from the supplied revision.
 
+use crate::digest_hex::payload_digest as framed_digest;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -814,17 +815,6 @@ fn canonical_json(mut value: Value) -> Result<String, Vec<Diagnostic>> {
         ));
     }
     Ok(json)
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn digest_sequence<'a>(domain: &[u8], values: impl IntoIterator<Item = &'a str>) -> String {

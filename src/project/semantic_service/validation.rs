@@ -1,6 +1,7 @@
 //! Revision invalidation and retained receipt validation helpers.
 
 use super::*;
+pub(super) use crate::digest_hex::payload_digest as hash;
 
 pub(super) fn invalidation(
     before: &ProjectRevision,
@@ -88,17 +89,6 @@ pub(super) fn parse_value(source: &str) -> Result<Value> {
 pub(super) fn render(value: Value) -> Result<String> {
     crate::project::bounded_json::render(value, MAX_SEMANTIC_WORKSPACE_SERVICE_RECEIPT_BYTES, true)
         .ok_or_else(|| capacity("semantic workspace service receipt exceeds its byte limit"))
-}
-
-pub(super) fn hash(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 pub(super) fn validate_digest(value: &str) -> Result<()> {

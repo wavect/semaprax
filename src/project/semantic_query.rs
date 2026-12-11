@@ -1,7 +1,7 @@
 //! Closed, canonical Universal Semantic Query v1 over one immutable service snapshot.
 
+use crate::digest_hex::payload_digest as hash;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::query::QueryFilters;
@@ -1269,17 +1269,6 @@ fn validate_digest(value: &str) -> Result<()> {
 pub(super) fn render(value: Value, maximum: usize, terminal_lf: bool) -> Result<String> {
     super::bounded_json::render(value, maximum, terminal_lf)
         .ok_or_else(|| capacity("semantic query output exceeds its byte limit"))
-}
-
-fn hash(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 pub(super) fn invalid(message: &'static str) -> Vec<Diagnostic> {

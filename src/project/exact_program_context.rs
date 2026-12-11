@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
+use crate::digest_hex::payload_digest as framed_digest;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -388,17 +388,6 @@ fn validate_digest(value: &str) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn invalid(message: impl Into<String>) -> Vec<Diagnostic> {

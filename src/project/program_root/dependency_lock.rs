@@ -3,8 +3,8 @@
 //! The association delegates lock admission to Project Lock v1 and carries no
 //! path, network, write, resolution, or publication authority.
 
+use crate::digest_hex::payload_digest as framed_digest;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -359,17 +359,6 @@ fn validate_digest(value: &str) -> Result<()> {
         return Err(invalid("ProgramRoot dependency lock digest is invalid"));
     }
     Ok(())
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

@@ -20,8 +20,8 @@
 
 use std::sync::Arc;
 
+use crate::digest_hex::payload_digest as digest;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -303,14 +303,6 @@ fn require_digest(value: &str) -> Result<()> {
 fn render(value: Value, limit: usize) -> Result<String> {
     super::bounded_json::render(value, limit, true)
         .ok_or_else(|| capacity("semantic transaction v2 workflow exceeds its byte limit"))
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

@@ -5,8 +5,8 @@
 //! existing typed node bytes and digests without deserializing or duplicating
 //! their payloads.
 
+use crate::digest_hex::payload_digest as framed_digest;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -565,17 +565,6 @@ fn canonical_json(mut value: Value, maximum: usize) -> Result<String> {
         return Err(invalid("ProgramRoot value exceeds its byte limit"));
     }
     Ok(output)
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

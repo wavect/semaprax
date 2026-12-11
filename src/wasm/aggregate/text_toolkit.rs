@@ -158,9 +158,7 @@ impl Emitter<'_> {
         };
         let runtime = *self
             .function_indexes
-            .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                operation.id(),
-            )))
+            .get(&FunctionExecutionId::Monomorphic(operation.resolved_id()))
             .ok_or_else(|| error("checked text import missing"))?;
         for value in &values {
             self.get_scalar(value);

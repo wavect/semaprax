@@ -1,5 +1,6 @@
 pub(crate) fn compiled(source: &str) -> Option<&'static str> {
     match source {
+        "src/string_ops.rs" => Some(include_str!("../../src/string_ops.rs")),
         "tests/workspace/semantic_graph/host_pins/merged-macos-full-inverses.json" => Some(include_str!("../../tests/workspace/semantic_graph/host_pins/merged-macos-full-inverses.json")),
         "tests/workspace/semantic_graph/host_pins/next-macos-full-inverses.json" => Some(include_str!("../../tests/workspace/semantic_graph/host_pins/next-macos-full-inverses.json")),
         "src/source_reflows/ci_inputs/successor_fronts.rs" => Some(include_str!("../../src/source_reflows/ci_inputs/successor_fronts.rs")),

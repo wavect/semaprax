@@ -41,13 +41,33 @@ fn all_closed() -> Vec<CompilerDeclaration> {
         OnceMixedDrop,
         OncePairDrop,
         BytesDrop,
-        StringTake,
+        WasmFormatStep,
         StringDrop,
         StringMapDrop,
         CollectionDrop,
         StdinReaderDrop,
         VecDrop,
     ];
+    use crate::string_ops::StringOp;
+    ids.extend(
+        StringOp::ALL
+            .into_iter()
+            .chain(StringOp::TEXT_TOOLKIT)
+            .chain(StringOp::COLLECTIONS)
+            .chain(StringOp::CONVERSIONS)
+            .chain([
+                StringOp::Take,
+                StringOp::FromUtf8,
+                StringOp::MapRemove,
+                StringOp::I64FromU8,
+                StringOp::I64FromI32,
+                StringOp::UsizeFromU8,
+                StringOp::U8FromI64,
+                StringOp::CharFromU8,
+                StringOp::CharFromI64,
+            ])
+            .map(StringOperation),
+    );
     ids.extend(crate::vec_ops::ALL.into_iter().map(VecOperation));
     ids.extend(crate::box_ops::ALL.into_iter().map(BoxOperation));
     ids.extend(
@@ -124,6 +144,45 @@ fn texts() -> Vec<String> {
     ];
     corpus.extend(all_closed().into_iter().map(|id| id.text().to_owned()));
     corpus
+}
+
+#[test]
+fn string_operation_resolution_uses_closed_storage_for_every_variant() {
+    let source = include_str!("../../string_ops.rs");
+    let variants: BTreeSet<_> = source
+        .split_once("pub(crate) enum StringOp {")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_suffix(','))
+        .collect();
+    let mut tested = BTreeSet::new();
+    for tag in all_closed() {
+        let CompilerDeclaration::StringOperation(op) = tag else {
+            continue;
+        };
+        assert!(tested.insert(format!("{op:?}")));
+        let spelling = op.id();
+        let owned = DeclarationId::new(spelling);
+        let (resolved, cost) = measure(|| op.resolved_id());
+        assert_eq!(cost.allocations, 0);
+        assert_eq!(cost.allocated, 0);
+        assert!(resolved.is_compiler_static());
+        assert!(!owned.is_compiler_static());
+        assert_eq!(resolved, owned);
+        assert_eq!(
+            crate::cache_codec::encode(&resolved).unwrap(),
+            crate::cache_codec::encode(&owned).unwrap()
+        );
+    }
+    assert!(variants
+        .iter()
+        .copied()
+        .eq(tested.iter().map(String::as_str)));
 }
 
 #[test]

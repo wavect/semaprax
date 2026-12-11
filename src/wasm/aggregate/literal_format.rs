@@ -25,6 +25,12 @@ pub(super) fn emit_import(output: &mut Vec<u8>, ty: Option<u32>) {
     }
 }
 
+fn format_step_id() -> FunctionExecutionId {
+    FunctionExecutionId::Monomorphic(DeclarationId::compiler(
+        crate::hir::CompilerDeclaration::WasmFormatStep,
+    ))
+}
+
 pub(super) fn insert_index(
     indexes: &mut HashMap<FunctionExecutionId, u32>,
     base: u32,
@@ -34,7 +40,7 @@ pub(super) fn insert_index(
 ) {
     if ty.is_some() {
         indexes.insert(
-            FunctionExecutionId::Monomorphic(DeclarationId::new(string_runtime::FORMAT_STEP_ID)),
+            format_step_id(),
             base + string_runtime::IMPORT_COUNT + u32::from(uses_ordering) + toolkit_count as u32,
         );
     }
@@ -250,9 +256,7 @@ impl Emitter<'_> {
                             }
                             let index = if self.standalone_strings {
                                 self.function_indexes
-                                    .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                                        operation.id(),
-                                    )))
+                                    .get(&FunctionExecutionId::Monomorphic(operation.resolved_id()))
                                     .copied()
                                     .ok_or_else(|| {
                                         error("literal format numeric runtime is not indexed")
@@ -354,9 +358,7 @@ impl Emitter<'_> {
 
     fn format_step_index(&self) -> Result<u32, Diagnostic> {
         self.function_indexes
-            .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                string_runtime::FORMAT_STEP_ID,
-            )))
+            .get(&format_step_id())
             .copied()
             .ok_or_else(|| error("literal format private host step is not indexed"))
     }

@@ -15,7 +15,6 @@ pub(super) const FROM_USIZE: u32 = 4;
 pub(super) const STARTS_WITH: u32 = 5;
 pub(super) const CONTAINS: u32 = 6;
 pub(super) const COMPARE: u32 = 7;
-pub(super) const FORMAT_STEP_ID: &str = "core.string.format.private-step.v1";
 
 pub(super) fn program_uses_format(program: &ResolvedProgram) -> bool {
     crate::literal_format::functions_use(
@@ -241,7 +240,7 @@ pub(super) fn insert_function_indexes(
                 continue;
             }
             indexes.insert(
-                FunctionExecutionId::Monomorphic(DeclarationId::new(operation.id())),
+                FunctionExecutionId::Monomorphic(operation.resolved_id()),
                 base + offset,
             );
         }
@@ -260,9 +259,9 @@ impl Emitter<'_> {
         require_type(value_type(right), &ResolvedType::String, "String ordering")?;
         let runtime = self
             .function_indexes
-            .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                crate::string_ops::COMPARE_ID,
-            )))
+            .get(&FunctionExecutionId::Monomorphic(
+                crate::string_ops::StringOp::Compare.resolved_id(),
+            ))
             .copied()
             .ok_or_else(|| error("aggregate String comparison import is not indexed"))?;
         self.get_scalar(left);
@@ -305,9 +304,9 @@ impl Emitter<'_> {
         self.get_scalar(right);
         let runtime = self
             .function_indexes
-            .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                crate::string_ops::STARTS_WITH_ID,
-            )))
+            .get(&FunctionExecutionId::Monomorphic(
+                crate::string_ops::StringOp::StartsWith.resolved_id(),
+            ))
             .copied()
             .ok_or_else(|| error("aggregate String starts-with runtime import is not indexed"))?;
         self.output.push(0x10);
@@ -401,9 +400,7 @@ impl Emitter<'_> {
                 self.get_scalar(&values[1]);
                 let runtime = self
                     .function_indexes
-                    .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                        operation.id(),
-                    )))
+                    .get(&FunctionExecutionId::Monomorphic(operation.resolved_id()))
                     .copied()
                     .ok_or_else(|| error("aggregate String text runtime import is not indexed"))?;
                 self.output.push(0x10);
@@ -423,9 +420,7 @@ impl Emitter<'_> {
                 })?;
                 let runtime = self
                     .function_indexes
-                    .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                        operation.id(),
-                    )))
+                    .get(&FunctionExecutionId::Monomorphic(operation.resolved_id()))
                     .copied()
                     .ok_or_else(|| {
                         error(format!(

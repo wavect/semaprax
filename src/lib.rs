@@ -553,6 +553,14 @@ thread_local! {
 
 #[cfg_attr(test, track_caller)]
 pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic> {
+    parse_with_tokens(source, path.as_ref()).map(|(program, _)| program)
+}
+
+#[cfg_attr(test, track_caller)]
+pub(crate) fn parse_with_tokens(
+    source: &str,
+    path: &Path,
+) -> Result<(Program, Vec<lexer::Token>), Diagnostic> {
     #[cfg(feature = "unstable-workflow-profiling")]
     let _workflow_span = crate::workflow_profile::span(crate::workflow_profile::Stage::Parse);
     #[cfg(test)]
@@ -566,7 +574,7 @@ pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic
             }
         });
     }
-    parser::Parser::new(source, path.as_ref()).and_then(parser::Parser::parse)
+    parser::Parser::new(source, path).and_then(parser::Parser::parse_with_tokens)
 }
 
 /// Parse `source` and also return its `//` comments, in source order, for

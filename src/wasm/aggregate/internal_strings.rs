@@ -283,13 +283,13 @@ pub(in crate::wasm) fn emit(
         .enumerate()
         {
             function_indexes.insert(
-                FunctionExecutionId::Monomorphic(DeclarationId::new(operation.id())),
+                FunctionExecutionId::Monomorphic(operation.resolved_id()),
                 IMPORT_COUNT + offset as u32,
             );
         }
         for (offset, (operation, _)) in toolkit_types.iter().enumerate() {
             function_indexes.insert(
-                FunctionExecutionId::Monomorphic(DeclarationId::new(operation.id())),
+                FunctionExecutionId::Monomorphic(operation.resolved_id()),
                 IMPORT_COUNT + 3 + offset as u32,
             );
         }
@@ -553,9 +553,9 @@ impl Emitter<'_> {
         use crate::string_ops::StringOp;
         if self
             .function_indexes
-            .contains_key(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                crate::string_ops::COMPARE_ID,
-            )))
+            .contains_key(&FunctionExecutionId::Monomorphic(
+                StringOp::Compare.resolved_id(),
+            ))
         {
             if text_toolkit::admitted(operation) {
                 return self.emit_checked_text_operation(expr, operation, args);
@@ -569,9 +569,7 @@ impl Emitter<'_> {
             && !(operation == StringOp::Compare
                 && self
                     .function_indexes
-                    .contains_key(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                        operation.id(),
-                    ))))
+                    .contains_key(&FunctionExecutionId::Monomorphic(operation.resolved_id())))
         {
             return Err(crate::string_ops::text_toolkit_wasm_refusal(operation));
         }
@@ -654,12 +652,9 @@ impl Emitter<'_> {
             StringOp::FromI64 | StringOp::FromUsize | StringOp::Compare
                 if self
                     .function_indexes
-                    .contains_key(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                        operation.id(),
-                    ))) =>
+                    .contains_key(&FunctionExecutionId::Monomorphic(operation.resolved_id())) =>
             {
-                self.function_indexes
-                    [&FunctionExecutionId::Monomorphic(DeclarationId::new(operation.id()))]
+                self.function_indexes[&FunctionExecutionId::Monomorphic(operation.resolved_id())]
             }
             StringOp::FromI64
             | StringOp::FromUsize

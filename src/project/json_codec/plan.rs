@@ -246,26 +246,16 @@ fn derive_draft(
             .iter()
             .find(|s| s.path() == entry.source_path)
             .expect("derivation authenticated path");
-        let authored = crate::parse(original.source(), &entry.source_path).map_err(|e| vec![e])?;
-        let authored_ids = authored
-            .types
-            .iter()
-            .map(|t| t.stable_id.as_str())
-            .chain(authored.functions.iter().map(|f| f.stable_id.as_str()))
-            .collect::<BTreeSet<_>>();
-        let parsed = match checked {
-            Some(program) => program,
-            None => crate::parse(&generated, &entry.source_path).map_err(|e| vec![e])?,
+        let generated_declarations = match checked {
+            Some(declarations) => declarations,
+            None => {
+                let authored =
+                    crate::parse(original.source(), &entry.source_path).map_err(|e| vec![e])?;
+                let candidate =
+                    crate::parse(&generated, &entry.source_path).map_err(|e| vec![e])?;
+                added_declarations(&authored.types, &authored.functions, candidate)
+            }
         };
-        let mut generated_declarations = parsed
-            .types
-            .iter()
-            .map(|t| &t.stable_id)
-            .chain(parsed.functions.iter().map(|f| &f.stable_id))
-            .filter(|id| !authored_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
-        generated_declarations.sort();
         let (profile, bytes, items) = profile_fields(entry.profile);
         receipts.push(JsonCodecEntryReceipt {
             source_path: entry.source_path.clone(),
@@ -314,6 +304,28 @@ fn derive_draft(
     })
 }
 
+pub(super) fn added_declarations(
+    authored_types: &[crate::ast::TypeDeclaration],
+    authored_functions: &[crate::ast::Function],
+    mut candidate: crate::ast::Program,
+) -> Vec<String> {
+    let authored = authored_types
+        .iter()
+        .map(|t| t.stable_id.as_str())
+        .chain(authored_functions.iter().map(|f| f.stable_id.as_str()))
+        .collect::<BTreeSet<_>>();
+    let mut added = candidate
+        .types
+        .iter_mut()
+        .map(|t| &mut t.stable_id)
+        .chain(candidate.functions.iter_mut().map(|f| &mut f.stable_id))
+        .filter(|id| !authored.contains(id.as_str()))
+        .map(std::mem::take)
+        .collect::<Vec<_>>();
+    added.sort();
+    added
+}
+
 fn check_draft(
     revision: &ProjectRevision,
     draft: Draft,
@@ -341,23 +353,8 @@ fn check_draft(
         candidate_sources: sources,
         entries: draft.entries,
     };
-    // Count serialized bytes without allocating a second oversized artifact.
-    struct Count(usize);
-    impl std::io::Write for Count {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0 = self
-                .0
-                .checked_add(bytes.len())
-                .filter(|n| *n <= MAX_BUNDLE_BYTES)
-                .ok_or_else(|| std::io::Error::other("bundle byte bound"))?;
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    serde_json::to_writer(&mut Count(1), &bundle)
-        .map_err(|_| refusal("JSON codec bundle exceeds its fixed serialized byte bound"))?;
+    crate::project::bounded_json::serialized_len(&bundle, MAX_BUNDLE_BYTES, true)
+        .ok_or_else(|| refusal("JSON codec bundle exceeds its fixed serialized byte bound"))?;
     Ok(bundle)
 }
 

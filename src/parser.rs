@@ -47,7 +47,11 @@ pub struct Parser {
 }
 
 impl Parser {
-    pub fn parse(mut self) -> Result<Program, Diagnostic> {
+    pub fn parse(self) -> Result<Program, Diagnostic> {
+        self.parse_with_tokens().map(|(program, _)| program)
+    }
+
+    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         self.module_header()?;
         let (module, _) = self.qualified_ident("module name")?;
         self.take(&TokenKind::Semicolon);
@@ -121,7 +125,7 @@ impl Parser {
         if functions.is_empty() {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
-        depth::validate_program(Program {
+        let program = depth::validate_program(Program {
             path: self.path,
             module,
             module_uses,
@@ -133,7 +137,8 @@ impl Parser {
             session_protocols,
             agents,
             functions,
-        })
+        })?;
+        Ok((program, self.tokens))
     }
 
     /// Protocol Projection v1 fail-closed structural gates: protocol names are

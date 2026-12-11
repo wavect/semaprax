@@ -14,6 +14,10 @@ impl Parser {
     pub fn new(source: &str, path: &Path) -> Result<Self, Diagnostic> {
         let path = path.display().to_string();
         let tokens = lexer::lex(source, &path)?;
+        Self::from_tokens(tokens, path)
+    }
+
+    fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
         reject_token_nesting(&tokens, &path)?;
         Ok(Self {
             tokens,
@@ -34,16 +38,7 @@ impl Parser {
     ) -> Result<(Program, Comments), Diagnostic> {
         let path = path.display().to_string();
         let (tokens, comments) = lexer::lex_with_comments(source, &path)?;
-        reject_token_nesting(&tokens, &path)?;
-        let program = Parser {
-            tokens,
-            cursor: 0,
-            path,
-            discards: Default::default(),
-            explicit_lexical_exits: false,
-            constructor_bytes: 0,
-        }
-        .parse()?;
+        let program = Self::from_tokens(tokens, path)?.parse()?;
         Ok((program, comments))
     }
 }
@@ -146,6 +141,23 @@ mod tests {
     #[test]
     fn token_only_and_comment_preserving_entry_points_agree() {
         let path = Path::new("entry.spx");
+        let valid = "// lead\nmodule demo; fn main()->i64 { let _=1; 0 } // tail";
+        let (program, tokens) = Parser::new(valid, path)
+            .unwrap()
+            .parse_with_tokens()
+            .unwrap();
+        let lexed = crate::lexer::lex(valid, "entry.spx").unwrap();
+        assert_eq!(tokens.len(), lexed.len());
+        for (parsed, lexed) in tokens.iter().zip(&lexed) {
+            assert_eq!(parsed.kind, lexed.kind);
+            assert_eq!(parsed.span, lexed.span);
+        }
+        let (commented, comments) = Parser::parse_with_comments(valid, path).unwrap();
+        assert_eq!(comments.items.len(), 2);
+        assert_eq!(
+            crate::format::canonical(&program),
+            crate::format::canonical(&commented)
+        );
         let fixtures = [
             "// header\nmodule demo @id(\"m\") {\n    // inner\n}\n// tail",
             "module demo @id(\"m\") { // trailing\n}\r\n",

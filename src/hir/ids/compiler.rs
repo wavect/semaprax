@@ -59,7 +59,8 @@ pub(crate) enum CompilerDeclaration {
     BytesDrop,
     BoxDrop,
     IterDrop,
-    StringTake,
+    StringOperation(crate::string_ops::StringOp),
+    WasmFormatStep,
     StringDrop,
     StringMapDrop,
     CollectionDrop,
@@ -75,7 +76,8 @@ impl CompilerDeclaration {
     pub(crate) const fn text(self) -> &'static str {
         use crate::hir::closure::once;
         match self {
-            Self::StringTake => crate::string_ops::take::ID,
+            Self::StringOperation(op) => op.id(),
+            Self::WasmFormatStep => "core.string.format.private-step.v1",
             Self::Vec => crate::prelude::VEC_ID,
             Self::VecOperation(op) => op.id(),
             Self::BoxOperation(op) => op.id(),

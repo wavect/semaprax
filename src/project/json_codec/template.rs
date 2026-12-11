@@ -32,7 +32,7 @@ pub(super) fn discard_bindings(
     use crate::lexer::TokenKind;
     // A named `_` use is not a discard. Preserve the whole fragment in that
     // case so this source-only repair never changes binding/reference scope.
-    let program = crate::parse(source, path)?;
+    let (program, tokens) = crate::parse_with_tokens(source, std::path::Path::new(path))?;
     for function in &program.functions {
         let mut pending = function
             .requires
@@ -58,13 +58,14 @@ pub(super) fn discard_bindings(
             }
         }
     }
-    let tokens = crate::lexer::lex(source, path)?;
+    drop(program);
     let authored_tokens = crate::lexer::lex(authored, path)?;
-    let mut occupied = tokens
+    const PREFIX: &str = "json_discard_effect_";
+    let occupied = tokens
         .iter()
         .chain(&authored_tokens)
         .filter_map(|token| match &token.kind {
-            TokenKind::Ident(name) => Some(name.clone()),
+            TokenKind::Ident(name) if name.starts_with(PREFIX) => Some(name.as_str()),
             _ => None,
         })
         .collect::<std::collections::BTreeSet<_>>();
@@ -79,9 +80,9 @@ pub(super) fn discard_bindings(
             continue;
         }
         let name = loop {
-            let candidate = format!("json_discard_effect_{next}");
+            let candidate = format!("{PREFIX}{next}");
             next += 1;
-            if occupied.insert(candidate.clone()) {
+            if !occupied.contains(candidate.as_str()) {
                 break candidate;
             }
         };

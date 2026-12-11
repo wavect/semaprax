@@ -165,22 +165,9 @@ pub fn verify_authenticated_json_codec_receipt(
     Ok(())
 }
 fn require_size(receipt: &JsonCodecRetainedReceipt) -> Result<(), Vec<Diagnostic>> {
-    struct Count(usize);
-    impl std::io::Write for Count {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0 = self
-                .0
-                .checked_add(bytes.len())
-                .filter(|n| *n <= MAX_RECEIPT_BYTES)
-                .ok_or_else(|| std::io::Error::other("codec receipt exceeds bound"))?;
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    serde_json::to_writer(Count(0), receipt)
-        .map_err(|_| refusal("codec retained receipt exceeds 64 MiB"))
+    crate::project::bounded_json::serialized_len(receipt, MAX_RECEIPT_BYTES, false)
+        .map(|_| ())
+        .ok_or_else(|| refusal("codec retained receipt exceeds 64 MiB"))
 }
 #[cfg(test)]
 #[path = "retained_receipt/tests.rs"]

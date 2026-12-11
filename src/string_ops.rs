@@ -296,13 +296,8 @@ pub(crate) enum StringOp {
 }
 
 impl StringOp {
-    /// Preserve the closed compiler identity for the transfer intrinsic.
     pub(crate) fn resolved_id(self) -> crate::hir::DeclarationId {
-        if self == Self::Take {
-            crate::hir::DeclarationId::compiler(crate::hir::CompilerDeclaration::StringTake)
-        } else {
-            crate::hir::DeclarationId::new(self.id())
-        }
+        crate::hir::DeclarationId::compiler(crate::hir::CompilerDeclaration::StringOperation(self))
     }
 
     /// The first three waves. Frozen Project candidate schemas enumerate
@@ -396,7 +391,7 @@ impl StringOp {
         }
     }
 
-    pub(crate) fn id(self) -> &'static str {
+    pub(crate) const fn id(self) -> &'static str {
         match self {
             StringOp::Len => LEN_ID,
             StringOp::Take => take::ID,

@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::Path;
 
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
+
 fn read(root: &Path, path: &str) -> String {
     fs::read_to_string(root.join(path)).unwrap_or_else(|error| panic!("read {path}: {error}"))
 }
@@ -297,11 +300,7 @@ fn private_ios_swift_hosted_gate_is_mandatory_and_fail_closed() {
         root,
         "crates/semaprax-native-host/src/settlement_host_v3.rs",
     );
-    let swift_job = workflow
-        .split_once("  ios-swift-app-cross-check:")
-        .and_then(|(_, tail)| tail.split_once("\n  android-emulator-cross-check:"))
-        .map(|(job, _)| job)
-        .expect("private Swift job remains a distinct fail-closed CI job");
+    let swift_job = ci_workflow::job(&workflow, "ios-swift-app-cross-check");
 
     for required in [
         "Private Swift/iOS application + XCFramework runtime",
@@ -310,11 +309,20 @@ fn private_ios_swift_hosted_gate_is_mandatory_and_fail_closed() {
         "dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master",
         "toolchain: 1.97.1",
         "targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios",
-        "Build and inspect the private device + Simulator XCFramework, then run the arm64 Swift application",
-        "run: scripts/ios-swift-app-v3.sh",
     ] {
-        assert!(swift_job.contains(required), "hosted Swift gate lost `{required}`");
+        assert!(
+            swift_job.contains(required),
+            "hosted Swift gate lost `{required}`"
+        );
     }
+    let swift_step = ci_workflow::named_step(
+        swift_job,
+        "Build and inspect the private device + Simulator XCFramework, then run the arm64 Swift application",
+    );
+    assert!(
+        swift_step.contains("run: scripts/ios-swift-app-v3.sh"),
+        "hosted Swift step lost its gate command"
+    );
     for required in [
         "set -euo pipefail",
         "uname -s",

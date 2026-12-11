@@ -3,6 +3,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
+use ci_workflow::{job, named_step};
+
 const SHARDS: [&str; 7] = [
     "unit",
     "integration-0",
@@ -161,13 +165,7 @@ fn msrv_router_fails_closed_and_propagates_the_first_cargo_failure() {
 #[test]
 fn msrv_check_covers_all_targets_once_and_remains_a_release_dependency() {
     let workflow = std::fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
-    let msrv = workflow
-        .split_once("\n  msrv:\n")
-        .unwrap()
-        .1
-        .split_once("\n  release-gate:\n")
-        .unwrap()
-        .0;
+    let msrv = job(&workflow, "msrv");
     for required in [
         "name: Rust 1.88 minimum",
         "timeout-minutes: 180",
@@ -191,13 +189,7 @@ fn msrv_check_covers_all_targets_once_and_remains_a_release_dependency() {
             "MSRV coverage bypass: {forbidden}"
         );
     }
-    let release = workflow
-        .split_once("\n  release-gate:\n")
-        .unwrap()
-        .1
-        .split_once("\n  release-artifacts:\n")
-        .unwrap()
-        .0;
+    let release = job(&workflow, "release-gate");
     // The aggregate must run even when the MSRV check fails so it can publish a
     // failing required-check conclusion instead of a skipped one.
     assert!(release.contains("if: ${{ always() }}"));
@@ -208,13 +200,7 @@ fn msrv_check_covers_all_targets_once_and_remains_a_release_dependency() {
 #[test]
 fn current_rust_matrix_reuses_the_exact_inventory_in_parallel_platform_shards() {
     let workflow = std::fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
-    let tests = workflow
-        .split_once("\n  verify-tests:\n")
-        .unwrap()
-        .1
-        .split_once("\n  desktop-native-product:\n")
-        .unwrap()
-        .0;
+    let tests = job(&workflow, "verify-tests");
     for required in [
         "name: Rust tests ${{ matrix.os }} (${{ matrix.shard }})",
         "fail-fast: false",
@@ -230,22 +216,10 @@ fn current_rust_matrix_reuses_the_exact_inventory_in_parallel_platform_shards() 
     for forbidden in ["continue-on-error", "--no-fail-fast", "actions/cache"] {
         assert!(!tests.contains(forbidden), "Rust shard bypass: {forbidden}");
     }
-    let verify = workflow
-        .split_once("\n  verify:\n")
-        .unwrap()
-        .1
-        .split_once("\n  verify-tests:\n")
-        .unwrap()
-        .0;
+    let verify = job(&workflow, "verify");
     assert!(!verify.contains("cargo test --locked --workspace --all-targets --all-features"));
     assert!(!verify.contains("cargo test --locked --workspace --exclude"));
-    let release = workflow
-        .split_once("\n  release-gate:\n")
-        .unwrap()
-        .1
-        .split_once("\n  release-artifacts:\n")
-        .unwrap()
-        .0;
+    let release = job(&workflow, "release-gate");
     assert!(release.contains("      - verify-tests\n"));
     assert!(release.contains("      - unix-source-repair\n"));
     assert!(release.contains("      - windows-source-repair\n"));
@@ -258,13 +232,7 @@ fn current_rust_matrix_reuses_the_exact_inventory_in_parallel_platform_shards() 
     assert!(router.contains("if args.shard == \"unit\":"));
     assert!(router
         .contains("test_arguments.extend((\"--skip\", \"source_live_cli::repair::tests::\"))"));
-    let repair = workflow
-        .split_once("\n  unix-source-repair:\n")
-        .unwrap()
-        .1
-        .split_once("\n  windows-agent-runtime-rest:\n")
-        .unwrap()
-        .0;
+    let repair = job(&workflow, "unix-source-repair");
     // The exact repair command now lives in the router, which deals the
     // listed cases across the matrix shards.
     for required in [
@@ -287,13 +255,7 @@ fn current_rust_matrix_reuses_the_exact_inventory_in_parallel_platform_shards() 
     ));
     assert!(repair.contains("fail-fast: false"));
     assert!(!repair.contains("continue-on-error"));
-    let windows_repair = workflow
-        .split_once("\n  windows-source-repair:\n")
-        .unwrap()
-        .1
-        .split_once("\n  desktop-native-product:\n")
-        .unwrap()
-        .0;
+    let windows_repair = job(&workflow, "windows-source-repair");
     assert!(windows_repair.contains("name: Rust Windows source repair"));
     assert!(windows_repair.contains("runs-on: windows-latest"));
     assert!(windows_repair.contains(
@@ -305,27 +267,16 @@ fn current_rust_matrix_reuses_the_exact_inventory_in_parallel_platform_shards() 
 #[test]
 fn windows_typed_agent_corpus_moves_without_losing_coverage() {
     let workflow = std::fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
-    let agent_job = workflow
-        .split_once("\n  agent-proposal-clients:\n")
-        .unwrap()
-        .1
-        .split_once("\n  gen05b-generic-instance-closure:\n")
-        .unwrap()
-        .0;
-    assert!(agent_job.contains("if: runner.os == 'Windows'"));
-    assert!(agent_job.contains(
+    let agent_job = job(&workflow, "agent-proposal-clients");
+    let typed_step = named_step(agent_job, "Check typed execution revisions on Windows");
+    assert!(typed_step.contains("if: runner.os == 'Windows' && matrix.part == 'revisions'"));
+    assert!(typed_step.contains(
         "cargo test --locked --offline -p semaprax --all-features --test agent_runtime_v1 execution_revision::typed::"
     ));
     let router = std::fs::read_to_string(root().join("scripts/ci-msrv.py")).unwrap();
     assert!(router.contains("args.label == \"Rust Windows\" and args.shard == \"integration-3\""));
     assert!(router.contains("test_arguments.extend((\"--skip\", \"execution_revision::typed::\"))"));
-    let dedicated = workflow
-        .split_once("\n  windows-agent-runtime-rest:\n")
-        .unwrap()
-        .1
-        .split_once("\n  desktop-native-product:\n")
-        .unwrap()
-        .0;
+    let dedicated = job(&workflow, "windows-agent-runtime-rest");
     assert!(dedicated.contains("cargo test --locked --offline --workspace --all-features --exclude semaprax-native-rust-interop --exclude semaprax-harness --test agent_runtime_v1 -- --skip execution_revision::typed::"));
     assert!(!dedicated.contains("continue-on-error"));
 }
@@ -333,13 +284,15 @@ fn windows_typed_agent_corpus_moves_without_losing_coverage() {
 #[test]
 fn gen05b_exact_selectors_run_through_the_checked_controller() {
     let workflow = std::fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
-    let job = workflow
-        .split_once("\n  gen05b-generic-instance-closure:\n")
-        .unwrap()
-        .1
-        .split_once("\n      - name: Check frozen Component bytes and closed public mappings\n")
-        .unwrap()
-        .0;
+    assert_gen05b_contract(&workflow);
+}
+
+const GEN05B_JOB: &str = "gen05b-generic-instance-closure";
+const GEN05B_STEP: &str =
+    "Require graph and cleanup closure with internal expression and dependency composition";
+
+fn assert_gen05b_contract(workflow: &str) {
+    let job = job(workflow, GEN05B_JOB);
     for required in [
         "name: GEN-05B generic instance semantic closure",
         "runs-on: ubuntu-24.04",
@@ -347,12 +300,14 @@ fn gen05b_exact_selectors_run_through_the_checked_controller() {
         "CARGO_TARGET_DIR: target/gen05b",
         "SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS: \"1\"",
         "toolchain: 1.97.1",
-        "- name: Require graph and cleanup closure with internal expression and dependency composition",
-        "set -euo pipefail",
     ] {
-        assert!(job.contains(required), "missing GEN-05B contract: {required}");
+        assert!(
+            job.contains(required),
+            "missing GEN-05B contract: {required}"
+        );
     }
-    let step = job.split_once("composition\n").unwrap().1;
+    let step = named_step(job, GEN05B_STEP);
+    assert!(step.contains("set -euo pipefail"));
     assert!(!step.contains("cargo test"), "unchecked GEN-05B selector");
     let commands = step.replace("\\\n", " ");
     let mut selectors = BTreeSet::new();
@@ -399,6 +354,26 @@ fn gen05b_exact_selectors_run_through_the_checked_controller() {
             count,
             "GEN-05B {target} selector count changed"
         );
+    }
+}
+
+#[test]
+fn gen05b_checked_step_ignores_reordered_jobs_and_unrelated_commands() {
+    let workflow = std::fs::read_to_string(root().join(".github/workflows/ci.yml")).unwrap();
+    let body = job(&workflow, GEN05B_JOB);
+    let selected = named_step(body, GEN05B_STEP);
+    let augmented = body.replacen(
+        selected,
+        &format!(
+            "{selected}\n      - name: Unrelated Cargo command\n        run: cargo test --help\n"
+        ),
+        1,
+    );
+    let target = format!("  {GEN05B_JOB}:\n{augmented}");
+    let sibling =
+        "  decoy:\n    steps:\n      - name: Unrelated test\n        run: cargo test --help\n";
+    for jobs in [format!("{sibling}{target}"), format!("{target}{sibling}")] {
+        assert_gen05b_contract(&format!("jobs:\n{jobs}"));
     }
 }
 

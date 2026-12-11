@@ -106,13 +106,29 @@ fn private_desktop_packages_are_feature_gated_native_and_source_locked() {
     );
 
     let desktop_job = ci_workflow::job(&workflow, "desktop-native-product");
-    assert_contains_all(
-        "desktop workflow",
+    assert!(desktop_job.contains("toolchain: 1.97.1"));
+    let macos_step = ci_workflow::named_step(
         desktop_job,
+        "Package and execute private macOS desktop and native UI applications",
+    );
+    assert_contains_all(
+        "macOS desktop packaging step",
+        macos_step,
         &[
-            "toolchain: 1.97.1",
+            "if: runner.os == 'macOS'",
             "DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer",
             "platform-tests/desktop-native/package-macos.sh",
+        ],
+    );
+    let windows_step = ci_workflow::named_step(
+        desktop_job,
+        "Package and execute private Windows desktop and native UI applications",
+    );
+    assert_contains_all(
+        "Windows desktop packaging step",
+        windows_step,
+        &[
+            "if: runner.os == 'Windows'",
             "platform-tests/desktop-native/package-windows.ps1",
         ],
     );

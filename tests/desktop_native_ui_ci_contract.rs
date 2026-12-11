@@ -1,3 +1,6 @@
+#[path = "support/ci_workflow.rs"]
+mod ci_workflow;
+
 use std::fs;
 use std::path::Path;
 
@@ -48,23 +51,30 @@ fn private_native_ui_is_platform_real_feature_gated_and_source_locked() {
     windows_contract(&format!("{windows_script}\n{windows_source}"))
         .unwrap_or_else(|error| panic!("{error}"));
 
-    let desktop_job = workflow
-        .split("  desktop-native-product:\n")
-        .nth(1)
-        .and_then(|tail| tail.split("\n  ios-static-cross-check:").next())
-        .expect("desktop workflow job must remain structurally delimited");
-    assert_contains_all(
-        "native UI workflow",
-        desktop_job,
-        &[
-            "platform-tests/desktop-native/package-ui-macos.sh",
+    let desktop_job = ci_workflow::job(&workflow, "desktop-native-product");
+    for (platform, script) in [
+        ("macOS", "platform-tests/desktop-native/package-ui-macos.sh"),
+        (
+            "Windows",
             "platform-tests/desktop-native/package-ui-windows.ps1",
-            "semaprax-private-desktop-v3",
-            "semaprax-private-desktop-ui-v1",
-        ],
-    );
-    assert_eq!(desktop_job.matches("package-ui-macos.sh").count(), 1);
-    assert_eq!(desktop_job.matches("package-ui-windows.ps1").count(), 1);
+        ),
+    ] {
+        let step = ci_workflow::named_step(
+            desktop_job,
+            &format!("Package and execute private {platform} desktop and native UI applications"),
+        );
+        assert_contains_all(
+            "native UI workflow",
+            step,
+            &[
+                script,
+                "semaprax-private-desktop-v3",
+                "semaprax-private-desktop-ui-v1",
+            ],
+        );
+        let file_name = script.rsplit('/').next().unwrap();
+        assert_eq!(desktop_job.matches(file_name).count(), 1);
+    }
 }
 
 #[test]

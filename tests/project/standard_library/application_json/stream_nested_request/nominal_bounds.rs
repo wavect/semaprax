@@ -119,23 +119,24 @@ fn portable(prefix: &str, repeated: &str, suffix: &str, length: usize, expected:
     )
 }
 
-#[test]
-fn full_spelling_and_detached_decision_encode_on_all_backends() {
+fn orders_wire_parts() -> (String, String, String) {
     let (prefix, last, suffix) = maximal_spelling_parts(64);
     let repeated = format!("{},", last.replace(":255}", ":254}"));
     let suffix = format!("{last}{suffix}");
-    let input = |count: usize| format!("{prefix}{}{suffix}", repeated.repeat(count - 1));
-    let expected = |count: usize| {
-        format!(
-            r#"{{"configuration":{{"label":"selected","retry":{count}}},"lines":[{{"sku":"{}","quantity":255}}],"urgent":{}}}"#,
-            "\\u0000".repeat(64),
-            count == 256
-        )
-    };
-    let full = input(256);
-    assert_eq!(full.len(), 119_678);
-    let app = portable(&prefix, &repeated, &suffix, full.len(), &expected(256));
-    let direct = install_pair(
+    (prefix, repeated, suffix)
+}
+
+fn expected_response(count: usize) -> String {
+    format!(
+        r#"{{"configuration":{{"label":"selected","retry":{count}}},"lines":[{{"sku":"{}","quantity":255}}],"urgent":{}}}"#,
+        "\\u0000".repeat(64),
+        count == 256
+    )
+}
+
+fn install_direct(prefix: &str, repeated: &str, suffix: &str, length: usize) -> std::path::PathBuf {
+    let app = portable(prefix, repeated, suffix, length, &expected_response(256));
+    install_pair(
         "examples/nested-order-json-project",
         project::JsonCodecProfile::NestedRequest {
             max_string_bytes: 64,
@@ -143,7 +144,16 @@ fn full_spelling_and_detached_decision_encode_on_all_backends() {
         },
         "decode",
         &app,
-    );
+    )
+}
+
+#[test]
+fn full_spelling_and_detached_decision_encode_on_all_backends() {
+    let (prefix, repeated, suffix) = orders_wire_parts();
+    let input = |count: usize| format!("{prefix}{}{suffix}", repeated.repeat(count - 1));
+    let full = input(256);
+    assert_eq!(full.len(), 119_678);
+    let direct = install_direct(&prefix, &repeated, &suffix, full.len());
     super::super::nested_request::qualify(&direct);
     std::fs::remove_dir_all(direct).unwrap();
 
@@ -163,17 +173,69 @@ fn full_spelling_and_detached_decision_encode_on_all_backends() {
         assert_output(
             &execute(&binary, full.as_bytes()),
             0,
-            expected(256).as_bytes(),
+            expected_response(256).as_bytes(),
             b"",
         );
-        assert_output(&execute(&binary, &padded), 0, expected(256).as_bytes(), b"");
+        assert_output(
+            &execute(&binary, &padded),
+            0,
+            expected_response(256).as_bytes(),
+            b"",
+        );
         assert_output(
             &execute(&binary, input(255).as_bytes()),
             0,
-            expected(255).as_bytes(),
+            expected_response(255).as_bytes(),
             b"",
         );
         assert_output(&execute(&binary, input(257).as_bytes()), 2, b"", b"");
     }
     std::fs::remove_dir_all(streamed).unwrap();
+}
+
+#[test]
+fn nested_orders_ordinary_native_output_bytes_refusal_is_fatal() {
+    let (prefix, repeated, suffix) = orders_wire_parts();
+    let length = prefix.len() + 255 * repeated.len() + suffix.len();
+    assert_eq!(length, 119_678);
+    let output_bytes = expected_response(256).len();
+    assert_eq!(output_bytes, 484);
+    let direct = install_direct(&prefix, &repeated, &suffix, length);
+    let c = project::with_authenticated_project(&direct.join("semaprax.toml"), |snapshot| {
+        semaprax::codegen::emit_hir_c(snapshot.entry_program()).map_err(|error| vec![error])
+    })
+    .unwrap();
+    let probe = format!(
+        "#define PROBE_OUTPUT_BYTES {output_bytes}\n{}\n#define main probe_generated_main\n{c}\n#undef main\n{}",
+        include_str!("../../../../support/native_bytes_fault.c"),
+        r#"
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    probe_disable_core_dump();
+    probe_refuse_output_bytes = strcmp(argv[1], "refuse") == 0;
+    const int status = probe_generated_main();
+    assert(!probe_refuse_output_bytes && probe_output_bytes_attempts == 1);
+    return status;
+}
+"#,
+    );
+    for optimization in ["-O0", "-O2"] {
+        let binary = compile(&probe, &direct, optimization, optimization);
+        let success = Command::new(&binary).arg("success").output().unwrap();
+        assert!(success.status.success(), "{success:?}");
+        assert_eq!(String::from_utf8_lossy(&success.stdout).trim(), "729");
+        assert!(success.stderr.is_empty());
+        let refused = Command::new(&binary).arg("refuse").output().unwrap();
+        assert!(!refused.status.success() && refused.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&refused.stderr)
+                .lines()
+                .collect::<Vec<_>>(),
+            [
+                "refused exact output Bytes request",
+                "SEMAPRAX native runtime invariant failure: owned byte buffer allocation failed",
+            ],
+        );
+    }
+    std::fs::remove_dir_all(direct).unwrap();
 }

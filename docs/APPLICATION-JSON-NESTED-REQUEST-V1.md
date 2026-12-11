@@ -183,6 +183,40 @@ bytes. It also checks the changed decision at 255 rows and status 2 with empty
 output at 257 rows. The stream transport and the portable direct receiver use
 their respective checked capabilities.
 
+#### Native output allocation fault control
+
+The exact 256-line Orders Project returned `729` at C11 `-O0` and `-O2`
+after comparing all 484 canonical output bytes. Refusing that single
+`calloc(484, 1)` request in the same generated C aborted with the existing
+`owned byte buffer allocation failed` diagnostic and empty stdout. The
+ordinary plan at `bytes_zeroed_bounded` has an authenticated operation
+failure for the semantic capacity check. The checked allocation projection
+is blocked independently by the nested codec's record and variant carrier
+metadata, which has no allocation failure inventory. The private native
+receiver already supports bounded Bytes under its leaf-carrier profile.
+
+A separate selected-final UTF-8 test applies the same distinction to an
+ordinary Bytes renderer called by the selected encoder. It replays the
+exact certificate and checks the ordinary plan at the renderer's bounded
+allocation. A short output budget returns the required length. A 65-byte
+request with a 64-byte buffer bound returns `semaprax.byte-buffer.v1` code 2
+before any output allocation. Refusing the 16-byte Bytes request aborts
+before the selected allocator runs. Refusing the subsequent selected String
+allocation returns `semaprax.allocation.v1` code 1, leaves the result cell
+untouched, releases the temporary Bytes, and permits report and lease close.
+
+```sh
+cargo test --locked --offline --test project nested_orders_ordinary_native_output_bytes_refusal_is_fatal
+cargo test --locked --offline --lib selected_final_utf8_does_not_grant_checked_bytes_allocation_to_render_helper
+```
+
+The same test bodies passed in a scoped runner linked to the ordinary
+compiler library. Both retained selected-final fault and lease sweeps passed
+in that runner. Recoverable output Bytes allocation for the general nested
+codec remains open.
+
+#### Other declared schema bounds
+
 The fully escaped order has `638 + 465 × lines` meaningful bytes. Field names
 and the additional signed field in the independent
 [`nested-scheduler-json-project`](../examples/nested-scheduler-json-project/src/schema.spx)

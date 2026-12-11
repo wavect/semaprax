@@ -139,3 +139,8 @@ aggregate/default/argument clones, generic/dynamic closures, default Bytes OOM,
 interpreter/Wasm injection, public language catch syntax, and other public ABI
 escape families are not covered by this profile. They remain explicit #724/#737
 obligations. This profile never changes their default fatal allocation contract.
+
+The [native output allocation fault control](APPLICATION-JSON-NESTED-REQUEST-V1.md#native-output-allocation-fault-control)
+exercises a nested selected-final encoder's ordinary Bytes renderer and its
+selected String constructor separately. It checks the capacity status,
+allocator routing, result publication and owner settlement at `-O0` and `-O2`.

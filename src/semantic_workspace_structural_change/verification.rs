@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use super::artifact::SemanticWorkspaceStructuralChangeArtifacts;
 use super::{limit, Diagnostic};
-use crate::semantic_workspace;
+use crate::{semantic_workspace, semantic_workspace_change::validate_strict_json_nesting};
 
 const EVIDENCE_SCHEMA: &str = "semaprax.workspace-semantic-structural-change-evidence.v1";
 const VERIFICATION_RECEIPT_SCHEMA: &str =
@@ -532,38 +532,7 @@ fn push_scalar(output: &mut String, value: &Value) -> Result<(), Vec<Diagnostic>
 }
 
 fn validate_json_depth(source: &str) -> Result<(), Vec<Diagnostic>> {
-    let mut stack = Vec::with_capacity(MAX_JSON_DEPTH);
-    let mut in_string = false;
-    let mut escaped = false;
-    for byte in source.bytes() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => in_string = true,
-            b'{' | b'[' => {
-                if stack.len() == MAX_JSON_DEPTH {
-                    return Err(format_error());
-                }
-                stack.push(byte);
-            }
-            b'}' if stack.pop() != Some(b'{') => return Err(format_error()),
-            b']' if stack.pop() != Some(b'[') => return Err(format_error()),
-            b'}' | b']' => {}
-            _ => {}
-        }
-    }
-    if in_string || escaped || !stack.is_empty() {
-        return Err(format_error());
-    }
-    Ok(())
+    validate_strict_json_nesting::<MAX_JSON_DEPTH>(source).map_err(|_| format_error())
 }
 
 fn exact_object<'a>(

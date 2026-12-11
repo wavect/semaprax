@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use super::artifact::{
     SemanticWorkspaceChangeArtifacts, EVIDENCE_SCHEMA, MAX_EVIDENCE_BYTES, RECEIPT_SCHEMA,
 };
+use super::json_depth::{validate_strict_json_nesting, StrictNestingError};
 use super::{limit, MAX_CHANGED_FILES};
 use crate::{diagnostic::Diagnostic, semantic_workspace};
 
@@ -491,38 +492,10 @@ fn push_scalar(output: &mut String, value: &Value) -> Result<(), Vec<Diagnostic>
 }
 
 fn validate_json_depth(source: &str) -> Result<(), Vec<Diagnostic>> {
-    let mut stack = Vec::with_capacity(MAX_JSON_DEPTH);
-    let mut in_string = false;
-    let mut escaped = false;
-    for byte in source.bytes() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => in_string = true,
-            b'{' | b'[' => {
-                if stack.len() == MAX_JSON_DEPTH {
-                    return Err(format_error(Some("JSON depth exceeds 8")));
-                }
-                stack.push(byte);
-            }
-            b'}' if stack.pop() != Some(b'{') => return Err(format_error(None)),
-            b']' if stack.pop() != Some(b'[') => return Err(format_error(None)),
-            b'}' | b']' => {}
-            _ => {}
-        }
-    }
-    if in_string || escaped || !stack.is_empty() {
-        return Err(format_error(None));
-    }
-    Ok(())
+    validate_strict_json_nesting::<MAX_JSON_DEPTH>(source).map_err(|error| match error {
+        StrictNestingError::DepthExceeded => format_error(Some("JSON depth exceeds 8")),
+        StrictNestingError::Unbalanced => format_error(None),
+    })
 }
 
 fn exact_object<'a>(

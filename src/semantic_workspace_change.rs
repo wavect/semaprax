@@ -24,6 +24,7 @@ use crate::{hir, semantic_workspace, workspace, workspace_graph};
 
 mod json_depth;
 use json_depth::validate_json_depth;
+pub(crate) use json_depth::validate_strict_json_nesting;
 mod artifact;
 mod verification;
 

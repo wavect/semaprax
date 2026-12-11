@@ -569,11 +569,7 @@ fn digest_field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
 }
 
 fn valid_digest(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+    crate::digest_hex::is_sha256_wire_form(value)
 }
 
 fn render_reference(value: Value) -> Result<String> {

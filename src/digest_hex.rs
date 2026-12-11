@@ -26,6 +26,16 @@ impl<T: AsRef<[u8]>> fmt::LowerHex for LowerHex<T> {
     }
 }
 
+/// Recognize `sha256:` followed by 64 lowercase ASCII hexadecimal digits.
+pub(crate) fn is_sha256_wire_form(value: &str) -> bool {
+    const PREFIX: &str = "sha256:";
+    value.len() == PREFIX.len() + 64
+        && value.strip_prefix(PREFIX).is_some_and(|hex| {
+            hex.bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
 /// Hash the exact bytes with no framing or domain prefix.
 pub(crate) fn plain_sha256(bytes: &[u8]) -> LowerHex<[u8; 32]> {
     LowerHex(Sha256::digest(bytes).into())

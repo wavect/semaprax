@@ -364,12 +364,7 @@ fn digest_field<'a>(object: &'a Map<String, Value>, field: &str) -> Result<&'a s
         .get(field)
         .and_then(Value::as_str)
         .ok_or_else(|| invalid("candidate impact artifact digest is absent"))?;
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(value) {
         return Err(invalid("candidate impact artifact digest is invalid"));
     }
     Ok(value)

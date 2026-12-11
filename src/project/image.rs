@@ -258,12 +258,7 @@ fn validate_digest(value: &str) -> Result<(), Vec<Diagnostic>> {
             "semantic image revision digest exceeds its byte limit",
         ));
     }
-    if value.len() != DIGEST_BYTES
-        || !value.starts_with("sha256:")
-        || !value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(value) {
         return Err(grammar("semantic image revision digest is invalid"));
     }
     Ok(())

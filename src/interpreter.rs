@@ -2253,11 +2253,34 @@ use variant_admission::{
     option_i64_match_is_admitted, option_u8_pattern_is_admitted,
 };
 
-fn concrete_variant_case_fields(
-    declarations: &hir::DeclarationIndex,
+struct ConcreteVariantCaseFields<'decl> {
+    fields: &'decl [hir::ResolvedFieldDeclaration],
+    substituted: Option<Vec<ResolvedType>>,
+}
+
+impl ConcreteVariantCaseFields<'_> {
+    fn len(&self) -> usize {
+        self.fields.len()
+    }
+
+    fn type_of(&self, id: &hir::DeclarationId) -> Option<&ResolvedType> {
+        let (index, field) = self
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, field)| field.id == *id)?;
+        Some(match &self.substituted {
+            Some(types) => &types[index],
+            None => &field.ty,
+        })
+    }
+}
+
+fn concrete_variant_case_fields<'decl>(
+    declarations: &'decl hir::DeclarationIndex,
     ty: &ResolvedType,
     case: &hir::DeclarationId,
-) -> Option<Vec<(hir::DeclarationId, ResolvedType)>> {
+) -> Option<ConcreteVariantCaseFields<'decl>> {
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -2269,15 +2292,23 @@ fn concrete_variant_case_fields(
         .variant_cases(declaration)?
         .iter()
         .find(|candidate| candidate.id == *case)?;
-    declared_case
-        .fields
-        .iter()
-        .map(|field| {
-            hir::substitute_type(&field.ty, declaration, arguments)
-                .ok()
-                .map(|ty| (field.id.clone(), ty))
-        })
-        .collect()
+    let fields = declared_case.fields.as_slice();
+    let substituted = if fields.iter().all(|field| field.ty.is_substitution_leaf()) {
+        None
+    } else {
+        // Preserve eager validation of all field templates in declaration
+        // order, even when the caller will look up just one field.
+        Some(
+            fields
+                .iter()
+                .map(|field| hir::substitute_type(&field.ty, declaration, arguments).ok())
+                .collect::<Option<Vec<_>>>()?,
+        )
+    };
+    Some(ConcreteVariantCaseFields {
+        fields,
+        substituted,
+    })
 }
 
 fn variant_constructor_is_admitted(
@@ -2322,10 +2353,7 @@ fn variant_constructor_is_admitted(
     }
     let mut seen = BTreeSet::new();
     fields.iter().all(|field| {
-        let Some((_, declared_ty)) = declared_fields
-            .iter()
-            .find(|(field_id, _)| *field_id == field.field)
-        else {
+        let Some(declared_ty) = declared_fields.type_of(&field.field) else {
             return false;
         };
         seen.insert(field.field.clone())
@@ -2420,10 +2448,7 @@ fn variant_pattern_is_admitted(
             }
             let mut seen_fields = BTreeSet::new();
             for field in fields {
-                let Some((_, declared_ty)) = declared_fields
-                    .iter()
-                    .find(|(field_id, _)| *field_id == field.field)
-                else {
+                let Some(declared_ty) = declared_fields.type_of(&field.field) else {
                     return false;
                 };
                 if !seen_fields.insert(field.field.clone())

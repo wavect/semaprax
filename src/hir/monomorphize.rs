@@ -23,6 +23,36 @@ use super::nodes::{
 };
 use super::{hir_error, Place};
 
+impl ResolvedType {
+    // Leaf templates have no children or parameter owner to substitute.
+    pub(crate) fn is_substitution_leaf(&self) -> bool {
+        match self {
+            ResolvedType::Nominal { arguments, .. } => arguments.is_empty(),
+            ResolvedType::TypeParameter { .. } | ResolvedType::Function { .. } => false,
+            ResolvedType::Never
+            | ResolvedType::Unit
+            | ResolvedType::I64
+            | ResolvedType::I32
+            | ResolvedType::Char
+            | ResolvedType::U8
+            | ResolvedType::Usize
+            | ResolvedType::ArrayU8(_)
+            | ResolvedType::F32
+            | ResolvedType::F64
+            | ResolvedType::Bool
+            | ResolvedType::String
+            | ResolvedType::OnceFunction
+            | ResolvedType::OnceFunctionI64
+            | ResolvedType::OnceFunctionI64Pair
+            | ResolvedType::MutFunctionI64
+            | ResolvedType::Bytes
+            | ResolvedType::Str
+            | ResolvedType::SliceU8
+            | ResolvedType::StringMap => true,
+        }
+    }
+}
+
 /// Substitute one concrete generic instantiation into a declaration-owned
 /// type template. Consumers share this helper so payload validation, type
 /// facts, layouts, and backends cannot disagree about parameter identity.
@@ -31,51 +61,29 @@ pub(crate) fn substitute_type(
     owner: &DeclarationId,
     arguments: &[ResolvedType],
 ) -> Result<ResolvedType, Diagnostic> {
-    match template {
-        ResolvedType::TypeParameter {
-            owner: parameter_owner,
-            index,
-        } => {
-            if parameter_owner != owner {
-                return Err(hir_error(format!(
-                    "type template for `{owner}` contains foreign parameter owner `{parameter_owner}`"
-                )));
-            }
-            return arguments
-                .get(usize::try_from(*index).map_err(|_| {
-                    hir_error(format!("type parameter index {index} does not fit usize"))
-                })?)
-                .cloned()
-                .ok_or_else(|| {
-                    hir_error(format!(
-                        "type template for `{owner}` references missing parameter {index}"
-                    ))
-                });
+    if template.is_substitution_leaf() {
+        return Ok(template.clone());
+    }
+    if let ResolvedType::TypeParameter {
+        owner: parameter_owner,
+        index,
+    } = template
+    {
+        if parameter_owner != owner {
+            return Err(hir_error(format!(
+                "type template for `{owner}` contains foreign parameter owner `{parameter_owner}`"
+            )));
         }
-        ResolvedType::Nominal { arguments, .. } if arguments.is_empty() => {
-            return Ok(template.clone())
-        }
-        ResolvedType::Never
-        | ResolvedType::Unit
-        | ResolvedType::I64
-        | ResolvedType::I32
-        | ResolvedType::Char
-        | ResolvedType::U8
-        | ResolvedType::Usize
-        | ResolvedType::ArrayU8(_)
-        | ResolvedType::F32
-        | ResolvedType::F64
-        | ResolvedType::Bool
-        | ResolvedType::String
-        | ResolvedType::OnceFunction
-        | ResolvedType::OnceFunctionI64
-        | ResolvedType::OnceFunctionI64Pair
-        | ResolvedType::MutFunctionI64
-        | ResolvedType::Bytes
-        | ResolvedType::Str
-        | ResolvedType::SliceU8
-        | ResolvedType::StringMap => return Ok(template.clone()),
-        ResolvedType::Nominal { .. } | ResolvedType::Function { .. } => {}
+        return arguments
+            .get(usize::try_from(*index).map_err(|_| {
+                hir_error(format!("type parameter index {index} does not fit usize"))
+            })?)
+            .cloned()
+            .ok_or_else(|| {
+                hir_error(format!(
+                    "type template for `{owner}` references missing parameter {index}"
+                ))
+            });
     }
     enum Frame<'a> {
         Enter(&'a ResolvedType),

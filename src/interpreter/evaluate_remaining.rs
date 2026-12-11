@@ -381,12 +381,9 @@ impl Evaluator<'_> {
                 }
                 let mut values = BTreeMap::new();
                 for field in fields {
-                    let declared_ty = declared_fields
-                        .iter()
-                        .find_map(|(field_id, ty)| (field_id == &field.field).then_some(ty))
-                        .ok_or(Flow::Guard(
-                            "variant constructor references an unauthenticated field",
-                        ))?;
+                    let declared_ty = declared_fields.type_of(&field.field).ok_or(Flow::Guard(
+                        "variant constructor references an unauthenticated field",
+                    ))?;
                     let value = self.evaluate(&field.value, environment, depth)?;
                     if !self.value_has_type(&value, declared_ty) {
                         return Err(Flow::Guard(
@@ -605,11 +602,7 @@ impl Evaluator<'_> {
                                 Flow::Guard("owned byte variant still has a live alias at transfer")
                             })?;
                             for field in fields {
-                                let declared_ty = declared_fields
-                                    .iter()
-                                    .find_map(|(field_id, ty)| {
-                                        (field_id == &field.field).then_some(ty)
-                                    })
+                                let declared_ty = declared_fields.type_of(&field.field)
                                     .ok_or(Flow::Guard(
                                         "owned byte variant pattern references an unauthenticated field",
                                     ))?;
@@ -632,11 +625,7 @@ impl Evaluator<'_> {
                         }
                         hir::ResolvedMatchMode::Borrow => {
                             for field in fields {
-                                let declared_ty = declared_fields
-                                    .iter()
-                                    .find_map(|(field_id, ty)| {
-                                        (field_id == &field.field).then_some(ty)
-                                    })
+                                let declared_ty = declared_fields.type_of(&field.field)
                                     .ok_or(Flow::Guard(
                                         "borrowed byte variant pattern references an unauthenticated field",
                                     ))?;

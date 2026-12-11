@@ -955,10 +955,7 @@ pub(super) fn bc_construct(
     }
     let mut seen = BTreeSet::new();
     fields.iter().all(|field| {
-        let Some((_, declared_ty)) = declared_fields
-            .iter()
-            .find(|(field_id, _)| *field_id == field.field)
-        else {
+        let Some(declared_ty) = declared_fields.type_of(&field.field) else {
             return false;
         };
         seen.insert(field.field.clone())
@@ -1038,10 +1035,7 @@ pub(super) fn bc_match(
             }
             let mut seen_fields = BTreeSet::new();
             for field in fields {
-                let Some((_, declared_ty)) = declared_fields
-                    .iter()
-                    .find(|(field_id, _)| *field_id == field.field)
-                else {
+                let Some(declared_ty) = declared_fields.type_of(&field.field) else {
                     return false;
                 };
                 if !seen_fields.insert(field.field.clone())
@@ -1078,18 +1072,15 @@ pub(super) fn variant_ok(
 /// profile's unique-ownership transfer or borrow aliasing.
 pub(super) fn bc_bind_fields(
     evaluator: &mut Evaluator<'_>,
-    declared_fields: &[(hir::DeclarationId, ResolvedType)],
+    declared_fields: &super::ConcreteVariantCaseFields<'_>,
     fields: &[hir::ResolvedMatchPatternField],
     variant: &OwnedVariantValue,
 ) -> Result<Vec<(ValueId, Value)>, Flow> {
     let mut bindings = Vec::with_capacity(fields.len());
     for field in fields {
-        let declared_ty = declared_fields
-            .iter()
-            .find_map(|(field_id, ty)| (field_id == &field.field).then_some(ty))
-            .ok_or(Flow::Guard(
-                "bounded copy variant pattern references an unauthenticated field",
-            ))?;
+        let declared_ty = declared_fields.type_of(&field.field).ok_or(Flow::Guard(
+            "bounded copy variant pattern references an unauthenticated field",
+        ))?;
         let value = variant.fields.get(&field.field).ok_or(Flow::Guard(
             "bounded copy variant pattern references an absent payload",
         ))?;

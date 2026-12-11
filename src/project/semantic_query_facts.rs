@@ -64,18 +64,19 @@ pub(super) fn ownership_at_expression_payload(
     )
 }
 
-struct FunctionParts<'a> {
-    id: &'a str,
-    name: &'a str,
-    params: &'a [crate::hir::ResolvedParam],
-    result: &'a ResolvedType,
+pub(super) struct FunctionParts<'a> {
+    pub(super) id: &'a str,
+    pub(super) name: &'a str,
+    pub(super) params: &'a [crate::hir::ResolvedParam],
+    pub(super) result: &'a ResolvedType,
+    pub(super) effects: &'a [String],
     requires: &'a [ResolvedExpr],
     body: &'a ResolvedExpr,
     ensures: &'a [ResolvedExpr],
     loan_plan: Option<&'a crate::loan_plan::LoanPlan>,
 }
 
-fn function_parts(
+pub(super) fn function_parts(
     program: &crate::hir::ResolvedProgram,
 ) -> impl Iterator<Item = FunctionParts<'_>> {
     program
@@ -92,6 +93,19 @@ impl<'a> FunctionParts<'a> {
             .chain(std::iter::once(self.body))
             .chain(self.ensures)
     }
+
+    pub(super) fn unique_expression(&self, id: &str) -> Result<Option<&'a ResolvedExpr>> {
+        let mut found = None;
+        let mut repeated = false;
+        let mut visited = 0;
+        walk_expressions(self.roots(), &mut visited, |expr| {
+            if expr.id.as_str() == id {
+                repeated |= found.is_some();
+                found = Some(expr);
+            }
+        })?;
+        Ok(found.filter(|_| !repeated))
+    }
 }
 
 fn resolved_parts(function: &ResolvedFunction) -> FunctionParts<'_> {
@@ -100,6 +114,7 @@ fn resolved_parts(function: &ResolvedFunction) -> FunctionParts<'_> {
         name: &function.name,
         params: &function.params,
         result: &function.return_type,
+        effects: &function.effects,
         requires: &function.requires,
         body: &function.body,
         ensures: &function.ensures,
@@ -113,6 +128,7 @@ fn template_parts(function: &ResolvedFunctionTemplate) -> FunctionParts<'_> {
         name: &function.name,
         params: &function.params,
         result: &function.return_type,
+        effects: &function.effects,
         requires: &function.requires,
         body: &function.body,
         ensures: &function.ensures,
@@ -121,16 +137,7 @@ fn template_parts(function: &ResolvedFunctionTemplate) -> FunctionParts<'_> {
 }
 
 fn ownership_fact(stable_id: &str, expression_id: &str, parts: FunctionParts<'_>) -> Result<Value> {
-    let mut matches = Vec::new();
-    let mut visited = 0usize;
-    for root in parts.roots() {
-        walk_expression(root, &mut visited, &mut |expression| {
-            if expression.id.as_str() == expression_id {
-                matches.push(expression);
-            }
-        })?;
-    }
-    let [expression] = matches.as_slice() else {
+    let Some(expression) = parts.unique_expression(expression_id)? else {
         return Err(invalid(
             "semantic ownership query expression is not uniquely owned by the selected declaration",
         ));
@@ -281,12 +288,9 @@ fn index_consumer<'a>(
     {
         consumer.use_kinds.insert("signature_type");
     }
-    for root in function.roots() {
-        walk_expression(root, visited, &mut |expression| {
-            collect_expression_uses(expression, target, &mut consumer.use_kinds)
-        })?;
-    }
-    Ok(())
+    walk_expressions(function.roots(), visited, |expression| {
+        collect_expression_uses(expression, target, &mut consumer.use_kinds)
+    })
 }
 
 fn declaration_exists(revision: &ProjectRevision, target: &str) -> bool {
@@ -303,19 +307,24 @@ pub(super) fn programs(revision: &ProjectRevision) -> [&crate::hir::ResolvedProg
     ]
 }
 
-pub(super) fn walk_expression<'a>(
-    root: &'a ResolvedExpr,
+fn walk_expressions<'a>(
+    roots: impl Iterator<Item = &'a ResolvedExpr>,
     visited: &mut usize,
-    visit: &mut impl FnMut(&'a ResolvedExpr),
+    mut visit: impl FnMut(&'a ResolvedExpr),
 ) -> Result<()> {
-    let mut pending = vec![root];
-    while let Some(expression) = pending.pop() {
-        *visited = visited.saturating_add(1);
-        if *visited > MAX_FACT_WALK {
-            return Err(capacity("semantic fact query exceeds its HIR walk bound"));
+    let mut pending = Vec::new();
+    for root in roots {
+        let mut expression = root;
+        loop {
+            *visited = visited.saturating_add(1);
+            if *visited > MAX_FACT_WALK {
+                return Err(capacity("semantic fact query exceeds its HIR walk bound"));
+            }
+            visit(expression);
+            push_children(expression, &mut pending);
+            let Some(next) = pending.pop() else { break };
+            expression = next;
         }
-        visit(expression);
-        push_children(expression, &mut pending);
     }
     Ok(())
 }
@@ -683,7 +692,7 @@ fn loan_value(loan: &crate::loan_plan::Loan) -> Value {
     })
 }
 
-fn ownership_name(mode: OwnershipMode) -> &'static str {
+pub(super) fn ownership_name(mode: OwnershipMode) -> &'static str {
     match mode {
         OwnershipMode::Value => "value",
         OwnershipMode::Own => "own",

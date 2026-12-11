@@ -54,7 +54,9 @@ use super::semantic_query::{
     capacity, invalid, render, MAX_SEMANTIC_QUERY_RESULT_BYTES,
     SEMANTIC_QUERY_NEXT_CONSTRUCTS_SCHEMA,
 };
-use super::semantic_query_facts::{programs, walk_expression, MAX_FACT_WALK};
+use super::semantic_query_facts::{
+    function_parts, ownership_name, programs, FunctionParts, MAX_FACT_WALK,
+};
 use super::SemanticWorkspaceSnapshot;
 
 /// Each of the two lists (`admitted`, `excluded`) is capped independently
@@ -64,14 +66,14 @@ const MAX_CANDIDATES_PER_LIST: usize = 128;
 
 type Result<T> = std::result::Result<T, Vec<crate::diagnostic::Diagnostic>>;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct ParamFact {
     name: String,
     ownership: OwnershipMode,
     type_identity: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct TargetFact {
     expected_type_identity: String,
     position_ownership_mode: OwnershipMode,
@@ -89,33 +91,8 @@ pub(super) fn next_constructs_payload(
     let revision = snapshot.generation().revision();
     let mut facts = Vec::new();
     for program in programs(revision) {
-        for function in &program.functions {
-            if function.id.as_str() == stable_id {
-                facts.push(target_fact(
-                    expression_id,
-                    &function.params,
-                    &function.effects,
-                    function
-                        .requires
-                        .iter()
-                        .chain(std::iter::once(&function.body))
-                        .chain(&function.ensures),
-                )?);
-            }
-        }
-        for template in &program.function_templates {
-            if template.id.as_str() == stable_id {
-                facts.push(target_fact(
-                    expression_id,
-                    &template.params,
-                    &template.effects,
-                    template
-                        .requires
-                        .iter()
-                        .chain(std::iter::once(&template.body))
-                        .chain(&template.ensures),
-                )?);
-            }
+        for function in function_parts(program).filter(|function| function.id == stable_id) {
+            facts.push(target_fact(expression_id, &function)?);
         }
     }
     let Some(first) = facts.first() else {
@@ -128,7 +105,7 @@ pub(super) fn next_constructs_payload(
             "semantic next-construct query found conflicting retained HIR facts",
         ));
     }
-    let target = first.clone();
+    let target = first;
 
     let mut admitted = Vec::new();
     let mut excluded = Vec::new();
@@ -182,37 +159,14 @@ pub(super) fn next_constructs_payload(
         let mut declarations = BTreeMap::<String, CallFact>::new();
         let mut visited = 0usize;
         for program in programs(revision) {
-            for function in &program.functions {
+            for function in function_parts(program) {
                 visited = visited.saturating_add(1);
                 if visited > MAX_FACT_WALK {
                     return Err(capacity(
                         "semantic next-construct query exceeds its declaration walk bound",
                     ));
                 }
-                index_call_candidate(
-                    &mut declarations,
-                    function.id.as_str(),
-                    &function.name,
-                    function.return_type.identity_key(),
-                    &function.effects,
-                    function.params.len(),
-                )?;
-            }
-            for template in &program.function_templates {
-                visited = visited.saturating_add(1);
-                if visited > MAX_FACT_WALK {
-                    return Err(capacity(
-                        "semantic next-construct query exceeds its declaration walk bound",
-                    ));
-                }
-                index_call_candidate(
-                    &mut declarations,
-                    template.id.as_str(),
-                    &template.name,
-                    template.return_type.identity_key(),
-                    &template.effects,
-                    template.params.len(),
-                )?;
+                index_call_candidate(&mut declarations, function)?;
             }
         }
         for (id, fact) in declarations {
@@ -309,21 +263,17 @@ struct CallFact {
 
 fn index_call_candidate(
     declarations: &mut BTreeMap<String, CallFact>,
-    id: &str,
-    name: &str,
-    return_type_identity: String,
-    effects: &[String],
-    arity: usize,
+    function: FunctionParts<'_>,
 ) -> Result<()> {
-    let mut sorted_effects = effects.to_vec();
+    let mut sorted_effects = function.effects.to_vec();
     sorted_effects.sort();
     let fact = CallFact {
-        name: name.to_owned(),
-        return_type_identity,
+        name: function.name.to_owned(),
+        return_type_identity: function.result.identity_key(),
         effects: sorted_effects,
-        arity,
+        arity: function.params.len(),
     };
-    if let Some(existing) = declarations.get(id) {
+    if let Some(existing) = declarations.get(function.id) {
         if existing.name != fact.name
             || existing.return_type_identity != fact.return_type_identity
             || existing.effects != fact.effects
@@ -335,31 +285,17 @@ fn index_call_candidate(
         }
         return Ok(());
     }
-    declarations.insert(id.to_owned(), fact);
+    declarations.insert(function.id.to_owned(), fact);
     Ok(())
 }
 
-fn target_fact<'a>(
-    expression_id: &str,
-    params: &[crate::hir::ResolvedParam],
-    effects: &[String],
-    roots: impl Iterator<Item = &'a crate::hir::ResolvedExpr>,
-) -> Result<TargetFact> {
-    let mut matches = Vec::new();
-    let mut visited = 0usize;
-    for root in roots {
-        walk_expression(root, &mut visited, &mut |expression| {
-            if expression.id.as_str() == expression_id {
-                matches.push(expression);
-            }
-        })?;
-    }
-    let [expression] = matches.as_slice() else {
+fn target_fact(expression_id: &str, function: &FunctionParts<'_>) -> Result<TargetFact> {
+    let Some(expression) = function.unique_expression(expression_id)? else {
         return Err(invalid(
             "semantic next-construct query expression is not uniquely owned by the selected declaration",
         ));
     };
-    let mut declared_effects = effects.to_vec();
+    let mut declared_effects = function.effects.to_vec();
     declared_effects.sort();
     Ok(TargetFact {
         expected_type_identity: expression.ty.identity_key(),
@@ -367,7 +303,8 @@ fn target_fact<'a>(
         expression_kind: expression_kind(&expression.kind),
         literal_admissible: is_scalar_resolved_type(&expression.ty),
         declared_effects,
-        params: params
+        params: function
+            .params
             .iter()
             .map(|param| ParamFact {
                 name: param.name.clone(),
@@ -376,15 +313,6 @@ fn target_fact<'a>(
             })
             .collect(),
     })
-}
-
-fn ownership_name(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
 }
 
 fn expression_kind(kind: &ResolvedExprKind) -> &'static str {

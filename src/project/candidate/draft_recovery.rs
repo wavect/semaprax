@@ -16,6 +16,10 @@ const MAX_JSON_NODES: usize = super::super::recovery::MAX_JSON_NODES
     + 16 * MAX_PROJECT_CANDIDATE_HOLES
     + 32 * MAX_PROJECT_CANDIDATE_DRAFT_LINEAGE
     + 32;
+const DOCUMENT_LIMIT: wire::DocumentLimit = wire::DocumentLimit {
+    bytes: MAX_PROJECT_CANDIDATE_DRAFT_RECOVERY_BYTES,
+    exceeded: || capacity("draft recovery output exceeds its byte bound"),
+};
 const DOMAIN: &[u8] = b"semaprax.project-candidate-draft-recovery.payload.v1\0";
 const LINEAGE_DOMAIN: &[u8] = b"semaprax.project-candidate-draft-recovery.payload.v2\0";
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
@@ -63,9 +67,9 @@ impl ProjectCandidateDraft {
         } else {
             DOMAIN
         };
-        let canonical = encode(payload.clone())?;
+        let canonical = DOCUMENT_LIMIT.render(&mut payload)?;
         payload["capsule_digest"] = json!(wire::digest(domain, canonical.as_bytes()));
-        let encoded = encode(payload)?;
+        let encoded = DOCUMENT_LIMIT.render(&mut payload)?;
         preflight(encoded.as_bytes())?;
         Ok(encoded)
     }
@@ -176,7 +180,7 @@ impl ProjectCandidateDraft {
             prior = Some(id);
             selector(text(hole, "target")?)?;
         }
-        if encode(capsule.clone())?.as_bytes() != bytes {
+        if !DOCUMENT_LIMIT.matches(&mut capsule, bytes)? {
             return Err(grammar("draft recovery requires exact canonical bytes"));
         }
         capsule
@@ -184,13 +188,14 @@ impl ProjectCandidateDraft {
             .expect("closed object checked")
             .remove("capsule_digest");
         let domain = if lineage { LINEAGE_DOMAIN } else { DOMAIN };
-        if wire::digest(domain, encode(capsule.clone())?.as_bytes()) != expected_capsule {
+        if wire::digest(domain, DOCUMENT_LIMIT.render(&mut capsule)?.as_bytes()) != expected_capsule
+        {
             return Err(stale("draft recovery content digest does not match"));
         }
         // All outer grammar, compatibility and digest checks precede replay.
         // The nested capsule still passes its own unchanged byte/node limits.
-        let candidate_bytes = wire::render(
-            capsule["candidate_recovery"].clone(),
+        let candidate_bytes = wire::render_mut(
+            &mut capsule["candidate_recovery"],
             super::super::recovery::MAX_PROJECT_CANDIDATE_RECOVERY_BYTES,
         )?;
         let candidate = ProjectCandidate::restore(base, expected_base, candidate_bytes.as_bytes())?;
@@ -375,10 +380,6 @@ fn compiler() -> Value {
 }
 fn lineage_compiler() -> Value {
     json!({"package":env!("CARGO_PKG_NAME"),"version":env!("CARGO_PKG_VERSION"),"compatibility":PROJECT_CANDIDATE_DRAFT_LINEAGE_RECOVERY_COMPATIBILITY})
-}
-fn encode(value: Value) -> Result<String> {
-    wire::render(value, MAX_PROJECT_CANDIDATE_DRAFT_RECOVERY_BYTES)
-        .map_err(|_| capacity("draft recovery output exceeds its byte bound"))
 }
 fn check_digest(text: &str) -> Result<()> {
     if text.len() != 71

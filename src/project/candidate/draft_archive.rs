@@ -16,6 +16,10 @@ pub const PROJECT_CANDIDATE_DRAFT_ARCHIVE_SCHEMA: &str =
 pub const PROJECT_CANDIDATE_DRAFT_ARCHIVE_COMPATIBILITY: &str =
     "semaprax.project-candidate-draft-archive-source-replay.v1";
 pub const MAX_PROJECT_CANDIDATE_DRAFT_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
+const DOCUMENT_LIMIT: wire::DocumentLimit = wire::DocumentLimit {
+    bytes: MAX_PROJECT_CANDIDATE_DRAFT_ARCHIVE_BYTES,
+    exceeded: || capacity("draft archive output exceeds its byte bound"),
+};
 const DOMAIN: &[u8] = b"semaprax.project-candidate-draft-archive.payload.v1\0";
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
 
@@ -60,9 +64,9 @@ impl ProjectCandidateDraftArchive {
             "draft_digest":expected_draft,
             "source_authority":false,"approval_authority":false,"trusted_hir":false
         });
-        let digest = wire::digest(DOMAIN, render(value.clone())?.as_bytes());
+        let digest = wire::digest(DOMAIN, DOCUMENT_LIMIT.render(&mut value)?.as_bytes());
         value["archive_digest"] = json!(digest);
-        let json = render(value)?;
+        let json = DOCUMENT_LIMIT.render(&mut value)?;
         preflight(json.as_bytes())?;
         Ok(Self {
             json,
@@ -147,7 +151,7 @@ impl ProjectCandidateDraftArchive {
                 "draft archive nested transport exceeds its byte bound",
             ));
         }
-        if render(value.clone())?.as_bytes() != bytes {
+        if !DOCUMENT_LIMIT.matches(&mut value, bytes)? {
             return Err(invalid(
                 "draft archive requires exact canonical JSON and terminal LF",
             ));
@@ -156,7 +160,7 @@ impl ProjectCandidateDraftArchive {
             .as_object_mut()
             .expect("closed object")
             .remove("archive_digest");
-        if wire::digest(DOMAIN, render(value.clone())?.as_bytes()) != expected_archive {
+        if wire::digest(DOMAIN, DOCUMENT_LIMIT.render(&mut value)?.as_bytes()) != expected_archive {
             return Err(binding("draft archive content digest disagrees"));
         }
         // Both existing transport owners retain their independent raw parsing,
@@ -228,10 +232,6 @@ impl ProjectCandidateDraftArchive {
 fn compiler() -> Value {
     json!({"package":env!("CARGO_PKG_NAME"),"version":env!("CARGO_PKG_VERSION"),
         "compatibility":PROJECT_CANDIDATE_DRAFT_ARCHIVE_COMPATIBILITY,"binary_identity_claimed":false})
-}
-fn render(value: Value) -> Result<String> {
-    wire::render(value, MAX_PROJECT_CANDIDATE_DRAFT_ARCHIVE_BYTES)
-        .map_err(|_| capacity("draft archive output exceeds its byte bound"))
 }
 fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
     value[field]

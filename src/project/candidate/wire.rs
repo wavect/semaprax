@@ -77,16 +77,40 @@ pub(super) fn digest(domain: &[u8], bytes: &[u8]) -> String {
     format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
+/// Byte limit and failure diagnostic of a canonical candidate document.
+pub(super) struct DocumentLimit {
+    pub(super) bytes: usize,
+    pub(super) exceeded: fn() -> Vec<Diagnostic>,
+}
+
+impl DocumentLimit {
+    pub(super) fn render(&self, value: &mut Value) -> Result<String, Vec<Diagnostic>> {
+        crate::project::bounded_json::render_mut(value, self.bytes, true).ok_or_else(self.exceeded)
+    }
+
+    pub(super) fn matches(&self, value: &mut Value, bytes: &[u8]) -> Result<bool, Vec<Diagnostic>> {
+        crate::project::bounded_json::matches(value, bytes, self.bytes, true)
+            .ok_or_else(self.exceeded)
+    }
+}
+
 fn output_limit() -> Vec<Diagnostic> {
     capacity("candidate JSON exceeds its output limit")
 }
 
-pub(super) fn render(value: Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
-    crate::project::bounded_json::render(value, limit, true).ok_or_else(output_limit)
+fn candidate_limit(bytes: usize) -> DocumentLimit {
+    DocumentLimit {
+        bytes,
+        exceeded: output_limit,
+    }
+}
+
+pub(super) fn render(mut value: Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
+    candidate_limit(limit).render(&mut value)
 }
 
 pub(super) fn render_mut(value: &mut Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
-    crate::project::bounded_json::render_mut(value, limit, true).ok_or_else(output_limit)
+    candidate_limit(limit).render(value)
 }
 
 pub(super) fn matches_canonical(
@@ -94,7 +118,7 @@ pub(super) fn matches_canonical(
     bytes: &[u8],
     limit: usize,
 ) -> Result<bool, Vec<Diagnostic>> {
-    crate::project::bounded_json::matches(value, bytes, limit, true).ok_or_else(output_limit)
+    candidate_limit(limit).matches(value, bytes)
 }
 
 pub(super) fn rendered_len(value: &Value, limit: usize) -> Result<usize, Vec<Diagnostic>> {

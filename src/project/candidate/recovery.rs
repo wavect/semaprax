@@ -19,6 +19,10 @@ pub const PROJECT_CANDIDATE_RECOVERY_COMPATIBILITY: &str =
 pub const MAX_PROJECT_CANDIDATE_RECOVERY_BYTES: usize = MAX_PROJECT_CANDIDATE_BYTES;
 pub(super) const MAX_JSON_NODES: usize = MAX_CHANGES * (2 * 8192 + 128) + 256;
 pub(super) const MAX_JSON_DEPTH: usize = 128;
+const DOCUMENT_LIMIT: wire::DocumentLimit = wire::DocumentLimit {
+    bytes: MAX_PROJECT_CANDIDATE_RECOVERY_BYTES,
+    exceeded: || capacity("candidate recovery output exceeds its byte bound"),
+};
 const DOMAIN: &[u8] = b"semaprax.project-candidate-recovery.payload.v1\0";
 
 impl ProjectCandidate {
@@ -43,9 +47,9 @@ impl ProjectCandidate {
             "candidate_digest":self.candidate_digest(),
             "candidate_project_revision":self.revision.project_revision(),
         });
-        let bytes = render(&mut payload)?;
+        let bytes = DOCUMENT_LIMIT.render(&mut payload)?;
         payload["capsule_digest"] = json!(wire::digest(DOMAIN, bytes.as_bytes()));
-        render(&mut payload)
+        DOCUMENT_LIMIT.render(&mut payload)
     }
 
     /// Rebuild solely from the caller's independently admitted original base.
@@ -94,7 +98,7 @@ impl ProjectCandidate {
         }
         // Canonical reserialization rejects duplicate keys, alternate integer
         // spellings, whitespace, unknown fields and missing/extra terminal LF.
-        if render(&mut capsule)?.as_bytes() != bytes {
+        if !DOCUMENT_LIMIT.matches(&mut capsule, bytes)? {
             return Err(invalid(
                 "candidate recovery capsule must have exact canonical bytes",
             ));
@@ -112,7 +116,7 @@ impl ProjectCandidate {
             .as_object_mut()
             .expect("closed object checked")
             .remove("capsule_digest");
-        let payload = render(&mut capsule)?;
+        let payload = DOCUMENT_LIMIT.render(&mut capsule)?;
         if wire::digest(DOMAIN, payload.as_bytes()) != expected_capsule {
             return Err(stale("candidate recovery content digest does not match"));
         }
@@ -186,11 +190,6 @@ fn digest<'a>(value: &'a Value, field: &str) -> Result<&'a str, Vec<Diagnostic>>
         ));
     }
     Ok(text)
-}
-
-fn render(value: &mut Value) -> Result<String, Vec<Diagnostic>> {
-    wire::render_mut(value, MAX_PROJECT_CANDIDATE_RECOVERY_BYTES)
-        .map_err(|_| capacity("candidate recovery output exceeds its byte bound"))
 }
 
 // Pre-bound nesting and potential Value allocations before serde allocates a

@@ -15,6 +15,10 @@ use super::{
 pub const PROJECT_CANDIDATE_ARCHIVE_SCHEMA: &str = "semaprax.project-candidate-archive.v1";
 pub const MAX_PROJECT_CANDIDATE_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 const COMPATIBILITY: &str = "semaprax.project-candidate-archive-source-replay.v1";
+const DOCUMENT_LIMIT: wire::DocumentLimit = wire::DocumentLimit {
+    bytes: MAX_PROJECT_CANDIDATE_ARCHIVE_BYTES,
+    exceeded: || capacity("archive output exceeds its byte bound"),
+};
 const DOMAIN: &[u8] = b"semaprax.project-candidate-archive.payload.v1\0";
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
 
@@ -46,10 +50,10 @@ impl ProjectCandidateArchive {
             "candidate_project_revision":candidate.revision().project_revision(),
             "source_authority":false,"approval_authority":false,"trusted_hir":false
         });
-        let digest = wire::digest(DOMAIN, render(&mut value)?.as_bytes());
+        let digest = wire::digest(DOMAIN, DOCUMENT_LIMIT.render(&mut value)?.as_bytes());
         value["archive_digest"] = json!(digest);
         Ok(Self {
-            json: render(&mut value)?,
+            json: DOCUMENT_LIMIT.render(&mut value)?,
             digest,
             candidate: expected_candidate.to_owned(),
             base: base.project_revision().to_owned(),
@@ -127,7 +131,7 @@ impl ProjectCandidateArchive {
                 "archive selectors do not match expected archive and candidate identities",
             ));
         }
-        if render(&mut value)?.as_bytes() != bytes {
+        if !DOCUMENT_LIMIT.matches(&mut value, bytes)? {
             return Err(invalid(
                 "archive must have exact canonical JSON bytes and terminal LF",
             ));
@@ -136,7 +140,7 @@ impl ProjectCandidateArchive {
             .as_object_mut()
             .expect("closed object")
             .remove("archive_digest");
-        if wire::digest(DOMAIN, render(&mut value)?.as_bytes()) != expected_archive {
+        if wire::digest(DOMAIN, DOCUMENT_LIMIT.render(&mut value)?.as_bytes()) != expected_archive {
             return Err(binding("archive content digest does not match"));
         }
         let manifest_text = text(&value, "canonical_manifest")?;
@@ -246,10 +250,6 @@ impl ProjectCandidateArchive {
 
 fn compiler() -> Value {
     json!({"package":env!("CARGO_PKG_NAME"),"version":env!("CARGO_PKG_VERSION"),"compatibility":COMPATIBILITY,"binary_identity_claimed":false})
-}
-fn render(value: &mut Value) -> Result<String> {
-    wire::render_mut(value, MAX_PROJECT_CANDIDATE_ARCHIVE_BYTES)
-        .map_err(|_| capacity("archive output exceeds its byte bound"))
 }
 fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
     value[field]

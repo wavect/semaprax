@@ -1,0 +1,49 @@
+{
+  "selector": "hir::validation::lexical_exit::witness_tests::whole_immediate_production_frame_dispatch_helper_and_invoice_restore_and_refuse_drift",
+  "owner_source_epoch": "62239923c5258dbfcac247ec105c8ca5cdcdf291",
+  "rustc_commit": "88d9e12ae178fab0fb5cc050a94da85685d449ea",
+  "host": "aarch64-apple-darwin",
+  "status": 0,
+  "source_owners_sha256": "bf4f945fe0b25e11e183a9eae30a6824a489feae4bbfd0e17a071d39ff481efe",
+  "binary_sha256": "708f6b077c9b45c9c44b636777be25c9f4eff4155ece46bac87477533e8d698e",
+  "runtime_log_sha256": "6ddbeaf793a2ae2a2e1345aaee0c1be1840939c471444f9208187ef504721d73",
+  "link": {
+    "elapsed_seconds": 2.37,
+    "peak_rss_bytes": 741195776
+  },
+  "run": {
+    "elapsed_seconds": 2.19,
+    "peak_rss_bytes": 95698944
+  },
+  "full_packet_before_lookup": true,
+  "source_inverse_instances": 2,
+  "asserted_predecessor_digest_length_pairs": 3,
+  "asserted_already_old_refusals": 3,
+  "asserted_changed_byte_refusals": 3,
+  "externs": {
+    "base64": {
+      "filename": "libbase64-fdcd04a2362902e6.rlib",
+      "sha256": "58f82fca96865da1b37fa58e3f4f465d7b31e381cd7bc22bdd56a1b4983202d4"
+    },
+    "flate2": {
+      "filename": "libflate2-fa0a6fe1e022b244.rlib",
+      "sha256": "92590aa5aad247a3b46a511992010c227776ef1aac9959cbdb4a7297e1e8d8c6"
+    },
+    "libc": {
+      "filename": "liblibc-4e0e9ef2d7e772c4.rlib",
+      "sha256": "aff8a87805ecab045f3d3273e1a89a2752428a066a2525e65c4ffc2b5dc22249"
+    },
+    "serde_json": {
+      "filename": "libserde_json-058195489951a2e1.rlib",
+      "sha256": "5b20f4e2445a0dd9004e26977e5d8fc62a61fedcbd0f5d7e54b20230142527b3"
+    },
+    "sha2": {
+      "filename": "libsha2-f7ff47f9727bcc2d.rlib",
+      "sha256": "dcd99ae2ab44a8c89a4a9bd325e0bd80b529745e246b3d17d936b3aa1b3103c4"
+    }
+  },
+  "metadata_preflight": {
+    "elapsed_seconds": 1.29,
+    "peak_rss_bytes": 511787008
+  }
+}

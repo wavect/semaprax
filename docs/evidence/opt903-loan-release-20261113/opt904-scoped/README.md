@@ -47,20 +47,24 @@ peaked at 479,117,312 bytes of resident memory. It reused only the
 existing `sha2`, `serde_json`, and `libc` dependencies.
 [Custody receipt](custody/receipt.json).
 
-Sixteen of 17 historical selectors passed across the three images.
-The remaining frame/dispatch inverse invokes
-`ProjectionInvocation::value_direct` for two inputs. The invocation
-loads and authenticates the complete source packet before selecting
-either input. Its overlay and archive guards remain part of that
-test's acceptance.
+All 17 historical selectors passed across four scoped images. The
+frame/dispatch inverse ran through the complete physical final-input
+reader. Both source inverses authenticated the V24 overlay and archive
+before row selection. The original selector checked all three predecessor
+lengths and digests, rejected already-restored bytes and single-byte
+drift for each row, and checked the frame and storage shapes. The
+standalone link took 2.37 seconds with 741,195,776 bytes of peak resident
+memory. It reused the existing `base64`, `flate2`, `sha2`, `serde_json`,
+and `libc` dependencies. [Frame receipt](frame/receipt.json).
 
 The separate frozen matched-image runner still requires 66 records
 from each of its two historical images. Both base commits are present
 locally. An isolated Git index and object directory on the SSD
 reproduced both pinned patched trees, checked their nine source
 bindings each, and inverted the old observation overlay back to the
-complete original driver. The required Rust 1.97.1 toolchain was
-unavailable on this host. [Frozen source proof](frozen-source-proof.json).
+complete original driver. The local Semaprax storage and compiler caches
+held Rust 1.98.0. The required Rust 1.97.1 toolchain and frozen test images
+were unavailable. [Frozen source proof](frozen-source-proof.json).
 The original-cap application refusals in the parent evidence still
 apply.
 
@@ -89,6 +93,11 @@ python3 "$packet/replay.py" run --suite semantic --scratch "$semantic_scratch"
 custody_scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-custody-replay"
 python3 -B "$packet/custody/replay.py" link --scratch "$custody_scratch" --cargo-log "$cargo_log"
 python3 -B "$packet/custody/replay.py" run --scratch "$custody_scratch"
+
+frame_scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-frame-replay"
+python3 -B "$packet/frame/replay.py" verify
+python3 -B "$packet/frame/replay.py" link --scratch "$frame_scratch" --deps target/maintenance/debug/deps
+python3 -B "$packet/frame/replay.py" run --scratch "$frame_scratch"
 ```
 
 `prepare` and `metadata` produce the same overlay in their own fresh
@@ -118,3 +127,12 @@ compiles. Those regions sit beside the original inputs in scratch
 so their relative `include_str!` paths still read the complete
 original files. The held-file readers use the real repository root.
 The original test body gains only its standalone entry visibility.
+
+The [frame inventory](frame/source-owners.json) binds the selector and
+the physical readers in the source epoch recorded in the receipt. The
+replay uses the same #913 ingress and exposes the complete test-gated
+lexical-join reader in scratch. The real repository supplies the compiled
+reader modules and held-file inputs. The replay checks the hashes of
+the five existing dependency archives before linking. The direct Rust
+invocation samples process-group RSS against a 2.5 GiB limit and stops
+after 90 seconds. The selector has its own 2 GiB and 180-second limits.

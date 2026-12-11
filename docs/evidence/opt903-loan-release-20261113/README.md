@@ -1279,10 +1279,10 @@ reference account completed all eight comparisons and charged
 bind all 17 historical selectors, the scoped compiler inputs and the
 actual receipts. A separate scoped image passed four original semantic
 comparisons against the complete recursive, owned, and prior
-frame-reuse validators. The original arm-context source-inverse test
-passed in a standalone source-reader image, bringing the result to
-16 of 17 historical selectors. The frame/dispatch inverse, frozen
-paired images and original-cap application checks remain outstanding.
+frame-reuse validators. The original arm-context and frame/dispatch
+source inverses passed in separate standalone source-reader images.
+All 17 historical selectors have scoped receipts. The frozen paired
+images and original-cap application checks remain outstanding.
 
 #### Application owners after the December refactors
 

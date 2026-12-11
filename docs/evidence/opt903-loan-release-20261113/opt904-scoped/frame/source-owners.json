@@ -1,0 +1,21 @@
+{
+  "entry_regions": {
+    "src/hir/validation/lexical_exit.rs": {
+      "source_sha256": "34000196b76eac82438e2df5a5fbd04cea79a6ec79a3dde87135373eef368c02",
+      "region_sha256": "c73079655f75f2b3d4bf6c4ca22b4e0cb64b0e2a00d0d976b8d8ac8a3e788583"
+    },
+    "src/hir/validation/lexical_exit/lexical_join.rs": {
+      "source_sha256": "ca5f7fb3f2e7f081f973d737f596c56e399959c05e39aaaf6dd10a40f40f3f9e",
+      "region_sha256": "3542d4c2d2890ec8ec447ff352b52b1748e7ca3219eb5a9864dd1d8930baf751"
+    }
+  },
+  "physical_readers": {
+    "src/hir/validation/frame_reuse/source_inverse.rs": "90229befdcbfe84060c1bdc5af3f243c6924bba77b3ca78e1f220180e5c05082",
+    "src/source_reflows/declared_history_inputs.rs": "b0f6a63f9ab260ad03986a5487dd319398fe0423ed7fe3a1f392566841be6434",
+    "src/source_reflows_merge/main_e177_final_inputs.rs": "0a8ee76744541e8b844b4971a1d16b5e0252c5953062607c8270733c59a50c7a",
+    "src/source_reflows_merge/main_e177_packet_lookup.rs": "2944e1856cd35ead6ac78a4f21b4b75cd9ca577a26eb6b2fe2bf64b067c010f4",
+    "src/source_reflows_merge/main_e177_overlay_v2.rs": "21a24d95bea6ed4457af98cc844791726f8a7572d08bf7040b38d439d25fc8fc",
+    "src/source_reflows_merge/main_e177_overlay_compiled_successor_v19.rs": "248d0358f68c218118a3c29497a1fe1182d4c8363a6885ea630b848928463f91",
+    "src/source_reflows_merge/next_big_batch_inputs.rs": "820ce2942d743024148e084d3fe2b337867d0d8ee63af9fa7f06933b67a71cfa"
+  }
+}

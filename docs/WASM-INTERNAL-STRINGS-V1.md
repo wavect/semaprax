@@ -112,8 +112,10 @@ evidence. Before emission, selected bodies and contract expressions are limited 
 65536 expression nodes and expression nesting depth 256. With the canonical
 String lifecycle defined in [owned String variants v1](OWNED-STRING-VARIANTS-V1.md),
 static String-drop work counts every `finalize_in_order` action across the
-selected functions' CleanupPlan exits, capped at 262144. Repeated occurrences
-on distinct exit paths each count. The standalone caller owns the `SPX-W111`
+selected functions' CleanupPlan exits. The capacity epilogue also counts one
+guarded finalizer for each runtime ownership leaf in its function. The combined
+emission work is capped at 262144. Repeated occurrences on distinct exit paths
+each count. The standalone caller owns the `SPX-W111`
 refusal; the shared counter reports bounded-count failure, not an older
 profile's diagnostic. Arithmetic in these inventories is checked. These limits
 bound selected lowering work, not source parsing/HIR validation or total heap usage. The

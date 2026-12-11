@@ -657,6 +657,22 @@ for(let repeat=0;repeat<8;repeat++){
 fn standalone_toolkit_collection_string_quota_refusal_settles_prior_owners() {
     use wasm::internal_strings::{emit_text_toolkit_module, InternalStringOptions};
     let source = r#"module test.collection_string_quota;
+@id("carrier") record Carrier {
+    @id("items") items: Map<i64, string>,
+    @id("label") label: string,
+}
+@id("held") variant Held {
+    @id("empty") Empty,
+    @id("full") Full { @id("text") text: string, },
+}
+@id("app.record") fn record_failure() -> i64 {
+    let kept = Carrier { items: map_new<i64, string>(1usize), label: "ok" };
+    string_len("overflow")
+}
+@id("app.variant") fn variant_failure() -> i64 {
+    let kept = Held::Full { text: "ok" };
+    string_len("overflow")
+}
 @id("app.quota") fn quota() -> i64 { let values0=map_new<i64,string>(1usize);let values1=map_set<i64,string>(values0,1,"text");string_len(map_get_or<i64,string>(values1,1,"")) }
 @id("app.scalar") fn scalar() -> i64 { 7 }
 @id("app.main") fn main() -> i64 { 0 }
@@ -665,7 +681,7 @@ fn standalone_toolkit_collection_string_quota_refusal_settles_prior_owners() {
     assert!(verify::verify(&program).is_empty());
     let artifact = emit_text_toolkit_module(
         &program,
-        &["app.quota".to_owned(), "app.scalar".to_owned()],
+        &["app.quota", "app.record", "app.variant", "app.scalar"].map(str::to_owned),
         InternalStringOptions {
             max_cumulative_bytes: 4,
             ..Default::default()
@@ -677,7 +693,14 @@ fn standalone_toolkit_collection_string_quota_refusal_settles_prior_owners() {
     std::fs::write(fixture.root.join("runtime.mjs"), artifact.runtime_source()).unwrap();
     std::fs::write(fixture.root.join("probe.mjs"),r#"import {readFile} from 'node:fs/promises';import {webcrypto} from 'node:crypto';if(globalThis.crypto===undefined)Object.defineProperty(globalThis,'crypto',{value:webcrypto});import {instantiate} from './runtime.mjs';
 const runtime=await instantiate(new Uint8Array(await readFile('./app.wasm')),{maxOwnedCollections:1});
-for(let i=0;i<8;i++){const result=runtime.call('app.quota');if(result.kind!=='capacity'||result.cause!=='cumulative_bytes')throw Error('String result quota changed');const scalar=runtime.call('app.scalar');if(scalar.kind!=='success'||scalar.value!==7n)throw Error('quota poisoned settled instance')}
+for (const id of ['app.quota', 'app.record', 'app.variant']) {
+  for (let i=0; i<8; i++) {
+    const result=runtime.call(id);
+    if(result.kind!=='capacity'||result.cause!=='cumulative_bytes')throw Error(id+' quota changed');
+    const scalar=runtime.call('app.scalar');
+    if(scalar.kind!=='success'||scalar.value!==7n)throw Error(id+' poisoned settled instance');
+  }
+}
 "#).unwrap();
     let status = Command::new("node")
         .arg(fixture.root.join("probe.mjs"))

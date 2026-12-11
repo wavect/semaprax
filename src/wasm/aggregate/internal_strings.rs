@@ -94,6 +94,8 @@ pub(in crate::wasm) fn emit(
                 })
                 .count(),
         );
+        // The adapter's capacity exit visits each runtime owner once per frame.
+        cleanup_action_counts.push(plan.capacity_cleanup_count());
         cleanup_action_counts.push(literal_format::worker_cleanup_actions(function)?);
         frames.insert(function.id.clone(), plan.frame_size);
         owners.insert(
@@ -479,13 +481,58 @@ fn wrapper(export: &Export, target: u32) -> Vec<u8> {
     body
 }
 
+impl FunctionPlan {
+    fn capacity_cleanup_count(&self) -> usize {
+        self.cleanup_place_flags
+            .keys()
+            .filter(|place| self.runtime_cleanup_storage.contains(&place.storage))
+            .count()
+    }
+}
+
 impl Emitter<'_> {
+    /// Host mint refusal can occur between any two source transitions. At
+    /// status 11, only the canonical flags still set in this frame own values.
+    /// This also covers a staged argument while evaluating its later sibling.
+    pub(super) fn emit_string_capacity_cleanup(&mut self) -> Result<(), Diagnostic> {
+        let count = self.plan.capacity_cleanup_count();
+        if count == 0 {
+            return Ok(());
+        }
+        let mut actions = Vec::with_capacity(count);
+        for slot in &self.cleanup_plan.slots {
+            if self.plan.runtime_cleanup_storage.contains(&slot.storage) {
+                flatten_byte_leaves(
+                    &slot.storage,
+                    &slot.field_liveness_shape,
+                    &mut Vec::new(),
+                    &mut |source, guard_flag, lifecycle| {
+                        actions.push(crate::cleanup_plan::FinalizeAction {
+                            source,
+                            lifecycle_id: lifecycle.clone(),
+                            guard_flag,
+                            active_case: None,
+                        });
+                        Ok(())
+                    },
+                )?;
+            }
+        }
+        actions.reverse();
+        self.output.push(0x20);
+        write_u32(self.output, self.plan.status);
+        self.output.extend([0x41, 11, 0x46, 0x04, 0x40]); // status == 11
+        self.emit_cleanup_actions(&actions)?;
+        self.output.push(0x0b);
+        Ok(())
+    }
+
     pub(super) fn string_capacity_guard(&mut self, local: u32) -> Result<(), Diagnostic> {
         self.output.push(0x20);
         write_u32(self.output, local);
         self.output.push(0x50);
         // Allocation policy is not a source CleanupPlan failure source. There
-        // are no resources in this profile; the common String sweep owns it.
+        // source failure actions to apply here. The frame's capacity exit settles it.
         let source = self.failure_expression.take();
         let result = self.fail_if(11);
         self.failure_expression = source;

@@ -3278,11 +3278,12 @@ fn emit_function_profile(
             owned_strings::emit_clear(emitter.output, source);
         }
     }
+    emitter.output.push(0x0b);
+    if standalone_strings {
+        emitter.emit_string_capacity_cleanup()?;
+    }
     drop(emitter);
-    body.push(0x0b);
-    // Every recoverable failure branches here. Canonical CleanupPlan actions
-    // have settled every live String carrier before reaching this edge. Every
-    // entered frame incremented the call-depth counter exactly once in
+    // Every entered frame incremented the call-depth counter exactly once in
     // `call_depth_admission`, refused or not, so this decrement is
     // unconditional too (see `call_admission`'s module documentation).
     call_admission::emit_decrement(&mut body);

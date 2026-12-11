@@ -48,3 +48,8 @@ fn quota_clone() -> i64 { let value = "x"; string_len(value) }
 fn quota_concat() -> i64 { string_len(string_concat("ab", "cd")) }
 @id("quota.char")
 fn quota_char() -> i64 { string_len(string_from_char('界')) }
+@id("case.staged")
+fn staged() -> i64 {
+    let selected = take("first", 0, "last");
+    if selected == "first" { 42 } else { 0 }
+}

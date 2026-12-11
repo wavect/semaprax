@@ -162,17 +162,27 @@ fn already_decoded_proposal_projects_exact_order_and_rejects_other_schema() {
     let numeric = document.replace("\"7\"", "7");
     assert_eq!(schema.decode(&numeric).unwrap_err()[0].code, "SPX-G551");
     let decoded = schema.decode(&document).unwrap();
+    let carrier = schema.model_wait_carrier(&decoded).unwrap();
+    let expected = ResumableChannelValue::Record {
+        declaration: hir::DeclarationId::new("fixture.agent.type.proposal"),
+        fields: vec![
+            ArgumentValue::Int(7),
+            ArgumentValue::Bool(true),
+            ArgumentValue::Usize(1),
+        ],
+    };
+    assert_eq!(carrier, expected);
     assert_eq!(
-        schema.model_wait_carrier(&decoded),
-        Some(ResumableChannelValue::Record {
-            declaration: hir::DeclarationId::new("fixture.agent.type.proposal"),
-            fields: vec![
-                ArgumentValue::Int(7),
-                ArgumentValue::Bool(true),
-                ArgumentValue::Usize(1)
-            ],
-        })
+        carrier_digest("wait", "proposal", &carrier),
+        carrier_digest("wait", "proposal", &expected),
     );
+    let ResumableChannelValue::Record { declaration, .. } = carrier else {
+        panic!("expected a Proposal record carrier");
+    };
+    assert!(std::ptr::eq(
+        declaration.as_str(),
+        schema.schema().proposal_type_id(),
+    ));
     let renamed = source(WRAPPER).replace("fixture.agent\"", "fixture.other\"");
     let other = compile_source_agent_lifecycle_v2(
         &renamed,

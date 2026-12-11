@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::agent_definition::compile_agent_definition;
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::hir::DeclarationId;
 
 mod clients;
 pub(crate) mod decode;
@@ -68,7 +69,7 @@ const NONCLAIMS: [&str; 7] = [
 /// One derived canonical Agent Proposal Schema v1 document.
 pub struct AgentProposalSchema {
     agent_id: String,
-    proposal_type_id: String,
+    proposal_type_id: DeclarationId,
     proposal_type_revision: String,
     source: String,
     digest: String,
@@ -96,7 +97,7 @@ impl AgentProposalSchema {
     /// Returns the resolved Proposal-role stable type identity.
     #[must_use]
     pub fn proposal_type_id(&self) -> &str {
-        &self.proposal_type_id
+        self.proposal_type_id.as_str()
     }
 
     /// Returns the display-name-independent revision of the proposal type.
@@ -192,22 +193,22 @@ pub(crate) fn compile_resolved_agent_proposal_schema(
     compiled: &crate::agent_definition::CompiledAgentDefinition,
 ) -> Result<CompiledAgentProposalSchema, Vec<Diagnostic>> {
     crate::hir::validate(resolved).map_err(|error| vec![error])?;
-    let proposal_type_id = compiled.definition().proposal_type_id().to_owned();
-    let shape =
-        shape::derive(resolved, &proposal_type_id).map_err(|diagnostic| vec![diagnostic])?;
+    let (proposal_type_id, shape) =
+        shape::derive(resolved, compiled.definition().proposal_type_id())
+            .map_err(|diagnostic| vec![diagnostic])?;
     let rendered_shape = shape::render(&shape);
     let proposal_type_revision = digest(
         TYPE_REVISION_DOMAIN,
         format!(
             "{{\"proposal_type_id\":{},\"shape\":{rendered_shape}}}",
-            quote_json(&proposal_type_id)
+            quote_json(proposal_type_id.as_str())
         )
         .as_bytes(),
     );
     let agent_id = compiled.definition().agent_id().to_owned();
     let source = render_schema(
         &agent_id,
-        &proposal_type_id,
+        proposal_type_id.as_str(),
         &proposal_type_revision,
         &rendered_shape,
     );
@@ -217,7 +218,7 @@ pub(crate) fn compile_resolved_agent_proposal_schema(
     Ok(CompiledAgentProposalSchema {
         schema: AgentProposalSchema {
             agent_id,
-            proposal_type_id,
+            proposal_type_id: proposal_type_id.clone(),
             proposal_type_revision,
             digest: digest(SCHEMA_DOMAIN, source.as_bytes()),
             source,

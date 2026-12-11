@@ -1,6 +1,5 @@
 //! Compiler-owned Copy projection of an already decoded Proposal.
 use super::*;
-use crate::hir::DeclarationId;
 use crate::interpreter::resumable::ResumableChannelValue;
 use crate::interpreter::ArgumentValue;
 use shape::{FieldRow, Representation};
@@ -31,7 +30,7 @@ impl CompiledAgentProposalSchema {
             })
             .collect::<Option<Vec<_>>>()?;
         Some(ResumableChannelValue::Record {
-            declaration: DeclarationId::new(&self.schema.proposal_type_id),
+            declaration: self.schema.proposal_type_id.clone(),
             fields,
         })
     }

@@ -188,7 +188,7 @@ pub(crate) fn compile_resolved_agent_observation_schema(
     if compiled_definition.definition().observation_type_id() != observation_type_id {
         return Err(vec![invariant("observation_role.definition_mismatch")]);
     }
-    let shape = shape::derive_role(
+    let (_, shape) = shape::derive_role(
         resolved,
         &observation_type_id,
         "observation_type",

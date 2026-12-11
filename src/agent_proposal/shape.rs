@@ -6,7 +6,8 @@
 
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{
-    ResolvedFieldDeclaration, ResolvedProgram, ResolvedType, ResolvedTypeDeclarationKind,
+    DeclarationId, ResolvedFieldDeclaration, ResolvedProgram, ResolvedType,
+    ResolvedTypeDeclarationKind,
 };
 
 use super::{invariant, MAX_STRING_FIELD_BYTES};
@@ -105,16 +106,16 @@ impl Shape {
 }
 
 /// Resolves the Proposal role to one verified record or variant declaration
-/// and derives its closed schema shape.
+/// and returns its identity with the derived closed schema shape.
 ///
 /// Every rejection is an explicit diagnostic: an unresolved identity, a
 /// non-persistent identity, a generic or non-record/variant declaration, an
 /// empty variant, and any nested, borrowed, floating-point, byte-owning, or
 /// otherwise unadmitted field type all fail closed here.
-pub(crate) fn derive(
-    resolved: &ResolvedProgram,
+pub(crate) fn derive<'a>(
+    resolved: &'a ResolvedProgram,
     proposal_type_id: &str,
-) -> Result<Shape, Diagnostic> {
+) -> Result<(&'a DeclarationId, Shape), Diagnostic> {
     derive_role(resolved, proposal_type_id, "proposal_type", invariant)
 }
 
@@ -123,12 +124,12 @@ pub(crate) fn derive(
 /// Callers supply their diagnostic namespace and constructor so the Proposal
 /// public diagnostics remain byte-for-byte stable while other roles reuse the
 /// exact same admitted shape rules.
-pub(crate) fn derive_role(
-    resolved: &ResolvedProgram,
+pub(crate) fn derive_role<'a>(
+    resolved: &'a ResolvedProgram,
     type_id: &str,
     field_prefix: &str,
     make_invariant: fn(&str) -> Diagnostic,
-) -> Result<Shape, Diagnostic> {
+) -> Result<(&'a DeclarationId, Shape), Diagnostic> {
     let declaration = resolved
         .types
         .iter()
@@ -144,10 +145,10 @@ pub(crate) fn derive_role(
         field_prefix,
         make_invariant,
     )?;
-    match &declaration.kind {
-        ResolvedTypeDeclarationKind::Record { fields } => Ok(Shape::Record {
+    let shape = match &declaration.kind {
+        ResolvedTypeDeclarationKind::Record { fields } => Shape::Record {
             fields: field_rows(resolved, fields, field_prefix, make_invariant)?,
-        }),
+        },
         ResolvedTypeDeclarationKind::Variant { cases } => {
             if cases.is_empty() {
                 return Err(make_invariant(&format!("{field_prefix}.cases")));
@@ -166,13 +167,14 @@ pub(crate) fn derive_role(
                     fields: field_rows(resolved, &case.fields, field_prefix, make_invariant)?,
                 });
             }
-            Ok(Shape::Variant { cases: rows })
+            Shape::Variant { cases: rows }
         }
         ResolvedTypeDeclarationKind::Resource { .. }
         | ResolvedTypeDeclarationKind::Class { .. } => {
-            Err(make_invariant(&format!("{field_prefix}.kind")))
+            return Err(make_invariant(&format!("{field_prefix}.kind")));
         }
-    }
+    };
+    Ok((&declaration.id, shape))
 }
 
 fn field_rows(

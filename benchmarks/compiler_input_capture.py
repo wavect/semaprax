@@ -468,6 +468,25 @@ def retained_file_inventories(summary: dict[str, Any], metadata: dict[str, Any] 
 
 
 @contextlib.contextmanager
+def _capture_mailbox(workspace: Path, row: dict[str, Any]):
+    mailbox = workspace / (".compiler-input-capture-" + uuid.uuid4().hex)
+    mailbox.mkdir()
+    try:
+        yield mailbox
+    finally:
+        try:
+            if mailbox.is_symlink():
+                mailbox.unlink()
+            elif mailbox.exists():
+                shutil.rmtree(mailbox)
+        except OSError as error:
+            summary = row.get("compiler_input_retention")
+            if summary is None:
+                raise
+            summary["mailbox_cleanup_error"] = str(error)[:1024]
+
+
+@contextlib.contextmanager
 def _captured_compiler(candidate: Path, workspace: Path, artifacts: Path,
                        label: str, settings: dict[str, Any], binary: Path, row: dict[str, Any]):
     candidate, workspace, artifacts = (Path(os.path.abspath(path)) for path in (candidate, workspace, artifacts))
@@ -503,69 +522,51 @@ def _captured_compiler(candidate: Path, workspace: Path, artifacts: Path,
             raise ValueError("compiler capture tool must be a regular harness source")
         contents = source_path.read_bytes()
         digest = hashlib.sha256(contents).hexdigest()
-        snapshot = settings.get("harness_source_snapshot")
-        if snapshot is not None and not isinstance(snapshot, dict):
-            raise ValueError("compiler capture harness snapshot is malformed")
-        inventories = [settings.get("harness_source_files_sha256"),
-                       snapshot.get("files_sha256") if snapshot is not None else None]
-        supplied = [inventory for inventory in inventories if inventory is not None]
         if (not supplied or any(not isinstance(inventory, dict)
                 or inventory.get("benchmarks/" + name) != digest for inventory in supplied)):
             raise ValueError("compiler capture tool differs from immutable harness plan")
         (tools / name).write_bytes(contents)
         tool_hashes[name] = digest
-    mailbox = workspace / (".compiler-input-capture-" + uuid.uuid4().hex)
-    mailbox.mkdir()
     compiler = {"source_commit": source, "binary_sha256": wanted, "real_binary": str(real)}
-    broker = None
     config = tools / "config.json"
-    try:
+    with _capture_mailbox(workspace, row) as mailbox:
         broker = Broker(candidate, mailbox, evidence, compiler, workspace, retained_receipts_enabled=enabled)
-        _json(config, {"candidate": str(Path(os.path.abspath(candidate))), "mailbox": str(mailbox),
-            "evidence": str(evidence.resolve()), "compiler": compiler, "retained_receipts_enabled": enabled})
-        proxy = tools / "semaprax"
-        proxy.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + " -I "
-            + shlex.quote(str(tools / "compiler_input_capture.py")) + " " + shlex.quote(str(config)) + ' "$@"\n')
-        proxy.chmod(0o755)
-        row["compiler_authoring_proxy"] = {"path": str(proxy), "sha256": provenance.digest(proxy),
-            "tools_sha256": tool_hashes, "config_sha256": provenance.digest(config),
-            "real_compiler": compiler, "proxy_is_compiler_binary": False,
-            "scope": "SEMAPRAX authoring only"}
-        broker.thread.start()
-    except BaseException:
+        started = False
         try:
-            if broker is not None:
-                broker.finish()
+            _json(config, {"candidate": str(Path(os.path.abspath(candidate))), "mailbox": str(mailbox),
+                "evidence": str(evidence.resolve()), "compiler": compiler, "retained_receipts_enabled": enabled})
+            proxy = tools / "semaprax"
+            proxy.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + " -I "
+                + shlex.quote(str(tools / "compiler_input_capture.py")) + " " + shlex.quote(str(config)) + ' "$@"\n')
+            proxy.chmod(0o755)
+            row["compiler_authoring_proxy"] = {"path": str(proxy), "sha256": provenance.digest(proxy),
+                "tools_sha256": tool_hashes, "config_sha256": provenance.digest(config),
+                "real_compiler": compiler, "proxy_is_compiler_binary": False,
+                "scope": "SEMAPRAX authoring only"}
+            broker.thread.start()
+            started = True
+            yield proxy
         finally:
-            if mailbox.is_symlink():
-                mailbox.unlink()
-            elif mailbox.exists():
-                shutil.rmtree(mailbox)
-        raise
+            summary = broker.finish()
+            if started:
+                _record_capture_summary(row, evidence, summary, settings.get("authored_source_tokenizer"))
+
+
+def _record_capture_summary(row, evidence, summary, tokenizer):
+    row["compiler_input_retention"] = summary
     try:
-        yield proxy
+        row["retained_compiler_file_inventories"] = retained_file_inventories(
+            summary, tokenizer)
+    except (OSError, ValueError, KeyError, RuntimeError, UnicodeError, subprocess.SubprocessError) as error:
+        row["retained_compiler_file_inventories"] = {"status": "measurement_failed",
+            "error": str(error)[:1024], "inventories": [], "input_closure_complete": False,
+            "authored_token_subtraction": None, "generated_source_classification": None,
+            "ratio_eligible": False}
     finally:
-        row["compiler_input_retention"] = broker.finish()
         try:
-            row["retained_compiler_file_inventories"] = retained_file_inventories(
-                row["compiler_input_retention"], settings.get("authored_source_tokenizer"))
-        except (OSError, ValueError, KeyError, RuntimeError, UnicodeError, subprocess.SubprocessError) as error:
-            row["retained_compiler_file_inventories"] = {"status": "measurement_failed",
-                "error": str(error)[:1024], "inventories": [], "input_closure_complete": False,
-                "authored_token_subtraction": None, "generated_source_classification": None,
-                "ratio_eligible": False}
-        try:
-            _json(evidence / "summary.json", row["compiler_input_retention"], 1024 * 1024)
+            _json(evidence / "summary.json", summary, 1024 * 1024)
         except (OSError, ValueError) as error:
-            row["compiler_input_retention"]["summary_write_error"] = str(error)[:1024]
-        try:
-            # Never follow a replaced channel into an unrelated directory.
-            if mailbox.is_symlink():
-                mailbox.unlink()
-            elif mailbox.exists():
-                shutil.rmtree(mailbox)
-        except OSError as error:
-            row["compiler_input_retention"]["mailbox_cleanup_error"] = str(error)[:1024]
+            summary["summary_write_error"] = str(error)[:1024]
 
 
 @contextlib.contextmanager

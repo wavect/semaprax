@@ -294,6 +294,16 @@ class LiveCampaignTests(unittest.TestCase):
             self.assertEqual(list(workspace.iterdir()), [])
             self.assertFalse(row["compiler_input_retention"]["measurement_eligible_for_generated_authorship"])
             self.assertTrue((root / "artifacts/compiler-input-retention/semaprax-01/summary.json").is_file())
+            with patch.object(compiler_capture, "retained_file_inventories",
+                              side_effect=ArithmeticError("accounting failed")):
+                with self.assertRaisesRegex(ArithmeticError, "accounting failed"):
+                    with compiler_capture.authoring_compiler(
+                        "semaprax", workspace / "candidate", workspace, root / "artifacts",
+                        "semaprax-02", settings, binary, {},
+                    ) as proxy:
+                        self.assertNotEqual(proxy, binary)
+            self.assertEqual(list(workspace.iterdir()), [])
+            self.assertTrue((root / "artifacts/compiler-input-retention/semaprax-02/summary.json").is_file())
             other = {}
             with compiler_capture.authoring_compiler("typescript", workspace / "candidate", workspace,
                     root / "typescript-artifacts", "typescript-01", {}, binary, other) as actual:

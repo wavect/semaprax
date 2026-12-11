@@ -20,7 +20,6 @@ use semaprax::{codegen, format, graph, hir, parse, verify};
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[test]
-#[ignore = "String variant cleanup pending (droppable refutable match)"]
 fn scalar_match_retains_owned_string_arm_result_classification() {
     let source = r#"module test.owned_match;
 @id("match.text") fn text(value: i64) -> string {
@@ -31,13 +30,18 @@ fn scalar_match_retains_owned_string_arm_result_classification() {
 "#;
     let program = semaprax::check(source, "owned-match.spx").unwrap();
     let resolved = hir::resolve(&program).unwrap();
-    let ResolvedExprKind::Block { tail, .. } = &resolved.functions[0].body.kind else {
+    let text = resolved
+        .functions
+        .iter()
+        .position(|function| function.id.as_str() == "match.text")
+        .unwrap();
+    let ResolvedExprKind::Block { tail, .. } = &resolved.functions[text].body.kind else {
         panic!("expected function block");
     };
     assert!(matches!(tail.kind, ResolvedExprKind::Match { .. }));
     assert_eq!(tail.ownership, hir::OwnershipMode::Own);
     let mut hostile = resolved;
-    let ResolvedExprKind::Block { tail, .. } = &mut hostile.functions[0].body.kind else {
+    let ResolvedExprKind::Block { tail, .. } = &mut hostile.functions[text].body.kind else {
         panic!("expected function block");
     };
     tail.ownership = hir::OwnershipMode::Value;

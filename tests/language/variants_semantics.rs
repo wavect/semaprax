@@ -119,29 +119,75 @@ fn main() -> i64 { 0 }
 }
 
 #[test]
-#[ignore = "String variant payload pending (core.string.drop)"]
 fn direct_monomorphic_string_variant_payload_is_admitted() {
-    // A direct `string` leaf gives this monomorphic variant its canonical
-    // `core.string.drop` cleanup. It remains separate from the Copy aggregate
-    // and owned-Bytes profiles: only direct strings and direct Copy scalars
-    // may occur in its cases.
+    // Pass both cases to an owned parameter so the graph contains the
+    // conditional liveness inventory and its actual cleanup action.
     let source = r#"
 module test.variant_string_payload;
 @id("test.payload")
 variant Payload {
     @id("test.payload.text")
-    Text {
-        @id("test.payload.text.value") value: string,
-    },
+    Text { @id("test.payload.text.value") value: string, },
+    @id("test.payload.empty") Empty,
 }
+@id("test.consume")
+fn consume(value: own Payload) -> i64 { 7 }
 @id("app.main")
-fn main() -> i64 { 0 }
+fn main() -> i64 {
+    consume(Payload::Text { value: "text" }) + consume(Payload::Empty {})
+}
 "#;
-    assert!(codes(source).is_empty());
     let program = parse(source, Path::new("variant-string-payload.spx")).unwrap();
-    assert!(graph::to_json(&program)
+    assert!(verify::verify(&program).is_empty());
+    let graph: serde_json::Value =
+        serde_json::from_str(&graph::to_json(&program).unwrap()).unwrap();
+    let consume = graph["nodes"]
+        .as_array()
         .unwrap()
-        .contains("core.string.drop"));
+        .iter()
+        .find(|node| node["id"] == "test.consume")
+        .unwrap();
+    let plan = &consume["cleanup"];
+    let entries = plan["entry_state"]["conditional_owned_parameters"].as_array();
+    let Some([entry]) = entries.map(Vec::as_slice) else {
+        panic!("expected one owned variant parameter");
+    };
+    assert_eq!(entry["variant"], "test.payload");
+    let storage = serde_json::json!({"kind": "value", "value": consume["params"][0]["id"]});
+    assert_eq!(entry["storage"], storage);
+    let cases = entry["cases"].as_array().unwrap();
+    let text = cases
+        .iter()
+        .find(|case| case["case"] == "test.payload.text")
+        .unwrap();
+    let [leaf] = text["live_places"].as_array().unwrap().as_slice() else {
+        panic!("expected one live String payload");
+    };
+    assert_eq!(leaf["storage"], storage);
+    assert_eq!(
+        leaf["projections"],
+        serde_json::json!(["test.payload.text", "test.payload.text.value"])
+    );
+    let empty = cases
+        .iter()
+        .find(|case| case["case"] == "test.payload.empty")
+        .unwrap();
+    assert!(empty["live_places"].as_array().unwrap().is_empty());
+
+    let finalizers = plan["exits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|exit| exit["finalize_in_order"].as_array().unwrap())
+        .collect::<Vec<_>>();
+    let [action] = finalizers.as_slice() else {
+        panic!("expected one guarded String finalizer");
+    };
+    assert_eq!(action["lifecycle_id"], "core.string.drop");
+    assert_eq!(&action["source"], leaf);
+    assert_eq!(action["active_case"]["storage"], storage);
+    assert_eq!(action["active_case"]["variant"], "test.payload");
+    assert_eq!(action["active_case"]["case"], "test.payload.text");
 }
 
 #[test]

@@ -472,9 +472,10 @@ fn graph_json_is_deterministic_additive_and_byte_identical_for_pre_feature_progr
 }
 
 #[test]
-#[ignore = "String variant cleanup pending (slots not empty)"]
 fn cleanup_plans_stay_schema_identical_and_finalize_nothing_for_copy_corpora() {
-    let resolved = resolved(CORPUS);
+    // The full inheritance corpus also compares owned String method results.
+    // This corpus exercises the same class upcast with only Copy values.
+    let resolved = resolved(WASM_CORPUS);
     let main = resolved
         .functions
         .iter()
@@ -499,10 +500,24 @@ fn cleanup_plans_stay_schema_identical_and_finalize_nothing_for_copy_corpora() {
         .iter()
         .all(|exit| exit.finalize_in_order.is_empty()));
 
-    // The upcast itself is visible in the resolved body and contributes no
-    // cleanup structure of its own.
-    let main_ast_calls = format::canonical(&parse_ok(CORPUS));
-    assert!(main_ast_calls.contains("let a: Animal = p;"));
+    let hir::ResolvedExprKind::Block { statements, .. } = &main.body.kind else {
+        panic!("expected a function block");
+    };
+    let upcast = statements
+        .iter()
+        .find_map(|statement| match statement {
+            hir::ResolvedStatement::Let { value, .. }
+                if matches!(&value.kind, hir::ResolvedExprKind::Upcast { .. }) =>
+            {
+                Some(value)
+            }
+            _ => None,
+        })
+        .expect("the Copy cleanup control must exercise a real upcast");
+    assert!(
+        matches!(&upcast.ty, hir::ResolvedType::Nominal { declaration, .. } if declaration.as_str() == "t2.animal")
+    );
+    assert_eq!(upcast.ownership, hir::OwnershipMode::Value);
 }
 
 #[test]

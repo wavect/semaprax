@@ -48,7 +48,7 @@ pub(super) fn verify(
     }
     let mut expected = Vec::new();
     for function in &program.functions {
-        let owner = hir::DeclarationId::new(&function.stable_id);
+        let owner = super::super::sort_keys::source_owner(resolved, &function.stable_id)?;
         for (root, expression) in function
             .requires
             .iter()

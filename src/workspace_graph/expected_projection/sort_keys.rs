@@ -5,6 +5,30 @@ use crate::diagnostic::Diagnostic;
 use crate::hir;
 use crate::workspace_graph::{graph_error, reserve_builder_structure, AuthoredDeclaration};
 use std::collections::BTreeMap;
+/// The authored spelling selects the owner even when replaying stale HIR. An
+/// exact retained identity can supply its backing, but no other retained fact
+/// participates in constructing the expected expression identity.
+pub(super) fn source_owner(
+    resolved: &hir::ResolvedProgram,
+    source_id: &str,
+) -> Result<hir::DeclarationId, Vec<Diagnostic>> {
+    if let Some(declaration) = resolved.declarations.declaration_by_text(source_id) {
+        if declaration.id.as_str() == source_id {
+            return Ok(declaration.id.clone());
+        }
+    }
+    hir::DeclarationId::paid_borrowed(source_id, |bytes| {
+        if crate::bounded_output::reserve_active_required(bytes) {
+            Ok(())
+        } else {
+            Err(vec![crate::workspace_graph::limit_error(
+                "builder_bytes",
+                crate::workspace_graph::active_builder_limit(),
+            )])
+        }
+    })
+}
+
 pub(super) fn verify(
     program: &Program,
     resolved: &hir::ResolvedProgram,
@@ -50,7 +74,7 @@ pub(super) fn verify(
     }
     let mut expected = Vec::new();
     for function in &program.functions {
-        let owner = hir::DeclarationId::new(&function.stable_id);
+        let owner = source_owner(resolved, &function.stable_id)?;
         for (root, expression) in function
             .requires
             .iter()
@@ -209,6 +233,80 @@ mod tests {
     use super::verify;
     use crate::hir;
     use std::collections::BTreeMap;
+    #[test]
+    fn descriptor_source_owner_preserves_expression_bytes_and_refusal_frontiers() {
+        use crate::bounded_output::with_limit_usage_refusal;
+        use crate::test_allocation_observer::measure;
+
+        let source_id = "app.main";
+        let ast =
+            crate::check("module app; @id(\"app.main\") fn main()->i64{0}", "app.spx").unwrap();
+        let resolved = hir::resolve(&ast).unwrap();
+        let previous = || hir::DeclarationId::new(source_id);
+        let current = || super::source_owner(&resolved, source_id).unwrap();
+        let (old_id, old) = measure(previous);
+        let (new_id, new) = measure(current);
+        assert_eq!(old_id, new_id);
+        assert_eq!(old.allocations, 2);
+        assert_eq!(new, Default::default());
+
+        for path in ["body", "body.λ.🦀", "requires.10.field.2.value"] {
+            let expected = || hir::workspace_expression_identity(&previous(), path);
+            let actual = || hir::workspace_expression_identity(&current(), path);
+            let (_, _, admitted, _) = with_limit_usage_refusal(usize::MAX, expected);
+            for limit in 0..=admitted + 1 {
+                assert_eq!(
+                    with_limit_usage_refusal(limit, actual),
+                    with_limit_usage_refusal(limit, expected)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn detached_descriptor_owner_pays_exact_backing_and_keeps_first_refusal() {
+        use crate::bounded_output::{
+            clear_active_floor, reserve_active_required, set_active_floor, with_limit_usage_refusal,
+        };
+        use crate::test_allocation_observer::measure;
+
+        let ast =
+            crate::check("module app; @id(\"app.main\") fn main()->i64{0}", "app.spx").unwrap();
+        let resolved = hir::resolve(&ast).unwrap();
+        for spelling in ["", "stale.main", "λ.🦀", "id\0suffix"] {
+            // Measure the legacy Arc's live backing independently after its
+            // temporary String has been dropped.
+            let (previous, old) = measure(|| hir::DeclarationId::new(spelling));
+            let backing = old.live;
+            let ((id, observed), refused, used, receipt) =
+                with_limit_usage_refusal(backing, || {
+                    measure(|| super::source_owner(&resolved, spelling).unwrap())
+                });
+            assert_eq!(id, previous);
+            assert_eq!((refused, used, receipt), (false, backing, None));
+            assert_eq!(
+                (observed.allocations, observed.allocated, observed.highwater),
+                (1, backing, backing)
+            );
+            for (limit, floor) in [(0, 0), (backing - 1, 0), (backing, 1)] {
+                let (error, refused, _, receipt) = with_limit_usage_refusal(limit, || {
+                    assert!(set_active_floor(floor));
+                    let error = super::source_owner(&resolved, spelling).unwrap_err();
+                    clear_active_floor();
+                    assert!(!reserve_active_required(0));
+                    error
+                });
+                assert_eq!(error[0].code, "SPX-G171");
+                assert!(refused);
+                let receipt = receipt.unwrap();
+                assert_eq!(
+                    (receipt.requested, receipt.remaining, receipt.floor),
+                    (backing, limit, floor)
+                );
+            }
+        }
+    }
+
     #[test]
     fn absent_sort_census_allocates_no_paths_but_injected_sort_still_refuses() {
         let ast = crate::check(

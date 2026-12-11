@@ -511,9 +511,14 @@ fn candidate_enabled_cli_replays_semantic_edits_without_source_or_execution_auth
             json!({"image_revision":image,"candidate_revision":base.candidate_digest(),"intent":{"kind":"rename_declaration","target":"calculator.add","name":"addition"}}),
         ),
         tool(
-            json!(3),
+            json!("base-report"),
             "candidate__query",
-            json!({"image_revision":image,"candidate_revision":base.candidate_digest(),"chunk_bytes":1024}),
+            json!({"image_revision":image,"candidate_revision":base.candidate_digest(),"chunk_bytes":65_536}),
+        ),
+        tool(
+            json!("changed-report"),
+            "candidate__query",
+            json!({"image_revision":image,"candidate_revision":changed.candidate_digest(),"chunk_bytes":65_536}),
         ),
         tool(
             json!(4),
@@ -532,7 +537,7 @@ fn candidate_enabled_cli_replays_semantic_edits_without_source_or_execution_auth
         ),
     ];
     let result = rows(fixture.run("serve-workspace-mcp", &policy(6, true), &input(calls)));
-    assert_eq!(result.len(), 7);
+    assert_eq!(result.len(), 8);
     assert_eq!(
         inner(&result[1])["result"]["payload"]["candidate_revision"],
         base.candidate_digest()
@@ -545,11 +550,25 @@ fn candidate_enabled_cli_replays_semantic_edits_without_source_or_execution_auth
         inner(&result[2])["result"]["payload"]["source_authority"],
         false
     );
-    for row in &result[1..4] {
+    for row in &result[1..5] {
         assert!(!failed(row), "{row}");
         assert_eq!(inner(row)["id"], 0);
     }
-    for row in &result[4..] {
+    for (row, id, candidate) in [
+        (&result[3], "base-report", &base),
+        (&result[4], "changed-report", &changed),
+    ] {
+        assert_eq!(row["id"], id);
+        let report = inner(row);
+        let payload = &report["result"]["payload"];
+        let expected = candidate.to_json();
+        assert_eq!(payload["candidate_revision"], candidate.candidate_digest());
+        assert_eq!(payload["offset"], 0);
+        assert_eq!(payload["total_bytes"], expected.len());
+        assert_eq!(payload.get("next_offset"), Some(&Value::Null));
+        assert_eq!(payload["chunk"].as_str().unwrap(), expected);
+    }
+    for row in &result[5..] {
         assert!(failed(row), "{row}");
     }
     assert_eq!(fixture.sources(), disk);

@@ -1,4 +1,5 @@
 //! Finite borrowed response projection over the independently checked request shape.
+use super::template::{literal, type_name};
 mod emit;
 #[cfg(test)]
 mod tests;
@@ -142,18 +143,4 @@ fn owns(record: &Record<'_>) -> bool {
         Kind::Record(child) => owns(child),
         Kind::Scalar(_) => false,
     })
-}
-fn type_name(ty: &Type) -> String {
-    match ty {
-        Type::I64 => "i64".into(),
-        Type::U8 => "u8".into(),
-        Type::Usize => "usize".into(),
-        Type::Bool => "bool".into(),
-        Type::String => "string".into(),
-        Type::Named { name, arguments } if arguments.is_empty() => name.clone(),
-        _ => unreachable!("validated borrowed element"),
-    }
-}
-fn literal(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }

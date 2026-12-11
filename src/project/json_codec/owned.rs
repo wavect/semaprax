@@ -1,5 +1,6 @@
 //! Owned request materialization over the independently checked identifier policy.
 //! No generated declaration is privileged at source, HIR, profile or backend gates.
+use super::template::literal;
 pub(super) mod encode;
 #[cfg(test)]
 mod tests;
@@ -13,9 +14,6 @@ fn fields(record: &TypeDeclaration) -> &[FieldDeclaration] {
         TypeDeclarationKind::Record { fields } => fields,
         _ => unreachable!(),
     }
-}
-fn literal(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 pub(super) fn source(

@@ -1,4 +1,5 @@
 //! A finite response source projection. Ordinary Project admission remains authoritative.
+use super::template::literal;
 mod descriptor;
 mod emit;
 mod record;
@@ -17,10 +18,6 @@ fn fields(record: &TypeDeclaration) -> &[FieldDeclaration] {
         TypeDeclarationKind::Record { fields } => fields,
         _ => unreachable!("validated record"),
     }
-}
-
-fn literal(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 pub(super) fn source(

@@ -94,6 +94,48 @@ pub(super) fn discard_bindings(
     Ok(output)
 }
 
+/// Quote a codec label for an ordinary source string.
+pub(super) fn literal(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        if matches!(ch, '"' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('"');
+    out
+}
+
+/// Emit the UTF-8 bytes of a schema field as a source array literal.
+pub(super) fn key_array(value: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(2 + 6 * value.len());
+    out.push('[');
+    for (index, byte) in value.bytes().enumerate() {
+        if index != 0 {
+            out.push(',');
+        }
+        write!(out, "{byte}u8").unwrap();
+    }
+    out.push(']');
+    out
+}
+
+pub(super) fn type_name(ty: &crate::ast::Type) -> &str {
+    use crate::ast::Type;
+    match ty {
+        Type::I64 => "i64",
+        Type::U8 => "u8",
+        Type::Usize => "usize",
+        Type::Bool => "bool",
+        Type::String => "string",
+        Type::Named { name, arguments } if arguments.is_empty() => name,
+        _ => unreachable!("validated codec element"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::expand;

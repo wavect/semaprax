@@ -1,4 +1,5 @@
 //! Checked ASCII identifier views. Integer spans never authenticate a source.
+use super::template::{key_array, literal};
 
 mod arrays;
 mod identifier_index;
@@ -114,21 +115,6 @@ fn field_id(root: &str, field: &str, suffix: &str) -> String {
         crate::digest_hex::LowerHex(Sha256::digest(field.as_bytes()))
     );
     format!("{root}.json.view.{}.{suffix}", &digest[..16])
-}
-
-fn literal(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn key_array(value: &str) -> String {
-    format!(
-        "[{}]",
-        value
-            .bytes()
-            .map(|byte| format!("{byte}u8"))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
 }
 
 pub(super) fn source(

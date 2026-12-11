@@ -1,4 +1,5 @@
 //! Finite checked nested request derivation; all output is ordinary source.
+use super::template::{key_array, type_name};
 pub(super) mod descriptor;
 mod emit;
 mod materialize;
@@ -11,27 +12,6 @@ use super::refusal;
 use crate::ast::{FieldDeclaration, Program, Type, TypeDeclaration, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 use std::fmt::Write as _;
-
-fn key_array(name: &str) -> String {
-    format!(
-        "[{}]",
-        name.bytes()
-            .map(|byte| format!("{byte}u8"))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
-}
-fn type_name(ty: &Type) -> String {
-    match ty {
-        Type::I64 => "i64".into(),
-        Type::U8 => "u8".into(),
-        Type::Usize => "usize".into(),
-        Type::Bool => "bool".into(),
-        Type::String => "string".into(),
-        Type::Named { name, arguments } if arguments.is_empty() => name.clone(),
-        _ => unreachable!("validated element"),
-    }
-}
 
 pub(super) fn derive(
     program: &Program,

@@ -1,4 +1,5 @@
 //! Explicit bounded UTF-8 owned request policy; no identifier domain or authority.
+use super::template::{key_array, literal};
 mod encode;
 mod request;
 #[cfg(test)]
@@ -24,19 +25,6 @@ fn fields(record: &TypeDeclaration) -> &[FieldDeclaration] {
         TypeDeclarationKind::Record { fields } => fields,
         _ => unreachable!(),
     }
-}
-fn literal(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('\"', "\\\""))
-}
-fn key_array(value: &str) -> String {
-    format!(
-        "[{}]",
-        value
-            .bytes()
-            .map(|byte| format!("{byte}u8"))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
 }
 
 pub(super) fn stream_source(

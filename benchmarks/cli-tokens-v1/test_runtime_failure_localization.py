@@ -4,7 +4,37 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from runtime_failure_localization import verify_transcript
+from runtime_failure_localization import report, verify_transcript
+
+
+class OfflineReportTests(unittest.TestCase):
+    def test_retains_observations_and_separates_measured_from_unavailable_usage(self):
+        result = report()
+        self.assertEqual(result["observed_localization_commands"], 3)
+        self.assertEqual(
+            [
+                (
+                    attempt["trial"],
+                    attempt["whole_attempt"]["acceptance_status"],
+                    attempt["whole_attempt"]["model_requests"],
+                    attempt["whole_attempt"]["final_authored_tokens_proxy"],
+                )
+                for attempt in result["attempts"]
+            ],
+            [("semaprax-02", "not_accepted", 18, 7182), ("semaprax-03", "accepted", 55, 8154)],
+        )
+        for attempt in result["attempts"]:
+            with self.subTest(trial=attempt["trial"]):
+                self.assertEqual(attempt["exec_transcript"]["status"], "not_supplied")
+                self.assertIsNone(attempt["exec_transcript"]["outer_cli_turns"])
+                self.assertIsNone(attempt["failing_source_sha256"])
+                self.assertIsNone(attempt["failing_input_sha256"])
+                self.assertIsNotNone(attempt["whole_attempt"]["conditional_api_equivalent_usd"])
+                self.assertIsNone(attempt["whole_attempt"]["actual_billed_usd"])
+        self.assertIsNone(result["attributable_model_requests"])
+        self.assertIsNone(result["attributable_outer_cli_turns"])
+        self.assertIsNone(result["current_compiler_replay"])
+        self.assertIsNone(result["fresh_matched_observations"])
 
 
 class TranscriptVerificationTests(unittest.TestCase):

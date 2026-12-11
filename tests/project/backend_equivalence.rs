@@ -2,28 +2,18 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, project};
 use sha2::{Digest, Sha256};
 use wasmparser::{ExternalKind, Parser, Payload};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::temp_dir::TempDir;
 
 fn fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project")
 }
 
-fn temporary(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-project-backend-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-fn copy_fixture(label: &str) -> PathBuf {
-    let destination = temporary(label);
+fn copy_fixture(destination: &Path) {
     std::fs::create_dir_all(destination.join("src")).unwrap();
     for path in [
         "semaprax.toml",
@@ -33,7 +23,6 @@ fn copy_fixture(label: &str) -> PathBuf {
     ] {
         std::fs::copy(fixture_root().join(path), destination.join(path)).unwrap();
     }
-    destination.canonicalize().unwrap()
 }
 
 fn package_files(directory: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -195,8 +184,7 @@ fn run_result(path: &Path, expected: &str) {
 
 #[test]
 fn linked_project_runs_entry_and_test_closures_at_native_o0_o2() {
-    let root = temporary("native");
-    std::fs::create_dir(&root).unwrap();
+    let root = TempDir::new("backend-native");
     project::with_authenticated_project(&fixture_root().join("semaprax.toml"), |snapshot| {
         snapshot.check()?;
         let entry = snapshot.execute_entry(&project::ProjectExecutionOptions::default())?;
@@ -227,13 +215,13 @@ fn linked_project_runs_entry_and_test_closures_at_native_o0_o2() {
         Ok(())
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn project_web_package_is_deterministic_exact_and_node_executable() {
-    let first = temporary("web-a");
-    let second = temporary("web-b");
+    let root = TempDir::new("backend-web");
+    let first = root.join("first");
+    let second = root.join("second");
     project::with_authenticated_project(&fixture_root().join("semaprax.toml"), |snapshot| {
         snapshot.build_web(&first)?;
         snapshot.build_web(&second)?;
@@ -416,18 +404,18 @@ assert.equal(linked.instance.exports.semaprax_main(), 0n);
         Ok(())
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(first);
-    let _ = std::fs::remove_dir_all(second);
 }
 
 #[test]
 fn stable_id_display_rename_preserves_web_api_and_native_behavior() {
-    let renamed = copy_fixture("renamed");
+    let root = TempDir::new("backend-rename");
+    let renamed = root.join("project");
+    copy_fixture(&renamed);
     let core_path = renamed.join("src/core.spx");
     let core = std::fs::read_to_string(&core_path).unwrap();
     std::fs::write(&core_path, core.replace("fn add(", "fn sum(")).unwrap();
-    let original_output = temporary("rename-original");
-    let renamed_output = temporary("rename-changed");
+    let original_output = root.join("original-output");
+    let renamed_output = root.join("renamed-output");
     project::with_authenticated_project(&fixture_root().join("semaprax.toml"), |snapshot| {
         snapshot.build_web(&original_output)
     })
@@ -449,7 +437,4 @@ fn stable_id_display_rename_preserves_web_api_and_native_behavior() {
             "display rename changed {artifact}"
         );
     }
-    let _ = std::fs::remove_dir_all(original_output);
-    let _ = std::fs::remove_dir_all(renamed_output);
-    let _ = std::fs::remove_dir_all(renamed);
 }

@@ -181,15 +181,6 @@ fn padded_result_body() -> Vec<u8> {
     body
 }
 
-/// Release a just-reserved loopback address before the client starts so this
-/// route observes connection refusal rather than a delayed HTTP response.
-fn refused_endpoint() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-    endpoint
-}
-
 fn selected_call_with_controls(
     revision: Arc<ProjectRevision>,
     endpoint: String,
@@ -357,12 +348,13 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
         }
     );
 
+    let refused = crate::refused_connection::reserve();
     let copies = CopyLedger::default();
     assert_eq!(
         run_local(
             selected_call(
                 Arc::clone(&revision),
-                refused_endpoint(),
+                format!("http://{}", refused.address()),
                 request_bound,
                 copies.clone(),
             )

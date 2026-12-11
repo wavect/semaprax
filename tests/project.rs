@@ -42,6 +42,8 @@ mod owned_npm_publication;
 mod owned_result_product;
 #[path = "support/owned_tuple_product.rs"]
 mod owned_tuple_product;
+#[path = "support/refused_connection.rs"]
+mod refused_connection;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

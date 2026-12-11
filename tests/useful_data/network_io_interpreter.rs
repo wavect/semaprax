@@ -532,9 +532,8 @@ fn tcp_recv_returns_owned_bytes_and_observes_the_peer_closing() {
 
 #[test]
 fn tcp_connect_to_a_closed_port_is_connect_failed() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let socket = crate::refused_connection::reserve();
+    let port = socket.address().port();
     let mut tcp = TcpNetworkProvider::new();
     let result = run(&program(LEAK_BODY, "127.0.0.1", port), &mut tcp);
     assert_eq!(failure_code(&result), 1);

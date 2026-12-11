@@ -380,13 +380,6 @@ fn spawn_server(request_len: usize, parts: &'static [&'static [u8]]) -> (u16, Jo
     (port, handle)
 }
 
-fn closed_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    port
-}
-
 #[test]
 fn network_profile_emission_is_deterministic_and_self_contained() {
     let program = resolved(&with_port(STREAM_SOURCE, 8080), "network-stream.spx");
@@ -923,9 +916,9 @@ fn native_failures_normalize_to_the_network_status_domain() {
     }
     // Connection refused: the process adapter reports the failure the way the
     // language-command adapter does and publishes nothing.
-    let refused_port = closed_port();
+    let refused_port = crate::refused_connection::reserve();
     let program = resolved(
-        &with_port(STREAM_SOURCE, refused_port),
+        &with_port(STREAM_SOURCE, refused_port.address().port()),
         "network-stream.spx",
     );
     let generated = codegen::emit_hir_c_with_network_io(&program, "network-stream.run").unwrap();

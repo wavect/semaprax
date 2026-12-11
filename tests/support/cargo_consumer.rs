@@ -2,6 +2,25 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
 
+/// Version of the first matching package in the lockfile compiled into a client fixture.
+#[allow(
+    dead_code,
+    reason = "only exact-version consumer fixtures inspect the lockfile"
+)]
+pub(super) fn locked_version(name: &str) -> &'static str {
+    let selected = format!("name = \"{name}\"");
+    include_str!("../../Cargo.lock")
+        .split("[[package]]")
+        .find(|package| package.lines().any(|line| line == selected))
+        .unwrap_or_else(|| panic!("{name} is absent from Cargo.lock"))
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("version = \"")
+                .and_then(|value| value.strip_suffix('"'))
+        })
+        .unwrap_or_else(|| panic!("{name} has no version in Cargo.lock"))
+}
+
 /// Preserve versions already selected by the compiler's lockfile, including yanked releases.
 pub(super) fn seed_lockfile(directory: &Path) {
     let compiler_lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock");

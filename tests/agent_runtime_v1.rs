@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "agent_runtime_v1/agent_observation_schema_v1.rs"]
 mod agent_observation_schema_v1;
@@ -272,15 +271,7 @@ fn public_agent_completes_one_tool_with_private_kat_parity_and_no_write() {
         raw_sha(&task()),
         "sha256:b6be370dea6708b7b3f7c6bd46299061c8f146a684fdf9895c32dc7e50c9a425"
     );
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-agent-public-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = temp_dir::TempDir::new("agent-public");
     fs::write(root.join("sentinel"), b"unchanged").unwrap();
     let before = inventory(&root);
     let host = Host::new();
@@ -314,7 +305,6 @@ fn public_agent_completes_one_tool_with_private_kat_parity_and_no_write() {
     assert!(!run.trace().contains("public-host-secret-sentinel"));
     assert!(!run.evidence().contains("public-host-secret-sentinel"));
     assert_eq!(inventory(&root), before);
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[path = "agent_runtime_v1/agent_checkpoint_v1.rs"]
@@ -331,14 +321,12 @@ mod agent_lifecycle_v1;
 mod agent_payment_harness_v1;
 #[path = "agent_runtime_v1/agent_proposal_client_execution.rs"]
 mod agent_proposal_client_execution;
-#[path = "support/cargo_consumer.rs"]
-mod cargo_consumer;
-#[path = "support/temp_dir.rs"]
-mod temp_dir;
 #[path = "agent_runtime_v1/agent_proposal_runtime_v1_compatibility.rs"]
 mod agent_proposal_runtime_v1_compatibility;
 #[path = "agent_runtime_v1/agent_proposal_schema_v1.rs"]
 mod agent_proposal_schema_v1;
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
 #[path = "agent_runtime_v1/everyday_agent_product.rs"]
 mod everyday_agent_product;
 #[path = "agent_runtime_v1/everyday_agent_v2_project.rs"]
@@ -349,6 +337,8 @@ mod source_agent_lifecycle;
 mod source_agent_lowering;
 #[path = "agent_runtime_v1/stage_backend_parity.rs"]
 mod stage_backend_parity;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 #[test]
 fn public_cancellation_retry_and_sink_limits_are_fail_closed() {
@@ -563,15 +553,8 @@ fn public_cumulative_builder_boundary_is_exact_and_stops_before_a_later_call() {
 
 #[test]
 fn external_consumer_surface_is_exact_and_opaque() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-agent-surface-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(root.join("src")).unwrap();
+    let root = temp_dir::TempDir::new("agent-surface");
+    fs::create_dir(root.join("src")).unwrap();
     let manifest_root = env!("CARGO_MANIFEST_DIR").replace('\\', "\\\\");
     fs::write(
         root.join("Cargo.toml"),
@@ -601,9 +584,7 @@ struct NeverHost;
 "#,
     )
     .unwrap();
-    let checked = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
-        .arg(root.join("Cargo.toml"))
+    let checked = cargo_consumer::check(root.path())
         .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .unwrap();
@@ -635,7 +616,6 @@ struct NeverHost;
     assert!(!cli_text.contains("agent-profile"));
 
     assert_runtime_sources_are_authority_free();
-    fs::remove_dir_all(root).unwrap();
 }
 
 /// Every non-test Runtime v1 source file, read by the authority audit below.

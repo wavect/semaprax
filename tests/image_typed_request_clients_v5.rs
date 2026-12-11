@@ -283,19 +283,6 @@ fn generated_rust_resolves_recursive_types_and_submits_exact_intent_for_compiler
     let params = request_params(&image, &candidate);
     let root = fixture.path().join("rust-request-client");
     std::fs::create_dir_all(root.join("src")).unwrap();
-    let locked_version = |name: &str| {
-        let selected = format!("name = \"{name}\"");
-        include_str!("../Cargo.lock")
-            .split("[[package]]")
-            .find(|package| package.lines().any(|line| line == selected))
-            .unwrap()
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("version = \"")
-                    .and_then(|value| value.strip_suffix('"'))
-            })
-            .unwrap()
-    };
     std::fs::write(
         root.join("Cargo.toml"),
         r#"[package]
@@ -310,8 +297,11 @@ serde_json = "=@SERDE_JSON_VERSION@"
 debug = 0
 incremental = false
 "#
-        .replace("@SERDE_VERSION@", locked_version("serde"))
-        .replace("@SERDE_JSON_VERSION@", locked_version("serde_json")),
+        .replace("@SERDE_VERSION@", cargo_consumer::locked_version("serde"))
+        .replace(
+            "@SERDE_JSON_VERSION@",
+            cargo_consumer::locked_version("serde_json"),
+        ),
     )
     .unwrap();
     std::fs::write(

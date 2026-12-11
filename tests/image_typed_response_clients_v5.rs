@@ -64,20 +64,6 @@ fn selected_command(variable: &str, fallback: &str) -> PathBuf {
     std::env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from)
 }
 
-fn locked_version(name: &str) -> &'static str {
-    let selected = format!("name = \"{name}\"");
-    include_str!("../Cargo.lock")
-        .split("[[package]]")
-        .find(|package| package.lines().any(|line| line == selected))
-        .unwrap()
-        .lines()
-        .find_map(|line| {
-            line.strip_prefix("version = \"")
-                .and_then(|value| value.strip_suffix('"'))
-        })
-        .unwrap()
-}
-
 #[test]
 fn all_languages_emit_deterministic_typed_responses_for_only_selected_methods() {
     let fixture = ProjectFixture::calculator();
@@ -332,8 +318,11 @@ serde_json = "=@SERDE_JSON_VERSION@"
 debug = 0
 incremental = false
 "#
-        .replace("@SERDE_VERSION@", locked_version("serde"))
-        .replace("@SERDE_JSON_VERSION@", locked_version("serde_json")),
+        .replace("@SERDE_VERSION@", cargo_consumer::locked_version("serde"))
+        .replace(
+            "@SERDE_JSON_VERSION@",
+            cargo_consumer::locked_version("serde_json"),
+        ),
     )
     .unwrap();
     std::fs::write(

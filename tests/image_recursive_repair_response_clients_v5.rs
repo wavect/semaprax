@@ -3,19 +3,17 @@ use semaprax::image_transport::{VNextPolicy, VNextSession};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const REPORT: &str = "urn:semaprax.project-candidate-repair-catalog.v1";
-struct Fixture(PathBuf);
+struct Fixture(temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-recursive-repair-client-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = temp_dir::TempDir::new("recursive-repair-client");
+        std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -59,7 +57,7 @@ use function @id("recursive.evaluate") from recursive.core as evaluate;
             let program = semaprax::parse(source, path).unwrap();
             std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
     fn session(&self, diagnostics: bool) -> VNextSession {
         VNextSession::open(
@@ -82,11 +80,6 @@ use function @id("recursive.evaluate") from recursive.core as evaluate;
         .iter()
         .map(|p| std::fs::read(self.0.join(p)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -288,7 +281,7 @@ fn authored_python_harness_checks_actual_recursive_repair_payloads_and_hostile_n
     let output = Command::new(selected_command("SEMAPRAX_TEST_PYTHON", "python3"))
         .arg("-I")
         .arg(fixture.0.join("check_recursive.py"))
-        .current_dir(&fixture.0)
+        .current_dir(fixture.0.path())
         .output()
         .unwrap();
     assert!(
@@ -314,19 +307,6 @@ fn authored_rust_harness_converts_recursive_typed_repairs_after_runtime_validati
     let examples = responses(&mut session);
     let root = fixture.0.join("rust-client");
     std::fs::create_dir_all(root.join("src")).unwrap();
-    let locked_version = |name: &str| {
-        let selected = format!("name = \"{name}\"");
-        include_str!("../Cargo.lock")
-            .split("[[package]]")
-            .find(|package| package.lines().any(|line| line == selected))
-            .unwrap()
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("version = \"")
-                    .and_then(|value| value.strip_suffix('"'))
-            })
-            .unwrap()
-    };
     std::fs::write(
         root.join("Cargo.toml"),
         r#"[package]
@@ -341,13 +321,17 @@ serde_json = "=@SERDE_JSON_VERSION@"
 debug = 0
 incremental = false
 "#
-        .replace("@SERDE_VERSION@", locked_version("serde"))
-        .replace("@SERDE_JSON_VERSION@", locked_version("serde_json")),
+        .replace("@SERDE_VERSION@", cargo_consumer::locked_version("serde"))
+        .replace(
+            "@SERDE_JSON_VERSION@",
+            cargo_consumer::locked_version("serde_json"),
+        ),
     )
     .unwrap();
     std::fs::write(root.join("src/client.rs"), source).unwrap();
     std::fs::write(root.join("src/main.rs"), RUST).unwrap();
     std::fs::write(root.join("responses.json"), examples.to_string()).unwrap();
+    cargo_consumer::seed_lockfile(&root);
     let output = Command::new(selected_command("SEMAPRAX_TEST_CARGO", "cargo"))
         .args(["run", "--offline", "--quiet", "--manifest-path"])
         .arg(root.join("Cargo.toml"))

@@ -1,7 +1,5 @@
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectFrontendSource, ProjectManifest,
@@ -14,52 +12,31 @@ use semaprax::semantic_service_mcp::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::temp_dir;
 
-struct Fixture(PathBuf);
+#[allow(
+    dead_code,
+    reason = "The workspace MCP tests only use the shared disk fixture."
+)]
+#[path = "../support/image_project.rs"]
+mod image_project;
 
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-semantic-service-mcp-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
+use image_project::ProjectFixture;
 
-    fn manifest_and_sources(&self) -> (ProjectManifest, Vec<ProjectFrontendSource>) {
-        let manifest =
-            ProjectManifest::parse(&std::fs::read_to_string(self.0.join("semaprax.toml")).unwrap())
-                .unwrap();
-        let sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
-            .iter()
-            .map(|path| {
-                ProjectFrontendSource::new(
-                    path,
-                    &std::fs::read_to_string(self.0.join(path)).unwrap(),
-                )
-                .unwrap()
-            })
-            .collect();
-        (manifest, sources)
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn manifest_and_sources(fixture: &ProjectFixture) -> (ProjectManifest, Vec<ProjectFrontendSource>) {
+    let manifest =
+        ProjectManifest::parse(&std::fs::read_to_string(fixture.manifest()).unwrap()).unwrap();
+    let sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
+        .iter()
+        .map(|path| {
+            ProjectFrontendSource::new(
+                path,
+                &std::fs::read_to_string(fixture.path().join(path)).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect();
+    (manifest, sources)
 }
 
 fn request(id: Value, method: &str, params: Value) -> Vec<u8> {
@@ -107,8 +84,8 @@ fn inner(response: &Value) -> Value {
 
 #[test]
 fn lifecycle_catalogue_and_tools_share_the_retained_authority_free_generation() {
-    let fixture = Fixture::new();
-    let revision = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let fixture = ProjectFixture::calculator();
+    let revision = with_authenticated_project(&fixture.manifest(), |snapshot| {
         Ok(snapshot.retain_revision())
     })
     .unwrap();
@@ -295,7 +272,7 @@ fn lifecycle_catalogue_and_tools_share_the_retained_authority_free_generation() 
         1
     );
 
-    let (manifest, sources) = fixture.manifest_and_sources();
+    let (manifest, sources) = manifest_and_sources(&fixture);
     let refreshed = tool(
         &mut session,
         53,
@@ -323,10 +300,10 @@ fn lifecycle_catalogue_and_tools_share_the_retained_authority_free_generation() 
 
 #[test]
 fn real_service_mcp_cli_uses_ndjson_and_performs_no_post_startup_path_reads() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("service")
-        .arg(fixture.0.join("semaprax.toml"))
+        .arg(fixture.manifest())
         .arg("--mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -349,7 +326,7 @@ fn real_service_mcp_cli_uses_ndjson_and_performs_no_post_startup_path_reads() {
 
     // Startup admission has ended: neither later calls nor EOF may reopen the
     // original source paths.
-    std::fs::rename(fixture.0.join("src"), fixture.0.join("moved-src")).unwrap();
+    std::fs::rename(fixture.path().join("src"), fixture.path().join("moved-src")).unwrap();
     for frame in [
         br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.to_vec(),
         request(

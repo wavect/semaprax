@@ -7,6 +7,7 @@
 pub(crate) mod codec;
 mod config;
 pub(crate) mod framing;
+pub(crate) mod mcp_wire;
 #[cfg(test)]
 mod oversize_tests;
 mod sdk;

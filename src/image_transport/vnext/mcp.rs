@@ -1,13 +1,14 @@
 //! Optional MCP stdio framing over an already authorized, owned v5 session.
 use super::mcp_catalog::Catalog;
 use super::*;
+use crate::project_transport::mcp_wire::{
+    checked_parameters, decode_object, escape_json_bytes, parameters, rpc_error, rpc_result,
+    Request, RpcResult,
+};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
 pub const MAX_MCP_REQUEST_BYTES: usize = 128 * 1024;
 pub const MAX_MCP_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_DEPTH: usize = 128;
-const MAX_NODES: usize = 32_768;
-const MAX_ID_BYTES: usize = 128;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Lifecycle {
@@ -203,123 +204,18 @@ impl McpSession {
     }
 }
 
-type RpcResult = Result<Value, (i64, String)>;
-struct Request {
-    id: Option<Value>,
-    method: String,
-    params: Option<Value>,
-}
-
 fn decode(frame: &[u8]) -> Result<Request, (i64, String)> {
     if frame.contains(&b'\r') || frame.contains(&b'\n') {
         return Err((-32700, "raw newline in MCP frame".into()));
     }
-    let mut value: Value = serde_json::from_slice(frame)
-        .map_err(|_| (-32700, "request is not valid bounded JSON".into()))?;
-    check_tree(&value, 0, &mut 0)?;
-    // Parsing precedes this existing lexical scanner, which assumes valid JSON.
-    codec::scan_closed_request(frame).map_err(|error| (error.code, error.message))?;
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| (-32600, "request must be one object".into()))?;
+    let object = decode_object(frame, "SPX-G351: MCP JSON structure exceeds bounds")?;
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Err((-32600, "jsonrpc must be 2.0".into()));
     }
-    let method = object
-        .remove("method")
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .filter(|method| {
-            !method.is_empty() && method.len() <= 128 && !method.chars().any(char::is_control)
-        })
-        .ok_or_else(|| (-32600, "method must be a bounded string".into()))?;
-    let id = object.remove("id");
-    if id.as_ref().is_some_and(|id| match id {
-        Value::String(text) => text.len() > MAX_ID_BYTES,
-        Value::Number(number) => !(number.is_i64() || number.is_u64()),
-        _ => true,
-    }) {
-        return Err((
-            -32600,
-            "id must be an integer or a string of at most 128 bytes".into(),
-        ));
-    }
-    Ok(Request {
-        id,
-        method,
-        params: object.remove("params"),
-    })
-}
-
-fn check_tree(value: &Value, depth: usize, nodes: &mut usize) -> Result<(), (i64, String)> {
-    *nodes += 1;
-    if depth > MAX_DEPTH || *nodes > MAX_NODES {
-        return Err((-32600, "SPX-G351: MCP JSON structure exceeds bounds".into()));
-    }
-    match value {
-        Value::Array(values) => {
-            for value in values {
-                check_tree(value, depth + 1, nodes)?;
-            }
-        }
-        Value::Object(values) => {
-            for value in values.values() {
-                check_tree(value, depth + 1, nodes)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn parameters(params: &Option<Value>, allowed: &[&str]) -> Result<(), (i64, String)> {
-    match params {
-        None => Ok(()),
-        Some(Value::Object(params)) => checked_parameters(params, allowed),
-        _ => Err((-32602, "params must be an object".into())),
-    }
-}
-
-fn checked_parameters(params: &Map<String, Value>, allowed: &[&str]) -> Result<(), (i64, String)> {
-    if params
-        .keys()
-        .any(|key| key != "_meta" && !allowed.contains(&key.as_str()))
-        || params.get("_meta").is_some_and(|meta| !meta.is_object())
-    {
-        return Err((
-            -32602,
-            "unexpected parameter or invalid _meta object".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn rpc_result(id: &Value, result: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"result":result})
-        .to_string()
-        .into_bytes()
-}
-fn rpc_error(id: &Value, code: i64, message: &str) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
-        .to_string()
-        .into_bytes()
-}
-
-fn escape_json_bytes(bytes: &[u8], output: &mut Vec<u8>) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    for &byte in bytes {
-        match byte {
-            b'"' | b'\\' => {
-                output.push(b'\\');
-                output.push(byte);
-            }
-            0..=31 => {
-                output.extend_from_slice(b"\\u00");
-                output.push(HEX[(byte >> 4) as usize]);
-                output.push(HEX[(byte & 15) as usize]);
-            }
-            _ => output.push(byte),
-        }
-    }
+    Request::from_members(
+        object,
+        "id must be an integer or a string of at most 128 bytes",
+    )
 }
 
 /// Serve MCP over host-owned streams. No sockets, filesystem lookup, or new

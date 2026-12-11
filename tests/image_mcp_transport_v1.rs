@@ -1,63 +1,28 @@
 //! Optional MCP stdio adapter evidence; exact local execution is separately archived.
-use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
+use semaprax::image_transport::{McpSession, VNextPolicy};
 use semaprax::project::{
     with_authenticated_project, CandidateTestPolicy, ProjectCandidate, ProjectCandidateDraft,
     SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-mcp-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn host(&self, policy: VNextPolicy) -> VNextSession {
-        VNextSession::open(&self.0.join("semaprax.toml"), policy).unwrap()
-    }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
-    }
+use std::path::PathBuf;
+use std::sync::Arc;
+
+#[path = "support/image_project.rs"]
+mod image_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
+use image_project::ProjectFixture;
+
+fn candidate(fixture: &ProjectFixture) -> Arc<ProjectCandidate> {
+    with_authenticated_project(&fixture.manifest(), |snapshot| {
+        ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
+            .map(Arc::new)
+    })
+    .unwrap()
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn request(id: Value, method: &str, params: Value) -> Vec<u8> {
     json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
         .to_string()
@@ -139,8 +104,8 @@ fn local_refs(value: &Value) {
 
 #[test]
 fn pinned_lifecycle_negotiation_paging_and_self_contained_inputs_are_explicit() {
-    let fixture = Fixture::new();
-    let mut session = McpSession::new(fixture.host(VNextPolicy::default())).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let mut session = McpSession::new(fixture.vnext_session(VNextPolicy::default())).unwrap();
     assert!(error(&call(
         &mut session,
         json!(0),
@@ -185,7 +150,7 @@ fn pinned_lifecycle_negotiation_paging_and_self_contained_inputs_are_explicit() 
     assert_eq!(tools(&mut session), all);
     let page = call(&mut session, json!(3), "tools/list", json!({}));
     let cursor = page["result"]["nextCursor"].as_str().unwrap();
-    let mut broader = McpSession::new(fixture.host(VNextPolicy {
+    let mut broader = McpSession::new(fixture.vnext_session(VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     }))
@@ -208,17 +173,17 @@ fn pinned_lifecycle_negotiation_paging_and_self_contained_inputs_are_explicit() 
 
 #[test]
 fn tools_embed_exact_inner_v5_bytes_for_reads_mutations_holes_and_semantic_errors() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     let policy = VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     };
-    let mut direct = fixture.host(policy);
+    let mut direct = fixture.vnext_session(policy);
     let image = direct.image_revision().to_owned();
-    let mut session = McpSession::new(fixture.host(policy)).unwrap();
+    let mut session = McpSession::new(fixture.vnext_session(policy)).unwrap();
     ready(&mut session);
-    let base = fixture.candidate();
+    let base = candidate(&fixture);
     let change = SemanticChange::new(
         base.revision().project_revision(),
         &json!({"kind":"rename_declaration","target":"calculator.add","name":"addition"}),
@@ -282,16 +247,16 @@ fn tools_embed_exact_inner_v5_bytes_for_reads_mutations_holes_and_semantic_error
         assert_eq!(wrapped["result"]["isError"], old.get("error").is_some());
         assert_eq!(inner(&wrapped)["id"], 0);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
     direct.finish().unwrap();
 }
 
 #[test]
 fn host_grants_control_discovery_and_notifications_never_execute_candidate_actions() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let base = candidate(&fixture);
+    let disk = fixture.calculator_bytes();
     for (prepare, build, test) in [
         (false, false, false),
         (true, false, false),
@@ -303,7 +268,7 @@ fn host_grants_control_discovery_and_notifications_never_execute_candidate_actio
             test_policy: test.then(|| CandidateTestPolicy::new(100, 4096, 16384).unwrap()),
             ..Default::default()
         };
-        let host = fixture.host(policy);
+        let host = fixture.vnext_session(policy);
         let image = host.image_revision().to_owned();
         let mut session = McpSession::new(host).unwrap();
         ready(&mut session);
@@ -348,13 +313,13 @@ fn host_grants_control_discovery_and_notifications_never_execute_candidate_actio
         }
         session.finish().unwrap();
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn malformed_duplicate_fields_ids_and_arguments_fail_without_corrupting_lifecycle() {
-    let fixture = Fixture::new();
-    let mut session = McpSession::new(fixture.host(VNextPolicy::default())).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let mut session = McpSession::new(fixture.vnext_session(VNextPolicy::default())).unwrap();
     ready(&mut session);
     for raw in [
         b"{".as_slice(),
@@ -399,8 +364,8 @@ fn malformed_duplicate_fields_ids_and_arguments_fail_without_corrupting_lifecycl
 
 #[test]
 fn request_bounds_reject_before_forwarding_and_outer_overflow_is_terminal() {
-    let fixture = Fixture::new();
-    let mut session = McpSession::new(fixture.host(VNextPolicy {
+    let fixture = ProjectFixture::calculator();
+    let mut session = McpSession::new(fixture.vnext_session(VNextPolicy {
         candidate_prepare: true,
         ..Default::default()
     }))
@@ -432,10 +397,10 @@ fn request_bounds_reject_before_forwarding_and_outer_overflow_is_terminal() {
 
 #[test]
 fn eof_and_live_source_drift_still_use_inner_workspace_authentication() {
-    let fixture = Fixture::new();
-    let mut session = McpSession::new(fixture.host(VNextPolicy::default())).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let mut session = McpSession::new(fixture.vnext_session(VNextPolicy::default())).unwrap();
     ready(&mut session);
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let original = std::fs::read(&path).unwrap();
     std::fs::write(&path, b"invalid drift\n").unwrap();
     let failed = invoke(&mut session, json!(2), "workspace/open", json!({}));
@@ -448,7 +413,7 @@ fn eof_and_live_source_drift_still_use_inner_workspace_authentication() {
         json!({})
     )));
     assert!(session.finish().is_err());
-    let mut session = McpSession::new(fixture.host(VNextPolicy::default())).unwrap();
+    let mut session = McpSession::new(fixture.vnext_session(VNextPolicy::default())).unwrap();
     std::fs::write(&path, b"drift only at EOF\n").unwrap();
     assert!(session.finish().is_err());
     std::fs::write(path, original).unwrap();
@@ -558,10 +523,10 @@ mod publication {
         object(git, CandidateGitObjectKind::Tree, &bytes)
     }
     fn approved(
-        fixture: &Fixture,
+        fixture: &ProjectFixture,
         uncertain: bool,
     ) -> (McpSession, Authority, String, String, String) {
-        let base = fixture.candidate();
+        let base = candidate(fixture);
         let revision = base.revision();
         let change=SemanticChange::new(revision.project_revision(),&json!({"kind":"replace_function_body","target":"calculator.add","body":{"kind":"i64","value":42}})).unwrap();
         let candidate = base.apply(base.candidate_digest(), &change).unwrap();
@@ -611,13 +576,13 @@ mod publication {
             CandidateGitCommitMetadata::new("Host", "host@example.invalid", 2, "Approved\n")
                 .unwrap();
         let host = GitCommitHost::new(
-            &fixture.0.join("semaprax.toml"),
+            &fixture.manifest(),
             target,
             metadata,
             Box::new(authority.clone()),
         )
         .unwrap();
-        let mut session = fixture.host(VNextPolicy {
+        let mut session = fixture.vnext_session(VNextPolicy {
             candidate_prepare: true,
             ..Default::default()
         });
@@ -687,8 +652,8 @@ mod publication {
     #[test]
     fn writer_failure_after_mock_cas_preserves_known_or_uncertain_publication_classification() {
         for uncertain in [false, true] {
-            let fixture = Fixture::new();
-            let disk = fixture.bytes();
+            let fixture = ProjectFixture::calculator();
+            let disk = fixture.calculator_bytes();
             let (session, authority, image, candidate, approval) = approved(&fixture, uncertain);
             let previous = authority.0.borrow().current.clone();
             let mut writer = AfterPivot {
@@ -720,17 +685,17 @@ mod publication {
                     && diagnostic.message.contains(expected)));
             assert_eq!(authority.0.borrow().pivots, 1);
             assert_ne!(authority.0.borrow().current, previous);
-            assert_eq!(fixture.bytes(), disk);
+            assert_eq!(fixture.calculator_bytes(), disk);
         }
     }
     #[test]
     fn source_drift_after_delivered_mock_commit_keeps_g287_at_eof() {
-        let fixture = Fixture::new();
+        let fixture = ProjectFixture::calculator();
         let (session, authority, image, candidate, approval) = approved(&fixture, false);
         let mut writer = AfterPivot {
             authority: authority.clone(),
             fail: false,
-            drift: Some(fixture.0.join("src/app.spx")),
+            drift: Some(fixture.path().join("src/app.spx")),
             bytes: Vec::new(),
         };
         let error = serve_mcp(

@@ -49,6 +49,7 @@ mod source_schema;
 mod static_text;
 use retain_module::retain_workspace_module;
 mod checked_retention;
+use crate::json_string::{push_json_string, push_optional_json_string};
 use crate::project::incremental::checked_hir::ResolvedModuleInput;
 use checked_retention::{ProjectRows, Retained};
 mod validation;
@@ -3693,36 +3694,6 @@ fn render_graph_json(
     output.into_string()
 }
 
-fn push_json_string(output: &mut crate::bounded_output::CappedString, value: &str) {
-    use std::fmt::Write as _;
-
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            character if character.is_control() => {
-                write!(output, "\\u{:04x}", character as u32)
-                    .expect("writing to a string cannot fail");
-            }
-            character => output.push(character),
-        }
-    }
-    output.push('"');
-}
-fn push_optional_json_string(
-    output: &mut crate::bounded_output::CappedString,
-    value: Option<&str>,
-) {
-    if let Some(value) = value {
-        push_json_string(output, value);
-    } else {
-        output.push_str("null");
-    }
-}
 fn declaration_kind_text(kind: hir::DeclarationKind) -> &'static str {
     match kind {
         hir::DeclarationKind::Resource => "resource",

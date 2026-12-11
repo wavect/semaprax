@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::bounded_output::CappedString;
 use crate::diagnostic::Diagnostic;
+use crate::json_string::push_json_string as json;
 use crate::{semantic_workspace, semantic_workspace_change, workspace, workspace_graph};
 
 mod evidence_artifact;
@@ -2453,23 +2454,6 @@ fn render_op(x: &mut CappedString, op: &Operation) {
         }
     }
     x.push('}')
-}
-fn json(x: &mut CappedString, s: &str) {
-    x.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => x.push_str("\\\""),
-            '\\' => x.push_str("\\\\"),
-            '\n' => x.push_str("\\n"),
-            '\r' => x.push_str("\\r"),
-            '\t' => x.push_str("\\t"),
-            c if c.is_control() => {
-                let _ = write!(x, "\\u{:04x}", c as u32);
-            }
-            c => x.push(c),
-        }
-    }
-    x.push('"')
 }
 fn proposal_digest(s: &str) -> String {
     let mut h = Sha256::new();

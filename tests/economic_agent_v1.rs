@@ -3,7 +3,11 @@ use std::fs;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 use semaprax::agent_runtime::{
     Agent, AgentBoundaryProbe, AgentCancellation, AgentHost, AgentProviderAttempt,
@@ -597,15 +601,8 @@ fn public_surface_traits_and_closed_status_domains_are_exhaustive() {
 
 #[test]
 fn external_consumer_surface_is_opaque_and_has_no_cli_or_ambient_authority() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-economic-surface-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(root.join("src")).unwrap();
+    let root = temp_dir::TempDir::new("economic-surface");
+    fs::create_dir(root.join("src")).unwrap();
     let manifest_root = env!("CARGO_MANIFEST_DIR").replace('\\', "\\\\");
     fs::write(root.join("Cargo.toml"), format!("[package]\nname=\"economic-surface-lock\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nsemaprax={{path=\"{manifest_root}\",default-features=false}}\n")).unwrap();
     fs::write(root.join("src/main.rs"), r#"use semaprax::economic_agent::{EconomicAgent,EconomicRun,EconomicDocumentSink,EconomicBytesSink,EconomicRollingReservation,parse_policy,replay_bundle,Policy,Intent};
@@ -613,9 +610,7 @@ fn clone<T: Clone>() {} fn debug<T: std::fmt::Debug>() {}
 fn reject<H: semaprax::economic_agent::EconomicAgentHost>() { clone::<EconomicAgent<H>>(); debug::<EconomicAgent<H>>(); }
 fn main() { clone::<EconomicRun>(); debug::<EconomicRun>(); let _=EconomicDocumentSink::new(); let _=EconomicBytesSink::new(); let _=EconomicRollingReservation{wallet_id:String::new()}; let _=parse_policy; let _=replay_bundle; let _=std::mem::size_of::<Policy>(); let _=std::mem::size_of::<Intent>(); }
 "#).unwrap();
-    let checked = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .args(["check", "--offline", "--manifest-path"])
-        .arg(root.join("Cargo.toml"))
+    let checked = cargo_consumer::check(root.path())
         .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .unwrap();
@@ -653,6 +648,7 @@ fn main() { clone::<EconomicRun>(); debug::<EconomicRun>(); let _=EconomicDocume
             include_str!("../src/economic_agent/agent_reconcile.rs"),
             include_str!("../src/economic_agent/documents.rs"),
             include_str!("../src/economic_agent/evidence.rs"),
+            include_str!("../src/diagnostic/writer.rs"),
             include_str!("../src/economic_agent/intent.rs"),
             include_str!("../src/economic_agent/journal.rs"),
             include_str!("../src/economic_agent/policy.rs"),
@@ -667,5 +663,4 @@ fn main() { clone::<EconomicRun>(); debug::<EconomicRun>(); let _=EconomicDocume
             );
         }
     }
-    fs::remove_dir_all(root).unwrap();
 }

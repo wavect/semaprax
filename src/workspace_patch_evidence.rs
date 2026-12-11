@@ -6,6 +6,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::diagnostic::Diagnostic;
+use crate::json_string::push_json_string as push_json;
 use crate::{patch_evidence, review, workspace};
 
 const EVIDENCE_SCHEMA: &str = "semaprax.semantic-workspace-patch-evidence.v1";
@@ -1439,24 +1440,6 @@ fn number(
                 "workspace evidence field `{key}` must be a bounded integer"
             ))]
         })
-}
-
-fn push_json(output: &mut crate::bounded_output::CappedString, value: &str) {
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            value if value.is_control() => {
-                let _ = write!(output, "\\u{:04x}", value as u32);
-            }
-            value => output.push(value),
-        }
-    }
-    output.push('"');
 }
 
 fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {

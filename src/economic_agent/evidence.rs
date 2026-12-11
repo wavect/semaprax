@@ -12,6 +12,7 @@ use super::{
     RUN_ID_DOMAIN, SIMULATION_SCHEMA, TRACE_DOMAIN, TRACE_SCHEMA,
 };
 use crate::bounded_output::{active_remaining, reserve_active};
+pub(super) use crate::diagnostic::writer::quoted as write_json;
 use crate::diagnostic::Diagnostic;
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -68,21 +69,6 @@ impl fmt::Write for MatchSink<'_> {
     }
 }
 
-pub(super) fn write_json<W: fmt::Write>(output: &mut W, value: &str) -> fmt::Result {
-    output.write_char('"')?;
-    for character in value.chars() {
-        match character {
-            '"' => output.write_str("\\\"")?,
-            '\\' => output.write_str("\\\\")?,
-            '\n' => output.write_str("\\n")?,
-            '\r' => output.write_str("\\r")?,
-            '\t' => output.write_str("\\t")?,
-            value if value.is_control() => write!(output, "\\u{:04x}", value as u32)?,
-            value => output.write_char(value)?,
-        }
-    }
-    output.write_char('"')
-}
 pub(super) fn write_optional_json<W: fmt::Write>(
     output: &mut W,
     value: Option<&str>,

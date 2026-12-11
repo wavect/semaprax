@@ -10,6 +10,7 @@ use super::{
 };
 use crate::bounded_output::CappedString;
 use crate::diagnostic::Diagnostic;
+use crate::json_string::push_json_string as json;
 use crate::semantic_workspace_change;
 
 pub(super) const EVIDENCE_SCHEMA: &str = "semaprax.semantic-workspace-operations-evidence.v1";
@@ -519,24 +520,6 @@ fn push_nonclaims(out: &mut CappedString) {
         json(out, claim);
     }
     out.push(']');
-}
-
-fn json(out: &mut CappedString, value: &str) {
-    out.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            character if character.is_control() => {
-                write!(out, "\\u{:04x}", character as u32).expect("string writes cannot fail");
-            }
-            character => out.push(character),
-        }
-    }
-    out.push('"');
 }
 
 fn digest(domain: &[u8], bytes: &[u8]) -> String {

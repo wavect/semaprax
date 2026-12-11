@@ -8,7 +8,6 @@
 //! approval, or rollback authority.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
@@ -17,6 +16,7 @@ use serde_json::{Map, Value};
 
 use crate::bounded_output::CappedString;
 use crate::diagnostic::Diagnostic;
+use crate::json_string::push_json_string as push_json;
 use crate::{semantic_workspace, semantic_workspace_change, workspace, workspace_graph};
 
 mod artifact;
@@ -1223,24 +1223,6 @@ fn render_base_binding(output: &mut CappedString, base: &BaseSourceBinding) {
     push_json(output, &base.source_revision);
     output.push_str(",\"base_source_digest\":");
     push_json(output, &base.source_digest);
-}
-
-fn push_json(output: &mut CappedString, value: &str) {
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            value if value.is_control() => {
-                let _ = write!(output, "\\u{:04x}", value as u32);
-            }
-            value => output.push(value),
-        }
-    }
-    output.push('"');
 }
 
 fn parse_base_binding(object: &Map<String, Value>) -> Result<BaseSourceBinding, Vec<Diagnostic>> {

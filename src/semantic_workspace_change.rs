@@ -11,7 +11,6 @@
 //! authority.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -20,6 +19,7 @@ use serde_json::{Map, Value};
 
 use crate::bounded_output::CappedString;
 use crate::diagnostic::Diagnostic;
+use crate::json_string::push_json_string as push_json;
 use crate::{hir, semantic_workspace, workspace, workspace_graph};
 
 mod json_depth;
@@ -923,24 +923,6 @@ fn render_proposal(change_set: &SemanticWorkspaceChangeSet) -> Result<String, Ve
     } else {
         Ok(output)
     }
-}
-
-fn push_json(output: &mut CappedString, value: &str) {
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            value if value.is_control() => {
-                let _ = write!(output, "\\u{:04x}", value as u32);
-            }
-            value => output.push(value),
-        }
-    }
-    output.push('"');
 }
 
 #[cfg(test)]

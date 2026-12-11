@@ -14,6 +14,7 @@ use super::{
 };
 use crate::bounded_output::CappedString;
 use crate::diagnostic::Diagnostic;
+use crate::json_string::{push_json_string as push_json, push_optional_json_string as push_optional};
 use crate::semantic_workspace;
 use crate::{graph, review, semantic_workspace_change, workspace, workspace_graph};
 
@@ -1773,36 +1774,12 @@ fn push_artifact_ref(output: &mut CappedString, artifact: &Artifact) {
         artifact.bytes.len(),
     );
 }
-fn push_optional(output: &mut CappedString, value: Option<&str>) {
-    if let Some(value) = value {
-        push_json(output, value);
-    } else {
-        output.push_str("null");
-    }
-}
 fn push_optional_usize(output: &mut CappedString, value: Option<usize>) {
     if let Some(value) = value {
         write!(output, "{value}").expect("string write");
     } else {
         output.push_str("null");
     }
-}
-fn push_json(output: &mut CappedString, value: &str) {
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            value if value.is_control() => {
-                write!(output, "\\u{:04x}", value as u32).expect("string write");
-            }
-            value => output.push(value),
-        }
-    }
-    output.push('"');
 }
 
 #[cfg(test)]

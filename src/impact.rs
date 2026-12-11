@@ -12,6 +12,7 @@ use crate::call_index::{PersistentCallIndex, PersistentCallableKind};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::graph;
 use crate::hir::{self, DeclarationId, IdentityOrigin, ResolvedProgram, ResolvedType};
+use crate::json_string::push_json_string;
 use crate::patch::{
     self, PatchPreflight, PreflightChange, PreflightOperation, SourceConsumerKey,
     SourceConsumerKind, SourceConsumerRole,
@@ -1023,24 +1024,6 @@ fn render_complete_report(
     }
     output.push_str("]}");
     output.into_string()
-}
-
-fn push_json_string(output: &mut crate::bounded_output::CappedString, value: &str) {
-    output.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            value if value.is_control() => {
-                let _ = write!(output, "\\u{:04x}", value as u32);
-            }
-            value => output.push(value),
-        }
-    }
-    output.push('"');
 }
 
 fn render_report(inputs: &RenderInputs<'_>, state: &RenderState, used_bytes: usize) -> String {

@@ -18,21 +18,14 @@ pub(super) const COMPARE: u32 = 7;
 pub(super) const FORMAT_STEP_ID: &str = "core.string.format.private-step.v1";
 
 pub(super) fn program_uses_format(program: &ResolvedProgram) -> bool {
-    program
-        .functions
-        .iter()
-        .chain(
+    crate::literal_format::functions_use(
+        program.functions.iter().chain(
             program
                 .function_instances
                 .iter()
                 .map(|instance| &instance.function),
-        )
-        .any(|function| {
-            std::iter::once(&function.body)
-                .chain(&function.requires)
-                .chain(&function.ensures)
-                .any(crate::literal_format::expression_uses)
-        })
+        ),
+    )
 }
 
 pub(super) fn import_count(program: &ResolvedProgram) -> u32 {

@@ -154,16 +154,26 @@ pub(crate) fn field_count(pieces: &[Piece]) -> usize {
         .count()
 }
 
-pub(crate) fn expression_uses(expression: &crate::hir::ResolvedExpr) -> bool {
-    let mut pending = vec![expression];
-    while let Some(next) = pending.pop() {
-        if matches!(
-            next.kind,
-            crate::hir::ResolvedExprKind::LiteralFormat { .. }
-        ) {
-            return true;
+pub(crate) fn functions_use<'a>(
+    functions: impl IntoIterator<Item = &'a crate::hir::ResolvedFunction>,
+) -> bool {
+    let mut pending = Vec::new();
+    for function in functions {
+        for root in std::iter::once(&function.body)
+            .chain(&function.requires)
+            .chain(&function.ensures)
+        {
+            pending.push(root);
+            while let Some(next) = pending.pop() {
+                if matches!(
+                    next.kind,
+                    crate::hir::ResolvedExprKind::LiteralFormat { .. }
+                ) {
+                    return true;
+                }
+                crate::hir::push_resolved_expression_children_in_authored_order(next, &mut pending);
+            }
         }
-        crate::hir::push_resolved_expression_children_in_authored_order(next, &mut pending);
     }
     false
 }

@@ -106,13 +106,12 @@ fn prepare_profile(
             .ok_or_else(|| error("standalone String callee is absent"))?;
         pending.extend(children.iter().filter(|id| !closure.contains(*id)).cloned());
     }
-    let literal_format = program.functions.iter().any(|function| {
-        closure.contains(&function.id)
-            && std::iter::once(&function.body)
-                .chain(&function.requires)
-                .chain(&function.ensures)
-                .any(crate::literal_format::expression_uses)
-    });
+    let literal_format = crate::literal_format::functions_use(
+        program
+            .functions
+            .iter()
+            .filter(|function| closure.contains(&function.id)),
+    );
     let mut nodes = 0usize;
     let mut literals = BTreeSet::new();
     let mut literal_bytes = 0usize;
@@ -377,7 +376,11 @@ fn prepare_profile(
             }
         }
     }
-    Ok((exports, closure))
+    Ok(PreparedSelection {
+        exports,
+        closure,
+        literal_format,
+    })
 }
 
 fn owned_string_roots(function: &ResolvedFunction) -> BTreeSet<ValueId> {

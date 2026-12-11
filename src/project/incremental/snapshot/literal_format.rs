@@ -8,12 +8,7 @@ pub(super) fn replay_source(
     synthetic: &Program,
     retained: &crate::hir::ResolvedProgram,
 ) -> Result<()> {
-    let retained_uses = retained.functions.iter().any(|function| {
-        std::iter::once(&function.body)
-            .chain(&function.requires)
-            .chain(&function.ensures)
-            .any(crate::literal_format::expression_uses)
-    });
+    let retained_uses = crate::literal_format::functions_use(&retained.functions);
     if !retained_uses && !source.contains(crate::literal_format::NAME) {
         return Ok(());
     }
@@ -31,14 +26,7 @@ pub(super) fn replay_source(
             .iter()
             .find(|item| item.id == function.id)
             .ok_or_else(|| invalid("semantic snapshot literal-format function is absent"))?;
-        let uses = std::iter::once(&function.body)
-            .chain(&function.requires)
-            .chain(&function.ensures)
-            .any(crate::literal_format::expression_uses)
-            || std::iter::once(&expected.body)
-                .chain(&expected.requires)
-                .chain(&expected.ensures)
-                .any(crate::literal_format::expression_uses);
+        let uses = crate::literal_format::functions_use([function, expected]);
         if uses
             && (function.body != expected.body
                 || function.requires != expected.requires

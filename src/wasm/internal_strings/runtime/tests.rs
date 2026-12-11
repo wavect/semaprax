@@ -113,8 +113,9 @@ fn borrowed_toolkit_selection_preserves_artifacts_and_excludes_unselected_hir() 
         ("unused.byte", vec![], true, false),
         ("unused.map", vec![], false, true),
     ] {
-        let (_, closure) =
-            super::super::admission::prepare_toolkit(&program, &[id.into()]).unwrap();
+        let closure = super::super::admission::prepare_toolkit(&program, &[id.into()])
+            .unwrap()
+            .closure;
         let selected = program.functions.iter().filter(|f| closure.contains(&f.id));
         let actual = text_toolkit::selected_functions(selected.clone());
         assert_eq!(actual, (expected, byte_get));

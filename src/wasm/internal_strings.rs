@@ -157,7 +157,11 @@ fn emit_selected(
             "standalone String byte policy exceeds its hard bounds",
         ));
     }
-    let (exports, closure) = if toolkit {
+    let PreparedSelection {
+        exports,
+        closure,
+        literal_format,
+    } = if toolkit {
         admission::prepare_toolkit(&resolved, export_ids)?
     } else if general_guards {
         admission::prepare_general_loop_matches(&resolved, export_ids)?
@@ -168,13 +172,6 @@ fn emit_selected(
     } else {
         admission::prepare(&resolved, export_ids)?
     };
-    let literal_format = resolved.functions.iter().any(|function| {
-        closure.contains(&function.id)
-            && std::iter::once(&function.body)
-                .chain(&function.requires)
-                .chain(&function.ensures)
-                .any(crate::literal_format::expression_uses)
-    });
     let (wasm, stack_bytes, derived_owner_capacity) = super::aggregate::internal_strings::emit(
         &resolved,
         &exports,
@@ -293,4 +290,8 @@ fn scalar_name(ty: &ResolvedType) -> &'static str {
     }
 }
 
-type PreparedSelection = (Vec<Export>, BTreeSet<DeclarationId>);
+struct PreparedSelection {
+    exports: Vec<Export>,
+    closure: BTreeSet<DeclarationId>,
+    literal_format: bool,
+}

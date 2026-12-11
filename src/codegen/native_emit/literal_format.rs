@@ -1,13 +1,10 @@
 //! Source-bound literal-format lowering. All dynamic values enter ordinary
 //! CallArgument epochs before any rendering, then one private worker owns the
 //! String values and its partial accumulator through every failure exit.
-use super::{
-    backend_error, c_string, is_direct_plan_owned, resolved_expr_children, CEmitter, COutput,
-    CValue,
-};
+use super::{backend_error, c_string, is_direct_plan_owned, CEmitter, COutput, CValue};
 use crate::codegen::native_bytes::NativeBytesProducer as _;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedType};
+use crate::hir::{OwnershipMode, ResolvedExpr, ResolvedProgram, ResolvedType};
 
 pub(super) fn emit_runtime(
     output: &mut impl COutput,
@@ -20,18 +17,10 @@ pub(super) fn emit_runtime(
 }
 
 pub(super) fn program_uses(program: &ResolvedProgram, include_instances: bool) -> bool {
-    let mut pending = Vec::new();
-    for function in super::string_runtime_functions(program, include_instances) {
-        pending.push(&function.body);
-        pending.extend(function.requires.iter().chain(&function.ensures));
-    }
-    while let Some(expression) = pending.pop() {
-        if matches!(expression.kind, ResolvedExprKind::LiteralFormat { .. }) {
-            return true;
-        }
-        pending.extend(resolved_expr_children(expression));
-    }
-    false
+    crate::literal_format::functions_use(super::string_runtime_functions(
+        program,
+        include_instances,
+    ))
 }
 
 impl<'a, O: COutput> CEmitter<'a, O> {

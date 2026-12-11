@@ -20,8 +20,9 @@ fn subject(bindings: usize) -> crate::ast::Program {
     let ast = program(&source);
     let resolved = crate::hir::resolve(&ast).unwrap();
     crate::hir::validate(&resolved).unwrap();
-    let (_, closure) = super::super::admission::prepare(&resolved, &["work.main".into()])
-        .expect("this source fits the earlier signature, node and depth bounds");
+    let closure = super::super::admission::prepare(&resolved, &["work.main".into()])
+        .expect("this source fits the earlier signature, node and depth bounds")
+        .closure;
     assert_eq!(closure.len(), 1);
 
     // Independently inspect the source-derived shape, not the planner's

@@ -961,6 +961,10 @@ def _bounded(stream):
     }
 
 
+def _captured_text(raw):
+    return (raw or b"").decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def run_suite(root, suite):
     argv = suite_command(suite)
     started = time.time()
@@ -969,18 +973,17 @@ def run_suite(root, suite):
             argv,
             cwd=root,
             capture_output=True,
-            text=True,
             timeout=SUITE_TIMEOUT_SECONDS,
             check=False,
         )
         stdout, stderr, code = (
-            finished.stdout,
-            finished.stderr,
+            _captured_text(finished.stdout),
+            _captured_text(finished.stderr),
             finished.returncode,
         )
     except subprocess.TimeoutExpired as expired:
-        stdout = expired.stdout or ""
-        stderr = (expired.stderr or "") + "\ngate: suite deadline expired"
+        stdout = _captured_text(expired.stdout)
+        stderr = _captured_text(expired.stderr) + "\ngate: suite deadline expired"
         code = 124
     except OSError as error:
         stdout, stderr, code = "", f"gate: cannot start cargo: {error}", 127
@@ -1140,6 +1143,8 @@ def _passing_output(names):
 
 def self_test(root=None):
     """Drive the pure decision logic with synthetic inputs. Returns 0 or 1."""
+    from unittest.mock import patch
+
     checks = []
 
     def check(name, condition, detail=""):
@@ -1312,6 +1317,17 @@ def self_test(root=None):
     )
 
     # 6. A skipped-rather-than-run outcome is a failure, not a pass.
+    timeout = subprocess.TimeoutExpired(
+        "cargo", SUITE_TIMEOUT_SECONDS, output=b"partial\r\n\xe2", stderr=b"test stderr\r\n"
+    )
+    with patch.object(subprocess, "run", side_effect=timeout):
+        interrupted = run_suite(root, SUITES[0])
+    check(
+        "a timeout retains both partial streams and the suite refusal",
+        interrupted["exit_code"] == 124 and interrupted["failures"]
+        and interrupted["stdout"]["text"] == "partial\n\ufffd"
+        and interrupted["stderr"]["text"] == "test stderr\n\ngate: suite deadline expired",
+    )
     names = ["alpha", "beta::gamma"]
     check(
         "a genuine pass is accepted",

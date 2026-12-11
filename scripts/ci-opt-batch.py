@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,21 +14,12 @@ import sys
 import time
 
 import cargo_test_image
+import opt_batch_profiles
+from opt_batch_profiles import SELECTIONS
 from cargo_test_image import file_digest as sha
 
 ROOT = Path(__file__).resolve().parents[1]
-SELECTIONS = {
-    'historical': ('ci-opt-batch-selection.json', 50, 153, ('lib', 'hir_module_boundaries')),
-    'next': ('ci-opt-next-batch-selection.json', 65, 171, ('lib', 'owned_data', 'cli', 'project')),
-    'language-followup': ('ci-opt-language-followup-selection.json', 2, 7, ('lib', 'project')),
-    'closure': ('ci-opt-closure-selection.json', 22, 114, ('lib',)),
-    'final-source-closure': ('ci-opt-final-source-closure-selection.json', 15, 52, ('lib', 'project')),
-    'composed-closure': ('ci-opt-composed-closure-selection.json', 25, 130, ('lib',)),
-    'observed-census': ('ci-opt-observed-census-selection.json', 3, 5, ('lib',)),
-    'private-partition': ('ci-opt-private-partition-selection.json', 9, 52, ('lib', 'quickstart_v1')),
-    'fused-source': ('ci-opt-fused-source-selection.json', 8, 39, ('lib', 'owned_data', 'quickstart_v1')),
-    'query-closure': ('ci-opt-query-closure-selection.json', 47, 193, ('lib', 'project', 'hir_module_boundaries', 'public_generic_wasm_adapter_v1')),
-}
+
 OUT = ROOT / 'diagnostic-opt-batch'
 TARGET = ROOT / 'target/hosted-opt-batch'
 PROFILE = {
@@ -226,7 +218,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--selection', choices=tuple(SELECTIONS), default='historical')
     options = parser.parse_args()
-    filename, expected_filters, expected_tests, image_names = SELECTIONS[options.selection]
+    specification = SELECTIONS[options.selection]
+    filename, expected_filters, expected_tests, image_names = specification
     selection = ROOT / 'scripts' / filename
     # Only the five new census controls need this diagnostic feature.
     features = ('unstable-workflow-profiling',) if options.selection == 'observed-census' else ()
@@ -322,7 +315,9 @@ def main() -> int:
         receipt['cargo_test_image_sha256'] = sha(Path(cargo_test_image.__file__))
         receipt['selection'] = {'profile': options.selection, 'path': str(selection.relative_to(ROOT)),
                                 'expected_filters': expected_filters, 'expected_tests': expected_tests}
-        receipt['selection_sha256'] = sha(selection)
+        receipt['opt_batch_profiles_sha256'] = sha(Path(opt_batch_profiles.__file__))
+        selection_bytes = selection.read_bytes()
+        receipt['selection_sha256'] = hashlib.sha256(selection_bytes).hexdigest()
         receipt['features'] = list(features)
         receipt['rustc'] = text(['rustc', '-vV'])
         receipt['cargo'] = text(['cargo', '--version'])
@@ -334,24 +329,8 @@ def main() -> int:
         receipt['history_inputs'] = 'Selected historical-body owners read committed fixtures, not historical Git objects; shallow checkout retained.'
         if not receipt['rustc'].startswith('rustc 1.97.1 '):
             raise RuntimeError('the owning toolchain must remain Rust 1.97.1')
-        selected = json.loads(selection.read_text())
-        rows = selected['commands']
-        if (selected.get('schema') != 'semaprax.hosted-opt-batch-selection.v1'
-                or selected.get('filters') != expected_filters
-                or selected.get('expected_tests') != expected_tests
-                or len(rows) != expected_filters
-                or sum(r['expected_tests'] for r in rows) != expected_tests
-                or {r['binary'] for r in rows} != set(image_names)):
-            raise RuntimeError('selection differs from its committed filter/test/image profile')
-        if options.selection == 'historical' and sum(
-                r['binary'] == 'hir_module_boundaries' for r in rows) != 1:
-            raise RuntimeError('historical boundary selector must remain unique')
-        for row in rows:
-            if (not isinstance(row['filter'], str) or not row['filter'].strip()
-                    or row['filter'].startswith('-') or '\n' in row['filter']
-                    or type(row['exact']) is not bool
-                    or type(row['expected_tests']) is not int or row['expected_tests'] <= 0):
-                raise RuntimeError('empty or invalid test selector')
+        rows = opt_batch_profiles.selection_rows(
+            json.loads(selection_bytes), options.selection, specification)
         run('fetch', ['cargo', 'fetch', '--locked'], 900)
         def build_once(group: tuple[str, ...]) -> dict:
             state(expected)

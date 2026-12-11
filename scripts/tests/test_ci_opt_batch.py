@@ -19,6 +19,16 @@ GLOBALS = RUNNER['main'].__globals__
 
 
 class FocusedBatch(unittest.TestCase):
+    def test_committed_profiles_match_their_actual_filter_and_image_inventories(self):
+        for profile, spec in RUNNER['SELECTIONS'].items():
+            with self.subTest(profile=profile):
+                document = json.loads((ROOT / 'scripts' / spec[0]).read_bytes())
+                self.assertEqual(RUNNER['opt_batch_profiles'].selection_rows(document, profile, spec),
+                                 document['commands'])
+                document['expected_tests'] += 1
+                with self.assertRaisesRegex(RuntimeError, 'filter/test/image profile'):
+                    RUNNER['opt_batch_profiles'].selection_rows(document, profile, spec)
+
     def artifact(self, root, target, image):
         name, kind, source = ('semaprax', ['lib'], 'src/lib.rs') if image == 'lib' else (
             'owned_data', ['test'], 'tests/owned_data.rs')

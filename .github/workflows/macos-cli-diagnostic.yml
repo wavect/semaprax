@@ -38,7 +38,7 @@ on:
         required: false
         default: false
       opt_batch_selection:
-        description: OPT profile (historical 50/153, next 65/171, language-followup 2/7, closure 22/114, final-source-closure 15/52, composed-closure 25/130, observed-census 3/5, query-closure 47/193, private-partition 9/52, or fused-source 8/39); requires opt_batch
+        description: Committed qualification profile to run with opt_batch
         type: choice
         required: false
         default: historical
@@ -569,11 +569,12 @@ jobs:
           retention-days: 1
 
   opt-batch:
-    name: Focused OPT qualification (${{ inputs.opt_batch_selection == 'private-partition' && '9 filters / 52 tests' || inputs.opt_batch_selection == 'fused-source' && '8 filters / 39 tests' || inputs.opt_batch_selection == 'query-closure' && '47 filters / 193 tests' || inputs.opt_batch_selection == 'observed-census' && '3 filters / 5 tests' || inputs.opt_batch_selection == 'composed-closure' && '25 filters / 130 tests' || inputs.opt_batch_selection == 'final-source-closure' && '15 filters / 52 tests' || inputs.opt_batch_selection == 'closure' && '22 filters / 114 tests' || inputs.opt_batch_selection == 'language-followup' && '2 filters / 7 tests' || inputs.opt_batch_selection == 'next' && '65 filters / 171 tests' || '50 filters / 153 tests' }})
+    name: Focused OPT qualification (${{ inputs.opt_batch_selection || 'historical' }})
     if: inputs.opt_batch
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
+      OPT_BATCH_SELECTION: ${{ inputs.opt_batch_selection || 'historical' }}
       CARGO_BUILD_JOBS: "1"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -617,45 +618,19 @@ jobs:
           echo "CLANG=$(readlink -f "$opt_clang")" >> "$GITHUB_ENV"
           echo "SEMAPRAX_ARCHIVER=$(readlink -f "$opt_archiver")" >> "$GITHUB_ENV"
       - name: Build the selected owning images once, run exact controls, then production Clippy
-        env:
-          OPT_BATCH_SELECTION: ${{ inputs.opt_batch_selection == 'private-partition' && 'private-partition' || inputs.opt_batch_selection == 'fused-source' && 'fused-source' || inputs.opt_batch_selection == 'query-closure' && 'query-closure' || inputs.opt_batch_selection == 'observed-census' && 'observed-census' || inputs.opt_batch_selection == 'composed-closure' && 'composed-closure' || inputs.opt_batch_selection == 'final-source-closure' && 'final-source-closure' || inputs.opt_batch_selection == 'closure' && 'closure' || inputs.opt_batch_selection == 'language-followup' && 'language-followup' || inputs.opt_batch_selection == 'next' && 'next' || 'historical' }}
-        run: |
-          if [ "$OPT_BATCH_SELECTION" = private-partition ]; then
-            python3 scripts/ci-opt-batch.py --selection private-partition
-          elif [ "$OPT_BATCH_SELECTION" = fused-source ]; then
-            python3 scripts/ci-opt-batch.py --selection fused-source
-          elif [ "$OPT_BATCH_SELECTION" = query-closure ]; then
-            python3 scripts/ci-opt-batch.py --selection query-closure
-          elif [ "$OPT_BATCH_SELECTION" = observed-census ]; then
-            python3 scripts/ci-opt-batch.py --selection observed-census
-          elif [ "$OPT_BATCH_SELECTION" = composed-closure ]; then
-            python3 scripts/ci-opt-batch.py --selection composed-closure
-          elif [ "$OPT_BATCH_SELECTION" = final-source-closure ]; then
-            python3 scripts/ci-opt-batch.py --selection final-source-closure
-          elif [ "$OPT_BATCH_SELECTION" = closure ]; then
-            python3 scripts/ci-opt-batch.py --selection closure
-          elif [ "$OPT_BATCH_SELECTION" = language-followup ]; then
-            python3 scripts/ci-opt-batch.py --selection language-followup
-          elif [ "$OPT_BATCH_SELECTION" = next ]; then
-            python3 scripts/ci-opt-batch.py --selection next
-          else
-            python3 scripts/ci-opt-batch.py
-          fi
+        run: python3 scripts/ci-opt-batch.py --selection "$OPT_BATCH_SELECTION"
       - name: Qualify the changed LogLens references without a live agent campaign
-        if: ${{ always() && inputs.loglens_refs && inputs.opt_batch_selection != 'closure' && inputs.opt_batch_selection != 'final-source-closure' && inputs.opt_batch_selection != 'composed-closure' && inputs.opt_batch_selection != 'observed-census' && inputs.opt_batch_selection != 'query-closure' && inputs.opt_batch_selection != 'private-partition' && inputs.opt_batch_selection != 'fused-source' }}
+        if: always() && inputs.loglens_refs && contains(fromJSON('["historical","next","language-followup"]'), env.OPT_BATCH_SELECTION)
         shell: bash
-        env:
-          OPT_BATCH_SELECTION: ${{ inputs.opt_batch_selection == 'closure' && 'closure' || inputs.opt_batch_selection == 'language-followup' && 'language-followup' || inputs.opt_batch_selection == 'next' && 'next' || 'historical' }}
         run: |
           python3 - <<'PYCODE'
-          import json,os,pathlib,subprocess
+          import json,os,pathlib,subprocess,sys
+          sys.path.insert(0,"scripts")
+          from opt_batch_profiles import SELECTIONS
           receipt=json.loads(pathlib.Path("diagnostic-opt-batch/receipt.json").read_text())
           assert not receipt.get("execution_aborted"), "qualification batch aborted"
           profile=os.environ["OPT_BATCH_SELECTION"]
-          expected_filters=65 if profile=="next" else 50
-          expected_tests=176 if profile=="next" else 153
-          if profile=="language-followup":
-              expected_filters,expected_tests=2,7
+          _,expected_filters,expected_tests,_=SELECTIONS[profile]
           assert receipt["selection"]["profile"]==profile
           assert receipt["selection"]["expected_filters"]==expected_filters
           assert receipt["selection"]["expected_tests"]==expected_tests

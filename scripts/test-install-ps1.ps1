@@ -102,11 +102,12 @@ Test-Case 'supported targets equal the contract entry' {
     Assert-Equal $t.Count 1 'exactly one Windows target'
     Assert-Equal $t[0].Target 'x86_64-pc-windows-msvc' 'target'
     Assert-Equal $t[0].Extension 'zip' 'extension'
-    $reconcile = [System.IO.Path]::Combine($PSScriptRoot, 'release-reconcile.py')
-    if ([System.IO.File]::Exists($reconcile)) {
-        $text = [System.IO.File]::ReadAllText($reconcile)
-        Assert-True ($text -match '\("x86_64-pc-windows-msvc", "zip"\)') 'release-reconcile.py ARCHIVE_TARGETS has the same windows entry'
-    }
+    $archivePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'packaging/archive/targets.json'
+    $archive = [System.IO.File]::ReadAllText($archivePath) | ConvertFrom-Json
+    $windows = @($archive.PSObject.Properties | Where-Object { $_.Name -like '*-windows-*' })
+    Assert-Equal $windows.Count $t.Count 'release inventory Windows target count'
+    Assert-Equal $windows[0].Name $t[0].Target 'release inventory Windows target'
+    Assert-Equal $windows[0].Value $t[0].Extension 'release inventory Windows extension'
 }
 
 Test-Case 'parameter binding: invalid -Version fails before any work (child process)' {

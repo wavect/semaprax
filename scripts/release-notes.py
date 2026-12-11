@@ -2,7 +2,7 @@
 """Render one GitHub release body from the matching CHANGELOG section."""
 
 import argparse
-import importlib.util
+import json
 from pathlib import Path
 import re
 import sys
@@ -13,8 +13,8 @@ VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*
 REPOSITORY_URL = "https://github.com/wavect/semaprax"
 INSTALLER_NAMES = ("install.sh", "install.ps1")
 
-# Human label per admitted target. The key set must equal ARCHIVE_TARGETS in
-# `release-reconcile.py`; `render_install_section` fails closed on any drift
+# Human label per admitted target. The key set must equal the keys in
+# `packaging/archive/targets.json`; `render_install_section` fails closed on any drift
 # in either direction rather than guessing a label or a filename.
 TARGET_LABELS = {
     "aarch64-apple-darwin": "macOS, Apple Silicon (arm64), macOS 11+",
@@ -23,14 +23,6 @@ TARGET_LABELS = {
     "aarch64-unknown-linux-gnu": "Linux, arm64, glibc 2.35+ (Ubuntu 22.04+)",
     "x86_64-pc-windows-msvc": "Windows, x64, Windows 10 1809+ / Server 2019+",
 }
-
-
-def _archive_targets():
-    path = ROOT / "scripts" / "release-reconcile.py"
-    spec = importlib.util.spec_from_file_location("semaprax_release_reconcile_notes", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.ARCHIVE_TARGETS
 
 # GitHub's release-body limit is 125,000 bytes; `gh release create` rejects a
 # larger body outright with no partial publication. The fixed frame this
@@ -97,15 +89,14 @@ def render_install_section(version, assets_dir):
     present_installers = set()
     if assets_dir is not None:
         assets_dir = Path(assets_dir)
-        targets = _archive_targets()
-        if set(TARGET_LABELS) != {target for target, _ in targets}:
+        targets = json.loads((ROOT / "packaging/archive/targets.json").read_text(encoding="utf-8"))
+        if set(TARGET_LABELS) != set(targets):
             raise ValueError(
-                "release-notes TARGET_LABELS disagrees with ARCHIVE_TARGETS in "
-                "release-reconcile.py"
+                "release-notes TARGET_LABELS disagrees with packaging/archive/targets.json"
             )
         rows = []
         missing = []
-        for target, extension in targets:
+        for target, extension in targets.items():
             name = f"semaprax-{tag}-{target}.{extension}"
             if not (assets_dir / name).is_file():
                 missing.append(name)

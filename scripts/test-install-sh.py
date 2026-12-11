@@ -28,7 +28,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 INSTALL_SH = HERE / "install.sh"
-RECONCILE = HERE / "release-reconcile.py"
+ARCHIVE_INVENTORY = HERE.parent / "packaging/archive/targets.json"
 
 LINUX = "x86_64-unknown-linux-gnu"
 FIVE_TARGETS = {
@@ -194,7 +194,7 @@ class InstallerCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = self.tmp / "home dir"
         self.home.mkdir()
-        self.base = self.tmp / "base"  # no spaces: it is part of a file:// URL
+        self.base = self.tmp / "release assets"
         self.base.mkdir()
         self.prefix = self.tmp / "with space" / "semaprax"
         self.farm = self.make_farm(with_gh=None)
@@ -225,7 +225,7 @@ class InstallerCase(unittest.TestCase):
             "HOME": str(self.home),
             "PATH": str(farm or self.farm),
             "SHELL": shell,
-            "SEMAPRAX_INSTALL_DOWNLOAD_BASE": "file://" + str(base or self.base),
+            "SEMAPRAX_INSTALL_DOWNLOAD_BASE": Path(base or self.base).as_uri(),
             "SEMAPRAX_INSTALL_TEST_UNAME_S": uname_s,
             "SEMAPRAX_INSTALL_TEST_UNAME_M": uname_m,
             "SEMAPRAX_INSTALL_TEST_LIBC": libc,
@@ -304,7 +304,7 @@ class InstallLifecycle(InstallerCase):
         self.assertEqual(rc["installer"], "install.sh")
         self.assertEqual((rc["version"], rc["tag"], rc["target"]), ("1.0.0", "v1.0.0", LINUX))
         self.assertEqual(rc["archive_sha256"], rel.sha)
-        self.assertEqual(rc["source"], "file://%s/v1.0.0/%s" % (self.base, rel.name))
+        self.assertEqual(rc["source"], rel.archive.as_uri())
         self.assertEqual(rc["publisher_verification"], "not-verified")
         self.assertEqual(rc["path_modification"]["kind"], "profile")
         self.assertEqual(rc["path_modification"]["location"], str(self.home / ".zshrc"))
@@ -895,13 +895,8 @@ class Platform(InstallerCase):
         self.assertEqual(len(unix), len(match.group(1).split()))
         everything = unix | {WINDOWS}  # install.ps1 owns the Windows target
         self.assertEqual(everything, FIVE_TARGETS)
-        source = RECONCILE.read_text()
-        tuple_text = re.search(r"ARCHIVE_TARGETS = \((.*?)\n\)", source, re.S).group(1)
-        archive = set(re.findall(r'\("([a-z0-9_.-]+)",\s*"(?:tar\.gz|zip)"\)', tuple_text))
-        self.assertTrue(archive)
-        # One source of truth: the installers support exactly the release
-        # inventory's targets, no more and no fewer.
-        self.assertEqual(archive, everything)
+        archive = json.loads(ARCHIVE_INVENTORY.read_text(encoding="utf-8"))
+        self.assertEqual(archive, {**dict.fromkeys(unix, "tar.gz"), WINDOWS: "zip"})
         for target in unix:
             self.assertRegex(target, r"-(linux-gnu|apple-darwin)$")
 

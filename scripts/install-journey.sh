@@ -89,9 +89,6 @@ TOP="semaprax-$TAG-$TARGET"
 
 TMP_ROOT="${TMPDIR:-/tmp}"
 WORK="$(mktemp -d "${TMP_ROOT%/}/semaprax-journey.XXXXXX")"
-case "$WORK" in
-  *" "*) fail "scratch directory must not contain a space (it is part of a file:// URL): $WORK" ;;
-esac
 WORK="$(cd "$WORK" && pwd -P)"
 
 BASE="$WORK/base"
@@ -118,7 +115,14 @@ if [ ! -x "$REF_CLI" ] || [ ! -x "$REF_DAEMON" ]; then fail "archive members sem
 
 run_installer() {
   # $1 = download base, remaining = installer args
-  rb="$1"
+  # Encode path bytes so curl can open fixtures on any mounted volume.
+  rb=$(printf '%s' "$1" | od -A n -v -t u1 | LC_ALL=C awk '{
+    for (i = 1; i <= NF; i++) {
+      c = sprintf("%c", $i)
+      if (c ~ /^[a-zA-Z0-9._~\/-]$/) printf "%s", c
+      else printf "%%%02X", $i
+    }
+  }')
   shift
   env HOME="$HOME_DIR" SHELL=/bin/sh PATH="$INSTALLER_PATH" \
     SEMAPRAX_INSTALL_DOWNLOAD_BASE="file://$rb" \

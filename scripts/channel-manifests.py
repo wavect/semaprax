@@ -20,7 +20,6 @@ Usage:
 """
 
 import argparse
-import importlib.util
 import json
 import re
 import sys
@@ -33,10 +32,9 @@ DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 SUMS_LINE_RE = re.compile(r"([0-9a-f]{64})  ([^\s/\\]+)")
 
 # target -> archive extension, as published by the release workflow.
-_spec = importlib.util.spec_from_file_location("channel_release_inventory", ROOT / "scripts/release-reconcile.py")
-_inventory = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_inventory)
-TARGETS = dict(_inventory.ARCHIVE_TARGETS)
+TARGETS = json.loads(
+    (ROOT / "packaging/archive/targets.json").read_text(encoding="utf-8")
+)
 
 # (target) -> (Homebrew OS block, Homebrew arch block, depends_on arch symbol)
 BREW_TARGETS = {

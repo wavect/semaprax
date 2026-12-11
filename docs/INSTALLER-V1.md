@@ -55,9 +55,9 @@ required, so a fixture can never silently resolve the real latest release.
 
 ## Supported targets and runtime baselines
 
-The installer's `SUPPORTED_TARGETS` line plus the Windows target owned by
-`install.ps1` must equal `ARCHIVE_TARGETS` in `scripts/release-reconcile.py`;
-`scripts/test-install-sh.py` asserts it. There is no second registry.
+The Unix and Windows installers must support the targets and archive extensions
+in the [release inventory](../packaging/archive/targets.json). Both installer
+test suites check their platform entries against that file.
 
 | Target | Host | Runtime baseline |
 |--------|------|------------------|

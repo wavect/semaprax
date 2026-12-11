@@ -54,13 +54,9 @@ asset_size_and_sha256 = runpy.run_path(
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
-ARCHIVE_TARGETS = (
-    ("x86_64-unknown-linux-gnu", "tar.gz"),
-    ("aarch64-unknown-linux-gnu", "tar.gz"),
-    ("aarch64-apple-darwin", "tar.gz"),
-    ("x86_64-apple-darwin", "tar.gz"),
-    ("x86_64-pc-windows-msvc", "zip"),
-)
+ARCHIVE_TARGETS = tuple(json.loads(
+    (ROOT / "packaging/archive/targets.json").read_text(encoding="utf-8")
+).items())
 
 
 def reject(message):

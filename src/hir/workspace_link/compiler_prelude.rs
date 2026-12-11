@@ -321,20 +321,32 @@ fn workspace_compiler_prelude_selected(
     let compiler_types = compiler_declarations
         .iter()
         .map(|declaration| {
-            let id = DeclarationId::new(declaration.stable_id.clone());
-            let kind = match &declaration.kind {
-                TypeDeclarationKind::Variant { .. } => ResolvedTypeDeclarationKind::Variant {
-                    cases: declarations
-                        .case_payload(&id)
-                        .ok_or_else(|| link_error("workspace prelude variant cases are absent"))?
-                        .clone(),
-                },
-                TypeDeclarationKind::Record { .. } => ResolvedTypeDeclarationKind::Record {
-                    fields: declarations
-                        .record_payload(&id)
-                        .ok_or_else(|| link_error("workspace prelude record fields are absent"))?
-                        .clone(),
-                },
+            let text = declaration.stable_id.as_str();
+            let (id, kind) = match &declaration.kind {
+                TypeDeclarationKind::Variant { .. } => {
+                    let (id, cases) = declarations
+                        .variant_cases
+                        .get_key_value(text)
+                        .ok_or_else(|| link_error("workspace prelude variant cases are absent"))?;
+                    (
+                        id,
+                        ResolvedTypeDeclarationKind::Variant {
+                            cases: cases.clone(),
+                        },
+                    )
+                }
+                TypeDeclarationKind::Record { .. } => {
+                    let (id, fields) = declarations
+                        .record_fields
+                        .get_key_value(text)
+                        .ok_or_else(|| link_error("workspace prelude record fields are absent"))?;
+                    (
+                        id,
+                        ResolvedTypeDeclarationKind::Record {
+                            fields: fields.clone(),
+                        },
+                    )
+                }
                 _ => {
                     return Err(link_error(
                         "workspace linker prelude contains an unsupported type kind",
@@ -343,11 +355,11 @@ fn workspace_compiler_prelude_selected(
             };
             Ok(ResolvedTypeDeclaration {
                 type_parameters: declarations
-                    .parameter_payload(&id)
+                    .parameter_payload(id)
                     .ok_or_else(|| link_error("workspace prelude type parameters are absent"))?
                     .clone(),
                 kind,
-                id,
+                id: id.clone(),
                 name: declaration.name.clone(),
                 span: declaration.span,
             })
@@ -408,6 +420,21 @@ mod tests {
                 .map(|declaration| declaration.stable_id.as_str())
                 .collect::<Vec<_>>()
         );
+        // Value equality above checks identity. This separate observation catches
+        // allocating a second backing even when graph bytes are unchanged.
+        for ty in &types {
+            let text = ty.id.as_str();
+            let indexed = match &ty.kind {
+                ResolvedTypeDeclarationKind::Record { .. } => {
+                    index.record_fields.get_key_value(text).unwrap().0
+                }
+                ResolvedTypeDeclarationKind::Variant { .. } => {
+                    index.variant_cases.get_key_value(text).unwrap().0
+                }
+                _ => panic!("unexpected compiler prelude declaration kind"),
+            };
+            assert!(std::ptr::eq(text, indexed.as_str()), "{text}");
+        }
         for id in [crate::map_ops::MAP_ID, crate::map_ops::SET_ID] {
             let id = DeclarationId::new(id);
             assert_eq!(index.record_fields(&id).unwrap().len(), 0);

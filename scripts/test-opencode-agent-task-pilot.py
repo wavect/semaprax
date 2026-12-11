@@ -1188,6 +1188,24 @@ class RunTupleEligibilityCliTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 workflow.load_review_packet(evidence / "review-packet.json")
 
+    def test_packet_open_failure_reports_the_creation_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            evidence = Path(temp)
+            (evidence / "candidate.diff").write_text("diff\n")
+            output = evidence / "review-packet.json"
+            real_open = os.open
+
+            def refuse_output(path, flags, *args):
+                if path == output:
+                    raise PermissionError("output unavailable")
+                return real_open(path, flags, *args)
+
+            with mock.patch.object(os, "open", side_effect=refuse_output):
+                with self.assertRaisesRegex(ValueError, "could not be created exclusively") as failure:
+                    prepare_review_packet(evidence, output)
+            self.assertIsInstance(failure.exception.__cause__, PermissionError)
+            prepare_review_packet(evidence, output)
+
     def test_packet_short_write_removes_partial_target_and_allows_retry(self):
         with tempfile.TemporaryDirectory(prefix="spx-review-write-") as temp:
             evidence = Path(temp) / "evidence"; evidence.mkdir()

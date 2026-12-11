@@ -11,37 +11,15 @@ import os
 from pathlib import Path
 import stat
 
+from opencode_agent_task_pilot.file_io import write_exclusive
+
 MAX_FILES = 64
 MAX_BYTES = 8 * 1024 * 1024
 
 
 def _exclusive_bytes(path, body):
-    fd = None
-    created = False
-    try:
-        if not hasattr(os, "O_NOFOLLOW"):
-            raise ValueError("safe no-follow archive writes are unavailable")
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        created = True
-        written = 0
-        while written < len(body):
-            count = os.write(fd, body[written:])
-            if count <= 0:
-                raise ValueError("archive write made no progress")
-            written += count
-    except (OSError, ValueError):
-        if created:
-            try:
-                held = os.fstat(fd)
-                current = os.stat(path, follow_symlinks=False)
-                if (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino):
-                    os.unlink(path)
-            except OSError:
-                pass
-        raise
-    finally:
-        if fd is not None:
-            os.close(fd)
+    write_exclusive(path, body, unavailable="safe no-follow archive writes are unavailable",
+                    no_progress="archive write made no progress")
 
 
 def collect_source_bytes(candidate):

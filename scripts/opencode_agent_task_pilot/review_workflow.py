@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import stat
 
+from opencode_agent_task_pilot.file_io import write_exclusive
+
 PACKET_SCHEMA = "semaprax.opencode-agent-task-pilot-blinded-review-packet.v1"
 PACKET_FILES = (
     "candidate.diff",
@@ -98,7 +100,6 @@ def load_frozen_protocol(path):
 def _read_regular(path, limit):
     """Bounded O_NOFOLLOW read of one regular, single-link file."""
     fd = None
-    created = False
     try:
         if not hasattr(os, "O_NOFOLLOW"):
             raise ValueError("safe no-follow file reads are unavailable")
@@ -192,31 +193,11 @@ def prepare_review_packet(evidence_dir, output):
         raise ValueError("review packet must be evidence-dir/review-packet.json")
     if len(encoded) > MAX_PACKET_BYTES:
         raise ValueError("review packet exceeds bound")
-    fd = None
     try:
-        if not hasattr(os, "O_NOFOLLOW"):
-            raise ValueError("safe no-follow packet creation is unavailable")
-        fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        created = True
-        written = 0
-        while written < len(encoded):
-            count = os.write(fd, encoded[written:])
-            if count <= 0:
-                raise ValueError("review packet write made no progress")
-            written += count
+        write_exclusive(output, encoded, unavailable="safe no-follow packet creation is unavailable",
+                        no_progress="review packet write made no progress")
     except (OSError, ValueError) as error:
-        if created:
-            try:
-                held = os.fstat(fd)
-                current = os.stat(output, follow_symlinks=False)
-                if (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino):
-                    os.unlink(output)
-            except OSError:
-                pass
         raise ValueError("review packet could not be created exclusively") from error
-    finally:
-        if fd is not None:
-            os.close(fd)
     return dict(packet, packet_sha256=_sha(encoded))
 
 

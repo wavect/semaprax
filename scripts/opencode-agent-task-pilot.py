@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from opencode_agent_task_pilot.artifacts import archive_candidate, collect_source_bytes
+from opencode_agent_task_pilot.file_io import write_exclusive
 from opencode_agent_task_pilot.eligibility import (
     INTERVENTION_KINDS,
     append_intervention,
@@ -64,32 +65,11 @@ def sha(b):
 def exclusive_write(path, body, limit=8 * CAP):
     if len(body) > limit:
         raise PilotFailure("evidence output exceeds bound")
-    fd = None
-    created = False
     try:
-        if not hasattr(os, "O_NOFOLLOW"):
-            raise PilotFailure("safe no-follow evidence writes are unavailable")
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        created = True
-        written = 0
-        while written < len(body):
-            count = os.write(fd, body[written:])
-            if count <= 0:
-                raise PilotFailure("evidence output made no progress")
-            written += count
-    except (OSError, PilotFailure) as error:
-        if created:
-            try:
-                held = os.fstat(fd)
-                current = os.stat(path, follow_symlinks=False)
-                if (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino):
-                    os.unlink(path)
-            except OSError:
-                pass
+        write_exclusive(path, body, unavailable="safe no-follow evidence writes are unavailable",
+                        no_progress="evidence output made no progress")
+    except (OSError, ValueError) as error:
         raise PilotFailure("evidence output could not be created exclusively") from error
-    finally:
-        if fd is not None:
-            os.close(fd)
 
 
 def frozen_input_binding(binding):

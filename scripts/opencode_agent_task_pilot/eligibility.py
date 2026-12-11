@@ -28,6 +28,7 @@ from pathlib import Path
 import stat
 import time
 
+from opencode_agent_task_pilot.file_io import write_all, write_exclusive
 from opencode_agent_task_pilot.evidence import (
     _bytes as decode_base64,
     mcp_tool_metrics,
@@ -138,12 +139,7 @@ def write_presentation_evidence(evidence_dir, prompt, mcp_wire):
         if not hasattr(os, "O_NOFOLLOW"):
             raise ValueError("safe no-follow presentation creation is unavailable")
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        written = 0
-        while written < len(encoded):
-            count = os.write(fd, encoded[written:])
-            if count <= 0:
-                raise ValueError("presentation evidence write made no progress")
-            written += count
+        write_all(fd, encoded, "presentation evidence write made no progress")
         held = os.fstat(fd)
         current = os.stat(path, follow_symlinks=False)
         if (not stat.S_ISREG(held.st_mode) or held.st_nlink != 1
@@ -274,32 +270,8 @@ def record_blinded_review(evidence_dir, reviewer_id, started_ns, stopped_ns, act
             record["review_session_sha256"] = review_session_sha256
     path = evidence_dir / "review.json"
     body = (json.dumps(record, sort_keys=True) + "\n").encode("utf-8")
-    fd = None
-    created = False
-    try:
-        if not hasattr(os, "O_NOFOLLOW"):
-            raise ValueError("safe no-follow review writes are unavailable")
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        created = True
-        written = 0
-        while written < len(body):
-            count = os.write(fd, body[written:])
-            if count <= 0:
-                raise ValueError("review write made no progress")
-            written += count
-    except (OSError, ValueError):
-        if created:
-            try:
-                held = os.fstat(fd)
-                current = os.stat(path, follow_symlinks=False)
-                if (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino):
-                    os.unlink(path)
-            except OSError:
-                pass
-        raise
-    finally:
-        if fd is not None:
-            os.close(fd)
+    write_exclusive(path, body, unavailable="safe no-follow review writes are unavailable",
+                    no_progress="review write made no progress")
     return record
 
 
@@ -346,12 +318,7 @@ def start_blinded_review(evidence_dir, started_ns=None):
         if not hasattr(os, "O_NOFOLLOW"):
             raise ValueError("safe review session creation is unavailable")
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        written = 0
-        while written < len(body):
-            count = os.write(fd, body[written:])
-            if count <= 0:
-                raise ValueError("review session write made no progress")
-            written += count
+        write_all(fd, body, "review session write made no progress")
         held = os.fstat(fd)
         current = os.stat(path, follow_symlinks=False)
         if (not stat.S_ISREG(held.st_mode) or held.st_nlink != 1 or held.st_size != len(body)
@@ -820,12 +787,7 @@ def append_intervention(evidence_dir, kind, target, note=None, timestamp_ns=None
             "note": note,
         }
         body = (json.dumps(entry, sort_keys=True) + "\n").encode("utf-8")
-        written = 0
-        while written < len(body):
-            count = os.write(fd, body[written:])
-            if count <= 0:
-                raise ValueError("intervention ledger append made no progress")
-            written += count
+        write_all(fd, body, "intervention ledger append made no progress")
         if os.fstat(fd).st_size != held.st_size + len(body):
             raise ValueError("intervention ledger append was incomplete")
     except FileNotFoundError as error:

@@ -13,3 +13,5 @@ All archived .txt sources are provenance only. The original current BTreeMap cod
 This proposal has no measured runtime savings or application-fit claim. The current fe4e Pattern trace proves a first CleanupReplay refusal, not expression-fact attribution or dominance. Existing limits and semantic first-error order are retained; the new paid work boundary can select its genuine budget refusal before unpaid work. OPT813 remains open until owning qualification and actual application evidence.
 
 The bounded Claude review request was rejected by automatic approval review before process launch. No payload was sent, no usage accrued, and no retry was attempted. Local review continued.
+
+The [OPT946 Project measurement](opt946/README.md) records physical arena growth and allocation refusals on the reusable invocation and separate lexical paths.

@@ -408,6 +408,22 @@ class DeclaredHistoryRefreshTests(unittest.TestCase):
         self.assertIn(CUSTODY.DECLARED_HISTORY_RS, repo.written)
         self.assertEqual(self.snapshot(), before)
 
+    def test_out_of_bounds_empty_edit_cannot_rebind_declared_history(self):
+        # Python clamps slices past the end. The compiled Rust reader rejects
+        # this invalid edit even though it changes no bytes of the predecessor.
+        old = canonical([self.row])
+        self.row['inverse'].append([len(self.current) + 1, '', ''])
+        new = canonical([self.row])
+        self.put(self.part, new)
+        holder = self.root / CUSTODY.DECLARED_HISTORY_RS
+        holder.write_text(holder.read_text().replace(
+            f'{len(old)}, "{digest(old)}"', f'{len(new)}, "{digest(new)}"'))
+        self.put(self.source, b'changed\n')
+        before = self.snapshot()
+        with self.assertRaises(AssertionError):
+            CUSTODY.refresh_declared_history(CUSTODY.Repo(self.root, False))
+        self.assertEqual(self.snapshot(), before)
+
     def test_corrupt_predecessor_archive_is_refused_before_writes(self):
         self.put(self.source, b'changed\n')
         self.put(self.row['before_archive'], b'forged predecessor\n')

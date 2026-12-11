@@ -81,13 +81,44 @@ V20_SOURCES = (
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
 
+def line_inverse(current_lines, previous_lines):
+    """Build ascending byte-offset replacements from two sequences of UTF-8 lines."""
+    from difflib import SequenceMatcher
+    from itertools import accumulate
+
+    offsets = list(accumulate(map(len, current_lines), initial=0))
+    edits = []
+    matcher = SequenceMatcher(None, current_lines, previous_lines, autojunk=False)
+    for tag, start, end, prior_start, prior_end in matcher.get_opcodes():
+        if tag != 'equal':
+            after = b''.join(current_lines[start:end]).decode()
+            before = b''.join(previous_lines[prior_start:prior_end]).decode()
+            edits.append([offsets[start], after, before])
+    return edits
+
+
+def replay_text_inverse(current, edits):
+    """Apply the Rust reader's exact range and text checks against each successive buffer."""
+    current.decode()
+    restored = bytearray(current)
+    for start, after, before in reversed(edits):
+        assert type(start) is int and 0 <= start <= len(restored)
+        # Even an empty edit must start on a UTF-8 boundary. A matching
+        # complete UTF-8 string then guarantees its end is a boundary too.
+        assert start == len(restored) or restored[start] & 0xc0 != 0x80
+        expected = after.encode()
+        end = start + len(expected)
+        assert end <= len(restored) and restored.startswith(expected, start)
+        restored[start:end] = before.encode()
+    return bytes(restored)
+
+
 def refresh_ordinary_ingress(repo):
     """Rebind drifted rows of the physical->latest ordinary-plan successor.
 
     Each row keeps its sealed `previous_*` pin; only the current pin, its
     `e/` archive and the exact current->previous inverse are recomputed.
     """
-    import difflib
     raw = repo.raw(INGRESS)
     packet = json.loads(raw)
     assert (json.dumps(packet, separators=(',', ':')) + '\n').encode() == raw
@@ -98,26 +129,14 @@ def refresh_ordinary_ingress(repo):
             continue
         previous = repo.raw(row['previous_archive'])
         assert len(previous) == row['previous_length'] and sha(previous) == row['previous_sha256']
-        a = live.decode().splitlines(keepends=True)
-        b = previous.decode().splitlines(keepends=True)
-        offsets = [0]
-        for line in a:
-            offsets.append(offsets[-1] + len(line.encode()))
-        edits = []
-        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-            if tag != 'equal':
-                edits.append(dict(after=''.join(a[i1:i2]), before=''.join(b[j1:j2]), start_byte=offsets[i1]))
-        edits.reverse()
-        assert len(edits) <= 512
-        restored, last = live.decode(), len(live)
-        for e in edits:  # the Rust reader's exact replay (byte offsets, descending)
-            start, end = e['start_byte'], e['start_byte'] + len(e['after'].encode())
-            assert end <= last
-            data = restored.encode()
-            assert data[start:end] == e['after'].encode()
-            restored = (data[:start] + e['before'].encode() + data[end:]).decode()
-            last = start
-        assert restored.encode() == previous
+        # This packet historically uses Unicode line boundaries, including NEL.
+        current_lines = [line.encode() for line in live.decode().splitlines(keepends=True)]
+        previous_lines = [line.encode() for line in previous.decode().splitlines(keepends=True)]
+        inverse = line_inverse(current_lines, previous_lines)
+        assert len(inverse) <= 512
+        assert replay_text_inverse(live, inverse) == previous
+        edits = [dict(after=after, before=before, start_byte=start)
+                 for start, after, before in reversed(inverse)]
         row.update(current_length=len(live), current_sha256=sha(live),
                    current_archive=f'e/{sha(live)}', inverse=edits)
         repo.write(f'e/{sha(live)}', live)
@@ -333,7 +352,6 @@ def refresh_declared_history(repo):
     Authenticate both sealed archives and replay the original inverse first.
     Preserve every historical byte, provenance field and unrelated table row.
     """
-    import difflib
     changed = []
     holder = None
     for path in sorted((repo.root / DECLARED_HISTORY).glob('part-*.json')):
@@ -350,25 +368,12 @@ def refresh_declared_history(repo):
             previous = repo.raw(row['before_archive'])
             assert len(current) == row['current_bytes'] and sha(current) == row['current_sha256']
             assert len(previous) == row['before_bytes'] and sha(previous) == row['before_sha256']
-            restored = current
-            for start, after, before in reversed(row['inverse']):
-                after, before = after.encode(), before.encode()
-                assert restored[start:start + len(after)] == after
-                restored = restored[:start] + before + restored[start + len(after):]
-            assert restored == previous, 'complete declared predecessor must remain identical'
-            a, b = live.splitlines(keepends=True), previous.splitlines(keepends=True)
-            offsets = [0]
-            for line in a:
-                offsets.append(offsets[-1] + len(line))
-            inverse = [[offsets[i], b''.join(a[i:j]).decode(), b''.join(b[k:l]).decode()]
-                       for tag, i, j, k, l in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
-                       if tag != 'equal']
-            restored = live
-            for start, after, before in reversed(inverse):
-                after, before = after.encode(), before.encode()
-                assert restored[start:start + len(after)] == after
-                restored = restored[:start] + before + restored[start + len(after):]
-            assert restored == previous, 'refreshed inverse must restore the complete sealed predecessor'
+            assert replay_text_inverse(current, row['inverse']) == previous, (
+                'complete declared predecessor must remain identical')
+            # Declared history preserves the byte-line segmentation of its original writer.
+            inverse = line_inverse(live.splitlines(keepends=True), previous.splitlines(keepends=True))
+            assert replay_text_inverse(live, inverse) == previous, (
+                'refreshed inverse must restore the complete sealed predecessor')
             archive = f'e/{sha(live)}'
             repo.write(archive, live)
             row.update(current_bytes=len(live), current_sha256=sha(live),

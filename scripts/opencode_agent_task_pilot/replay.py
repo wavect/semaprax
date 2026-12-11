@@ -19,6 +19,7 @@ import tempfile
 import time
 
 from opencode_agent_task_pilot.eligibility import compute_eligibility
+from opencode_agent_task_pilot.file_io import file_sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 CAP = 8 * 1024 * 1024
@@ -87,7 +88,7 @@ def replay_candidate(evidence_dir, compiler):
             if snapshot.get(name) != {'bytes': len(body), 'sha256': 'sha256:' + hashlib.sha256(body).hexdigest()}:
                 raise ValueError("archived source differs from original snapshot")
     compiler = Path(compiler).resolve(strict=True)
-    if hashlib.sha256(compiler.read_bytes()).hexdigest() != record['semaprax_sha256']:
+    if file_sha256(compiler) != record['semaprax_sha256']:
         raise ValueError("compiler differs from frozen trial")
     spec = importlib.util.spec_from_file_location('pilot_replay_oracle', ROOT / 'scripts/agent-task-comparison-runner.py')
     runner = importlib.util.module_from_spec(spec)
@@ -127,7 +128,7 @@ def replay_candidate(evidence_dir, compiler):
         'schema': 'semaprax.private-pilot-acceptance-replay.v1',
         'record_sha256': record_digest, 'candidate_archive_sha256': archive_digest,
         'compiler_sha256': record['semaprax_sha256'],
-        'oracle_sha256': hashlib.sha256((ROOT / 'scripts/agent-task-comparison-runner.py').read_bytes()).hexdigest(),
+        'oracle_sha256': file_sha256(ROOT / 'scripts/agent-task-comparison-runner.py'),
         'oracle_rows': rows,
         'acceptance': [dict(row, outcome='unavailable') if row['id'] == 'authority' else row for row in rows],
         'review_package': review,

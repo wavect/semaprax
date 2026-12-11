@@ -1,6 +1,15 @@
-"""Write pilot evidence through an already selected file descriptor or a new file."""
+"""File I/O shared by pilot capture and offline replay."""
 
+import hashlib
 import os
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def write_all(fd, body, no_progress):

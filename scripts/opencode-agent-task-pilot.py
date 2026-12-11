@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from opencode_agent_task_pilot.artifacts import archive_candidate, collect_source_bytes
-from opencode_agent_task_pilot.file_io import write_exclusive
+from opencode_agent_task_pilot.file_io import file_sha256, write_exclusive
 from opencode_agent_task_pilot.eligibility import (
     INTERVENTION_KINDS,
     append_intervention,
@@ -339,20 +339,13 @@ def provision_semaprax(source, state):
     if not stat.st_mode & 0o111 or not source.is_file():
         raise PilotFailure("--semaprax must be a regular executable")
 
-    def file_sha(path):
-        digest = hashlib.sha256()
-        with Path(path).open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
-
-    before = file_sha(source)
+    before = file_sha256(source)
     destination = Path(state) / "bin" / "semaprax"
     destination.parent.mkdir()
     shutil.copyfile(source, destination)
     destination.chmod(stat.st_mode & 0o777)
-    after_source = file_sha(source)
-    after = file_sha(destination)
+    after_source = file_sha256(source)
+    after = file_sha256(destination)
     if before != after_source or before != after:
         raise PilotFailure("--semaprax copy digest changed")
     return destination, after

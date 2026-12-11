@@ -98,6 +98,7 @@ pub(super) fn push<'a>(
 pub(super) fn validate(
     expected: &Expected<'_>,
     function: &Function,
+    execution: &hir::FunctionExecutionId,
     expression: &hir::ResolvedExpr,
 ) -> Result<usize> {
     let hir::ResolvedExprKind::VecFieldRead {
@@ -112,7 +113,7 @@ pub(super) fn validate(
     };
     let id = |owner: &Function, path: &str| {
         owner.stable_id == function.stable_id
-            && expression.id == hir::ExpressionId::new(&execution(function), path)
+            && expression.id == hir::ExpressionId::new(execution, path)
     };
     match origin {
         hir::VecFieldReadOrigin::Explicit => {

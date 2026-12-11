@@ -130,12 +130,12 @@ pub(super) fn count(loans: &[Lend<'_>], function: &Function) -> usize {
 pub(super) fn matches(
     loans: &[Lend<'_>],
     function: &Function,
+    execution: &hir::FunctionExecutionId,
     expression: &hir::ResolvedExpr,
 ) -> Result<bool> {
-    let execution = execution(function);
     let slot = loans.iter().find(|loan| {
         loan.function.stable_id == function.stable_id
-            && expression.id == hir::ExpressionId::new(&execution, &loan.path)
+            && expression.id == hir::ExpressionId::new(execution, &loan.path)
     });
     let hir::ResolvedExprKind::RowLoan { loan, args } = &expression.kind else {
         return if slot.is_some() {
@@ -152,10 +152,10 @@ pub(super) fn matches(
     );
     if loan.version != hir::RowLoanVersion::V1
         || !element_matches(&loan.element, expected.declaration)
-        || loan.traversal != hir::ExpressionId::new(&execution, &expected.region)
+        || loan.traversal != hir::ExpressionId::new(execution, &expected.region)
         || loan.bound
             != hir::ValueId::local(
-                &execution,
+                execution,
                 &budgeted_format(format_args!("{}.s0", expected.region)),
             )
         || loan.callee != callee

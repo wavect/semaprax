@@ -632,6 +632,7 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
                 field_origin::refuse_orphan(&resolved.body)?;
                 continue;
             }
+            let execution = hir::FunctionExecutionId::Monomorphic(resolved.id.clone());
             let mut pending = vec![&resolved.body];
             let mut matched_loops = 0;
             let mut actual_loops = 0;
@@ -640,14 +641,15 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
             let mut matched_loans = 0;
             while let Some(expression) = pending.pop() {
                 hir::vec_constructor::authenticate(expression).map_err(|_| refusal())?;
-                matched_explicit += field_origin::validate(&expected, function, expression)?;
+                matched_explicit +=
+                    field_origin::validate(&expected, function, &execution, expression)?;
                 if matches!(&expression.kind, hir::ResolvedExprKind::Block { statements, .. }
                     if matches!(statements.first(), Some(hir::ResolvedStatement::Let { binding, .. }) if binding.name == "#for-borrow-length"))
                 {
                     actual_loops += 1;
                 }
                 for item in loops.clone() {
-                    if expression.id == hir::ExpressionId::new(&execution(function), &item.path) {
+                    if expression.id == hir::ExpressionId::new(&execution, &item.path) {
                         let hir::ResolvedExprKind::Block { statements, .. } = &expression.kind
                         else {
                             return Err(refusal());
@@ -696,7 +698,7 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
                     .iter()
                     .filter(|read| read.function.stable_id == function.stable_id)
                 {
-                    if expression.id != hir::ExpressionId::new(&execution(function), &read.path) {
+                    if expression.id != hir::ExpressionId::new(&execution, &read.path) {
                         continue;
                     }
                     let (element, field, args) = if read.copy {
@@ -744,7 +746,7 @@ pub(super) fn validate(programs: &[Program], modules: &[WorkspaceResolvedModule]
                     }
                     matched_reads += 1;
                 }
-                if row_loan::matches(&expected.loans, function, expression)? {
+                if row_loan::matches(&expected.loans, function, &execution, expression)? {
                     matched_loans += 1;
                 }
                 hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);

@@ -30,10 +30,23 @@ def tokenizer_fingerprint(encoding: Any) -> str:
     pat_str = getattr(encoding, "_pat_str", None)
     if ranks is None or specials is None or pat_str is None:
         raise TokenizerUnavailable(f"encoding {encoding.name} does not expose stable rank tables")
-    rows = [[key.hex(), int(value)] for key, value in sorted(ranks.items())]
+    def compact_json(value: Any) -> bytes:
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+    # Hash the same JSON array used in published receipts. Only the sorted
+    # keys span the full vocabulary; encode rank rows in batches.
+    digest = hashlib.sha256(b"[" + compact_json(pat_str) + b",[")
+    keys = sorted(ranks)
+    batch_size = 1024
+    for start in range(0, len(keys), batch_size):
+        batch = keys[start:start + batch_size]
+        rows = [[key.hex(), int(ranks[key])] for key in batch]
+        if start:
+            digest.update(b",")
+        digest.update(compact_json(rows)[1:-1])  # omit this batch's array brackets
     special_rows = [[key, int(value)] for key, value in sorted(specials.items())]
-    payload = json.dumps([pat_str, rows, special_rows], separators=(",", ":"), ensure_ascii=True).encode()
-    return sha256(payload)
+    digest.update(b"]," + compact_json(special_rows) + b"]")
+    return "sha256:" + digest.hexdigest()
 
 
 def load_tokenizer(name: str) -> tuple[Any, dict[str, Any]]:

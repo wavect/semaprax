@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline unit and subprocess checks for ``scripts/token_report.py``."""
 
+import hashlib
 import importlib.util
 import json
 import stat
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -16,6 +18,24 @@ sys.path.insert(0, str(ROOT / "scripts"))
 spec = importlib.util.spec_from_file_location("token_report", ROOT / "scripts" / "token_report.py")
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
+
+
+class TokenizerFingerprintTests(unittest.TestCase):
+    def test_exact_vocabulary_json_with_empty_and_multiple_batches(self):
+        from token_measurement import tokenizer_fingerprint
+
+        pattern = '🦀\n"'
+        specials = {'<雪>': 7, '"': 12}
+        for size in (0, 1, 1024, 1025, 2049):
+            with self.subTest(size=size):
+                ranks = {i.to_bytes(2, "little"): i for i in reversed(range(size))}
+                encoding = SimpleNamespace(_pat_str=pattern, _mergeable_ranks=ranks,
+                                           _special_tokens=specials)
+                rows = [[key.hex(), rank] for key, rank in sorted(ranks.items())]
+                canonical = json.dumps([pattern, rows, sorted(specials.items())],
+                                       separators=(",", ":"), ensure_ascii=True).encode("ascii")
+                self.assertEqual(tokenizer_fingerprint(encoding),
+                                 "sha256:" + hashlib.sha256(canonical).hexdigest())
 
 
 class ArithmeticTests(unittest.TestCase):

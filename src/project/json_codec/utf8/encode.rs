@@ -1,4 +1,5 @@
 //! Deterministic ordinary-source encoding of independently owned request values.
+use super::super::owned::encode::RowText;
 use super::*;
 
 pub(super) fn source(
@@ -9,63 +10,8 @@ pub(super) fn source(
     let name = &root.name;
     let id = &root.stable_id;
     let row_name = &row.name;
-    let row_id = &row.stable_id;
-    let key = &string.name;
-    let fs = fields(row);
-    let mut out = format!(
-        "@id(\"{row_id}.json.utf8.owned-row-len\")
-fn json_{row_name}_owned_row_len(value:borrow {row_name})->usize {{
-let quoted=json_{row_name}_utf8_quoted_len(string_as_str(value.{key}));
-if quoted==18446744073709551615usize {{18446744073709551615usize}} else {{\n"
-    );
-    let punctuation = 2 + fs.iter().map(|f| f.name.len() + 3).sum::<usize>() + fs.len() - 1;
-    write!(out, "{punctuation}usize").unwrap();
-    for field in fs {
-        let value = format!("value.{}", field.name);
-        let length = match field.ty {
-            Type::String => "quoted".to_owned(),
-            Type::Bool => format!("if {value}{{4usize}}else{{5usize}}"),
-            Type::Usize => format!("jv_usize_len({value})"),
-            Type::U8 => format!("usize_from_i64(jv_i64_len(i64_from_u8({value})))"),
-            _ => format!("usize_from_i64(jv_i64_len({value}))"),
-        };
-        write!(out, "+({length})").unwrap();
-    }
-    writeln!(
-        out,
-        "\n}}}}
-@id(\"{row_id}.json.utf8.owned-row-render\")
-fn json_{row_name}_owned_row_render(value:own {row_name})->string {{
-if !json_{row_name}_owned_valid(string_as_str(value.{key})) {{\"\"}} else {{
-match own value {{{row_name}{{"
-    )
-    .unwrap();
-    for (index, field) in fs.iter().enumerate() {
-        writeln!(out, "{}:value_{index},", field.name).unwrap();
-    }
-    out.push_str("}=>{\nlet output_0=\"{\";\n");
-    for (i, field) in fs.iter().enumerate() {
-        let value = format!("value_{i}");
-        let rendered = match field.ty {
-            Type::String => format!("json_{row_name}_utf8_quote(string_as_str({value}))"),
-            Type::Bool => format!("if {value}{{\"true\"}}else{{\"false\"}}"),
-            Type::Usize => format!("string_from_usize({value})"),
-            Type::U8 => format!("string_from_i64(i64_from_u8({value}))"),
-            _ => format!("string_from_i64({value})"),
-        };
-        let label = literal(&format!(
-            "{}\"{}\":",
-            if i == 0 { "" } else { "," },
-            field.name
-        ));
-        writeln!(out, "let label_{i}=string_concat(output_{i},{label});let rendered_{i}={rendered};let output_{}=string_concat(label_{i},rendered_{i});", i + 1).unwrap();
-    }
-    writeln!(
-        out,
-        "string_concat(output_{},\"}}\")\n}},}}\n}}}}",
-        fs.len()
-    )
-    .unwrap();
+    let mut out = String::new();
+    RowText::Utf8.write_encoder(&mut out, row, string);
     let root_fields = fields(root);
     let punctuation = root_fields[0].name.len() + root_fields[1].name.len() + 13;
     writeln!(out, "@id(\"{id}.json.utf8.owned.encoded-len\")

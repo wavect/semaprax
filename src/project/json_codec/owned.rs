@@ -1,6 +1,6 @@
 //! Owned request materialization over the independently checked identifier policy.
 //! No generated declaration is privileged at source, HIR, profile or backend gates.
-mod encode;
+pub(super) mod encode;
 #[cfg(test)]
 mod tests;
 

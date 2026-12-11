@@ -1,13 +1,8 @@
 //! Focused interpreter regressions for CSV logical-record framing and decoded
 //! field copies. Package conformance supplies the native and Core Wasm lanes.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use semaprax::interpreter::{self, InterpreterOptions};
+use semaprax::interpreter;
 use semaprax::{format, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const CURSORS: &str = include_str!("../../../std/io/src/io.spx");
 const CSV: &str = include_str!("../../../std/data-csv/src/csv.spx");
@@ -40,17 +35,7 @@ fn interpretation(main: &str) -> interpreter::Interpretation {
     let canonical = format::canonical(&program);
     let reparsed = parse(&canonical, "std-csv-reader.spx").expect("canonical CSV reparses");
     hir::resolve(&reparsed).expect("checked CSV fixture resolves");
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path: PathBuf = std::env::temp_dir().join(format!(
-        "semaprax-std-csv-reader-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, canonical).unwrap();
-    let result = interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default())
-        .expect("CSV interpreter entry is admitted");
-    interpreter::verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
-    std::fs::remove_file(path).unwrap();
-    result
+    super::interpret_main(&canonical, "std-csv-reader")
 }
 
 fn returns_zero(main: &str) {

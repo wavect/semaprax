@@ -2,6 +2,7 @@
 //! The owning gate stays inside the Project test binary, so it never starts a
 //! second Cargo build while verifying the saved application's source contract.
 
+use crate::temp_dir::TempDir;
 use semaprax::project::{with_authenticated_project, ProjectRevision};
 use semaprax::resumable_effects::source_local_future::{
     SourceLocalFuture, SourceLocalFutureFailure,
@@ -10,12 +11,11 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 const FIXTURE_DEADLINE: Duration = Duration::from_secs(5);
 
@@ -267,37 +267,14 @@ fn run_case(
     )
 }
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
-
-        let source =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ri13-m3-local-http/project");
-        let serial = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let timestamp = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "semaprax-ri13-m3-{}-{timestamp}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let fixture = Self(root);
-        std::fs::create_dir(fixture.0.join("src")).unwrap();
-        for file in ["semaprax.toml", "src/app.spx", "src/tests.spx"] {
-            std::fs::copy(source.join(file), fixture.0.join(file)).unwrap();
-        }
-        fixture
+fn fixture() -> TempDir {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ri13-m3-local-http/project");
+    let root = TempDir::new("ri13-m3");
+    std::fs::create_dir(root.join("src")).unwrap();
+    for file in ["semaprax.toml", "src/app.spx", "src/tests.spx"] {
+        std::fs::copy(source.join(file), root.join(file)).unwrap();
     }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+    root
 }
 
 #[test]
@@ -306,8 +283,8 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     rustls::crypto::ring::default_provider()
         .install_default()
         .ok();
-    let fixture = Fixture::new();
-    let manifest = fixture.0.join("semaprax.toml");
+    let fixture = fixture();
+    let manifest = fixture.join("semaprax.toml");
     let (revision, module) = with_authenticated_project(&manifest, |snapshot| {
         snapshot.check()?;
         let module = snapshot.render_source_local_future_rust_module()?;
@@ -537,12 +514,12 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
         server,
     );
 
-    let source = std::fs::read_to_string(fixture.0.join("src/app.spx")).unwrap();
+    let source = std::fs::read_to_string(fixture.join("src/app.spx")).unwrap();
     let changed = source.replace("response + seed", "response - seed");
     assert_ne!(source, changed);
     let refusal = with_authenticated_project(&manifest, |snapshot| {
         let held = snapshot.retain_revision();
-        std::fs::write(fixture.0.join("src/app.spx"), &changed).unwrap();
+        std::fs::write(fixture.join("src/app.spx"), &changed).unwrap();
         Ok(held)
     });
     assert!(

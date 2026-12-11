@@ -2,13 +2,8 @@
 //! `std.bytes` span cursors: ASCII trimming and delimiter-separated fields.
 //! Every operation is a borrowed-view offset computation with no allocation.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use semaprax::interpreter::{self, InterpreterOptions};
+use semaprax::interpreter;
 use semaprax::{format, graph, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const LIBRARY: &str = include_str!("../../../std/bytes/src/bytes.spx");
 
@@ -37,17 +32,7 @@ fn canonical_checked(main: &str) -> String {
 
 fn interpretation(main: &str) -> interpreter::Interpretation {
     let canonical = canonical_checked(main);
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path: PathBuf = std::env::temp_dir().join(format!(
-        "semaprax-std-bytes-spans-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, &canonical).expect("writes temporary checked source");
-    let result = interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default())
-        .expect("std.bytes interpreter entry is admitted");
-    interpreter::verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
-    std::fs::remove_file(path).expect("removes temporary checked source");
-    result
+    super::interpret_main(&canonical, "std-bytes-spans")
 }
 
 fn returns(main: &str, expected: &str) {
@@ -195,15 +180,7 @@ fn byte_and_position_conversion_work_is_constant_and_preserves_results() {
             "{}\n@id(\"app.main\") fn main() -> i64 {{ {expression} }}\n",
             library.replacen("module std.bytes;", "module app;", 1)
         );
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-std-byte-conversion-{}-{id}.spx",
-            std::process::id()
-        ));
-        std::fs::write(&path, &source).unwrap();
-        let result =
-            interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
-        std::fs::remove_file(path).unwrap();
+        let result = super::interpret_main(&source, "std-byte-conversion");
         let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
         assert!(result.returned, "{}", result.envelope);
         (

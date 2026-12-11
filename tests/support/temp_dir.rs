@@ -1,0 +1,51 @@
+use std::io::ErrorKind;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+/// A directory reserved by this test invocation and released when its owner drops.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    pub fn new(label: &str) -> Self {
+        Self::new_in(&std::env::temp_dir(), label)
+    }
+
+    pub fn new_in(parent: &Path, label: &str) -> Self {
+        Self(reserve_in(parent, label))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+/// Reserve a fresh directory for callers that manage cleanup themselves.
+pub fn reserve_in(parent: &Path, label: &str) -> PathBuf {
+    let parent = parent.canonicalize().expect("resolve test fixture parent");
+    loop {
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!("semaprax-{label}-{}-{serial}", std::process::id()));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return path,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create test fixture {}: {error}", path.display()),
+        }
+    }
+}
+
+impl Deref for TempDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        self.path()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

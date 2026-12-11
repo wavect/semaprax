@@ -3,7 +3,8 @@
 //! missing, reordered, or unterminated, and an `entry` that names a module
 //! other than the one declaring `main`. Codes and messages are unchanged.
 
-use std::path::{Path, PathBuf};
+use crate::temp_dir::TempDir;
+use std::path::Path;
 use std::process::Command;
 
 use semaprax::project::ProjectManifest;
@@ -56,9 +57,7 @@ fn v1_extra_key_and_valid_manifest_keep_their_behaviour() {
 
 #[test]
 fn entry_naming_a_module_without_main_explains_the_entry_key() {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("semaprax-manifest-hints-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = TempDir::new_in(Path::new(env!("CARGO_TARGET_TMPDIR")), "manifest-hints");
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project"),
         &root,
@@ -91,14 +90,11 @@ fn entry_naming_a_module_without_main_explains_the_entry_key() {
         combined.contains("`entry` in semaprax.toml must name the module that declares `main`"),
         "{combined}"
     );
-    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
 fn missing_use_line_names_the_import_form() {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("semaprax-import-hints-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = TempDir::new_in(Path::new(env!("CARGO_TARGET_TMPDIR")), "import-hints");
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project"),
         &root,
@@ -134,10 +130,9 @@ fn missing_use_line_names_the_import_form() {
         combined.contains("use function @id(\"calculator.add\") from calculator.core as add;"),
         "{combined}"
     );
-    std::fs::remove_dir_all(&root).unwrap();
 }
 
-fn copy_tree(from: &Path, to: &PathBuf) {
+fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();

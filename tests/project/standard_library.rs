@@ -13,6 +13,18 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
 }
 
+fn interpret_main(source: &str, label: &str) -> semaprax::interpreter::Interpretation {
+    use semaprax::interpreter::{interpret, verify_envelope, InterpreterOptions};
+
+    let fixture = crate::temp_dir::TempDir::new(label);
+    let path = fixture.join("app.spx");
+    std::fs::write(&path, source).expect("write checked fixture source");
+    let result = interpret(&path, "app.main", &[], &InterpreterOptions::default())
+        .unwrap_or_else(|errors| panic!("{label} interpreter entry failed: {errors:?}"));
+    verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
+    result
+}
+
 #[path = "standard_library/api_inventory.rs"]
 mod api_inventory;
 #[path = "standard_library/application_json.rs"]

@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::ops::Deref;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{json, Value};
 
 #[path = "native_rust_cargo.rs"]
 mod native_rust_cargo;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+#[path = "temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 
 const PROJECT_FILES: &[&str] = &[
     "semaprax.toml",
@@ -21,34 +21,6 @@ const PROJECT_FILES: &[&str] = &[
 
 pub const BUILD_MAX_BYTES: usize = 512 * 1024;
 const EXPECTED_42_LINE: &[u8] = b"42\n";
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(label: &str) -> Self {
-        let path = temporary(label);
-        std::fs::create_dir(&path).unwrap();
-        Self(path.canonicalize().unwrap())
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Deref for TempDir {
-    type Target = Path;
-
-    fn deref(&self) -> &Self::Target {
-        self.path()
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 pub struct ProjectFixture(TempDir);
 
@@ -525,14 +497,6 @@ fn assert_windows_cargo_target_budget(target: &Path) {
         object_units < MAX_PATH_UTF16_UNITS,
         "nested Product Cargo object path exceeds the legacy link.exe boundary: {object_units} >= {MAX_PATH_UTF16_UNITS}",
     );
-}
-
-fn temporary(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-product-acceptance-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ))
 }
 
 fn decode_hex(value: &str) -> Result<Vec<u8>, String> {

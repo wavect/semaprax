@@ -3,12 +3,9 @@
 //! not acquire filesystem authority.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::interpreter::{self, InterpreterOptions};
+use semaprax::interpreter;
 use semaprax::{format, graph, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const LIBRARY: &str = include_str!("../../../std/path-value/src/path.spx");
 
@@ -37,24 +34,9 @@ fn canonical_checked(main: &str) -> String {
     canonical
 }
 
-fn source_file(source: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-std-path-value-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).expect("writes temporary checked source");
-    path
-}
-
 fn interpretation(main: &str) -> interpreter::Interpretation {
     let canonical = canonical_checked(main);
-    let path = source_file(&canonical);
-    let result = interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default())
-        .expect("std.path.value interpreter entry is admitted");
-    interpreter::verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
-    std::fs::remove_file(path).expect("removes temporary checked source");
-    result
+    super::interpret_main(&canonical, "std-path-value")
 }
 
 fn returns(main: &str, expected: &str) {

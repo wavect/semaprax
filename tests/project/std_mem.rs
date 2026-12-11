@@ -1,3 +1,4 @@
+use crate::temp_dir::TempDir;
 use std::path::{Path, PathBuf};
 
 use semaprax::project::{self, ProjectExecutionOptions, ProjectExecutionOutcome, ProjectManifest};
@@ -6,14 +7,6 @@ const MANIFEST: &str = "schema = \"semaprax.project.v8\"\nname = \"std-mem\"\nve
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
-}
-
-fn temporary(label: &str) -> PathBuf {
-    let path =
-        std::env::temp_dir().join(format!("semaprax-std-mem-{label}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path.canonicalize().unwrap()
 }
 
 #[test]
@@ -111,7 +104,7 @@ fn std_mem_manifest_and_sources_reject_hostile_lookalikes() {
         ),
         ("tests.spx", "std.mem.tests.main", "std.mem.tests.lookalike"),
     ] {
-        let scratch = temporary(source);
+        let scratch = TempDir::new(&format!("std-mem-{source}"));
         std::fs::create_dir(scratch.join("src")).unwrap();
         std::fs::copy(
             source_root.join("semaprax.toml"),
@@ -138,6 +131,5 @@ fn std_mem_manifest_and_sources_reject_hostile_lookalikes() {
             }),
             "{source} hostile selected unexpected diagnostics: {errors:?}"
         );
-        std::fs::remove_dir_all(scratch).unwrap();
     }
 }

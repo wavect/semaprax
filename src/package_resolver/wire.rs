@@ -1,6 +1,4 @@
-#[path = "evidence_shape.rs"]
-mod evidence_shape;
-use evidence_shape::{require_keys, validate_json, validate_payload};
+use crate::package_resolver::evidence_shape::{require_keys, validate_json, validate_payload};
 
 use serde_json::Value;
 
@@ -34,10 +32,11 @@ pub(super) fn parse_wrapper(wire: &str) -> Result<(), Diagnostic> {
     if wire.len() > MAX_OUTPUT_BYTES {
         return Err(limit_error("resolution evidence exceeds output bound"));
     }
-    validate_json(wire)?;
+    validate_json(wire, MAX_JSON_DEPTH, wire_error, limit_error)?;
     let value: Value =
         serde_json::from_str(wire).map_err(|_| wire_error("resolution evidence is not JSON"))?;
-    require_keys(&value, &["schema", "digest", "bytes", "payload"], "wrapper")?;
+    require_keys(&value, &["schema", "digest", "bytes", "payload"], "wrapper")
+        .map_err(wire_error)?;
     if value["schema"].as_str() != Some(SCHEMA) {
         return Err(wire_error("resolution evidence schema is invalid"));
     }
@@ -59,7 +58,7 @@ pub(super) fn parse_wrapper(wire: &str) -> Result<(), Diagnostic> {
     if render_wrapper(payload) != wire {
         return Err(wire_error("resolution evidence wrapper is not canonical"));
     }
-    validate_payload(&value["payload"])
+    validate_payload(&value["payload"], SCHEMA).map_err(wire_error)
 }
 
 pub(super) fn required_str<'a>(value: &'a Value, key: &str) -> Result<&'a str, Diagnostic> {

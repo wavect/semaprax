@@ -7,6 +7,7 @@ use crate::diagnostic::Diagnostic;
 use crate::package_lock_v2;
 
 mod catalog;
+pub(crate) mod evidence_shape;
 mod model;
 mod semver;
 mod solver;

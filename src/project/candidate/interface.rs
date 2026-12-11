@@ -937,29 +937,14 @@ fn resolved_source_type(
                     "interface nominal authentication exceeds its inventory bound",
                 ));
             }
-            let mut identities = BTreeSet::new();
-            for declaration in &program.types {
-                if declaration.name == *name {
-                    identities.insert(declaration.stable_id.as_str());
-                }
-            }
-            for binding in &program.module_uses {
-                if binding.kind == ModuleUseKind::Type && binding.alias == *name {
-                    identities.insert(binding.persistent_id.as_str());
-                }
-            }
-            if let Some(prelude) = crate::prelude::declarations()
+            let prelude = crate::prelude::declarations()
                 .iter()
-                .find(|declaration| declaration.name == *name)
-            {
-                identities.insert(prelude.stable_id.as_str());
-            }
-            if identities.len() != 1 {
-                return Err(authentication(
-                    "interface checked nominal type lacks one exact source identity",
-                ));
-            }
-            let declaration = DeclarationId::new(*identities.iter().next().expect("one identity"));
+                .find(|ty| ty.name == *name)
+                .map(|ty| ty.stable_id.as_str());
+            let id = super::unique_nominal_id(program, name, prelude).ok_or_else(|| {
+                authentication("interface checked nominal type lacks one exact source identity")
+            })?;
+            let declaration = DeclarationId::new(id);
             let mut resolved = Vec::with_capacity(arguments.len());
             for argument in arguments {
                 resolved.push(resolved_source_type(program, argument, work, depth + 1)?);

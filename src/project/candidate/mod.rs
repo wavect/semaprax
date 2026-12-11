@@ -998,6 +998,28 @@ fn require_revision(revision: &ProjectRevision, expected: &str) -> Result<(), Ve
     Ok(())
 }
 
+/// A declaration and imports may name the same identity. Each candidate
+/// operation supplies the prelude binding its type profile admits.
+fn unique_nominal_id<'a>(
+    program: &'a Program,
+    name: &str,
+    prelude: Option<&'a str>,
+) -> Option<&'a str> {
+    let locals = program
+        .types
+        .iter()
+        .filter(|ty| ty.name == name)
+        .map(|ty| ty.stable_id.as_str());
+    let imports = program
+        .module_uses
+        .iter()
+        .filter(|binding| binding.kind == crate::ast::ModuleUseKind::Type && binding.alias == name)
+        .map(|binding| binding.persistent_id.as_str());
+    let mut ids = locals.chain(imports).chain(prelude);
+    let first = ids.next()?;
+    ids.all(|id| id == first).then_some(first)
+}
+
 fn parse_revision(revision: &ProjectRevision) -> Result<Vec<Program>, Vec<Diagnostic>> {
     revision
         .sources()

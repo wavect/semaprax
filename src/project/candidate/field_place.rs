@@ -1,10 +1,10 @@
 //! Bounded nominal facts for named field places. These identify source types;
 //! they never establish ownership liveness, effect admission or loan validity.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::{capacity, grammar, Result, MAX_WALK_NODES};
-use crate::ast::{Expr, ExprKind, MatchPattern, ModuleUseKind, Param, Program, Statement, Type};
+use crate::ast::{Expr, ExprKind, MatchPattern, Param, Program, Statement, Type};
 use crate::hir::{DeclarationId, ResolvedType, ResolvedTypeDeclarationKind};
 use crate::project::ProjectRevision;
 use serde_json::Value;
@@ -87,28 +87,16 @@ fn ast_type(
         Type::I64 => ResolvedType::I64,
         Type::Bool => ResolvedType::Bool,
         Type::Named { name, arguments } => {
-            let mut ids = BTreeSet::new();
             charge(work, program.types.len() + program.module_uses.len())?;
-            for declaration in &program.types {
-                if declaration.name == *name {
-                    ids.insert(declaration.stable_id.as_str());
-                }
-            }
-            for binding in &program.module_uses {
-                if binding.kind == ModuleUseKind::Type && binding.alias == *name {
-                    ids.insert(binding.persistent_id.as_str());
-                }
-            }
-            if name == "Option" {
-                ids.insert(crate::prelude::OPTION_ID);
-            }
-            if name == "Result" {
-                ids.insert(crate::prelude::RESULT_ID);
-            }
-            if ids.len() != 1 {
+            let prelude = match name.as_str() {
+                "Option" => Some(crate::prelude::OPTION_ID),
+                "Result" => Some(crate::prelude::RESULT_ID),
+                _ => None,
+            };
+            let Some(id) = crate::project::candidate::unique_nominal_id(program, name, prelude)
+            else {
                 return Ok(None);
-            }
-            let id = ids.into_iter().next().unwrap();
+            };
             let mut values = Vec::new();
             for argument in arguments {
                 let Some(value) = ast_type(_revision, program, argument, work, depth + 1)? else {

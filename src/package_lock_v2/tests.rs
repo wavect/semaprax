@@ -8,8 +8,8 @@ fn option_and_graph_limits_have_exact_boundaries() {
     assert!(LockOptions::new(MAX_OUTPUT_BYTES).is_ok());
     assert!(LockOptions::new(MAX_OUTPUT_BYTES + 1).is_err());
     let mut work = 0;
-    assert!(charge(&mut work, MAX_WORK_UNITS).is_ok());
-    assert!(charge(&mut work, 1).is_err());
+    assert!(WIRE.charge(&mut work, MAX_WORK_UNITS).is_ok());
+    assert!(WIRE.charge(&mut work, 1).is_err());
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn subject_and_lock_outer_remints_do_not_bypass_replay() {
     let marker = "\"payload\":";
     let offset = subject.find(marker).unwrap() + marker.len();
     let payload = &subject[offset..subject.len() - 1];
-    let forged_subject = wire::render_wrapper(
+    let forged_subject = crate::package_lock::wire::render_wrapper(
         SUBJECT_SCHEMA,
         SUBJECT_DOMAIN,
         &payload.replacen("add(19, 23)", "add(18, 23)", 1),
@@ -107,7 +107,7 @@ fn subject_and_lock_outer_remints_do_not_bypass_replay() {
     let lock = generate(std::slice::from_ref(&subject), &LockOptions::default()).unwrap();
     let offset = lock.find(marker).unwrap() + marker.len();
     let payload = &lock[offset..lock.len() - 1];
-    let forged_lock = wire::render_wrapper(
+    let forged_lock = crate::package_lock::wire::render_wrapper(
         SCHEMA,
         LOCK_DOMAIN,
         &payload.replacen("\"used_edges\":0", "\"used_edges\":1", 1),

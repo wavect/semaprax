@@ -14,6 +14,7 @@ use crate::diagnostic::{quote_json, Diagnostic};
 use crate::package_report;
 
 mod subject;
+pub(crate) mod wire;
 
 use subject::{parse_subject, parse_wrapper, validate_json_wire};
 

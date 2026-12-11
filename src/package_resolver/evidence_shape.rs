@@ -1,11 +1,10 @@
 //! The closed JSON shape shared by both offline package resolver wire versions.
 //! Each parent supplies its schema, nesting limit, and diagnostics.
-use super::{limit_error, wire_error, MAX_JSON_DEPTH, SCHEMA};
 use crate::diagnostic::{quote_json, Diagnostic};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-pub(super) fn validate_payload(payload: &Value) -> Result<(), Diagnostic> {
+pub(crate) fn validate_payload(payload: &Value, schema: &str) -> Result<(), String> {
     require_keys(
         payload,
         &[
@@ -24,7 +23,7 @@ pub(super) fn validate_payload(payload: &Value) -> Result<(), Diagnostic> {
         ],
         "payload",
     )?;
-    if payload["schema"].as_str() != Some(SCHEMA)
+    if payload["schema"].as_str() != Some(schema)
         || payload["requirements"].as_array().is_none()
         || payload["target"].as_str().is_none()
         || payload["allowed_capabilities"].as_array().is_none()
@@ -34,18 +33,18 @@ pub(super) fn validate_payload(payload: &Value) -> Result<(), Diagnostic> {
         || payload["lock"].as_object().is_none()
         || payload["nonclaims"].as_array().is_none()
     {
-        return Err(wire_error("resolution payload member type is invalid"));
+        return Err("resolution payload member type is invalid".to_owned());
     }
     let requirements = payload["requirements"]
         .as_array()
-        .ok_or_else(|| wire_error("requirements must be array"))?;
+        .ok_or_else(|| "requirements must be array".to_owned())?;
     for row in requirements {
         require_keys(row, &["package", "range"], "requirement row")?;
         require_strings(row, &["package", "range"], "requirement row")?;
     }
     let selected = payload["selected"]
         .as_array()
-        .ok_or_else(|| wire_error("selected must be array"))?;
+        .ok_or_else(|| "selected must be array".to_owned())?;
     for row in selected {
         require_keys(
             row,
@@ -147,38 +146,41 @@ pub(super) fn validate_payload(payload: &Value) -> Result<(), Diagnostic> {
             .as_array()
             .is_some_and(|values| values.iter().any(|value| value.as_str().is_none()))
     {
-        return Err(wire_error("resolution string array member is invalid"));
+        return Err("resolution string array member is invalid".to_owned());
     }
     Ok(())
 }
 
-pub(super) fn require_keys(value: &Value, keys: &[&str], label: &str) -> Result<(), Diagnostic> {
+pub(crate) fn require_keys(value: &Value, keys: &[&str], label: &str) -> Result<(), String> {
     let object = value
         .as_object()
-        .ok_or_else(|| wire_error(format!("{label} must be object")))?;
+        .ok_or_else(|| format!("{label} must be object"))?;
     if object.len() != keys.len() || keys.iter().any(|key| !object.contains_key(*key)) {
-        return Err(wire_error(format!(
-            "{label} keys are not the closed schema"
-        )));
+        return Err(format!("{label} keys are not the closed schema"));
     }
     Ok(())
 }
 
-fn require_strings(value: &Value, keys: &[&str], label: &str) -> Result<(), Diagnostic> {
+fn require_strings(value: &Value, keys: &[&str], label: &str) -> Result<(), String> {
     if keys.iter().any(|key| value[*key].as_str().is_none()) {
-        return Err(wire_error(format!("{label} string member is invalid")));
+        return Err(format!("{label} string member is invalid"));
     }
     Ok(())
 }
 
-fn require_numbers(value: &Value, keys: &[&str], label: &str) -> Result<(), Diagnostic> {
+fn require_numbers(value: &Value, keys: &[&str], label: &str) -> Result<(), String> {
     if keys.iter().any(|key| value[*key].as_u64().is_none()) {
-        return Err(wire_error(format!("{label} integer member is invalid")));
+        return Err(format!("{label} integer member is invalid"));
     }
     Ok(())
 }
 
-pub(super) fn validate_json(wire: &str) -> Result<(), Diagnostic> {
+pub(crate) fn validate_json(
+    wire: &str,
+    max_depth: usize,
+    wire_error: fn(&'static str) -> Diagnostic,
+    limit_error: fn(&'static str) -> Diagnostic,
+) -> Result<(), Diagnostic> {
     if wire.is_empty()
         || wire.starts_with('\u{feff}')
         || wire.ends_with('\n')
@@ -190,22 +192,32 @@ pub(super) fn validate_json(wire: &str) -> Result<(), Diagnostic> {
         bytes: wire.as_bytes(),
         offset: 0,
         depth: 0,
+        max_depth,
     };
-    parser.value()?;
+    parser.value().map_err(|error| match error {
+        JsonError::Wire(message) => wire_error(message),
+        JsonError::Depth(message) => limit_error(message),
+    })?;
     if parser.offset != parser.bytes.len() {
         return Err(wire_error("resolution evidence has trailing data"));
     }
     Ok(())
 }
 
+enum JsonError {
+    Wire(&'static str),
+    Depth(&'static str),
+}
+
 struct DuplicateParser<'a> {
     bytes: &'a [u8],
     offset: usize,
     depth: usize,
+    max_depth: usize,
 }
 
 impl DuplicateParser<'_> {
-    fn value(&mut self) -> Result<(), Diagnostic> {
+    fn value(&mut self) -> Result<(), JsonError> {
         match self.peek() {
             Some(b'{') => self.object(),
             Some(b'[') => self.array(),
@@ -214,11 +226,11 @@ impl DuplicateParser<'_> {
             Some(b'f') => self.literal(b"false"),
             Some(b'n') => self.literal(b"null"),
             Some(b'-' | b'0'..=b'9') => self.number(),
-            _ => Err(wire_error("resolution evidence JSON token is invalid")),
+            _ => Err(JsonError::Wire("resolution evidence JSON token is invalid")),
         }
     }
 
-    fn object(&mut self) -> Result<(), Diagnostic> {
+    fn object(&mut self) -> Result<(), JsonError> {
         self.enter(b'{')?;
         let mut keys = BTreeSet::new();
         if self.take(b'}') {
@@ -227,7 +239,9 @@ impl DuplicateParser<'_> {
         loop {
             let key = self.string()?;
             if !keys.insert(key) {
-                return Err(wire_error("resolution evidence contains duplicate key"));
+                return Err(JsonError::Wire(
+                    "resolution evidence contains duplicate key",
+                ));
             }
             self.expect(b':')?;
             self.value()?;
@@ -238,7 +252,7 @@ impl DuplicateParser<'_> {
         }
     }
 
-    fn array(&mut self) -> Result<(), Diagnostic> {
+    fn array(&mut self) -> Result<(), JsonError> {
         self.enter(b'[')?;
         if self.take(b']') {
             return self.leave();
@@ -252,7 +266,7 @@ impl DuplicateParser<'_> {
         }
     }
 
-    fn string(&mut self) -> Result<String, Diagnostic> {
+    fn string(&mut self) -> Result<String, JsonError> {
         let start = self.offset;
         self.expect(b'"')?;
         let mut escaped = false;
@@ -264,74 +278,80 @@ impl DuplicateParser<'_> {
                 escaped = true;
             } else if byte == b'"' {
                 let slice = std::str::from_utf8(&self.bytes[start..self.offset])
-                    .map_err(|_| wire_error("resolution evidence is not UTF-8"))?;
+                    .map_err(|_| JsonError::Wire("resolution evidence is not UTF-8"))?;
                 let decoded: String = serde_json::from_str(slice)
-                    .map_err(|_| wire_error("resolution evidence string is invalid"))?;
+                    .map_err(|_| JsonError::Wire("resolution evidence string is invalid"))?;
                 if quote_json(&decoded) != slice {
-                    return Err(wire_error(
+                    return Err(JsonError::Wire(
                         "resolution evidence string is not canonically quoted",
                     ));
                 }
                 return Ok(decoded);
             } else if byte < 0x20 {
-                return Err(wire_error("resolution evidence string has control byte"));
+                return Err(JsonError::Wire(
+                    "resolution evidence string has control byte",
+                ));
             }
         }
-        Err(wire_error("resolution evidence string is unterminated"))
+        Err(JsonError::Wire(
+            "resolution evidence string is unterminated",
+        ))
     }
 
-    fn number(&mut self) -> Result<(), Diagnostic> {
+    fn number(&mut self) -> Result<(), JsonError> {
         let start = self.offset;
         while self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
             self.offset += 1;
         }
         let slice = std::str::from_utf8(&self.bytes[start..self.offset])
-            .map_err(|_| wire_error("resolution evidence number is invalid"))?;
+            .map_err(|_| JsonError::Wire("resolution evidence number is invalid"))?;
         if slice.is_empty() || (slice.len() > 1 && slice.starts_with('0')) {
-            return Err(wire_error(
+            return Err(JsonError::Wire(
                 "resolution evidence integer is not canonical nonnegative decimal",
             ));
         }
         slice
             .parse::<u64>()
             .map(|_| ())
-            .map_err(|_| wire_error("resolution evidence integer overflows u64"))
+            .map_err(|_| JsonError::Wire("resolution evidence integer overflows u64"))
     }
 
-    fn literal(&mut self, literal: &[u8]) -> Result<(), Diagnostic> {
+    fn literal(&mut self, literal: &[u8]) -> Result<(), JsonError> {
         if self.bytes.get(self.offset..self.offset + literal.len()) == Some(literal) {
             self.offset += literal.len();
             Ok(())
         } else {
-            Err(wire_error("resolution evidence literal is invalid"))
+            Err(JsonError::Wire("resolution evidence literal is invalid"))
         }
     }
 
-    fn enter(&mut self, byte: u8) -> Result<(), Diagnostic> {
+    fn enter(&mut self, byte: u8) -> Result<(), JsonError> {
         self.expect(byte)?;
         self.depth = self
             .depth
             .checked_add(1)
-            .ok_or_else(|| limit_error("resolution JSON depth overflow"))?;
-        if self.depth > MAX_JSON_DEPTH {
-            return Err(limit_error("resolution JSON depth exceeds limit"));
+            .ok_or(JsonError::Depth("resolution JSON depth overflow"))?;
+        if self.depth > self.max_depth {
+            return Err(JsonError::Depth("resolution JSON depth exceeds limit"));
         }
         Ok(())
     }
 
-    fn leave(&mut self) -> Result<(), Diagnostic> {
+    fn leave(&mut self) -> Result<(), JsonError> {
         self.depth = self
             .depth
             .checked_sub(1)
-            .ok_or_else(|| wire_error("resolution JSON depth underflow"))?;
+            .ok_or(JsonError::Wire("resolution JSON depth underflow"))?;
         Ok(())
     }
 
-    fn expect(&mut self, byte: u8) -> Result<(), Diagnostic> {
+    fn expect(&mut self, byte: u8) -> Result<(), JsonError> {
         if self.take(byte) {
             Ok(())
         } else {
-            Err(wire_error("resolution evidence punctuation is invalid"))
+            Err(JsonError::Wire(
+                "resolution evidence punctuation is invalid",
+            ))
         }
     }
 

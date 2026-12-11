@@ -190,9 +190,7 @@ impl Drop for Lease<'_, '_> {
             arena.nodes.clear();
             arena.root = NIL;
             arena.first = NIL;
-            for frame in &mut self.frames {
-                *frame = None;
-            }
+            self.frames.fill(None);
             self.owner.empty = Some((arena, std::mem::take(&mut self.frames)));
         }
         // Authentication admitted an actual element of a non-ZST Vec. Its

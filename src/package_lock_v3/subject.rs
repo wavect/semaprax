@@ -6,15 +6,15 @@ use crate::bounded_output::{self, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::package_report_v2;
 
+use super::diagnostics::confusion_error;
 use super::model::Subject;
-use super::wire::{
-    authentication_error, charge, confusion_error, domain_digest, limit_error, parse_wrapper,
-    render_wrapper, required_str, wire_error,
-};
+use super::WIRE;
 use super::{
     Coordinate, DependencyRequirement, MAX_CAPABILITIES, MAX_DEPENDENCIES, MAX_SUBJECT_BYTES,
     REPORT_DOMAIN, SUBJECT_DOMAIN, SUBJECT_SCHEMA,
 };
+use crate::digest_hex::budgeted_payload_digest as domain_digest;
+use crate::package_lock::wire::render_wrapper;
 
 macro_rules! bf {
     ($($argument:tt)*) => { bounded_output::budgeted_format(format_args!($($argument)*)) };
@@ -28,9 +28,9 @@ pub(super) fn create_subject(
 ) -> Result<String, Vec<Diagnostic>> {
     let receipt = package_report_v2::verify_envelope(report).map_err(|error| {
         vec![if matches!(error.code, "SPX-P401" | "SPX-P402") {
-            limit_error("semantic subject v3 nested report bound failed")
+            WIRE.limit_error("semantic subject v3 nested report bound failed")
         } else {
-            authentication_error("semantic subject v3 report replay failed")
+            WIRE.authentication_error("semantic subject v3 report replay failed")
         }]
     })?;
     if receipt.package != coordinate.package {
@@ -46,12 +46,14 @@ pub(super) fn create_subject(
         render_wrapper(SUBJECT_SCHEMA, SUBJECT_DOMAIN, &payload)
     });
     if overflowed {
-        return Err(vec![limit_error("semantic subject render budget exceeded")]);
+        return Err(vec![
+            WIRE.limit_error("semantic subject render budget exceeded")
+        ]);
     }
     if envelope.len() > MAX_SUBJECT_BYTES {
-        return Err(vec![limit_error(
-            "semantic subject exceeds max_subject_bytes",
-        )]);
+        return Err(vec![
+            WIRE.limit_error("semantic subject exceeds max_subject_bytes")
+        ]);
     }
     Ok(envelope)
 }
@@ -73,25 +75,25 @@ fn parse_subject_impl(
     preserve_report_bound: bool,
 ) -> Result<Subject, Diagnostic> {
     if bytes.len() > MAX_SUBJECT_BYTES {
-        return Err(limit_error("semantic subject exceeds max_subject_bytes"));
+        return Err(WIRE.limit_error("semantic subject exceeds max_subject_bytes"));
     }
-    let payload = parse_wrapper(bytes, SUBJECT_SCHEMA, SUBJECT_DOMAIN, "subject")?;
+    let payload = WIRE.parse_wrapper(bytes, SUBJECT_SCHEMA, SUBJECT_DOMAIN, "subject")?;
     let value: Value = serde_json::from_str(payload)
-        .map_err(|_| wire_error("semantic subject payload is not JSON"))?;
+        .map_err(|_| WIRE.wire_error("semantic subject payload is not JSON"))?;
     let dependency_rows = value["dependencies"]
         .as_array()
-        .ok_or_else(|| wire_error("dependencies must be array"))?;
+        .ok_or_else(|| WIRE.wire_error("dependencies must be array"))?;
     let capability_rows = value["capabilities"]
         .as_array()
-        .ok_or_else(|| wire_error("capabilities must be array"))?;
+        .ok_or_else(|| WIRE.wire_error("capabilities must be array"))?;
     if dependency_rows.len() > MAX_DEPENDENCIES {
-        return Err(limit_error("dependencies exceed limit"));
+        return Err(WIRE.limit_error("dependencies exceed limit"));
     }
     if capability_rows.len() > MAX_CAPABILITIES {
-        return Err(limit_error("capabilities exceed limit"));
+        return Err(WIRE.limit_error("capabilities exceed limit"));
     }
-    let package = required_str(&value, "package")?;
-    let version = required_str(&value, "version")?;
+    let package = WIRE.required_str(&value, "package")?;
+    let version = WIRE.required_str(&value, "version")?;
     validate_identity(package)?;
     crate::package_range::parse_version(version, confusion_owned)?;
     let coordinate = Coordinate {
@@ -101,21 +103,18 @@ fn parse_subject_impl(
     validate_coordinate(&coordinate)?;
     let report_bytes = exact_report_bytes(payload)?;
     if report_bytes.len() > package_report_v2::MAX_OUTPUT_BYTES {
-        return Err(limit_error(
-            "semantic subject v3 nested report bound failed",
-        ));
+        return Err(WIRE.limit_error("semantic subject v3 nested report bound failed"));
     }
     let report = report_bytes.to_owned();
     let declared_report_bytes = value["report_bytes"]
         .as_u64()
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or_else(|| wire_error("report_bytes missing"))?;
+        .ok_or_else(|| WIRE.wire_error("report_bytes missing"))?;
     if declared_report_bytes != report.len()
-        || required_str(&value, "report_digest")? != domain_digest(REPORT_DOMAIN, report.as_bytes())
+        || WIRE.required_str(&value, "report_digest")?
+            != domain_digest(REPORT_DOMAIN, report.as_bytes())
     {
-        return Err(authentication_error(
-            "semantic report byte/digest binding failed",
-        ));
+        return Err(WIRE.authentication_error("semantic report byte/digest binding failed"));
     }
     let receipt = if preserve_report_bound {
         package_report_v2::verify_envelope_for_resolution(&report)
@@ -124,9 +123,9 @@ fn parse_subject_impl(
     }
     .map_err(|error| {
         if preserve_report_bound && matches!(error.code, "SPX-P401" | "SPX-P402") {
-            limit_error("semantic subject v3 nested report bound failed")
+            WIRE.limit_error("semantic subject v3 nested report bound failed")
         } else {
-            authentication_error("semantic subject v3 report replay failed")
+            WIRE.authentication_error("semantic subject v3 report replay failed")
         }
     })?;
     if receipt.package != coordinate.package {
@@ -138,7 +137,7 @@ fn parse_subject_impl(
     validate_dependencies(&coordinate, &dependencies)?;
     let capabilities = parse_strings(&value["capabilities"])?;
     validate_capabilities(&capabilities)?;
-    charge(
+    WIRE.charge(
         work,
         dependencies
             .len()
@@ -146,11 +145,11 @@ fn parse_subject_impl(
             .saturating_add(1),
     )?;
     let report_value: Value = serde_json::from_str(&report)
-        .map_err(|_| authentication_error("verified report is not JSON"))?;
+        .map_err(|_| WIRE.authentication_error("verified report is not JSON"))?;
     let source_bytes = report_value["payload"]["source"]["bytes"]
         .as_u64()
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or_else(|| authentication_error("v2 source byte fact missing"))?;
+        .ok_or_else(|| WIRE.authentication_error("v2 source byte fact missing"))?;
     let report_facts = report_value["payload"]["exports"]
         .as_array()
         .map_or(0, Vec::len)
@@ -164,20 +163,20 @@ fn parse_subject_impl(
                 .as_array()
                 .map_or(0, Vec::len),
         );
-    charge(work, source_bytes.saturating_add(report_facts))?;
+    WIRE.charge(work, source_bytes.saturating_add(report_facts))?;
     let mut targets = BTreeMap::new();
     for row in report_value["payload"]["targets"]
         .as_array()
-        .ok_or_else(|| authentication_error("v2 targets missing"))?
+        .ok_or_else(|| WIRE.authentication_error("v2 targets missing"))?
     {
         targets.insert(
-            required_str(row, "target")?.to_owned(),
-            required_str(row, "status")?.to_owned(),
+            WIRE.required_str(row, "target")?.to_owned(),
+            WIRE.required_str(row, "status")?.to_owned(),
         );
     }
     let canonical = render_subject_payload(&coordinate, &report, &dependencies, &capabilities);
     if canonical != payload {
-        return Err(wire_error("semantic subject is not canonical"));
+        return Err(WIRE.wire_error("semantic subject is not canonical"));
     }
     Ok(Subject {
         coordinate,
@@ -206,18 +205,18 @@ fn exact_report_bytes(payload: &str) -> Result<&str, Diagnostic> {
     const END: &str = ",\"dependencies\":";
     let start = payload
         .find(START)
-        .ok_or_else(|| wire_error("exact report member missing"))?
+        .ok_or_else(|| WIRE.wire_error("exact report member missing"))?
         + START.len();
     let end = structural_object_end(payload.as_bytes(), start)?;
     if !payload[end..].starts_with(END) {
-        return Err(wire_error("exact report terminator missing"));
+        return Err(WIRE.wire_error("exact report terminator missing"));
     }
     Ok(&payload[start..end])
 }
 
 fn structural_object_end(bytes: &[u8], start: usize) -> Result<usize, Diagnostic> {
     if bytes.get(start) != Some(&b'{') {
-        return Err(wire_error("embedded report must be a JSON object"));
+        return Err(WIRE.wire_error("embedded report must be a JSON object"));
     }
     let mut depth = 0usize;
     let mut string = false;
@@ -236,17 +235,17 @@ fn structural_object_end(bytes: &[u8], start: usize) -> Result<usize, Diagnostic
         } else if matches!(byte, b'{' | b'[') {
             depth = depth
                 .checked_add(1)
-                .ok_or_else(|| limit_error("report depth overflow"))?;
+                .ok_or_else(|| WIRE.limit_error("report depth overflow"))?;
         } else if matches!(byte, b'}' | b']') {
             depth = depth
                 .checked_sub(1)
-                .ok_or_else(|| wire_error("report nesting invalid"))?;
+                .ok_or_else(|| WIRE.wire_error("report nesting invalid"))?;
             if depth == 0 {
                 return Ok(offset + 1);
             }
         }
     }
-    Err(wire_error("embedded report is unterminated"))
+    Err(WIRE.wire_error("embedded report is unterminated"))
 }
 
 pub(super) fn validate_dependencies(
@@ -254,7 +253,7 @@ pub(super) fn validate_dependencies(
     values: &[DependencyRequirement],
 ) -> Result<(), Diagnostic> {
     if values.len() > MAX_DEPENDENCIES {
-        return Err(limit_error("dependencies exceed limit"));
+        return Err(WIRE.limit_error("dependencies exceed limit"));
     }
     let mut last = None;
     for value in values {
@@ -275,7 +274,7 @@ pub(super) fn validate_dependencies(
 
 fn validate_capabilities(values: &[String]) -> Result<(), Diagnostic> {
     if values.len() > MAX_CAPABILITIES {
-        return Err(limit_error("capabilities exceed limit"));
+        return Err(WIRE.limit_error("capabilities exceed limit"));
     }
     let mut last = None;
     for value in values {
@@ -315,14 +314,14 @@ fn validate_coordinate(value: &Coordinate) -> Result<(), Diagnostic> {
 fn parse_requirements(value: &Value) -> Result<Vec<DependencyRequirement>, Diagnostic> {
     let rows = value
         .as_array()
-        .ok_or_else(|| wire_error("dependencies must be array"))?;
+        .ok_or_else(|| WIRE.wire_error("dependencies must be array"))?;
     if rows.len() > MAX_DEPENDENCIES {
-        return Err(limit_error("dependencies exceed limit"));
+        return Err(WIRE.limit_error("dependencies exceed limit"));
     }
     rows.iter()
         .map(|v| {
-            let package = required_str(v, "package")?;
-            let range = required_str(v, "range")?;
+            let package = WIRE.required_str(v, "package")?;
+            let range = WIRE.required_str(v, "range")?;
             validate_identity(package)?;
             crate::package_range::parse_range(range, confusion_owned)?;
             Ok(DependencyRequirement {
@@ -336,15 +335,15 @@ fn parse_requirements(value: &Value) -> Result<Vec<DependencyRequirement>, Diagn
 fn parse_strings(value: &Value) -> Result<Vec<String>, Diagnostic> {
     let rows = value
         .as_array()
-        .ok_or_else(|| wire_error("capabilities must be array"))?;
+        .ok_or_else(|| WIRE.wire_error("capabilities must be array"))?;
     if rows.len() > MAX_CAPABILITIES {
-        return Err(limit_error("capabilities exceed limit"));
+        return Err(WIRE.limit_error("capabilities exceed limit"));
     }
     rows.iter()
         .map(|v| {
             let value = v
                 .as_str()
-                .ok_or_else(|| wire_error("capability must be string"))?;
+                .ok_or_else(|| WIRE.wire_error("capability must be string"))?;
             validate_identity(value)?;
             Ok(value.to_owned())
         })

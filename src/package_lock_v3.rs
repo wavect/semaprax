@@ -10,8 +10,7 @@ mod diagnostics;
 mod graph;
 mod model;
 mod subject;
-#[path = "package_lock/wire.rs"]
-mod wire;
+use crate::package_lock::wire::WireProfile;
 
 pub const SCHEMA: &str = "semaprax.offline-semantic-package-lock.v3";
 pub const SUBJECT_SCHEMA: &str = "semaprax.offline-semantic-package-subject.v3";
@@ -26,6 +25,13 @@ pub const MAX_WORK_UNITS: usize = 8 * 1024 * 1024;
 pub const MAX_JSON_DEPTH: usize = 128;
 pub const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_RENDER_BYTES: usize = 64 * 1024 * 1024;
+const WIRE: WireProfile = WireProfile {
+    max_depth: MAX_JSON_DEPTH,
+    max_work: MAX_WORK_UNITS,
+    wire_code: "SPX-PL602",
+    authentication_code: "SPX-PL603",
+    limit_code: "SPX-PL606",
+};
 const MIN_OUTPUT_BYTES: usize = 4_096;
 const SUBJECT_DOMAIN: &[u8] = b"semaprax.offline-semantic-package-subject.v3\0";
 const LOCK_DOMAIN: &[u8] = b"semaprax.offline-semantic-package-lock.v3\0";
@@ -51,7 +57,7 @@ pub struct LockOptions {
 impl LockOptions {
     pub fn new(max_bytes: usize) -> Result<Self, Diagnostic> {
         if !(MIN_OUTPUT_BYTES..=MAX_OUTPUT_BYTES).contains(&max_bytes) {
-            return Err(wire::option_error(
+            return Err(diagnostics::option_error(
                 "semantic lock v3 max_bytes is outside the frozen range",
             ));
         }
@@ -115,7 +121,7 @@ pub(crate) fn authenticate_subject_for_resolution(
         })
     });
     if overflowed {
-        return Err(wire::limit_error("semantic subject render budget exceeded"));
+        return Err(WIRE.limit_error("semantic subject render budget exceeded"));
     }
     result
 }
@@ -130,9 +136,9 @@ pub fn create_subject(
         subject::create_subject(coordinate, report, dependencies, capabilities)
     });
     if overflowed {
-        return Err(vec![wire::limit_error(
-            "semantic subject render budget exceeded",
-        )]);
+        return Err(vec![
+            WIRE.limit_error("semantic subject render budget exceeded")
+        ]);
     }
     result
 }
@@ -146,12 +152,12 @@ pub fn verify_dependency_subject(bytes: &str) -> Result<VerifiedDependencySubjec
         let subject = subject::parse_subject_for_resolution(bytes, &mut work)?;
         let source = crate::package_report_v2::verify_envelope_for_package_build(&subject.report)
             .map_err(|_| {
-            wire::authentication_error("semantic dependency report replay failed")
+            WIRE.authentication_error("semantic dependency report replay failed")
         })?;
         if source.package != subject.coordinate.package
             || source.source_revision != subject.revision
         {
-            return Err(wire::confusion_error(
+            return Err(diagnostics::confusion_error(
                 "semantic dependency source differs from its Subject-v3 coordinate",
             ));
         }
@@ -168,9 +174,7 @@ pub fn verify_dependency_subject(bytes: &str) -> Result<VerifiedDependencySubjec
         })
     });
     if overflowed {
-        return Err(wire::limit_error(
-            "semantic dependency subject render budget exceeded",
-        ));
+        return Err(WIRE.limit_error("semantic dependency subject render budget exceeded"));
     }
     result
 }
@@ -179,9 +183,9 @@ pub fn generate(subjects: &[String], options: &LockOptions) -> Result<String, Ve
     let (result, overflowed) =
         crate::bounded_output::with_limit(MAX_RENDER_BYTES, || graph::build(subjects, options));
     if overflowed {
-        return Err(vec![wire::limit_error(
-            "semantic lock render budget exceeded",
-        )]);
+        return Err(vec![
+            WIRE.limit_error("semantic lock render budget exceeded")
+        ]);
     }
     result.map_err(|error| vec![error])
 }
@@ -195,7 +199,7 @@ pub fn verify(
         verify_inner(lock, subjects, options)
     });
     if overflowed {
-        return Err(wire::limit_error("semantic lock render budget exceeded"));
+        return Err(WIRE.limit_error("semantic lock render budget exceeded"));
     }
     result
 }
@@ -207,25 +211,25 @@ fn verify_inner(
 ) -> Result<VerifiedLock, Diagnostic> {
     validate_options(options)?;
     if lock.len() > options.max_bytes || lock.len() > MAX_OUTPUT_BYTES {
-        return Err(wire::limit_error("semantic lock exceeds output bound"));
+        return Err(WIRE.limit_error("semantic lock exceeds output bound"));
     }
-    wire::parse_wrapper(lock, SCHEMA, LOCK_DOMAIN, "lock")?;
+    WIRE.parse_wrapper(lock, SCHEMA, LOCK_DOMAIN, "lock")?;
     let rebuilt = graph::build(subjects, options)?;
     if rebuilt != lock {
-        return Err(wire::replay_error(
+        return Err(diagnostics::replay_error(
             "semantic lock does not exactly replay subjects",
         ));
     }
     let value: Value =
-        serde_json::from_str(lock).map_err(|_| wire::wire_error("replayed lock is not JSON"))?;
+        serde_json::from_str(lock).map_err(|_| WIRE.wire_error("replayed lock is not JSON"))?;
     let packages = value["payload"]["packages"]
         .as_array()
-        .ok_or_else(|| wire::wire_error("packages missing"))?
+        .ok_or_else(|| WIRE.wire_error("packages missing"))?
         .iter()
         .map(|row| {
             Ok(Coordinate {
-                package: wire::required_str(row, "package")?.to_owned(),
-                version: wire::required_str(row, "version")?.to_owned(),
+                package: WIRE.required_str(row, "package")?.to_owned(),
+                version: WIRE.required_str(row, "version")?.to_owned(),
             })
         })
         .collect::<Result<Vec<_>, Diagnostic>>()?;
@@ -240,8 +244,6 @@ fn validate_options(options: &LockOptions) -> Result<(), Diagnostic> {
 use graph::aggregate_targets;
 #[cfg(test)]
 use model::Subject;
-#[cfg(test)]
-use wire::charge;
 
 #[cfg(test)]
 mod tests;

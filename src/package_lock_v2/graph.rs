@@ -3,14 +3,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::bounded_output::{self, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 
+use super::diagnostics::{confusion_error, cycle_error};
 use super::model::Subject;
 use super::subject::{parse_subject, render_coordinate};
-use super::wire::{charge, confusion_error, cycle_error, limit_error, render_wrapper};
+use super::WIRE;
 use super::{
     Coordinate, LockOptions, LOCK_DOMAIN, MAX_CAPABILITIES, MAX_DEPENDENCIES, MAX_DEPTH, MAX_EDGES,
     MAX_OUTPUT_BYTES, MAX_PACKAGES, MAX_SUBJECT_BYTES, MAX_TOTAL_SUBJECT_BYTES, MAX_WORK_UNITS,
     SCHEMA,
 };
+use crate::package_lock::wire::render_wrapper;
 
 macro_rules! bf {
     ($($argument:tt)*) => { bounded_output::budgeted_format(format_args!($($argument)*)) };
@@ -19,7 +21,7 @@ macro_rules! bf {
 pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String, Diagnostic> {
     super::validate_options(options)?;
     if subjects.is_empty() || subjects.len() > MAX_PACKAGES {
-        return Err(limit_error("semantic lock package count is outside bounds"));
+        return Err(WIRE.limit_error("semantic lock package count is outside bounds"));
     }
     let mut work = 0usize;
     let mut total_bytes = 0usize;
@@ -27,11 +29,11 @@ pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String
     for bytes in subjects {
         total_bytes = total_bytes
             .checked_add(bytes.len())
-            .ok_or_else(|| limit_error("subject byte accounting overflow"))?;
+            .ok_or_else(|| WIRE.limit_error("subject byte accounting overflow"))?;
         if bytes.len() > MAX_SUBJECT_BYTES || total_bytes > MAX_TOTAL_SUBJECT_BYTES {
-            return Err(limit_error("semantic lock subject byte bound exceeded"));
+            return Err(WIRE.limit_error("semantic lock subject byte bound exceeded"));
         }
-        charge(&mut work, 1)?;
+        WIRE.charge(&mut work, 1)?;
         let subject = parse_subject(bytes, &mut work)?;
         if map.insert(subject.coordinate.clone(), subject).is_some() {
             return Err(confusion_error("duplicate semantic package coordinate"));
@@ -69,7 +71,7 @@ pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String
                 .push(dependent.clone());
             edges.push((dependency.clone(), dependent.clone()));
             if edges.len() > MAX_EDGES {
-                return Err(limit_error("semantic dependency edges exceed limit"));
+                return Err(WIRE.limit_error("semantic dependency edges exceed limit"));
             }
         }
     }
@@ -93,19 +95,19 @@ pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String
         for dependent in dependents.get(&next).into_iter().flatten() {
             let proposed = depth[&next]
                 .checked_add(1)
-                .ok_or_else(|| limit_error("dependency depth overflow"))?;
+                .ok_or_else(|| WIRE.limit_error("dependency depth overflow"))?;
             depth
                 .entry(dependent.clone())
                 .and_modify(|d| *d = (*d).max(proposed));
             if depth[dependent] > MAX_DEPTH {
-                return Err(limit_error("semantic dependency depth exceeds limit"));
+                return Err(WIRE.limit_error("semantic dependency depth exceeds limit"));
             }
             let count = indegree.get_mut(dependent).expect("present");
             *count -= 1;
             if *count == 0 {
                 ready.insert(dependent.clone());
             }
-            charge(&mut work, 1)?;
+            WIRE.charge(&mut work, 1)?;
         }
     }
     if order.len() != map.len() {
@@ -123,9 +125,9 @@ pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String
             closure.extend(closures[dependency].iter().cloned());
         }
         if closure.len() > MAX_CAPABILITIES {
-            return Err(limit_error("transitive capability closure exceeds limit"));
+            return Err(WIRE.limit_error("transitive capability closure exceeds limit"));
         }
-        charge(&mut work, closure.len())?;
+        WIRE.charge(&mut work, closure.len())?;
         closures.insert(coordinate.clone(), closure);
     }
     let targets = aggregate_targets(map.values())?;
@@ -162,10 +164,10 @@ pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String
         render_wrapper(SCHEMA, LOCK_DOMAIN, &payload)
     });
     if overflowed {
-        return Err(limit_error("semantic lock render budget exceeded"));
+        return Err(WIRE.limit_error("semantic lock render budget exceeded"));
     }
     if lock.len() > options.max_bytes || lock.len() > MAX_OUTPUT_BYTES {
-        return Err(limit_error("semantic lock output bound exceeded"));
+        return Err(WIRE.limit_error("semantic lock output bound exceeded"));
     }
     Ok(lock)
 }

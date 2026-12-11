@@ -1,47 +1,13 @@
 //! Source-bound projection regressions; authored, not executed locally.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, ProjectSemanticImage,
-    IMAGE_ARTIFACT_PROJECTION_SCHEMA, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
+    ImageArtifactKind, IMAGE_ARTIFACT_PROJECTION_SCHEMA, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 use serde_json::Value;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-image-targets-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/core.spx",
-            "src/app.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 #[test]
 fn target_membership_uses_real_role_programs_without_runtime_claims() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let image = fixture.image();
     let report: Value = serde_json::from_str(
         &image
@@ -67,9 +33,9 @@ fn target_membership_uses_real_role_programs_without_runtime_claims() {
 }
 #[test]
 fn web_artifacts_bind_actual_carrier_exports_and_reject_report_mutations() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let image = fixture.image();
-    let original = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let original = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let report = image
         .artifact_projection(
             image.image_digest(),
@@ -126,7 +92,7 @@ fn web_artifacts_bind_actual_carrier_exports_and_reject_report_mutations() {
         "SPX-G293"
     );
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         original
     );
     assert_eq!(
@@ -151,8 +117,8 @@ fn pathless_candidate_build_requires_a_host_grant() {
             serde_json::json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
         serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
     }
-    let fixture = Fixture::new();
-    let manifest = fixture.0.join("semaprax.toml").canonicalize().unwrap();
+    let fixture = ProjectFixture::calculator();
+    let manifest = fixture.manifest().canonicalize().unwrap();
     let mut blocked = VNextSession::open(
         &manifest,
         VNextPolicy {

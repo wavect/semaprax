@@ -1,25 +1,18 @@
 //! Exact-revision function-reference evidence, authored and intentionally unrun.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ImageFacet, ProjectSemanticImage,
-    IMAGE_FUNCTION_REFERENCE_REBIND_SCHEMA, IMAGE_FUNCTION_REFERENCE_RESOLUTION_SCHEMA,
-    IMAGE_FUNCTION_REFERENCE_SCHEMA, MAX_IMAGE_FUNCTION_REFERENCE_BYTES,
-    MAX_IMAGE_FUNCTION_REFERENCE_REBIND_BYTES, MAX_IMAGE_FUNCTION_REFERENCE_RESOLUTION_BYTES,
+    ImageFacet, ProjectSemanticImage, IMAGE_FUNCTION_REFERENCE_REBIND_SCHEMA,
+    IMAGE_FUNCTION_REFERENCE_RESOLUTION_SCHEMA, IMAGE_FUNCTION_REFERENCE_SCHEMA,
+    MAX_IMAGE_FUNCTION_REFERENCE_BYTES, MAX_IMAGE_FUNCTION_REFERENCE_REBIND_BYTES,
+    MAX_IMAGE_FUNCTION_REFERENCE_RESOLUTION_BYTES,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "calculator.add";
 const PRIVATE_TARGET: &str = "calculator.private";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
 const REFERENCE_NONCLAIMS: [&str; 5] = [
     "integrity_and_staleness_binding_not_capability_or_secret",
     "exact_revision_only_no_automatic_migration",
@@ -43,21 +36,11 @@ const REBIND_NONCLAIMS: [&str; 6] = [
     "no_filesystem_refresh_persistent_server_state_or_general_session_recovery",
 ];
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-function-reference-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        let fixture = Self(root.canonicalize().unwrap());
-        let core = fixture.0.join("src/core.spx");
+        let fixture = Self(ProjectFixture::calculator());
+        let core = fixture.0.path().join("src/core.spx");
         let source = std::fs::read_to_string(&core).unwrap()
             + r#"
 @id("calculator.private")
@@ -70,23 +53,14 @@ fn private_helper() -> i64
         std::fs::write(core, semaprax::format::canonical(&parsed)).unwrap();
         fixture
     }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
     fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.image()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
+        self.0.calculator_bytes()
     }
     fn change_add_body(&self) {
-        let path = self.0.join("src/core.spx");
+        let path = self.0.path().join("src/core.spx");
         let source = std::fs::read_to_string(&path).unwrap();
         let changed = source.replacen("left + right", "left + right + 0", 1);
         assert_ne!(changed, source);
@@ -94,7 +68,7 @@ fn private_helper() -> i64
         std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
     }
     fn change_app_body(&self) {
-        let path = self.0.join("src/app.spx");
+        let path = self.0.path().join("src/app.spx");
         let source = std::fs::read_to_string(&path).unwrap();
         let changed = source.replacen(
             "add(multiply(6, 7), subtract(divide(4, 2), 2))",
@@ -113,7 +87,7 @@ fn private_helper() -> i64
     /// project inadmissible before the rebind under test could run. Re-identify
     /// it instead: the target is equally absent from the destination.
     fn make_private_identity_absent(&self) {
-        let path = self.0.join("src/core.spx");
+        let path = self.0.path().join("src/core.spx");
         let source = std::fs::read_to_string(&path).unwrap();
         let changed = source.replacen(
             "@id(\"calculator.private\")",
@@ -123,11 +97,6 @@ fn private_helper() -> i64
         assert_ne!(changed, source);
         let parsed = semaprax::parse(&changed, "src/core.spx").unwrap();
         std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -396,7 +365,7 @@ fn exact_reference_digest_provenance_and_fresh_resolution_are_closed_and_authori
 fn independently_rebuilt_identical_image_resolves_the_same_function_and_facet() {
     let first = Fixture::new();
     let second = Fixture::new();
-    assert_ne!(first.0, second.0);
+    assert_ne!(first.0.path(), second.0.path());
     assert_eq!(first.bytes(), second.bytes());
     let left = first.image();
     let right = second.image();

@@ -1,19 +1,18 @@
 //! Exact-symbol rejected-attempt discovery. Authored and intentionally unrun.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateAttempt,
     ProjectCandidateAttemptOutcome, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 #[test]
 fn single_attempt_report_replays_predecessor_history_and_rejects_tampering() {
     let fixture = Fixture::new();
-    let revision = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let revision = with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         Ok(snapshot.retain_revision())
     })
     .unwrap();
@@ -85,41 +84,17 @@ fn single_attempt_report_replays_predecessor_history_and_rejects_tampering() {
         .iter()
         .any(|diagnostic| diagnostic.code == "SPX-G224"));
 }
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-symbol-diagnostics-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
     fn session(&self, diagnostics: bool) -> VNextSession {
-        VNextSession::open(
-            &self.0.join("semaprax.toml"),
-            VNextPolicy {
-                candidate_prepare: true,
-                diagnostics,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.vnext_session(VNextPolicy {
+            candidate_prepare: true,
+            diagnostics,
+            ..Default::default()
+        })
     }
 }
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {

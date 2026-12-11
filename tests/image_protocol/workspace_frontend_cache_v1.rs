@@ -1,33 +1,18 @@
 //! Authored regression evidence; deliberately unrun locally.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::with_authenticated_project;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::PathBuf;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-live-cache-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
     fn cached(&self) -> VNextSession {
         VNextSession::open_with_frontend_cache(&self.manifest(), VNextPolicy::default()).unwrap()
@@ -39,15 +24,10 @@ impl Fixture {
         .unwrap()
     }
     fn replace(&self, path: &str, old: &str, new: &str) {
-        let source = std::fs::read_to_string(self.0.join(path)).unwrap();
+        let source = std::fs::read_to_string(self.0.path().join(path)).unwrap();
         assert!(source.contains(old));
         let ast = semaprax::parse(&source.replace(old, new), path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&ast)).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        std::fs::write(self.0.path().join(path), semaprax::format::canonical(&ast)).unwrap();
     }
 }
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
@@ -139,7 +119,7 @@ fn preview_and_wrong_expectation_do_not_prime_cache_or_revive_drift() {
 fn provider_body_edit_reuses_consumer_ast_and_failed_semantics_preserve_cache() {
     let fixture = Fixture::new();
     let mut session = fixture.cached();
-    let original = std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap();
+    let original = std::fs::read_to_string(fixture.0.path().join("src/core.spx")).unwrap();
     fixture.replace(
         "src/core.spx",
         "fn add(left: i64, right: i64)",
@@ -148,7 +128,7 @@ fn provider_body_edit_reuses_consumer_ast_and_failed_semantics_preserve_cache() 
     assert!(call(&mut session, "workspace/refresh-preview", json!({}))
         .get("error")
         .is_some());
-    std::fs::write(fixture.0.join("src/core.spx"), original).unwrap();
+    std::fs::write(fixture.0.path().join("src/core.spx"), original).unwrap();
     work(&refresh(&mut session, &fixture.revision()), 0, 3);
     fixture.replace("src/core.spx", "left + right", "left + right + 1");
     let report = refresh(&mut session, &fixture.revision());
@@ -170,8 +150,8 @@ fn source_exact_cache_hit_still_rejects_physical_hardlink_alias() {
     let fixture = Fixture::new();
     let mut session = fixture.cached();
     let expected = fixture.revision();
-    let alias = fixture.0.join("alias.spx");
-    std::fs::hard_link(fixture.0.join("src/app.spx"), &alias).unwrap();
+    let alias = fixture.0.path().join("alias.spx");
+    std::fs::hard_link(fixture.0.path().join("src/app.spx"), &alias).unwrap();
     assert!(call(&mut session, "workspace/refresh-preview", json!({}))
         .get("error")
         .is_some());

@@ -1,55 +1,31 @@
 //! Source-backed protocol image evidence; authored and deliberately unrun.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::project::{
     with_authenticated_project, ProjectSemanticImage, IMAGE_PROTOCOL_CONFORMANCE_SCHEMA,
 };
 use serde_json::Value;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-image-protocols-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/core.spx",
-            "src/app.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
     fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.image()
     }
     fn append(&self, path: &str, addition: &str) {
-        let file = self.0.join(path);
+        let file = self.0.path().join(path);
         let source = std::fs::read_to_string(&file).unwrap() + addition;
         let program = semaprax::parse(&source, path).unwrap();
         std::fs::write(file, semaprax::format::canonical(&program)).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
 #[test]
 fn conformance_binds_exact_source_and_image_without_runtime_graph_nodes() {
     let fixture = Fixture::new();
-    let manifest = fixture.0.join("semaprax.toml");
+    let manifest = fixture.0.manifest();
     let source = std::fs::read_to_string(&manifest)
         .unwrap()
         .replace(
@@ -141,7 +117,7 @@ fn scalar_project_still_rejects_record_conformance_subjects() {
 @id("shape.point.area") fn point_area(self: Point) -> i64 { self.x }
 "#,
     );
-    let result = with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(()));
+    let result = with_authenticated_project(&fixture.0.manifest(), |_| Ok(()));
     let diagnostics = result.unwrap_err();
     assert!(
         diagnostics
@@ -169,7 +145,7 @@ fn imported_identity_cannot_become_local_conformance_through_synthetic_stub() {
 }
 "#,
     );
-    let result = with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(()));
+    let result = with_authenticated_project(&fixture.0.manifest(), |_| Ok(()));
     assert!(result
         .unwrap_err()
         .iter()
@@ -195,7 +171,7 @@ fn source_only_protocol_ids_are_globally_unique_across_project_modules() {
 }
 "#,
     );
-    let result = with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(()));
+    let result = with_authenticated_project(&fixture.0.manifest(), |_| Ok(()));
     assert!(result
         .unwrap_err()
         .iter()

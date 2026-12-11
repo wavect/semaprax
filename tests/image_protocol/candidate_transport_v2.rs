@@ -1,7 +1,8 @@
 //! Candidate-only protocol evidence, authored without executing local gates.
+use super::project_fixture::ProjectFixture;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::image_transport::{
     ImageHostCapability, ImageSession, CANDIDATE_PROTOCOL_SCHEMA, PROTOCOL_SCHEMA,
@@ -9,29 +10,13 @@ use semaprax::image_transport::{
 use semaprax::project::SemanticChange;
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-image-candidates-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
     fn session(&self, profile: ImageHostCapability) -> ImageSession {
-        ImageSession::open(&self.0.join("semaprax.toml"), profile).unwrap()
+        self.0.image_session(profile)
     }
     fn inventory(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         fn visit(root: &Path, path: &Path, result: &mut BTreeMap<PathBuf, Vec<u8>>) {
@@ -48,13 +33,8 @@ impl Fixture {
             }
         }
         let mut result = BTreeMap::new();
-        visit(&self.0, &self.0, &mut result);
+        visit(self.0.path(), self.0.path(), &mut result);
         result
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -515,7 +495,7 @@ fn source_drift_absorbs_all_candidate_and_draft_registry_access() {
     let fixture = Fixture::new();
     let mut session = fixture.session(ImageHostCapability::CandidateOnly);
     let root = opened(&mut session);
-    let path = fixture.0.join("src/core.spx");
+    let path = fixture.0.path().join("src/core.spx");
     let original = std::fs::read(&path).unwrap();
     std::fs::write(&path, b"drift\n").unwrap();
     assert_eq!(

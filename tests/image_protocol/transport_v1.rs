@@ -1,50 +1,13 @@
 //! Image protocol regressions. These do not grant image bytes source authority.
+use super::project_fixture::ProjectFixture;
+
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::image_transport::{
     self, ImageHostCapability, ImageSession, MAX_REQUEST_BYTES, PROTOCOL_SCHEMA,
 };
 use serde_json::{json, Value};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-image-transport-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::create_dir(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(path), root.join(path)).unwrap();
-        }
-        Self(root)
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self) -> ImageSession {
-        ImageSession::open(&self.manifest(), ImageHostCapability::ReadOnly).unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn request(session: &mut ImageSession, method: &str, params: Value) -> Value {
     let request = json!({"jsonrpc":"2.0", "id":7, "method":method, "params":params}).to_string();
@@ -55,8 +18,8 @@ fn request(session: &mut ImageSession, method: &str, params: Value) -> Value {
 
 #[test]
 fn protocol_catalog_schemas_and_clients_advertise_only_read_only_methods() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.image_session(ImageHostCapability::ReadOnly);
     let capabilities = request(&mut session, "protocol/capabilities", json!({}));
     let payload = &capabilities["result"]["payload"];
     assert_eq!(payload["protocol"], PROTOCOL_SCHEMA);
@@ -109,8 +72,8 @@ fn protocol_catalog_schemas_and_clients_advertise_only_read_only_methods() {
 
 #[test]
 fn workspace_open_returns_compact_revision_handles_and_queries_reuse_them() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.image_session(ImageHostCapability::ReadOnly);
     let open = request(&mut session, "workspace/open", json!({}));
     assert!(open.to_string().len() < 1024);
     assert_eq!(open["result"]["image_revision"], session.image_revision());
@@ -135,7 +98,7 @@ fn workspace_open_returns_compact_revision_handles_and_queries_reuse_them() {
         assert_eq!(response["result"]["image_revision"], revision);
     }
     session.finish().unwrap();
-    let mut files = std::fs::read_dir(&fixture.0)
+    let mut files = std::fs::read_dir(fixture.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect::<Vec<_>>();
@@ -145,8 +108,8 @@ fn workspace_open_returns_compact_revision_handles_and_queries_reuse_them() {
 
 #[test]
 fn function_summary_handles_select_bounded_facets() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.image_session(ImageHostCapability::ReadOnly);
     let revision = session.image_revision().to_owned();
     let summary = request(
         &mut session,
@@ -173,8 +136,8 @@ fn function_summary_handles_select_bounded_facets() {
 
 #[test]
 fn source_paths_authority_escalation_and_invalid_params_are_rejected() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.image_session(ImageHostCapability::ReadOnly);
     for method in [
         "build",
         "change/apply",
@@ -220,8 +183,8 @@ fn source_paths_authority_escalation_and_invalid_params_are_rejected() {
 
 #[test]
 fn strict_codec_rejects_duplicates_and_notifications_do_no_work() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.image_session(ImageHostCapability::ReadOnly);
     for frame in [
         br#"{"jsonrpc":"2.0","id":1,"method":"workspace/open","params":{"path":"a","path":"b"}}"#
             .as_slice(),
@@ -241,7 +204,7 @@ fn strict_codec_rejects_duplicates_and_notifications_do_no_work() {
 
 #[test]
 fn framed_serve_is_deterministic_and_oversized_input_is_terminal() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"workspace/open\"}\n";
     let mut first = Vec::new();
     image_transport::serve(
@@ -280,9 +243,9 @@ fn framed_serve_is_deterministic_and_oversized_input_is_terminal() {
 #[cfg(unix)]
 #[test]
 fn observed_source_drift_is_absorbing_even_if_original_bytes_return() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
-    let source = fixture.0.join("src/core.spx");
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.image_session(ImageHostCapability::ReadOnly);
+    let source = fixture.path().join("src/core.spx");
     let original = std::fs::read(&source).unwrap();
     std::fs::write(&source, b"changed\n").unwrap();
     assert_eq!(
@@ -299,14 +262,14 @@ fn observed_source_drift_is_absorbing_even_if_original_bytes_return() {
 
 #[test]
 fn serve_image_cli_is_strict_and_has_no_banner() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for args in [
         vec!["serve-image"],
         vec!["serve-image", "semaprax.toml", "extra"],
         vec!["serve-image", "--write"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .args(args)
             .output()
             .unwrap();
@@ -314,7 +277,7 @@ fn serve_image_cli_is_strict_and_has_no_banner() {
         assert!(output.stdout.is_empty());
     }
     let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .current_dir(&fixture.0)
+        .current_dir(fixture.path())
         .args(["serve-image", "semaprax.toml"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

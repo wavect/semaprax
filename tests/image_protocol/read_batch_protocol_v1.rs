@@ -1,53 +1,12 @@
 //! Optional protocol read batching: regression source authored without execution.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{
     McpSession, VNextPolicy, VNextSession, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
 };
 use semaprax::project::CandidateTestPolicy;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-read-batch-protocol-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, policy: VNextPolicy) -> VNextSession {
-        VNextSession::open(&self.0.join("semaprax.toml"), policy).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn policy() -> VNextPolicy {
     VNextPolicy {
         candidate_prepare: true,
@@ -107,19 +66,19 @@ fn error_code(response: &Value, code: &str) {
 
 #[test]
 fn exact_sequential_and_host_batch_parity_preserves_order_ids_errors_and_notifications() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     for workers in [1, 2, 4] {
         let mut ordinary = fixture
-            .session(policy())
+            .vnext_session(policy())
             .with_read_batch_workers(workers)
             .unwrap();
         let mut remote = fixture
-            .session(policy())
+            .vnext_session(policy())
             .with_read_batch_workers(workers)
             .unwrap();
         let mut host = fixture
-            .session(policy())
+            .vnext_session(policy())
             .with_read_batch_workers(workers)
             .unwrap();
         let image = remote.image_revision().to_owned();
@@ -189,15 +148,15 @@ fn exact_sequential_and_host_batch_parity_preserves_order_ids_errors_and_notific
         remote.finish().unwrap();
         host.finish().unwrap();
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn batching_does_not_enable_or_execute_registry_refresh_build_test_or_nested_batch_actions() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     let mut session = fixture
-        .session(policy())
+        .vnext_session(policy())
         .with_read_batch_workers(4)
         .unwrap();
     let image = session.image_revision().to_owned();
@@ -268,22 +227,22 @@ fn batching_does_not_enable_or_execute_registry_refresh_build_test_or_nested_bat
         rows(batch(&mut session, &[query]), 1)[0].as_deref(),
         Some(std::str::from_utf8(&expected).unwrap())
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn startup_selection_is_once_only_and_cannot_be_requested_or_added_after_any_frame_attempt() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for workers in [0, 5] {
         let errors = fixture
-            .session(VNextPolicy::default())
+            .vnext_session(VNextPolicy::default())
             .with_read_batch_workers(workers)
             .err()
             .unwrap();
         assert_eq!(errors[0].code, "SPX-G294");
     }
     let selected = fixture
-        .session(VNextPolicy::default())
+        .vnext_session(VNextPolicy::default())
         .with_read_batch_workers(1)
         .unwrap();
     assert_eq!(
@@ -295,20 +254,20 @@ fn startup_selection_is_once_only_and_cannot_be_requested_or_added_after_any_fra
         "{",
         "{\"jsonrpc\":\"2.0\",\"method\":\"workspace/status\"}",
     ] {
-        let mut session = fixture.session(VNextPolicy::default());
+        let mut session = fixture.vnext_session(VNextPolicy::default());
         let _ = session.handle_frame(attempted.as_bytes());
         assert_eq!(
             session.with_read_batch_workers(1).err().unwrap()[0].code,
             "SPX-G294"
         );
     }
-    let mut session = fixture.session(VNextPolicy::default());
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     assert!(session.handle_read_batch(&[], 0).is_err());
     assert_eq!(
         session.with_read_batch_workers(1).err().unwrap()[0].code,
         "SPX-G294"
     );
-    let mut disabled = fixture.session(VNextPolicy::default());
+    let mut disabled = fixture.vnext_session(VNextPolicy::default());
     let image = disabled.image_revision().to_owned();
     let denied = call(
         &mut disabled,
@@ -317,7 +276,7 @@ fn startup_selection_is_once_only_and_cannot_be_requested_or_added_after_any_fra
     );
     assert_eq!(denied["error"]["code"], -32601);
     let mut enabled = fixture
-        .session(VNextPolicy::default())
+        .vnext_session(VNextPolicy::default())
         .with_read_batch_workers(1)
         .unwrap();
     let image = enabled.image_revision().to_owned();
@@ -332,10 +291,10 @@ fn startup_selection_is_once_only_and_cannot_be_requested_or_added_after_any_fra
 
 #[test]
 fn malformed_outer_inputs_and_stale_bindings_never_return_partial_rows() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     let mut session = fixture
-        .session(VNextPolicy::default())
+        .vnext_session(VNextPolicy::default())
         .with_read_batch_workers(2)
         .unwrap();
     let image = session.image_revision().to_owned();
@@ -377,13 +336,13 @@ fn malformed_outer_inputs_and_stale_bindings_never_return_partial_rows() {
         serde_json::from_slice(&session.handle_frame(oversized.as_bytes()).unwrap()).unwrap();
     assert!(response.get("result").is_none());
     assert!(session.is_terminal());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn live_source_drift_is_checked_even_for_all_invalid_or_notification_inner_frames() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("src/app.spx");
+    let fixture = ProjectFixture::calculator();
+    let path = fixture.path().join("src/app.spx");
     let source = std::fs::read(&path).unwrap();
     for requests in [
         vec![String::new(), "{".to_owned()],
@@ -391,7 +350,7 @@ fn live_source_drift_is_checked_even_for_all_invalid_or_notification_inner_frame
         vec![frame(json!(1), "workspace/status", json!({}))],
     ] {
         let mut session = fixture
-            .session(VNextPolicy::default())
+            .vnext_session(VNextPolicy::default())
             .with_read_batch_workers(2)
             .unwrap();
         let image = session.image_revision().to_owned();
@@ -414,10 +373,10 @@ fn live_source_drift_is_checked_even_for_all_invalid_or_notification_inner_frame
 
 #[test]
 fn aggregate_response_overflow_rejects_the_whole_envelope_without_partial_results() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     let mut session = fixture
-        .session(policy())
+        .vnext_session(policy())
         .with_read_batch_workers(4)
         .unwrap();
     let inner = frame(json!(7), "protocol/schemas", json!({}));
@@ -437,15 +396,15 @@ fn aggregate_response_overflow_rejects_the_whole_envelope_without_partial_result
     assert!(serde_json::to_vec(&response).unwrap().len() <= MAX_RESPONSE_BYTES);
     assert!(!session.is_terminal());
     assert_eq!(rows(batch(&mut session, &[String::new()]), 1), vec![None]);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn selected_discovery_and_typed_clients_describe_only_the_outer_container() {
-    let fixture = Fixture::new();
-    let mut disabled = fixture.session(VNextPolicy::default());
+    let fixture = ProjectFixture::calculator();
+    let mut disabled = fixture.vnext_session(VNextPolicy::default());
     let mut enabled = fixture
-        .session(VNextPolicy::default())
+        .vnext_session(VNextPolicy::default())
         .with_read_batch_workers(2)
         .unwrap();
     for (session, selected) in [(&mut disabled, false), (&mut enabled, true)] {
@@ -535,9 +494,9 @@ fn selected_discovery_and_typed_clients_describe_only_the_outer_container() {
 
 #[test]
 fn mcp_selection_exposes_the_same_bounded_method_and_embeds_exact_v5_batch_response() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for selected in [false, true] {
-        let host = fixture.session(VNextPolicy::default());
+        let host = fixture.vnext_session(VNextPolicy::default());
         let host = if selected {
             host.with_read_batch_workers(2).unwrap()
         } else {
@@ -591,7 +550,7 @@ fn mcp_selection_exposes_the_same_bounded_method_and_embeds_exact_v5_batch_respo
         assert_eq!(reply["id"], "mcp-outer");
         if selected {
             let mut direct = fixture
-                .session(VNextPolicy::default())
+                .vnext_session(VNextPolicy::default())
                 .with_read_batch_workers(2)
                 .unwrap();
             let expected = direct

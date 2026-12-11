@@ -1,51 +1,9 @@
 //! Authored facet evidence. Tests are intentionally not run in this change.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ImageFacet, ImageFacetOptions, ProjectSemanticImage,
-};
+use semaprax::project::{ImageFacet, ImageFacetOptions, ProjectSemanticImage};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new(example: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-image-facets-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("examples")
-            .join(example);
-        std::fs::copy(source.join("semaprax.toml"), root.join("semaprax.toml")).unwrap();
-        for entry in std::fs::read_dir(source.join("src")).unwrap() {
-            let entry = entry.unwrap();
-            if entry.path().extension().is_some_and(|ext| ext == "spx") {
-                std::fs::copy(entry.path(), root.join("src").join(entry.file_name())).unwrap();
-            }
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn replace_core(&self, transform: impl FnOnce(String) -> String) {
-        let path = self.0.join("src/core.spx");
-        let source = transform(std::fs::read_to_string(&path).unwrap());
-        let canonical = semaprax::format::canonical(&semaprax::parse(&source, "core.spx").unwrap());
-        std::fs::write(path, canonical).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
     match result {
         Ok(_) => panic!("expected {expected}"),
@@ -109,13 +67,13 @@ fn all(image: &ProjectSemanticImage, id: &str, facet: ImageFacet) -> Vec<Value> 
 
 #[test]
 fn summary_and_facets_preserve_v1_image_bytes_and_retain_actual_contracts() {
-    let fixture = Fixture::new("calculator-project");
+    let fixture = ProjectFixture::example_sources("calculator-project");
     let image = fixture.image();
     let original = image.to_json().to_owned();
     let summary = image
         .function_summary(image.image_digest(), "calculator.divide")
         .unwrap();
-    let other = Fixture::new("calculator-project").image();
+    let other = ProjectFixture::example_sources("calculator-project").image();
     assert_eq!(
         summary,
         other
@@ -140,12 +98,12 @@ fn summary_and_facets_preserve_v1_image_bytes_and_retain_actual_contracts() {
         let _ = all(&image, "calculator.divide", facet);
     }
     assert_eq!(image.to_json(), original);
-    assert!(!fixture.0.join(".semaprax-images").exists());
+    assert!(!fixture.path().join(".semaprax-images").exists());
 }
 
 #[test]
 fn callers_include_local_and_cross_file_callers_from_all_regions() {
-    let fixture = Fixture::new("calculator-project");
+    let fixture = ProjectFixture::example_sources("calculator-project");
     fixture.replace_core(|mut source| {
         source.push_str("\n@id(\"calculator.local\") fn local(value: i64) -> i64 requires add(value, 0) == value { add(value, 0) }\n"); source
     });
@@ -171,7 +129,7 @@ fn callers_include_local_and_cross_file_callers_from_all_regions() {
 
 #[test]
 fn handles_and_cursors_reject_cross_target_cross_facet_and_new_revision_replay() {
-    let fixture = Fixture::new("calculator-project");
+    let fixture = ProjectFixture::example_sources("calculator-project");
     let old = fixture.image();
     let id = "calculator.divide";
     let facet = ImageFacet::Signature;
@@ -247,7 +205,7 @@ fn handles_and_cursors_reject_cross_target_cross_facet_and_new_revision_replay()
 
 #[test]
 fn owned_borrowing_facets_preserve_plan_vectors_and_do_not_claim_execution() {
-    let fixture = Fixture::new("binary-frame-project");
+    let fixture = ProjectFixture::example_sources("binary-frame-project");
     let image = fixture.image();
     let id = "binary-frame.checksum";
     let loans = all(&image, id, ImageFacet::Loans);

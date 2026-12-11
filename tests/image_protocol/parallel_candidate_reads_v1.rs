@@ -1,38 +1,21 @@
 //! Immutable registry read batches: evidence authored, deliberately unrun.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{VNextPolicy, VNextSession, MAX_REQUEST_BYTES};
 use semaprax::project::{
     with_authenticated_project, CandidateTestPolicy, ProjectCandidate, ProjectCandidateArchive,
     ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+use std::path::PathBuf;
+use std::sync::Arc;
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-parallel-registry-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
     fn candidate(&self) -> Arc<ProjectCandidate> {
         with_authenticated_project(&self.manifest(), |snapshot| {
@@ -42,28 +25,15 @@ impl Fixture {
         .unwrap()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
+        self.0.calculator_bytes()
     }
     fn edit_app(&self) {
-        let path = self.0.join("src/app.spx");
+        let path = self.0.path().join("src/app.spx");
         let old = std::fs::read_to_string(&path).unwrap();
         let changed = old.replace("multiply(6, 7)", "multiply(6, 8)");
         assert_ne!(old, changed);
         let parsed = semaprax::parse(&changed, "src/app.spx").unwrap();
         std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn changed(base: &ProjectCandidate, target: &str, value: i64) -> Arc<ProjectCandidate> {
@@ -179,7 +149,7 @@ impl State {
         }
     }
     fn session(&self, fixture: &Fixture, policy: VNextPolicy) -> VNextSession {
-        let mut session = VNextSession::open(&fixture.manifest(), policy).unwrap();
+        let mut session = fixture.0.vnext_session(policy);
         for archive in &self.candidates {
             session
                 .restore_candidate_archive(
@@ -706,7 +676,7 @@ fn source_drift_authenticates_even_all_unknown_registry_reads_and_remains_absorb
             json!({"attempt_revision":wrong}),
         ),
     ];
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.0.path().join("src/app.spx");
     let original = std::fs::read(&path).unwrap();
     std::fs::write(&path, b"invalid source drift\n").unwrap();
     assert!(known

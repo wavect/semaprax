@@ -1,45 +1,26 @@
 //! Host archive recovery evidence, authored and deliberately unrun locally.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateArchive, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::PathBuf;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-session-archive-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
     fn session(&self) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..VNextPolicy::default()
-            },
-        )
-        .unwrap()
+        self.0.vnext_session(VNextPolicy {
+            candidate_prepare: true,
+            ..VNextPolicy::default()
+        })
     }
     fn candidate(&self) -> ProjectCandidate {
         let revision =
@@ -58,7 +39,7 @@ impl Fixture {
         base.apply(base.candidate_digest(), &change).unwrap()
     }
     fn edit_app(&self) {
-        let path = self.0.join("src/app.spx");
+        let path = self.0.path().join("src/app.spx");
         let source = std::fs::read_to_string(&path).unwrap();
         assert!(source.contains("multiply(6, 7)"));
         let source = source.replace("multiply(6, 7)", "multiply(6, 8)");
@@ -66,20 +47,7 @@ impl Fixture {
         std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.calculator_bytes()
     }
 }
 fn archive(candidate: &ProjectCandidate) -> ProjectCandidateArchive {

@@ -11,6 +11,11 @@
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
 
+#[path = "image_protocol/project_fixture.rs"]
+mod project_fixture;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
 #[path = "image_protocol/analysis_coverage_v1.rs"]
 mod analysis_coverage_v1;
 #[path = "image_protocol/c_artifacts_v1.rs"]

@@ -1,47 +1,10 @@
 //! Diagnostics protocol regression cases; authored, deliberately unrun.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{ImageHostCapability, ImageSession, DIAGNOSTIC_PROTOCOL_SCHEMA};
 use semaprax::project::CandidateTestPolicy;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-diagnostics-protocol-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in FILES {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, capability: ImageHostCapability) -> ImageSession {
-        ImageSession::open(&self.0.join("semaprax.toml"), capability).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|file| std::fs::read(self.0.join(file)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn call(session: &mut ImageSession, method: &str, mut params: Value) -> Value {
     if method.starts_with("candidate/")
         || method.starts_with("attempt/")
@@ -96,14 +59,14 @@ fn chunks(session: &mut ImageSession, method: &str, mut params: Value) -> String
 
 #[test]
 fn protocol_conformance_is_read_only_chunked_and_excluded_from_legacy_profiles() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut legacy = fixture.session(ImageHostCapability::CandidateOnly);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut legacy = fixture.image_session(ImageHostCapability::CandidateOnly);
     assert_eq!(
         call(&mut legacy, "protocol/conformance", json!({}))["error"]["code"],
         -32601
     );
-    let mut session = fixture.session(ImageHostCapability::CandidateDiagnostics);
+    let mut session = fixture.image_session(ImageHostCapability::CandidateDiagnostics);
     let image = session.image_revision().to_owned();
     let report = chunks(
         &mut session,
@@ -124,19 +87,19 @@ fn protocol_conformance_is_read_only_chunked_and_excluded_from_legacy_profiles()
         json!({"image_revision":image,"candidate_revision":candidate}),
     );
     assert_eq!(candidate_report, report);
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn expression_holes_are_discovered_filled_and_kept_out_of_legacy_profiles() {
-    let fixture = Fixture::new();
-    let mut legacy = fixture.session(ImageHostCapability::CandidateOnly);
+    let fixture = ProjectFixture::calculator();
+    let mut legacy = fixture.image_session(ImageHostCapability::CandidateOnly);
     assert_eq!(
         call(&mut legacy, "hole/open-expression", json!({}))["error"]["code"],
         -32601
     );
-    let before = fixture.bytes();
-    let mut session = fixture.session(ImageHostCapability::CandidateDiagnostics);
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.image_session(ImageHostCapability::CandidateDiagnostics);
     let candidate = open(&mut session);
     let image = session.image_revision().to_owned();
     let catalog = payload(call(
@@ -188,17 +151,17 @@ fn expression_holes_are_discovered_filled_and_kept_out_of_legacy_profiles() {
         json!({"image_revision":image,"draft_revision":filled["draft_revision"]}),
     ));
     assert_ne!(completed["candidate_revision"], candidate);
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 #[test]
 fn diagnostics_are_independent_of_tests_and_absent_from_legacy_profiles() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for capability in [
         ImageHostCapability::ReadOnly,
         ImageHostCapability::CandidateOnly,
         ImageHostCapability::TestEnabled,
     ] {
-        let mut session = fixture.session(capability);
+        let mut session = fixture.image_session(capability);
         let caps = call(&mut session, "protocol/capabilities", json!({}));
         assert_ne!(caps["result"]["protocol"], DIAGNOSTIC_PROTOCOL_SCHEMA);
         for name in [
@@ -215,7 +178,7 @@ fn diagnostics_are_independent_of_tests_and_absent_from_legacy_profiles() {
                 .any(|method| method == name));
         }
     }
-    let mut session = fixture.session(ImageHostCapability::CandidateDiagnostics);
+    let mut session = fixture.image_session(ImageHostCapability::CandidateDiagnostics);
     let caps = payload(call(&mut session, "protocol/capabilities", json!({})));
     assert_eq!(caps["test_execution"], false);
     assert_eq!(caps["max_attempts"], 16);
@@ -229,8 +192,7 @@ fn diagnostics_are_independent_of_tests_and_absent_from_legacy_profiles() {
         -32601
     );
     let policy = CandidateTestPolicy::new(100, 4096, 16384).unwrap();
-    let mut session =
-        ImageSession::open_diagnostics(&fixture.0.join("semaprax.toml"), Some(policy)).unwrap();
+    let mut session = ImageSession::open_diagnostics(&fixture.manifest(), Some(policy)).unwrap();
     let caps = payload(call(&mut session, "protocol/capabilities", json!({})));
     assert_eq!(caps["test_execution"], true);
     assert_eq!(caps["test_policy"]["max_steps"], 100);
@@ -256,9 +218,9 @@ fn diagnostics_are_independent_of_tests_and_absent_from_legacy_profiles() {
 
 #[test]
 fn rejected_attempts_survive_base_discard_and_repair_returns_a_valid_candidate() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(ImageHostCapability::CandidateDiagnostics);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.image_session(ImageHostCapability::CandidateDiagnostics);
     let base = open(&mut session);
     let attempt = rejected(&mut session, &base, 42);
     let report = chunks(
@@ -330,13 +292,13 @@ fn rejected_attempts_survive_base_discard_and_repair_returns_a_valid_candidate()
     )
     .get("error")
     .is_some());
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn attempt_capacity_failures_preserve_existing_records_and_source_drift_absorbs() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(ImageHostCapability::CandidateDiagnostics);
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.image_session(ImageHostCapability::CandidateDiagnostics);
     let base = open(&mut session);
     let mut retained = Vec::new();
     for value in 0..16 {
@@ -359,7 +321,7 @@ fn attempt_capacity_failures_preserve_existing_records_and_source_drift_absorbs(
         json!({"attempt_revision":retained[0]}),
     ));
     let new = rejected(&mut session, &base, 16);
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.path().join("src/core.spx");
     let original = std::fs::read(&source).unwrap();
     std::fs::write(
         &source,

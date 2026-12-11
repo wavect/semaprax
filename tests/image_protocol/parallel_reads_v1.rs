@@ -1,45 +1,20 @@
 //! Host-batched immutable read regressions, authored and deliberately unrun.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{VNextPolicy, VNextSession, MAX_REQUEST_BYTES};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-parallel-reads-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
     fn session(&self) -> VNextSession {
-        VNextSession::open(
-            &self.0.join("semaprax.toml"),
-            VNextPolicy {
-                candidate_prepare: true,
-                diagnostics: true,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.vnext_session(VNextPolicy {
+            candidate_prepare: true,
+            diagnostics: true,
+            ..Default::default()
+        })
     }
 }
 fn frame(id: u64, method: &str, params: Value) -> Vec<u8> {
@@ -146,7 +121,7 @@ fn batch_excludes_mutation_and_execution_even_when_session_has_candidate_grants(
 fn drift_discards_entire_batch_and_remains_absorbing() {
     let fixture = Fixture::new();
     let mut session = fixture.session();
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.0.path().join("src/app.spx");
     let source = std::fs::read(&path).unwrap();
     std::fs::write(&path, b"invalid manual edit\n").unwrap();
     let request = frame(1, "workspace/status", json!({}));

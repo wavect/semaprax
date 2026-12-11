@@ -1,47 +1,10 @@
 //! Explicit test authority regression cases; authored, deliberately unrun.
+use super::project_fixture::ProjectFixture;
+
 use semaprax::image_transport::{ImageHostCapability, ImageSession, TEST_PROTOCOL_SCHEMA};
 use semaprax::project::CandidateTestPolicy;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-test-protocol-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in FILES {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, capability: ImageHostCapability) -> ImageSession {
-        ImageSession::open(&self.0.join("semaprax.toml"), capability).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|file| std::fs::read(self.0.join(file)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn call(session: &mut ImageSession, method: &str, mut params: Value) -> Value {
     if method.starts_with("candidate/") || method == "validation/catalog" {
         params["image_revision"] = json!(session.image_revision());
@@ -63,12 +26,12 @@ fn open(session: &mut ImageSession) -> String {
 
 #[test]
 fn execution_is_explicit_and_old_profiles_cannot_elevate() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for capability in [
         ImageHostCapability::ReadOnly,
         ImageHostCapability::CandidateOnly,
     ] {
-        let mut session = fixture.session(capability);
+        let mut session = fixture.image_session(capability);
         let caps = call(&mut session, "protocol/capabilities", json!({}));
         assert_ne!(caps["result"]["payload"]["test_execution"], true);
         for method in ["candidate/test", "candidate/test-plan"] {
@@ -82,7 +45,7 @@ fn execution_is_explicit_and_old_profiles_cannot_elevate() {
             );
         }
     }
-    let mut session = fixture.session(ImageHostCapability::TestEnabled);
+    let mut session = fixture.image_session(ImageHostCapability::TestEnabled);
     let caps = payload(call(&mut session, "protocol/capabilities", json!({})));
     assert_eq!(caps["test_execution"], true);
     assert_eq!(caps["source_authority"], false);
@@ -105,9 +68,9 @@ fn execution_is_explicit_and_old_profiles_cannot_elevate() {
 
 #[test]
 fn test_requests_bind_candidate_and_cannot_override_policy_or_write_source() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(ImageHostCapability::TestEnabled);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.image_session(ImageHostCapability::TestEnabled);
     let candidate = open(&mut session);
     let plan = payload(call(
         &mut session,
@@ -155,15 +118,14 @@ fn test_requests_bind_candidate_and_cannot_override_policy_or_write_source() {
         )["error"]["code"],
         -32601
     );
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn host_policy_is_disclosed_and_manual_source_drift_prevents_a_report() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let policy = CandidateTestPolicy::new(1, 65_536, 262_144).unwrap();
-    let mut session =
-        ImageSession::open_test_enabled(&fixture.0.join("semaprax.toml"), policy).unwrap();
+    let mut session = ImageSession::open_test_enabled(&fixture.manifest(), policy).unwrap();
     let caps = payload(call(&mut session, "protocol/capabilities", json!({})));
     assert_eq!(caps["test_policy"]["max_steps"], 1);
     let candidate = open(&mut session);
@@ -174,7 +136,7 @@ fn host_policy_is_disclosed_and_manual_source_drift_prevents_a_report() {
     ));
     assert_eq!(exhausted["passed"], false);
     assert_eq!(exhausted["options"]["max_steps"], 1);
-    let path = fixture.0.join("src/core.spx");
+    let path = fixture.path().join("src/core.spx");
     let mut bytes = std::fs::read(&path).unwrap();
     bytes.push(b'\n');
     std::fs::write(&path, &bytes).unwrap();

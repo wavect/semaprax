@@ -1165,6 +1165,36 @@ class LiveCampaignTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     measurement_evidence._receipt(root, sidecar, binding)
 
+    def test_trial_import_rejects_duplicate_scalar_members_in_measurement_sidecars(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binding = self._measurement_binding(root)
+            receipt = self._write_receipt(root, binding)
+            raw_receipt = receipt.read_text(encoding="utf-8")
+            amount_field = '"amount_decimal": "0.1250"'
+            self.assertIn(amount_field, raw_receipt)
+            receipt.write_text(raw_receipt.replace(
+                amount_field, '"amount_decimal": "9.99", ' + amount_field, 1,
+            ), encoding="utf-8")
+            row = {"status": "accepted"}
+            with self.assertRaisesRegex(ValueError, "provider receipt sidecar contains a duplicate JSON member"):
+                measurement_evidence.attach_trial(row, root, binding)
+            self.assertNotIn("provider_receipt_evidence", row)
+
+            receipt.write_text(raw_receipt, encoding="utf-8")
+            trace_root = root / "request-context-traces"
+            trace, turns = self._trace_fixture(trace_root, binding)
+            raw_trace = trace.read_text(encoding="utf-8")
+            count_field = '"system_tokens": 2'
+            self.assertIn(count_field, raw_trace)
+            (trace_root / "semaprax-01.json").write_text(raw_trace.replace(
+                count_field, '"system_tokens": 99, ' + count_field, 1,
+            ), encoding="utf-8")
+            row["observed"] = {"turn_usage_by_message": turns}
+            with self.assertRaisesRegex(ValueError, "request-context trace sidecar contains a duplicate JSON member"):
+                measurement_evidence.attach_trial(row, root, binding)
+            self.assertNotIn("request_context_trace", row)
+
     def _trace_fixture(self, root, binding, schema_change=False, missing_bucket=False):
         root.mkdir(parents=True, exist_ok=True)
         turns = [

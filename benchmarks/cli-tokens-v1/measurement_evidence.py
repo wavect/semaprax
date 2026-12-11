@@ -48,9 +48,17 @@ def _integer(value: Any, label: str) -> int:
 
 
 def _read_json(path: Path, label: str) -> tuple[dict[str, Any], str]:
+    def unique_members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        value: dict[str, Any] = {}
+        for key, member in pairs:
+            if key in value:
+                raise ValueError(f"{label} contains a duplicate JSON member")
+            value[key] = member
+        return value
+
     try:
         raw = path.read_bytes()
-        value = json.loads(raw)
+        value = json.loads(raw, object_pairs_hook=unique_members)
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError(f"{label} is not readable JSON: {error}") from error
     if not isinstance(value, dict):

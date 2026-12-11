@@ -144,9 +144,8 @@
 //! negative controls already established.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, parse, verify, wasm};
@@ -351,63 +350,15 @@ const OWNERSHIP_CASES: [(&str, i64); 2] = [("voc.case_borrow_only", 10), ("voc.c
 
 const REQUIRE_ENV: &str = "SEMAPRAX_REQUIRE_VIEW_OWNERSHIP_COMPOSITION";
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-fn tool_available(name: &str) -> bool {
-    Command::new(name)
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
-}
-
-fn required() -> bool {
-    std::env::var_os(REQUIRE_ENV).is_some()
-}
-
 fn require_clang_or_skip() -> bool {
-    if tool_available("clang") {
-        return true;
-    }
-    assert!(!required(), "{REQUIRE_ENV} requires clang; it is missing");
-    false
-}
-
-fn require_tools_or_skip() -> bool {
-    let missing = ["clang", "node"]
-        .into_iter()
-        .filter(|tool| !tool_available(tool))
-        .collect::<Vec<_>>();
-    if missing.is_empty() {
+    if super::tool_available("clang") {
         return true;
     }
     assert!(
-        !required(),
-        "{REQUIRE_ENV} requires clang and Node; missing {}",
-        missing.join(", ")
+        std::env::var_os(REQUIRE_ENV).is_none(),
+        "{REQUIRE_ENV} requires clang; it is missing"
     );
     false
-}
-
-fn temporary_root(label: &str) -> PathBuf {
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-view-ownership-composition-{label}-{}-{ordinal}",
-        std::process::id()
-    ))
-}
-
-/// The Legacy native profile's per-declaration C symbol: `spx_decl_` plus
-/// the hex of every stable-id byte. Identical scheme to the sibling
-/// `scalar_status_backend_equivalence.rs`'s own `c_symbol`, duplicated
-/// rather than shared across modules, matching this harness's existing
-/// convention (`differential.rs` defines its own `temporary_root` rather
-/// than reaching into the parent's).
-fn c_symbol(declaration_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in declaration_id.bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
-    symbol
 }
 
 fn normalized_stdout(output: Output, label: &str) -> String {
@@ -426,12 +377,12 @@ fn native_probe(cases: &[(&str, i64)]) -> String {
     for (id, _) in cases {
         declarations.push_str(&format!(
             "static spx_status_token {}(struct spx_context *, int64_t *);\n",
-            c_symbol(id)
+            super::c_symbol(id)
         ));
         calls.push_str(&format!(
             "    result = spx_emit_i64({:?}, {});\n    if (result != 0) return result;\n",
             id,
-            c_symbol(id)
+            super::c_symbol(id)
         ));
     }
     format!(
@@ -741,7 +692,7 @@ fn assert_case_agrees(
 
 #[test]
 fn view_ownership_composition_agrees_across_interpreter_native_and_core_wasm() {
-    if !require_tools_or_skip() {
+    if !super::require_tools_or_skip(REQUIRE_ENV) {
         return;
     }
 
@@ -752,8 +703,7 @@ fn view_ownership_composition_agrees_across_interpreter_native_and_core_wasm() {
         "fixture verification failed: {diagnostics:?}"
     );
     let generated = codegen::emit_c(&program).unwrap();
-    let root = temporary_root("run");
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("view-ownership-composition-run");
 
     let native_o0 = run_native(&generated, &root, "-O0", &CASES);
     let native_o2 = run_native(&generated, &root, "-O2", &CASES);
@@ -788,8 +738,6 @@ fn view_ownership_composition_agrees_across_interpreter_native_and_core_wasm() {
             core_wasm[index],
         );
     }
-
-    let _ = fs::remove_dir_all(root);
 }
 
 /// The ownership-route pair, on interpreter and native only -- see this
@@ -811,8 +759,7 @@ fn ownership_route_agrees_across_interpreter_and_native() {
         "ownership fixture verification failed: {diagnostics:?}"
     );
     let generated = codegen::emit_c(&program).unwrap();
-    let root = temporary_root("ownership");
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("view-ownership-composition-ownership");
 
     let native_o0 = run_native(&generated, &root, "-O0", &OWNERSHIP_CASES);
     let native_o2 = run_native(&generated, &root, "-O2", &OWNERSHIP_CASES);
@@ -852,8 +799,6 @@ fn ownership_route_agrees_across_interpreter_and_native() {
         "borrow-only and transfer routes disagree on the interpreter: ownership route must not \
          be observable"
     );
-
-    let _ = fs::remove_dir_all(root);
 }
 
 const FUSED_OWNED_STRING_VIEW_SOURCE: &str = r#"
@@ -883,7 +828,7 @@ const FUSED_OWNED_STRING_VIEW_CASES: [(&str, i64); 2] =
 
 #[test]
 fn fused_owned_string_byte_view_agrees_across_interpreter_native_and_core_wasm() {
-    if !require_tools_or_skip() {
+    if !super::require_tools_or_skip(REQUIRE_ENV) {
         return;
     }
 
@@ -900,8 +845,7 @@ fn fused_owned_string_byte_view_agrees_across_interpreter_native_and_core_wasm()
         "fused String byte-view fixture failed verification: {diagnostics:?}"
     );
     let generated = codegen::emit_c(&program).unwrap();
-    let root = temporary_root("fused-owned-string-view");
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("view-ownership-composition-fused-owned-string-view");
 
     let native_o0 = run_native(&generated, &root, "-O0", &FUSED_OWNED_STRING_VIEW_CASES);
     let native_o2 = run_native(&generated, &root, "-O2", &FUSED_OWNED_STRING_VIEW_CASES);
@@ -955,8 +899,6 @@ fn fused_owned_string_byte_view_agrees_across_interpreter_native_and_core_wasm()
         assert_eq!(native_o0[index].1, *expected, "native O0: {case_id}");
         assert_eq!(native_o2[index].1, *expected, "native O2: {case_id}");
     }
-
-    let _ = fs::remove_dir_all(root);
 }
 
 fn run_fused_string_toolkit(source: &Path, root: &Path) -> Vec<(String, i64)> {

@@ -29,14 +29,6 @@ pub(crate) fn tool_identity(name: &str) -> Option<String> {
     Some(text.lines().next().unwrap_or_default().trim().to_owned())
 }
 
-fn c_symbol(declaration_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in declaration_id.bytes() {
-        let _ = write!(symbol, "{byte:02x}");
-    }
-    symbol
-}
-
 /// A C probe that calls every observable case and prints one JSON line per
 /// case, in the same shape the Node observer prints. The probe never asserts:
 /// a wrong value or a wrong status has to reach the checker as data, not as a
@@ -95,7 +87,7 @@ int main(void) {
 "#,
     );
     for (stable_id, result) in cases {
-        let symbol = c_symbol(stable_id);
+        let symbol = crate::c_symbol(stable_id);
         let observer = match result {
             Type::Bool => "spx_observe_bool",
             _ => "spx_observe_i64",

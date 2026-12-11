@@ -9,6 +9,11 @@
 
 #[path = "scalar_status_backend_equivalence/differential.rs"]
 mod differential;
+// These scalar probes use declaration names from the shared native ABI fixture.
+#[allow(dead_code)]
+#[path = "support/native_symbols.rs"]
+mod native_symbols;
+use native_symbols::declaration as c_symbol;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 /// Issue #103: a bounded feature-combination differential corpus (view
@@ -137,11 +142,7 @@ fn tool_available(name: &str) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
-fn required() -> bool {
-    std::env::var_os(REQUIRE_ENV).is_some()
-}
-
-fn require_tools_or_skip() -> bool {
+fn require_tools_or_skip(required_env: &str) -> bool {
     let missing = ["clang", "node"]
         .into_iter()
         .filter(|tool| !tool_available(tool))
@@ -150,19 +151,11 @@ fn require_tools_or_skip() -> bool {
         return true;
     }
     assert!(
-        !required(),
-        "{REQUIRE_ENV} requires clang and Node; missing {}",
+        std::env::var_os(required_env).is_none(),
+        "{required_env} requires clang and Node; missing {}",
         missing.join(", ")
     );
     false
-}
-
-fn c_symbol(declaration_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in declaration_id.bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
-    symbol
 }
 
 fn native_probe() -> String {
@@ -371,7 +364,7 @@ for (const id of cases) {
 
 #[test]
 fn native_o0_o2_and_core_wasm_share_exact_scalar_status_results() {
-    if !require_tools_or_skip() {
+    if !require_tools_or_skip(REQUIRE_ENV) {
         return;
     }
 

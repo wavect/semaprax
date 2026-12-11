@@ -299,7 +299,7 @@ fn assert_case(
 
 #[test]
 fn borrowed_view_call_matrix_agrees_across_interpreter_native_and_core_wasm() {
-    if !super::require_tools_or_skip() {
+    if !super::require_tools_or_skip(super::REQUIRE_ENV) {
         return;
     }
     let program = parse(SOURCE, Path::new("view-call-boundary.spx")).unwrap();

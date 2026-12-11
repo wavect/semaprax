@@ -55,10 +55,9 @@ fn immutable_list_source_matches_real_cons_tail_in_graph_and_interpreter() {
 }
 
 #[test]
-#[ignore = "requires explicitly provisioned Node.js Core Wasm runtime"]
 fn immutable_list_source_executes_in_core_wasm_with_private_cells_and_root_reset() {
     use std::process::Command;
-    let node = std::env::var("SEMAPRAX_LAW_NODE").expect("explicit Node.js binary");
+    let node = std::env::var_os("SEMAPRAX_LAW_NODE");
     let program = semaprax::check(IMMUTABLE_LIST, "immutable-list-core-wasm.spx").unwrap();
     let bytes = semaprax::wasm::emit_module(&program).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
@@ -82,11 +81,14 @@ for (let i = 0; i < 3; i++) {
   if (observed !== 3n) throw Error(`Core Wasm List result ${observed}`);
 }
 "#;
-    let run = Command::new(node)
+    let run = Command::new(node.as_deref().unwrap_or(std::ffi::OsStr::new("node")))
         .args(["--input-type=module", "--eval", script])
         .arg(&path)
-        .output()
-        .unwrap();
+        .output();
+    let run = match run {
+        Err(error) if node.is_none() && error.kind() == std::io::ErrorKind::NotFound => return,
+        result => result.expect("start Node.js for the Core Wasm list fixture"),
+    };
     assert!(
         run.status.success(),
         "Core Wasm stdout={} stderr={}",

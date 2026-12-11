@@ -50,77 +50,8 @@ pub(super) fn source(
     use super::request_shape::{RequestShape, RequestText};
     let shape = RequestShape::validate(program, root, RequestText::Utf8)?;
     let mut out = request::source(program, root, max_string_bytes, shape)?;
-    let row = shape.record;
-    let string = shape.text;
-    let name = &root.name;
-    let id = &root.stable_id;
-    let row_name = &row.name;
-    let row_id = &row.stable_id;
-    let first = &shape.strings.name;
-    let second = &shape.rows.name;
-    writeln!(
-        out,
-        "@id(\"{id}.json.utf8.owned-result\") variant {name}JsonUtf8OwnedDecode {{
-@id(\"{id}.json.utf8.owned-ready\") Decoded {{
-@id(\"{id}.json.utf8.owned-first\") {first}:Vec<string>,
-@id(\"{id}.json.utf8.owned-second\") {second}:Vec<{row_name}>,
-}},
-@id(\"{id}.json.utf8.owned-error\") Error {{
-@id(\"{id}.json.utf8.owned-code\") code:i64,
-@id(\"{id}.json.utf8.owned-offset\") offset:usize,
-@id(\"{id}.json.utf8.owned-field\") field:i64,
-}},
-}}"
-    )
-    .unwrap();
-    writeln!(
-        out,
-        "@id(\"{row_id}.json.utf8.owned-materialize\")
-fn json_{row_name}_utf8_materialize(input:borrow Slice<u8>,value:{row_name}JsonView)->{row_name} {{
-{row_name} {{"
-    )
-    .unwrap();
-    for field in fields(row) {
-        if field.ty == Type::String {
-            writeln!(
-                out,
-                "{}:json_{row_name}_utf8_text(input,value.{}_start,value.{}_end),",
-                field.name, field.name, field.name
-            )
-            .unwrap();
-        } else {
-            writeln!(out, "{}:value.{},", field.name, field.name).unwrap();
-        }
-    }
-    writeln!(out, "}}
-}}
-@id(\"{id}.json.utf8.owned.decode\")
-fn json_{name}_utf8_owned_decode(input:borrow Slice<u8>)->{name}JsonUtf8OwnedDecode {{
-let parsed=json_{name}_request_decode(input);
-match own parsed {{
-{name}JsonRequestDecode::Error{{code,offset,field}}=>{name}JsonUtf8OwnedDecode::Error{{code:code,offset:offset,field:field}},
-{name}JsonRequestDecode::Decoded{{servers:spans,patients:views}}=>{{
-let mut words=vec_with_capacity<string>(vec_len<{name}JsonIdentifierSpan>(spans));
-let mut rows=vec_with_capacity<{row_name}>(vec_len<{row_name}JsonView>(views));
-let mut index=0usize;
-while index<vec_len<{name}JsonIdentifierSpan>(spans) {{
-let span=vec_get<{name}JsonIdentifierSpan>(spans,index);
-let word=json_{row_name}_utf8_text(input,span.start,span.end);
-words=vec_push<string>(words,word);
-index=index+1usize;index<vec_len<{name}JsonIdentifierSpan>(spans)
-}}
-let mut at=0usize;
-while at<vec_len<{row_name}JsonView>(views) {{
-let view=vec_get<{row_name}JsonView>(views,at);
-let row=json_{row_name}_utf8_materialize(input,view);
-rows=vec_push<{row_name}>(rows,row);
-at=at+1usize;at<vec_len<{row_name}JsonView>(views)
-}}
-{name}JsonUtf8OwnedDecode::Decoded{{{first}:words,{second}:rows}}
-}},
-}}
-}}").unwrap();
-    out.push_str(&encode::source(root, row, string));
+    super::owned::materialization::write_source(&mut out, root, shape, RequestText::Utf8);
+    out.push_str(&encode::source(root, shape.record, shape.text));
     Ok(out)
 }
 

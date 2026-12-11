@@ -1,8 +1,10 @@
 //! Owned request materialization over the independently checked identifier policy.
 //! No generated declaration is privileged at source, HIR, profile or backend gates.
+use super::request_shape::RequestText;
 use super::template::literal;
 use super::validated_fields as fields;
 pub(super) mod encode;
+pub(super) mod materialization;
 #[cfg(test)]
 mod tests;
 
@@ -18,29 +20,14 @@ pub(super) fn source(
     // This closed selector inherits the exact existing wire policy and its
     // schema-derived normalized storage bound; no benchmark-name exception.
     let (mut out, shape) = super::views::render_request(program, root, stream)?;
-    let row = shape.record;
-    let string = shape.text;
-    let name = &root.name;
-    let id = &root.stable_id;
-    let row_name = &row.name;
+    materialization::write_source(&mut out, root, shape, RequestText::Identifiers);
+    out.push_str(&encode::source(root, shape.record, shape.text));
+    Ok(out)
+}
+
+fn write_identifier(out: &mut String, row: &TypeDeclaration) {
     let row_id = &row.stable_id;
-    let first = &shape.strings.name;
-    let second = &shape.rows.name;
-    writeln!(
-        out,
-        "@id(\"{id}.json.owned-result\") variant {name}JsonOwnedDecode {{
-@id(\"{id}.json.owned-ready\") Decoded {{
-@id(\"{id}.json.owned-first\") {first}:Vec<string>,
-@id(\"{id}.json.owned-second\") {second}:Vec<{row_name}>,
-}},
-@id(\"{id}.json.owned-error\") Error {{
-@id(\"{id}.json.owned-code\") code:i64,
-@id(\"{id}.json.owned-offset\") offset:usize,
-@id(\"{id}.json.owned-field\") field:i64,
-}},
-}}"
-    )
-    .unwrap();
+    let row_name = &row.name;
     // Revalidate even the private materializer: plain offsets never become
     // authenticated views merely by passing through a generated helper.
     writeln!(
@@ -63,52 +50,7 @@ cursor=jv_token_end(input,cursor);cursor<end-1usize
 text
 }}
 }}
-}}
-@id(\"{row_id}.json.owned-materialize\")
-fn json_{row_name}_owned_materialize(input:borrow Slice<u8>,value:{row_name}JsonView)->{row_name} {{
-{row_name} {{"
+}}"
     )
     .unwrap();
-    for field in fields(row) {
-        if field.ty == Type::String {
-            writeln!(
-                out,
-                "{}:json_{row_name}_owned_identifier(input,value.{}_start,value.{}_end),",
-                field.name, field.name, field.name
-            )
-            .unwrap();
-        } else {
-            writeln!(out, "{}:value.{},", field.name, field.name).unwrap();
-        }
-    }
-    writeln!(out, "}}
-}}
-@id(\"{id}.json.owned.decode\")
-fn json_{name}_owned_decode(input:borrow Slice<u8>)->{name}JsonOwnedDecode {{
-let parsed=json_{name}_request_decode(input);
-match own parsed {{
-{name}JsonRequestDecode::Error{{code,offset,field}}=>{name}JsonOwnedDecode::Error{{code:code,offset:offset,field:field}},
-{name}JsonRequestDecode::Decoded{{servers:spans,patients:views}}=>{{
-let mut words=vec_with_capacity<string>(vec_len<{name}JsonIdentifierSpan>(spans));
-let mut rows=vec_with_capacity<{row_name}>(vec_len<{row_name}JsonView>(views));
-let mut index=0usize;
-while index<vec_len<{name}JsonIdentifierSpan>(spans) {{
-let span=vec_get<{name}JsonIdentifierSpan>(spans,index);
-let word=json_{row_name}_owned_identifier(input,span.start,span.end);
-words=vec_push<string>(words,word);
-index=index+1usize;index<vec_len<{name}JsonIdentifierSpan>(spans)
-}}
-let mut at=0usize;
-while at<vec_len<{row_name}JsonView>(views) {{
-let view=vec_get<{row_name}JsonView>(views,at);
-let row=json_{row_name}_owned_materialize(input,view);
-rows=vec_push<{row_name}>(rows,row);
-at=at+1usize;at<vec_len<{row_name}JsonView>(views)
-}}
-{name}JsonOwnedDecode::Decoded{{{first}:words,{second}:rows}}
-}},
-}}
-}}").unwrap();
-    out.push_str(&encode::source(root, row, string));
-    Ok(out)
 }

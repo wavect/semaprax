@@ -287,35 +287,24 @@ fn dependencies(
     roots: &BTreeSet<String>,
     budget: &mut Budget,
 ) -> Result<Vec<Value>> {
-    let mut seen = BTreeSet::new();
-    let mut pending = roots.iter().cloned().collect::<Vec<_>>();
-    while let Some(id) = pending.pop() {
-        if budget.walks >= MAX_WORK {
-            return Err(capacity());
-        }
-        budget.walks += 1;
-        if !seen.insert(id.clone()) {
-            continue;
-        }
-        if seen.len() > MAX_ITEMS {
-            return Err(capacity());
-        }
-        if let Some(children) = callables.calls.get(&id) {
-            if children.len()
-                > MAX_WORK
-                    .saturating_sub(budget.walks)
-                    .saturating_sub(pending.len())
-            {
-                return Err(capacity());
+    let seen = interface_delta::dependency_ids(
+        &callables.calls,
+        roots.iter().map(String::as_str).collect(),
+        MAX_ITEMS,
+        || {
+            if budget.walks >= MAX_WORK {
+                return None;
             }
-            pending.extend(children.iter().cloned());
-        }
-    }
+            budget.walks += 1;
+            Some(MAX_WORK - budget.walks)
+        },
+    )
+    .ok_or_else(capacity)?;
     seen.into_iter().map(|id| {
-        let fact = callables.functions.get(&id);
+        let fact = callables.functions.get(id);
         let provenance = fact.map(|fact| budget.copy(&fact["provenance"])).transpose()?.unwrap_or(Value::Null);
-        let row = json!({"id":id,"fact_digest":callables.digests.get(&id),"provenance":provenance,
-            "reason":if roots.contains(&id){"contract_direct_callee"}else{"transitive_contract_callee"},
+        let row = json!({"id":id,"fact_digest":callables.digests.get(id),"provenance":provenance,
+            "reason":if roots.contains(id){"contract_direct_callee"}else{"transitive_contract_callee"},
             "fact_availability":if fact.is_some(){"retained_source_callable"}else{"external_or_unretained_callable"},
             "evidence_owner":"validated_workspace_HIR_and_canonical_source"});
         budget.fact(&row)?; Ok(row)

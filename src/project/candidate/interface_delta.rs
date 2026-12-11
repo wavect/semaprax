@@ -363,35 +363,43 @@ fn implementation(inventory: &Inventory, id: &str, budget: &mut Budget) -> Resul
     Ok(Some(value))
 }
 
-fn dependencies(inventory: &Inventory, root: &str, budget: &mut Budget) -> Result<Vec<Value>> {
+/// Traverse retained direct calls in the same stack order as the report's roots.
+/// The caller charges each pop, including duplicates, against its own budget.
+pub(super) fn dependency_ids<'a>(
+    calls: &'a BTreeMap<String, BTreeSet<String>>,
+    mut pending: Vec<&'a str>,
+    max_items: usize,
+    mut remaining_after_visit: impl FnMut() -> Option<usize>,
+) -> Option<BTreeSet<&'a str>> {
     let mut seen = BTreeSet::new();
-    let mut pending = vec![root.to_owned()];
     while let Some(id) = pending.pop() {
-        budget.walks = budget.walks.saturating_add(1);
-        if budget.walks > MAX_WORK {
-            return Err(capacity());
-        }
-        if !seen.insert(id.clone()) {
+        let remaining = remaining_after_visit()?;
+        if !seen.insert(id) {
             continue;
         }
-        if seen.len() > MAX_ITEMS {
-            return Err(capacity());
+        if seen.len() > max_items {
+            return None;
         }
-        if let Some(calls) = inventory.calls.get(&id) {
-            if calls.len()
-                > MAX_WORK
-                    .saturating_sub(budget.walks)
-                    .saturating_sub(pending.len())
-            {
-                return Err(capacity());
+        if let Some(children) = calls.get(id) {
+            if children.len() > remaining.saturating_sub(pending.len()) {
+                return None;
             }
-            pending.extend(calls.iter().cloned());
+            pending.extend(children.iter().map(String::as_str));
         }
     }
+    Some(seen)
+}
+
+fn dependencies(inventory: &Inventory, root: &str, budget: &mut Budget) -> Result<Vec<Value>> {
+    let seen = dependency_ids(&inventory.calls, vec![root], MAX_ITEMS, || {
+        budget.walks = budget.walks.saturating_add(1);
+        MAX_WORK.checked_sub(budget.walks)
+    })
+    .ok_or_else(capacity)?;
     seen.into_iter()
         .map(|id| {
-            let digest = inventory.function_digests.get(&id);
-        let function=inventory.functions.get(&id);
+            let digest = inventory.function_digests.get(id);
+        let function=inventory.functions.get(id);
         let provenance=match function { Some(fact)=>budget.copy(&fact["provenance"])?,None=>Value::Null };
         let row = json!({"id":id,"fact_digest":digest,"provenance":provenance,
             "reason":if id==root {"implementation_member_root"} else {"reachable_via_retained_HIR_direct_calls"},

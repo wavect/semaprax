@@ -84,7 +84,11 @@ class ReportTests(unittest.TestCase):
             )) + "\n")
             results = root / "results.json"
             results.write_text(json.dumps({
-                "campaign": {"trial_order": ["semaprax", "typescript"]},
+                "campaign": {"trial_order": ["semaprax", "typescript"], "price_book": {
+                    "date": "2026-10-08", "standard_short_context_usd_per_million": {
+                        "input": 2.0, "cache_read": 0.1, "cache_write": 2.5, "output": 10.0,
+                    },
+                }},
                 "trials": [
                     {"arm": "semaprax", "number": 1, "status": "accepted",
                      "transcript": str(stream), "rollout_trace": str(trace),
@@ -105,6 +109,15 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(recorded["final_authored_tokens_proxy"], 19)
             self.assertEqual(recorded["evidence_sha256"].keys(), {"exec", "rollout"})
             self.assertIsNone(report["trials"][1]["model_request_turns"])
+            self.assertEqual(recorded["conditional_api_equivalent_usd"], 0.000214)
+
+            with stream.open("ab") as events:
+                events.write(b'{"type":')
+            corrupted = recount(results)["trials"][0]
+            self.assertEqual(corrupted["trace_status"], "missing_or_unreconciled")
+            self.assertIsNone(corrupted["model_request_turns"])
+            self.assertIsNone(corrupted["raw_input_tokens"])
+            self.assertIsNone(corrupted["conditional_api_equivalent_usd"])
 
     def test_recount_rejects_malformed_trial(self):
         with tempfile.TemporaryDirectory() as directory:

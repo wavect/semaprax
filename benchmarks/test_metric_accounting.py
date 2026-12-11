@@ -8,6 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+import codex_accounting as codex
 import live_campaign_common as common
 
 
@@ -100,6 +101,35 @@ class MetricAccountingTests(unittest.TestCase):
         self.assertEqual(observed["final_total_discrepancies"]["input_tokens"], {"provider_result": 8, "all_model_usage": 7})
         self.assertEqual(observed["model_usage_totals"]["input_tokens"], 7)
         self.assertEqual(observed["result_event"]["modelUsage"], {"model-a": a, "model-b": b})
+
+    def test_codex_corrupt_physical_lines_cannot_reconcile_valid_totals(self):
+        usage = {"input_tokens": 100, "cached_input_tokens": 30,
+                 "cache_write_input_tokens": 2, "output_tokens": 7, "reasoning_output_tokens": 3}
+        event = json.dumps({"type": "turn.completed", "usage": usage}).encode()
+        record = json.dumps({"type": "token_usage_record", "payload": {
+            "response_id": "r1", "usage": usage}}).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stream, rollout = root / "exec.jsonl", root / "rollout.jsonl"
+            for bad in (b'{"truncated":', b'{"text":"\xf0\x9f'):
+                for invalid_stream in (True, False):
+                    with self.subTest(bad=bad, invalid_stream=invalid_stream):
+                        stream.write_bytes((bad + b"\r\n" if invalid_stream else b"") + event)
+                        rollout.write_bytes(record + (b"\n" + bad if not invalid_stream else b""))
+                        exec_usage = codex.parse_exec_jsonl(stream)
+                        self.assertEqual(exec_usage["invalid_stream_lines"], int(invalid_stream))
+                        self.assertEqual(exec_usage["final_turn_usage"], usage)
+                        observed = codex.trace_usage(exec_usage, rollout)
+                        self.assertEqual(observed["rollout_malformed_lines"], int(not invalid_stream))
+                        self.assertEqual(observed["request_usage_sum"], usage)
+                        self.assertFalse(observed["reconciled"])
+                        self.assertEqual(observed["model_requests"], [])
+
+            stream.write_bytes(event + b"\r\n" + event)
+            exec_usage = codex.parse_exec_jsonl(stream)
+            self.assertEqual(exec_usage["codex_outer_turns"], 2)
+            self.assertEqual(exec_usage["invalid_stream_lines"], 0)
+            self.assertIsNone(exec_usage["final_turn_usage"])
 
     def test_dated_saved_rate_card_prices_cache_subsets_and_missing_card_is_unknown(self):
         usage = {"input_tokens": 100, "cached_input_tokens": 30, "cache_write_input_tokens": 2, "output_tokens": 7, "reasoning_output_tokens": 3}

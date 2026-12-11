@@ -31,11 +31,11 @@ def _same_usage(left: dict[str, int | None], right: dict[str, int | None]) -> bo
 
 def _jsonl_objects(path: Path) -> Iterator[dict[str, Any] | None]:
     """Read one record at a time, retaining a marker for each malformed line."""
-    with path.open(encoding="utf-8") as stream:
+    with path.open("rb") as stream:
         for line in stream:
             try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
+                event = json.loads(line.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 yield None
                 continue
             yield event if isinstance(event, dict) else None
@@ -58,7 +58,8 @@ def has_single_agent_reply(path: Path, expected: str) -> bool:
 
 def parse_exec_jsonl(path: Path) -> dict[str, Any]:
     """Read the final outer-turn total without treating tool items as turns."""
-    completed: list[dict[str, int | None]] = []
+    completed = 0
+    final_turn_usage = None
     tool_counts: dict[str, int] = {}
     invalid = 0
     thread_ids: list[str] = []
@@ -67,7 +68,8 @@ def parse_exec_jsonl(path: Path) -> dict[str, Any]:
             invalid += 1
             continue
         if event.get("type") == "turn.completed":
-            completed.append(_usage(event.get("usage")))
+            completed += 1
+            final_turn_usage = _usage(event.get("usage")) if completed == 1 else None
         if event.get("type") == "item.completed":
             item = event.get("item")
             kind = item.get("type") if isinstance(item, dict) else None
@@ -77,9 +79,9 @@ def parse_exec_jsonl(path: Path) -> dict[str, Any]:
         if isinstance(thread, str) and thread not in thread_ids:
             thread_ids.append(thread)
     return {
-        "final_turn_usage": completed[-1] if len(completed) == 1 else None,
-        "turn_completed_events": len(completed),
-        "codex_outer_turns": len(completed),
+        "final_turn_usage": final_turn_usage,
+        "turn_completed_events": completed,
+        "codex_outer_turns": completed,
         "tool_item_counts": tool_counts,
         "thread_ids": thread_ids,
         "invalid_stream_lines": invalid,
@@ -148,6 +150,7 @@ def trace_usage(exec_usage: dict[str, Any], rollout: Path) -> dict[str, Any]:
         isinstance(final, dict)
         and all(value is not None for value in final.values())
         and _same_usage(final, summed)
+        and exec_usage.get("invalid_stream_lines", 0) == 0
         and malformed_lines == 0
         and orphan_usage_records == 0
     )

@@ -3,7 +3,7 @@
 
 use super::address::{decode_base58_32, decode_regtest_p2wpkh};
 use super::validate::{
-    canonical, depth, digest, g210, g211, g216, identifier, keys, nonclaims_json, number, object,
+    canonical, digest, g210, g211, g216, identifier, keys, nonclaims_json, number, object,
     policy_limit, rail, sorted_unique, string_array, string_list, text,
 };
 use super::{
@@ -402,7 +402,8 @@ pub(super) fn parse_policy(source: &str) -> Result<Policy, Diagnostic> {
     }
     let policy_value: Value =
         serde_json::from_str(source.trim_end()).map_err(|_| g210("policy", POLICY_SCHEMA))?;
-    if depth(&policy_value) as u64 > policy.limits.max_json_depth {
+    let depth_limit = usize::try_from(policy.limits.max_json_depth).unwrap_or(usize::MAX);
+    if crate::json_depth::exceeds_json_depth(&policy_value, depth_limit) {
         return Err(g216("json_depth", policy.limits.max_json_depth));
     }
     policy.source = source.to_owned();

@@ -943,7 +943,7 @@ fn canonical_document(
         return Err(g204(label, schema));
     }
     let value = deserialize_document(body).map_err(|_| g204(label, schema))?;
-    if json_depth(&value) > MAX_JSON_DEPTH {
+    if crate::json_depth::exceeds_json_depth(&value, MAX_JSON_DEPTH) {
         return Err(g208("json_depth", MAX_JSON_DEPTH as u64));
     }
     if value
@@ -979,6 +979,7 @@ fn counting_document_deserializations<T>(body: impl FnOnce() -> T) -> (T, u64) {
     (result, after - before)
 }
 
+#[cfg(test)]
 fn json_depth(value: &Value) -> usize {
     match value {
         Value::Array(values) => 1 + values.iter().map(json_depth).max().unwrap_or(0),

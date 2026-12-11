@@ -876,7 +876,7 @@ fn parse_entry_header_for_profile(
     }
     let value: Value = serde_json::from_str(source.trim_end_matches('\n'))
         .map_err(|_| grammar("Project Revision Store entry is not valid JSON"))?;
-    if json_depth(&value) > MAX_STORE_JSON_DEPTH {
+    if crate::json_depth::exceeds_json_depth(&value, MAX_STORE_JSON_DEPTH) {
         return Err(limit("json_depth", MAX_STORE_JSON_DEPTH));
     }
     let object = value
@@ -1105,26 +1105,6 @@ fn number(object: &Map<String, Value>, key: &str) -> Result<usize, Vec<Diagnosti
         .and_then(Value::as_u64)
         .ok_or_else(|| grammar(format!("Project Revision Store `{key}` must be an integer")))?;
     usize::try_from(value).map_err(|_| limit(key, usize::MAX))
-}
-
-#[cfg(any(
-    windows,
-    all(
-        unix,
-        any(
-            target_os = "linux",
-            target_os = "android",
-            target_vendor = "apple",
-            target_os = "redox"
-        )
-    )
-))]
-fn json_depth(value: &Value) -> usize {
-    match value {
-        Value::Array(values) => 1 + values.iter().map(json_depth).max().unwrap_or(0),
-        Value::Object(values) => 1 + values.values().map(json_depth).max().unwrap_or(0),
-        _ => 1,
-    }
 }
 
 fn inventory_entries(sources: &[StoredSource]) -> Result<usize, Vec<Diagnostic>> {

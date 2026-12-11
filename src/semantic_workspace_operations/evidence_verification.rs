@@ -102,7 +102,7 @@ pub(super) fn parse_evidence(source: &str) -> Result<SubmittedEvidence, Vec<Diag
     }
     let body = &source[..source.len() - 1];
     let value: Value = serde_json::from_str(body).map_err(|_| canonical())?;
-    if json_depth(&value) > 8 {
+    if crate::json_depth::exceeds_json_depth(&value, 8) {
         return Err(super::limit("json_depth", 8));
     }
     let top = object(&value)?;
@@ -304,6 +304,7 @@ fn number(value: Option<&Value>) -> Result<u64, Vec<Diagnostic>> {
     value.and_then(Value::as_u64).ok_or_else(canonical)
 }
 
+#[cfg(test)]
 pub(super) fn json_depth(value: &Value) -> usize {
     match value {
         Value::Array(values) => 1 + values.iter().map(json_depth).max().unwrap_or(0),

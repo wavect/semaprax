@@ -376,7 +376,7 @@ fn compile(source: &str) -> Result<CompiledAgentDefinition, Diagnostic> {
     COMPILATIONS.with(|count| count.set(count.get() + 1));
     let body = canonical_body(source)?;
     let value: Value = serde_json::from_str(body).map_err(|_| malformed())?;
-    if json_depth(&value) > MAX_JSON_DEPTH {
+    if crate::json_depth::exceeds_json_depth(&value, MAX_JSON_DEPTH) {
         return Err(invariant("json_depth"));
     }
     let top = value.as_object().ok_or_else(malformed)?;
@@ -918,14 +918,6 @@ pub(crate) fn canonical_identifier(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
-}
-
-fn json_depth(value: &Value) -> usize {
-    match value {
-        Value::Array(values) => 1 + values.iter().map(json_depth).max().unwrap_or(0),
-        Value::Object(values) => 1 + values.values().map(json_depth).max().unwrap_or(0),
-        _ => 1,
-    }
 }
 
 fn digest(domain: &[u8], bytes: &[u8]) -> String {

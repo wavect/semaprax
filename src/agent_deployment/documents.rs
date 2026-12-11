@@ -637,7 +637,7 @@ fn canonical_top(
         return Err(malformed());
     }
     let value: Value = serde_json::from_str(body).map_err(|_| malformed())?;
-    if json_depth(&value) > MAX_JSON_DEPTH {
+    if crate::json_depth::exceeds_json_depth(&value, MAX_JSON_DEPTH) {
         return Err(malformed());
     }
     value.as_object().cloned().ok_or_else(malformed)
@@ -728,14 +728,6 @@ fn string<'a>(
 
 fn exact_keys(object: &Map<String, Value>, keys: &[&str]) -> bool {
     object.len() == keys.len() && keys.iter().all(|key| object.contains_key(*key))
-}
-
-fn json_depth(value: &Value) -> usize {
-    match value {
-        Value::Array(values) => 1 + values.iter().map(json_depth).max().unwrap_or(0),
-        Value::Object(entries) => 1 + entries.values().map(json_depth).max().unwrap_or(0),
-        _ => 1,
-    }
 }
 
 #[cfg(test)]

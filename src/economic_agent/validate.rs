@@ -131,7 +131,7 @@ pub(super) fn canonical<'a>(
         return Err(g210(document, schema));
     }
     let value: Value = serde_json::from_str(body).map_err(|_| g210(document, schema))?;
-    if depth(&value) > MAX_JSON_DEPTH {
+    if crate::json_depth::exceeds_json_depth(&value, MAX_JSON_DEPTH) {
         return Err(g216("json_depth", MAX_JSON_DEPTH as u64));
     }
     if value
@@ -152,7 +152,8 @@ pub(super) fn canonical_policy_limited<'a>(
     max_depth: u64,
 ) -> Result<(&'a str, Value), Diagnostic> {
     let (body, value) = canonical(source, document, schema, maximum as usize)?;
-    if depth(&value) as u64 > max_depth {
+    let depth_limit = usize::try_from(max_depth).unwrap_or(usize::MAX);
+    if crate::json_depth::exceeds_json_depth(&value, depth_limit) {
         return Err(g216("json_depth", max_depth));
     }
     Ok((body, value))
@@ -233,6 +234,7 @@ pub(super) fn document_bytes_field(document: &str) -> &'static str {
     }
 }
 
+#[cfg(test)]
 pub(super) fn depth(value: &Value) -> usize {
     match value {
         Value::Array(v) => 1 + v.iter().map(depth).max().unwrap_or(0),

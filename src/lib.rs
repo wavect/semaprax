@@ -509,6 +509,7 @@ pub mod job_fixture;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod job_runtime;
+mod json_depth;
 pub(crate) mod network_io_ops;
 #[allow(
     clippy::field_reassign_with_default,

@@ -128,7 +128,7 @@ fn install_example(
     root
 }
 
-fn qualify(root: &std::path::Path) {
+pub(super) fn qualify(root: &std::path::Path) {
     qualify_named(root, "orders.request");
 }
 

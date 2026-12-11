@@ -1,6 +1,9 @@
 //! V32 transport evidence is native; unchanged direct decoding owns all-backend parity.
 use super::*;
 
+#[path = "stream_nested_request/nominal_bounds.rs"]
+mod nominal_bounds;
+
 const EXAMPLE: &str = "examples/stream-nested-order-json-project";
 const READ: &str =
     "size_t count = fread(buffer, sizeof(uint8_t), (size_t)capacity, context->stream);";
@@ -164,35 +167,37 @@ fn escaped_key(value: &str) -> String {
     )
 }
 
-fn maximal_spelling() -> Vec<u8> {
-    let text = format!("\"{}\"", "\\u0000".repeat(16));
+fn maximal_spelling_parts(decoded_bytes: usize) -> (String, String, String) {
+    let text = format!("\"{}\"", "\\u0000".repeat(decoded_bytes));
     let configuration = format!(
         "{{{}:{},{}:18446744073709551615}}",
         escaped_key("label"),
         text,
         escaped_key("retry")
     );
-    assert_eq!(configuration.len(), 187);
+    assert_eq!(configuration.len(), 91 + 6 * decoded_bytes);
     let row = format!(
         "{{{}:{},{}:255}}",
         escaped_key("sku"),
         text,
         escaped_key("quantity")
     );
-    assert_eq!(row.len(), 176);
-    let array = format!(
-        "[{}]",
-        std::iter::repeat_n(row, 8).collect::<Vec<_>>().join(",")
-    );
-    assert_eq!(array.len(), 1417);
-    let whole = format!(
-        "{{{}:{},{}:{},{}:false}}",
+    assert_eq!(row.len(), 80 + 6 * decoded_bytes);
+    let prefix = format!(
+        "{{{}:{},{}:[",
         escaped_key("configuration"),
         configuration,
-        escaped_key("lines"),
-        array,
-        escaped_key("urgent")
+        escaped_key("lines")
     );
+    let suffix = format!("],{}:false}}", escaped_key("urgent"));
+    (prefix, row, suffix)
+}
+
+fn maximal_spelling() -> Vec<u8> {
+    let (prefix, row, suffix) = maximal_spelling_parts(16);
+    let rows = std::iter::repeat_n(row, 8).collect::<Vec<_>>().join(",");
+    assert_eq!(rows.len() + 2, 1417);
+    let whole = format!("{prefix}{rows}{suffix}");
     assert_eq!(whole.len(), 1766); // Independent exact bound, not generator output.
     whole.into_bytes()
 }

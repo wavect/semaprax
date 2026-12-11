@@ -167,6 +167,33 @@ input and chunk splits through escapes/surrogates/UTF-8, exact typed errors,
 detached Root ownership, source/policy replay, and actual native command behavior.
 These are required gates, not claims of execution.
 
+### Full declared bounds on the independent orders schema
+
+The Project test `stream_nested_request::nominal_bounds::full_spelling_and_detached_decision_encode_on_all_backends`
+derives both codecs for the checked orders schema at 64 decoded String bytes
+and 256 lines. Its 119,678-byte request escapes every key and every NUL, uses
+the maximum `usize` retry value and distinguishes the last line from all
+previous lines. One application function chooses the last row, sets the report
+count and urgency, and calls the generated nested response encoder. Interpreter,
+C11 O0/O2 and strict Core Wasm compare the entire 484-byte canonical result.
+The portable test constructs the wire from repeated fragments in bounded Bytes,
+then returns the owned decode outcome before calling the decision function.
+The native stdin command accepts those same bytes with 70,000 extra whitespace
+bytes. It also checks the changed decision at 255 rows and status 2 with empty
+output at 257 rows. The stream transport and the portable direct receiver use
+their respective checked capabilities.
+
+The fully escaped order has `638 + 465 × lines` meaningful bytes. Field names
+and the additional signed field in the independent
+[`nested-scheduler-json-project`](../examples/nested-scheduler-json-project/src/schema.spx)
+give it a different boundary. At 64 decoded bytes per String, a NUL-filled
+label and IDs, minimum signed arrival, maximum server count and service, and
+`false` for preemption, that schema admits a valid spelling of
+`698 + 519 × jobs` bytes. With an explicit stdin permit the stream selector
+admits 251 jobs (130,967 bytes) and refuses 252 (131,486 bytes) with SPX-J180.
+The direct selector still derives at 256. Accepting every valid spelling for
+the 256-job stream would require handling 133,562 meaningful bytes.
+
 A general JSON tree, nullable/optional schemas, user-defined variants, multiple
 arrays, new collection shapes, and broad streaming qualification remain open
 parts of #724.

@@ -170,20 +170,14 @@ pub(in crate::wasm) fn emit(
             &mut type_indexes,
         ));
     }
-    let mut selected = program.clone();
-    selected
-        .functions
-        .retain(|function| closure.contains(&function.id));
-    selected.function_instances.clear();
-    // Import selection is bound to the chosen executable closure. Unused
-    // type declarations cannot add a host arena or widen its import inventory.
-    selected.types.clear();
-    let toolkit_byte_get = toolkit && text_toolkit::uses_byte_get(&selected);
-    let toolkit_types = if toolkit {
-        text_toolkit::import_types(&selected, &mut types, &mut type_indexes)
+    // Import selection uses exactly the authenticated executable closure.
+    let (toolkit_operations, toolkit_byte_get) = if toolkit {
+        text_toolkit::selected_functions(functions.iter().copied())
     } else {
-        Vec::new()
+        (Vec::new(), false)
     };
+    let toolkit_types =
+        text_toolkit::import_selected_types(toolkit_operations, &mut types, &mut type_indexes);
     let toolkit_extra_types = if toolkit {
         vec![
             intern_type(
@@ -206,11 +200,9 @@ pub(in crate::wasm) fn emit(
     } else {
         Vec::new()
     };
-    let collection_types = if toolkit {
-        map_collections::import_types(&selected, &mut types, &mut type_indexes)
-    } else {
-        None
-    };
+    let collection_types = (toolkit
+        && map_collections::selected_functions_use(functions.iter().copied()))
+    .then(|| map_collections::collection_type_indexes(&mut types, &mut type_indexes));
     let toolkit_byte_get_type = toolkit_byte_get.then(|| {
         intern_type(
             Signature {

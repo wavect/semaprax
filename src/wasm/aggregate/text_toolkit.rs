@@ -61,6 +61,7 @@ pub(in crate::wasm) fn program_uses_toolkit(program: &ResolvedProgram) -> bool {
     !selected(program).is_empty()
 }
 
+#[cfg(test)]
 pub(in crate::wasm) fn uses_byte_get(program: &ResolvedProgram) -> bool {
     selected_functions(
         program.functions.iter().chain(
@@ -78,7 +79,15 @@ pub(super) fn import_types(
     types: &mut Vec<Signature>,
     indexes: &mut HashMap<Signature, u32>,
 ) -> Vec<(StringOp, u32)> {
-    selected(program)
+    import_selected_types(selected(program), types, indexes)
+}
+
+pub(super) fn import_selected_types(
+    operations: Vec<StringOp>,
+    types: &mut Vec<Signature>,
+    indexes: &mut HashMap<Signature, u32>,
+) -> Vec<(StringOp, u32)> {
+    operations
         .into_iter()
         .map(|op| {
             let mut params = vec![I64; op.arity()];

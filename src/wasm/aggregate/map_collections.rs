@@ -88,26 +88,31 @@ pub(super) fn import_types(
     types: &mut Vec<Signature>,
     indexes: &mut HashMap<Signature, u32>,
 ) -> Option<[u32; 2]> {
-    uses(program).then(|| {
-        [
-            intern_type(
-                Signature {
-                    params: vec![I32, I32, I64, I64, I64, I32],
-                    results: vec![I32],
-                },
-                types,
-                indexes,
-            ),
-            intern_type(
-                Signature {
-                    params: vec![I64],
-                    results: Vec::new(),
-                },
-                types,
-                indexes,
-            ),
-        ]
-    })
+    uses(program).then(|| collection_type_indexes(types, indexes))
+}
+
+pub(super) fn collection_type_indexes(
+    types: &mut Vec<Signature>,
+    indexes: &mut HashMap<Signature, u32>,
+) -> [u32; 2] {
+    [
+        intern_type(
+            Signature {
+                params: vec![I32, I32, I64, I64, I64, I32],
+                results: vec![I32],
+            },
+            types,
+            indexes,
+        ),
+        intern_type(
+            Signature {
+                params: vec![I64],
+                results: Vec::new(),
+            },
+            types,
+            indexes,
+        ),
+    ]
 }
 pub(super) fn emit_imports(output: &mut Vec<u8>, types: [u32; 2]) {
     function_import(output, "env", "spx_collection_checked_v2", types[0]);

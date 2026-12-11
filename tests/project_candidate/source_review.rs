@@ -1,58 +1,13 @@
-//! Closed source-review evidence, authored and intentionally unrun.
+//! Closed source reviews, digest binding and checkout drift.
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, SemanticChange,
+    ProjectCandidate, SemanticChange,
     MAX_PROJECT_CANDIDATE_SOURCE_REVIEW_BYTES, PROJECT_CANDIDATE_SOURCE_REVIEW_SCHEMA,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-source-review-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn sources(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn digest(domain: &[u8], bytes: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(domain);
@@ -100,12 +55,12 @@ fn review(candidate: &ProjectCandidate) -> Value {
 
 #[test]
 fn unchanged_candidate_has_a_closed_empty_review_and_stale_selectors_fail() {
-    let fixture = Fixture::new();
-    let disk = fixture.sources();
-    let candidate = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let candidate = fixture.open_candidate();
     let report = review(&candidate);
     assert_eq!(report["files"], json!([]));
-    assert_eq!(review(&fixture.candidate()), report);
+    assert_eq!(review(&fixture.open_candidate()), report);
     let stale = format!("sha256:{}", "0".repeat(64));
     assert_ne!(candidate.candidate_digest(), stale);
     assert_eq!(
@@ -116,14 +71,14 @@ fn unchanged_candidate_has_a_closed_empty_review_and_stale_selectors_fail() {
         candidate.source_review("invalid").unwrap_err()[0].code,
         "SPX-G222"
     );
-    assert_eq!(fixture.sources(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn signature_evolution_review_reconstructs_exact_source_pairs_and_existing_diffs() {
-    let fixture = Fixture::new();
-    let disk = fixture.sources();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.open_candidate();
     let change = SemanticChange::new(
         base.revision().project_revision(),
         &json!({
@@ -196,13 +151,13 @@ fn signature_evolution_review_reconstructs_exact_source_pairs_and_existing_diffs
     .unwrap();
     assert_eq!(review(&replayed), report);
     assert_eq!(candidate.to_json(), old_bytes);
-    assert_eq!(fixture.sources(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn sibling_reviews_and_live_checkout_bytes_do_not_replace_retained_source_identity() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let base = fixture.open_candidate();
     let replace = |value| {
         let change = SemanticChange::new(base.revision().project_revision(), &json!({
             "kind":"replace_function_body", "target":"calculator.add", "body":{"kind":"i64","value":value}
@@ -225,13 +180,13 @@ fn sibling_reviews_and_live_checkout_bytes_do_not_replace_retained_source_identi
         left.source_review(right.candidate_digest()).unwrap_err()[0].code,
         "SPX-G224"
     );
-    std::fs::write(fixture.0.join("src/core.spx"), b"manual checkout drift\n").unwrap();
+    std::fs::write(fixture.path().join("src/core.spx"), b"manual checkout drift\n").unwrap();
     // The pure library reviews its retained revision, never an arbitrary path.
     // Live-source authentication belongs to the separate transport/host owner.
     assert_eq!(review(&left), left_report);
     assert_eq!(review(&right), right_report);
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         b"manual checkout drift\n"
     );
 }

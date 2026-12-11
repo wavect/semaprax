@@ -1,49 +1,11 @@
-//! Source-backed archive evidence authored; deliberately unrun locally.
+//! Source-backed candidate archive preparation and restore.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateArchive, SemanticChange,
-};
+use semaprax::project::{ProjectCandidate, ProjectCandidateArchive, SemanticChange};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-archive-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn rename(candidate: &ProjectCandidate, target: &str, name: &str) -> ProjectCandidate {
     let change = SemanticChange::new(
         candidate.revision().project_revision(),
@@ -98,12 +60,12 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn deleted_original_sources_restore_exact_candidate_without_recreating_files() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let root = fixture.open_candidate();
     let one = rename(&root, "calculator.add", "sum");
     let candidate = rename(&one, "calculator.add", "total");
     let archive = archive(&candidate);
-    std::fs::remove_dir_all(&fixture.0).unwrap();
+    std::fs::remove_dir_all(fixture.path()).unwrap();
     let restored = restore(&archive);
     assert_eq!(restored.to_json(), candidate.to_json());
     assert_eq!(
@@ -117,7 +79,7 @@ fn deleted_original_sources_restore_exact_candidate_without_recreating_files() {
         archive.to_json()
     );
     assert!(
-        !fixture.0.exists(),
+        !fixture.path().exists(),
         "archive restore grants no filesystem publication"
     );
     assert_eq!(
@@ -135,8 +97,8 @@ fn deleted_original_sources_restore_exact_candidate_without_recreating_files() {
 
 #[test]
 fn rebase_archives_its_actual_new_base_and_remains_independent_of_raw_edits() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let root = fixture.open_candidate();
     let left = rename(&root, "calculator.add", "sum");
     let right = rename(&root, "calculator.multiply", "product");
     let rebased = left
@@ -149,18 +111,18 @@ fn rebase_archives_its_actual_new_base_and_remains_independent_of_raw_edits() {
         .into_candidate();
     let archive = archive(&rebased);
     assert_eq!(archive.base_revision(), right.revision().project_revision());
-    std::fs::write(fixture.0.join("src/core.spx"), "invalid manual edit\n").unwrap();
+    std::fs::write(fixture.path().join("src/core.spx"), "invalid manual edit\n").unwrap();
     assert_eq!(restore(&archive).to_json(), rebased.to_json());
     assert_eq!(
-        std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read_to_string(fixture.path().join("src/core.spx")).unwrap(),
         "invalid manual edit\n"
     );
 }
 
 #[test]
 fn wrong_expected_identity_noncanonical_bytes_and_untrusted_claims_reject() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let root = fixture.open_candidate();
     let changed = rename(&root, "calculator.add", "sum");
     let archive = archive(&changed);
     code(
@@ -194,8 +156,8 @@ fn wrong_expected_identity_noncanonical_bytes_and_untrusted_claims_reject() {
 
 #[test]
 fn reminting_content_cannot_substitute_an_incorrect_base_or_candidate() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let root = fixture.open_candidate();
     let changed = rename(&root, "calculator.add", "sum");
     let archive = archive(&changed);
     let original: Value = serde_json::from_str(archive.to_json()).unwrap();
@@ -224,8 +186,8 @@ fn reminting_content_cannot_substitute_an_incorrect_base_or_candidate() {
 
 #[test]
 fn raw_depth_and_node_preflight_reject_before_json_tree_allocation() {
-    let fixture = Fixture::new();
-    let candidate = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let candidate = fixture.open_candidate();
     let archive = archive(&candidate);
     let deep = format!("{}0{}", "[".repeat(17), "]".repeat(17));
     code(

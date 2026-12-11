@@ -1,64 +1,20 @@
-//! Draft recovery evidence: authored and intentionally unrun.
+//! Draft recovery, replay and exact authored source preservation.
+use crate::image_project::ProjectFixture;
 use semaprax::digest_hex::LowerHex;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-recovery-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        let path = root.join("src/core.spx");
-        let mut source = std::fs::read_to_string(&path).unwrap();
-        for index in 0..17 {
-            source.push_str(&format!("\n@id(\"recovery.extra.{index}\") fn extra_{index}(value: i64) -> i64 {{ value }}\n"));
-        }
-        let parsed = semaprax::parse(&source, "src/core.spx").unwrap();
-        std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-        Self(root.canonicalize().unwrap())
+use std::sync::Arc;
+fn draft_fixture() -> ProjectFixture {
+    let fixture = ProjectFixture::calculator();
+    let path = fixture.path().join("src/core.spx");
+    let mut source = std::fs::read_to_string(&path).unwrap();
+    for index in 0..17 {
+        source.push_str(&format!("\n@id(\"recovery.extra.{index}\") fn extra_{index}(value: i64) -> i64 {{ value }}\n"));
     }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+    let parsed = semaprax::parse(&source, "src/core.spx").unwrap();
+    std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
+    fixture
 }
 fn selected(candidate: &ProjectCandidate, target: &str, snippet: &str) -> String {
     let catalog: Value =
@@ -157,9 +113,9 @@ fn same_draft(left: &ProjectCandidateDraft, right: &ProjectCandidateDraft, holes
 
 #[test]
 fn mixed_body_and_expression_holes_recover_exact_contexts_without_materializing() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = draft_fixture();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let capsule = draft.recovery_capsule().unwrap();
     let value: Value = serde_json::from_str(&capsule).unwrap();
@@ -200,14 +156,14 @@ fn mixed_body_and_expression_holes_recover_exact_contexts_without_materializing(
         assert_eq!(context["materializable"], false);
         assert_eq!(context["source_authority"], false);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn partial_fill_history_and_remapped_expression_selectors_survive_recovery() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = draft_fixture();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let partial = draft
         .fill_hole(draft.draft_digest(), "z.add", &integer(99))
@@ -260,14 +216,14 @@ fn partial_fill_history_and_remapped_expression_selectors_survive_recovery() {
     );
     let evidence: Value = serde_json::from_str(candidate.to_json()).unwrap();
     assert_eq!(evidence["changes"].as_array().unwrap().len(), 3);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn both_initially_ready_and_fully_filled_drafts_recover_the_exact_complete_candidate() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = draft_fixture();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let initial = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     let restored = restore(&base, initial.recovery_capsule().unwrap().as_bytes()).unwrap();
     same_draft(&initial, &restored, &[]);
@@ -314,14 +270,14 @@ fn both_initially_ready_and_fully_filled_drafts_recover_the_exact_complete_candi
         done.complete(done.draft_digest()).unwrap().to_json()
     );
     assert!(restored.complete(initial.draft_digest()).is_err());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn tampering_canonicality_reminted_wrong_proofs_and_stale_bases_never_recover() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = draft_fixture();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let before = draft.to_json().to_owned();
     let capsule = draft.recovery_capsule().unwrap();
@@ -371,14 +327,14 @@ fn tampering_canonicality_reminted_wrong_proofs_and_stale_bases_never_recover() 
     )
     .is_err());
     assert_eq!(draft.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn hole_bounds_duplicates_overlap_and_invalid_authenticated_selectors_fail_without_mutation() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = draft_fixture();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let mut draft = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     for index in 0..16 {
         draft = draft
@@ -421,5 +377,5 @@ fn hole_bounds_duplicates_overlap_and_invalid_authenticated_selectors_fail_witho
     wrong_target["holes"][0]["target"] = json!("calculator.add");
     assert!(restore(&base, remint(wrong_target).as_bytes()).is_err());
     assert_eq!(restored.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

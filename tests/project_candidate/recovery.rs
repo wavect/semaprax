@@ -1,50 +1,17 @@
-//! Complete candidate recovery evidence, authored and intentionally unrun.
+//! Candidate recovery from authenticated revisions and complete source history.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
+    with_authenticated_project, ProjectCandidate, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-recovery-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = self.revision();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+use std::sync::Arc;
+fn candidate(fixture: &ProjectFixture) -> ProjectCandidate {
+    let revision = with_authenticated_project(&fixture.manifest(), |snapshot| {
+        Ok(snapshot.retain_revision())
+    })
+    .unwrap();
+    ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
 }
 fn apply(candidate: &ProjectCandidate, name: &str) -> ProjectCandidate {
     let change = SemanticChange::new(
@@ -72,8 +39,8 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn complete_history_recovers_exact_identity_and_can_continue() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let root = candidate(&fixture);
     let one = apply(&root, "sum");
     let two = apply(&one, "total");
     let capsule = two.recovery_capsule().unwrap();
@@ -98,8 +65,8 @@ fn complete_history_recovers_exact_identity_and_can_continue() {
 #[test]
 fn malformed_stale_and_self_rehashed_wrong_final_identity_are_rejected() {
     use sha2::{Digest, Sha256};
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let root = candidate(&fixture);
     let candidate = apply(&root, "sum");
     let capsule = candidate.recovery_capsule().unwrap();
     let restore = |bytes: &[u8]| {
@@ -143,17 +110,17 @@ fn malformed_stale_and_self_rehashed_wrong_final_identity_are_rejected() {
 #[test]
 fn cli_export_restore_are_read_only_and_require_regular_explicit_inputs() {
     use std::process::Command;
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
-    let manifest = fixture.0.join("semaprax.toml");
-    let input = fixture.0.join("change.json");
+    let fixture = ProjectFixture::calculator();
+    let root = candidate(&fixture);
+    let manifest = fixture.manifest();
+    let input = fixture.path().join("change.json");
     let change = SemanticChange::new(
         root.revision().project_revision(),
         &json!({"kind":"rename_declaration","target":"calculator.add","name":"sum"}),
     )
     .unwrap();
     std::fs::write(&input, change.to_json()).unwrap();
-    let source = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let source = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let exported = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("project-candidate-export")
         .arg(&manifest)
@@ -165,7 +132,7 @@ fn cli_export_restore_are_read_only_and_require_regular_explicit_inputs() {
         "{}",
         String::from_utf8_lossy(&exported.stderr)
     );
-    let path = fixture.0.join("capsule.json");
+    let path = fixture.path().join("capsule.json");
     std::fs::write(&path, &exported.stdout).unwrap();
     let restored = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("project-candidate-restore")
@@ -183,14 +150,14 @@ fn cli_export_restore_are_read_only_and_require_regular_explicit_inputs() {
         apply(&root, "sum").to_json()
     );
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         source
     );
-    assert!(!fixture.0.join(".semaprax-candidates").exists());
+    assert!(!fixture.path().join(".semaprax-candidates").exists());
     let rejected = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("project-candidate-restore")
         .arg(&manifest)
-        .arg(&fixture.0)
+        .arg(fixture.path())
         .output()
         .unwrap();
     assert!(!rejected.status.success());

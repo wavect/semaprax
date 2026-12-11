@@ -1,6 +1,7 @@
-//! Isolated on-disk project inputs shared by image protocol tests.
+//! Isolated on-disk project inputs shared by candidate and image tests.
 use super::temp_dir::TempDir;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
+use semaprax::project::{with_authenticated_project, ProjectCandidate};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +14,7 @@ const CALCULATOR_FILES: [&str; 4] = [
 
 pub(crate) struct ProjectFixture(TempDir);
 
+#[allow(dead_code, reason = "candidate and image harnesses use different parts of the fixture")]
 impl ProjectFixture {
     pub(crate) fn calculator() -> Self {
         let fixture = Self::new("image-calculator");
@@ -35,6 +37,13 @@ impl ProjectFixture {
 
     pub(crate) fn manifest(&self) -> PathBuf {
         self.path().join("semaprax.toml")
+    }
+
+    pub(crate) fn open_candidate(&self) -> ProjectCandidate {
+        with_authenticated_project(&self.manifest(), |snapshot| {
+            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
+        })
+        .unwrap()
     }
 
     pub(crate) fn vnext_session(&self, policy: VNextPolicy) -> VNextSession {

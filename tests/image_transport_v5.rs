@@ -9,6 +9,11 @@
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
 
+#[path = "support/image_project.rs"]
+mod image_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
 #[path = "image_transport_v5/analysis_artifact_evidence.rs"]
 mod analysis_artifact_evidence;
 #[path = "image_transport_v5/analysis_boundary_attachments.rs"]

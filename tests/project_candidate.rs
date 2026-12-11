@@ -21,6 +21,8 @@
 #[allow(dead_code)]
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;
+#[path = "support/image_project.rs"]
+mod image_project;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

@@ -1,12 +1,10 @@
-//! Generated-file and external-API declaration transports, authored and unrun.
+//! Generated-file and external API evidence over the image and MCP transports.
 
+use crate::image_project::ProjectFixture;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const GENERATED_METHOD: &str = "candidate/analysis-generated-file-provenance-evidence";
 const EXTERNAL_METHOD: &str = "candidate/analysis-external-api-contract-evidence";
 const BUNDLE_METHOD: &str = "candidate/analysis-boundary-bundle";
@@ -30,43 +28,12 @@ const ENVIRONMENT_REPORT: &str = "semaprax.project-candidate-environment-aware-r
 const ENVIRONMENT_CHUNK: &str = "semaprax.image-candidate-environment-aware-review-chunk.v1";
 const EXTERNAL_DELTA_REPORT: &str = "semaprax.project-candidate-external-api-contract-delta.v1";
 const EXTERNAL_DELTA_CHUNK: &str = "semaprax.image-candidate-external-api-contract-delta-chunk.v1";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-analysis-boundary-attachments-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, candidates: bool) -> VNextSession {
-        VNextSession::open(
-            &self.0.join("semaprax.toml"),
-            VNextPolicy {
-                candidate_prepare: candidates,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn open_session(fixture: &ProjectFixture, candidates: bool) -> VNextSession {
+    fixture.vnext_session(VNextPolicy {
+        candidate_prepare: candidates,
+        ..Default::default()
+    })
 }
 
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
@@ -100,8 +67,8 @@ fn canonical(value: Value, domain: &[u8]) -> (String, String) {
 
 #[test]
 fn candidate_only_attachments_are_closed_chunked_typed_and_mcp_catalogued() {
-    let fixture = Fixture::new();
-    let mut unavailable = fixture.session(false);
+    let fixture = ProjectFixture::calculator();
+    let mut unavailable = open_session(&fixture, false);
     for method in [
         GENERATED_METHOD,
         EXTERNAL_METHOD,
@@ -116,7 +83,7 @@ fn candidate_only_attachments_are_closed_chunked_typed_and_mcp_catalogued() {
     }
     unavailable.finish().unwrap();
 
-    let mut session = fixture.session(true);
+    let mut session = open_session(&fixture, true);
     let candidate = payload(call(&mut session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
         .unwrap()
@@ -128,7 +95,7 @@ fn candidate_only_attachments_are_closed_chunked_typed_and_mcp_catalogued() {
     ));
     let source = &coverage["sources"][0];
     let path = source["path"].as_str().unwrap();
-    let source_bytes = std::fs::read(fixture.0.join(path)).unwrap();
+    let source_bytes = std::fs::read(fixture.path().join(path)).unwrap();
     let (generated, generated_digest) = canonical(
         json!({
             "schema":GENERATED_DECLARATION,
@@ -545,7 +512,7 @@ fn candidate_only_attachments_are_closed_chunked_typed_and_mcp_catalogued() {
         }
     }
 
-    let mut mcp = McpSession::new(fixture.session(true)).unwrap();
+    let mut mcp = McpSession::new(open_session(&fixture, true)).unwrap();
     let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"attachments","version":"1"}}});
     mcp.handle_frame(initialize.to_string().as_bytes()).unwrap();

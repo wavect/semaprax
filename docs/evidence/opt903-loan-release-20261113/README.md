@@ -1303,3 +1303,64 @@ All three original-cap results returned `SPX-G171`. Catalog23 and
 ShiftSim15 stopped during Project admission. The elapsed time or cost
 of a complete 64 MiB application run cannot be inferred from these
 refusals.
+
+### December 11 recheck of the four-module and dense-call controls
+
+The original four-module mode-six owner passed on arm64 macOS with Rust
+1.98.0. Its earlier eager-filter forecast of 6,573,050 bytes exceeded the
+independent predecessor's 6,418,504 bytes. The shipping joint census builds
+the name filter on demand and charges its initialization and reset. The
+recheck returned **6,405,786 bytes**, 12,718 below the same predecessor.
+
+| Forecast term (bytes) | Complete predecessor | Current |
+| --- | ---: | ---: |
+| Full HIR estimate per module, before receiving | 1,603,611 | 1,615,306 |
+| Retained HIR estimate per module, before adjustments | 1,604,626 | 1,616,593 |
+| Additional receiving per module | 0 | 928 |
+| Covered scratch removed per retained module | 0 | 21,534 |
+| Four retained modules | 6,418,504 | 6,383,948 |
+| Later simultaneous scratch and directory | 0 | 21,534 + 304 |
+
+The measured warm resolve, validation and Drop window peaked at 875,187
+requested bytes and freed all 26,393,556 bytes it requested. The cold
+window peaked at 881,607 bytes. Its original pointer-ownership predicate
+attributed all 6,420 surviving bytes to the process prelude. The original
+static-cap owner passed its exact, one-byte-short and zero checks, including
+the final retained-validation diagnostic at one byte short.
+
+The separate 474-byte, 64-call fixture has source SHA-256
+`8534f4eb5af9c25030479b6105cc2898ab79ccc600e5206f31f40fba1baf75b5`.
+Its current private mode-five Parsed retained-HIR forecast is 553,732 bytes.
+Two runs of public HIR resolution, explicit validation and Drop each
+peaked at 425,714 requested bytes, retained 156,243 bytes after resolution
+and freed all 8,053,404 requested bytes by the end. Allocation, copy and
+release on reallocation kept both buffers live through the copy, as in the
+owning observer. Matching allocation events at the peak accounted for all
+2,142 live pointers. The nearest Semaprax frame for 149,088 bytes was
+`receiving_sort::try_flat_sort` in cleanup replay. This physical
+measurement and the private forecast measure different quantities from
+the cumulative application builder debit.
+
+A scratch executable compiled the current production resolver and census,
+the complete saved pre-903 producer, the repository allocation observer,
+and the two original test bodies. Each owner ran in a separate process
+with default features, without global test configuration. The workspace
+had concurrent edits. The executable SHA-256 was
+`0b85393ab6f48eb83b119fc946ac7878f1ab74a68f96dfa6cb866342a9848f6f`.
+The separate public dense-call probe linked the production library with
+SHA-256 `0e13e9e194426cf09fdd782585f5856eb09a1a1db064ada50fbb32e47bd54139`.
+The four-module owner log SHA-256 was
+`35d4d4a2b8feccf9cbade799b976a4343a6ff2dbe25894be45e0facadd379f51`.
+The [owning test source](../../../src/workspace_graph/expected_projection/uncached_peak/retained_scratch_tests.rs)
+has SHA-256 `7fe33447ba608eb326093ae6b79b76330fddb01fe64491c1d90776ebbb53e7f3`.
+The original test harness can select each owner separately.
+
+```sh
+cargo test --locked --offline -p semaprax --lib cross_module_peak_retains_later_max_directory_and_whole_drop_bounds -- --nocapture
+cargo test --locked --offline -p semaprax --lib exact_short_zero_static_caps_preserve_g171_and_no_partial_layout -- --nocapture
+cargo test --locked --offline -p semaprax --lib exact_one_short_zero_and_whole_allocation_drop_controls -- --nocapture
+```
+
+The [original-cap application refusals](#application-owners-after-the-december-refactors)
+remain the open qualification for Catalog23, ShiftSim15 and the normalizer.
+This recheck made no change to the forecast, quota or application sources.

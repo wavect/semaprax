@@ -2,19 +2,20 @@
 //! the first bounded, offline slice of issue #189's `semaprax-app-http.v1`
 //! profile.
 //!
-//! Two things are exercised here, both entirely offline:
+//! The three suites run offline:
 //!
 //! - [`fixture_transport`][]: [`examples/http_app_routing.spx`](../examples/http_app_routing.spx)'s
 //!   route dispatcher, called directly through the library interpreter with
 //!   literal HTTP/1.1 request byte arrays standing in for a deterministic
-//!   transport. No socket, port, or process I/O is used anywhere in this
-//!   file.
+//!   transport.
 //! - [`refusal`]: the routing profile's refusal behaviour is the *existing*
 //!   compiler diagnostics that already govern the primitives it is built
 //!   from (effects, match exhaustiveness, match aggregate arms) — this
 //!   module proves each one still fires on a route/handler shape the profile
 //!   cannot express, with inline hostile source rather than a second parallel
 //!   type checker.
+//! - [`hosted_server_lifecycle`]: the committed server runs against the
+//!   fixture provider and a real loopback client.
 
 use std::path::{Path, PathBuf};
 
@@ -284,8 +285,9 @@ fn main() -> i64
 /// bound port (fixture test) — nothing here forks a second copy of the
 /// routing logic.
 mod hosted_server_lifecycle {
-    use std::io::{Read as _, Write as _};
+    use std::io::{ErrorKind, Read as _, Write as _};
     use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc::{self, RecvTimeoutError};
     use std::time::Duration;
 
     use semaprax::hir;
@@ -334,33 +336,49 @@ mod hosted_server_lifecycle {
     #[test]
     fn real_loopback_server_returns_the_exact_committed_health_response() {
         let reservation = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = reservation.local_addr().unwrap().port();
-        drop(reservation);
-        let program = resolved_source_with_port(port);
+        let address = reservation.local_addr().unwrap();
+        let program = resolved_source_with_port(address.port());
+        let mut provider = TcpNetworkProvider::new();
+        let timeout = provider.deadline_policy().budget();
+        let (server_running, server_stopped) = mpsc::channel::<()>();
 
+        drop(reservation);
         let client = std::thread::spawn(move || {
             let mut stream = loop {
-                match TcpStream::connect(("127.0.0.1", port)) {
+                match TcpStream::connect_timeout(&address, timeout) {
                     Ok(stream) => break stream,
-                    Err(_) => std::thread::sleep(Duration::from_millis(10)),
+                    Err(error) if error.kind() == ErrorKind::ConnectionRefused => {
+                        if server_stopped.recv_timeout(Duration::from_millis(10))
+                            != Err(RecvTimeoutError::Timeout)
+                        {
+                            return Err(error);
+                        }
+                    }
+                    Err(error) => return Err(error),
                 }
             };
-            stream.write_all(HEALTH_REQUEST).unwrap();
-            stream.shutdown(std::net::Shutdown::Write).ok();
+            stream.set_write_timeout(Some(timeout))?;
+            stream.set_read_timeout(Some(timeout))?;
+            stream.write_all(HEALTH_REQUEST)?;
+            stream.shutdown(std::net::Shutdown::Write)?;
             let mut response = Vec::new();
-            stream.read_to_end(&mut response).unwrap();
-            response
+            stream
+                .take(HEALTH_RESPONSE.len() as u64 + 1)
+                .read_to_end(&mut response)?;
+            Ok(response)
         });
 
-        let mut provider = TcpNetworkProvider::new();
         let result = execute_network_command(
             &program,
             ENTRY,
             &HostedCommandInput::default(),
             &mut provider,
             1_000_000,
-        )
-        .unwrap();
+        );
+        drop(server_running);
+        drop(provider);
+        let observed = client.join().unwrap();
+        let result = result.unwrap();
         assert_eq!(
             result.evaluation.outcome,
             CommandEvaluationOutcome::ReturnedBool(true),
@@ -368,9 +386,9 @@ mod hosted_server_lifecycle {
             result.evaluation
         );
 
-        let observed = client.join().unwrap();
         assert_eq!(
-            observed, HEALTH_RESPONSE,
+            observed.unwrap(),
+            HEALTH_RESPONSE,
             "the real loopback client did not observe the exact committed response bytes"
         );
     }

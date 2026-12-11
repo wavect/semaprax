@@ -17,7 +17,7 @@
 //!
 //!     cargo metadata --locked --offline --manifest-path <manifest>
 //!
-//! To fix a failure, refresh the named lockfile minimally and commit it:
+//! If Cargo reports that a lockfile needs updating, refresh that manifest and commit its lockfile:
 //!
 //!     cargo fetch --manifest-path <manifest>
 //!
@@ -25,7 +25,7 @@
 //! reads the tree and shells out.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Manifests that cannot be resolved standalone, with the reason.
 ///
@@ -71,7 +71,7 @@ fn standalone_manifests(root: &Path) -> Vec<String> {
     let listed = Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["ls-files", "*Cargo.lock"])
+        .args(["ls-files", "-z", "--", "*Cargo.lock"])
         .output()
         .expect("git ls-files must run from the repository root");
     assert!(
@@ -82,9 +82,7 @@ fn standalone_manifests(root: &Path) -> Vec<String> {
 
     let mut manifests: Vec<String> = String::from_utf8(listed.stdout)
         .expect("git prints UTF-8 paths here")
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
+        .split_terminator('\0')
         // The root lock belongs to the workspace this test runs in.
         .filter_map(standalone_manifest)
         .collect();
@@ -128,6 +126,7 @@ fn resolves_locked_and_offline(root: &Path, manifest: &str) -> Result<(), String
         .args(["--locked", "--offline", "--format-version", "1"])
         .arg("--manifest-path")
         .arg(root.join(manifest))
+        .stdout(Stdio::null())
         .output()
         .expect("cargo must be invocable");
     if resolved.status.success() {
@@ -146,7 +145,7 @@ fn every_standalone_lockfile_resolves_against_its_manifest() {
          nothing. Check that `git ls-files '*Cargo.lock'` still works here."
     );
 
-    let mut stale = Vec::new();
+    let mut failures = Vec::new();
     let mut checked = 0usize;
     for manifest in &manifests {
         if NOT_RESOLVABLE_STANDALONE
@@ -157,7 +156,7 @@ fn every_standalone_lockfile_resolves_against_its_manifest() {
         }
         checked += 1;
         if let Err(reason) = resolves_locked_and_offline(&root, manifest) {
-            stale.push(format!("  {manifest}\n    {reason}"));
+            failures.push(format!("  {manifest}\n    {reason}"));
         }
     }
 
@@ -166,18 +165,10 @@ fn every_standalone_lockfile_resolves_against_its_manifest() {
         "every discovered manifest was excused; this gate would pass over nothing"
     );
     assert!(
-        stale.is_empty(),
-        "{} standalone lockfile(s) are stale against their manifest.\n\n{}\n\n\
-         A root-crate dependency change invalidates every standalone lock. \
-         Refresh each one minimally and commit it:\n\n{}\n",
-        stale.len(),
-        stale.join("\n"),
-        stale
-            .iter()
-            .filter_map(|entry| entry.split_whitespace().next())
-            .map(|manifest| format!("    cargo fetch --manifest-path {manifest}"))
-            .collect::<Vec<_>>()
-            .join("\n")
+        failures.is_empty(),
+        "Cargo could not resolve {} standalone manifest(s) with --locked --offline:\n{}",
+        failures.len(),
+        failures.join("\n")
     );
 }
 

@@ -34,10 +34,7 @@ impl Inspection {
             Shape::Missing => {}
             Shape::Refused(errors) => {
                 row["shape_matches"] = json!(false);
-                row["refusals"] = json!(errors
-                    .into_iter()
-                    .map(|d| json!({"code":d.code,"reason":d.message}))
-                    .collect::<Vec<_>>());
+                row["refusals"] = diagnostics(errors);
             }
             Shape::Matches { modules, absent } => {
                 row["shape_matches"] = json!(true);
@@ -71,19 +68,18 @@ pub(super) fn inspect(
                         "codec explanation fragment exceeds the existing generated-source bound",
                     ));
                 }
-                let generated = crate::parse(&fragment, path).map_err(|d| vec![d])?;
+                let mut generated = crate::parse(&fragment, path).map_err(|d| vec![d])?;
                 let mut modules = BTreeSet::new();
                 let mut absent = BTreeSet::new();
-                for import in &generated.module_uses {
-                    modules.insert(import.target_module.clone());
-                    let id = crate::hir::DeclarationId::new(import.persistent_id.as_str());
+                for import in generated.module_uses.drain(..) {
+                    modules.insert(import.target_module);
                     if revision
                         .entry_program()
                         .declarations
-                        .declaration(&id)
+                        .declaration_by_text(&import.persistent_id)
                         .is_none()
                     {
-                        absent.insert(import.persistent_id.clone());
+                        absent.insert(import.persistent_id);
                     }
                 }
                 Shape::Matches { modules, absent }

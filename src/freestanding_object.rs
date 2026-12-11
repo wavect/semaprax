@@ -30,6 +30,7 @@ use std::path::Path;
 
 use crate::ast::{Function, ParamMode, Program, Type};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
+use crate::c_header::native_prototype::c_function_symbol;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{codegen, graph, hir, parse, patch, verify};
 
@@ -668,16 +669,6 @@ fn replay_profile_assertions(
             "replayed translation unit fails its `{failed}` profile assertion"
         ))
     })
-}
-
-/// Mirror of the native backend's monomorphic function symbol convention.
-fn c_function_symbol(stable_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in stable_id.bytes() {
-        use std::fmt::Write as _;
-        let _ = write!(symbol, "{byte:02x}");
-    }
-    symbol
 }
 
 fn source_digest(source: &str) -> String {

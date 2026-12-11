@@ -1,4 +1,15 @@
-//! Exact native C11 prototype lookup for source-derived artifacts.
+//! Native C11 declaration symbols and prototype lookup for source-derived artifacts.
+
+use std::fmt::Write as _;
+
+/// Derive the expected monomorphic C11 symbol from the UTF-8 bytes of its stable ID.
+pub(crate) fn c_function_symbol(stable_id: &str) -> String {
+    let mut symbol = String::from("spx_decl_");
+    for byte in stable_id.bytes() {
+        write!(symbol, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    symbol
+}
 
 /// Accept only one matching prototype line and borrow it from the projection.
 pub(crate) fn find_native_prototype<'a>(

@@ -27,7 +27,7 @@ use std::path::Path;
 use crate::aggregate_layout;
 use crate::ast::{Function, Program};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
-use crate::c_header::native_prototype::find_native_prototype;
+use crate::c_header::native_prototype::{c_function_symbol, find_native_prototype};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{ResolvedProgram, ResolvedType};
 use crate::{codegen, graph, hir, parse, patch, verify};
@@ -554,16 +554,6 @@ fn extract_native_signature(
     find_native_prototype(native_text, symbol, label)
         .map(str::to_owned)
         .map_err(|message| vec![consistency_error(message)])
-}
-
-/// Mirror of the native backend's monomorphic function symbol convention.
-fn c_function_symbol(stable_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in stable_id.bytes() {
-        use std::fmt::Write as _;
-        let _ = write!(symbol, "{byte:02x}");
-    }
-    symbol
 }
 
 /// Mirror of the portable lane's injective raw export symbol convention.

@@ -30,7 +30,7 @@ use sha2::{Digest as _, Sha256};
 use crate::abi_report::scalar_export::admission;
 use crate::ast::{Function, Program, Type};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
-use crate::c_header::native_prototype::find_native_prototype;
+use crate::c_header::native_prototype::{c_function_symbol, find_native_prototype};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::{codegen, format, graph, parse, patch, verify};
 
@@ -331,7 +331,7 @@ fn generate_from_source(
             None => emitted.push(EmittedFunction {
                 stable_id: function.stable_id.clone(),
                 name: hygiene_check(function.name.clone())?,
-                symbol: cxx_function_symbol(&function.stable_id),
+                symbol: c_function_symbol(&function.stable_id),
                 signature: String::new(),
                 requires: contract_clauses(&function.requires)?,
                 ensures: contract_clauses(&function.ensures)?,
@@ -457,16 +457,6 @@ fn extract_native_signature(
     find_native_prototype(native_text, symbol, label)
         .map(str::to_owned)
         .map_err(|message| vec![consistency_error(message)])
-}
-
-/// Mirror of the native backend's monomorphic function symbol convention.
-fn cxx_function_symbol(stable_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in stable_id.bytes() {
-        use std::fmt::Write as _;
-        let _ = write!(symbol, "{byte:02x}");
-    }
-    symbol
 }
 
 /// Include guard derived only from the sorted admitted stable identities, so

@@ -192,6 +192,13 @@ impl std::borrow::Borrow<str> for DeclarationId {
     }
 }
 
+// A map that borrows its declaration keys has the same byte ordering.
+impl std::borrow::Borrow<str> for &DeclarationId {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
 impl fmt::Display for DeclarationId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())

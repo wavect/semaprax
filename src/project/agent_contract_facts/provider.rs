@@ -61,27 +61,16 @@ pub(in crate::project) fn prepare(
             .iter()
             .find(|a| a.stable_id == agent_id)
             .ok_or_else(|| invalid("provider Agent is missing"))?;
-        let mut roots = ["initialize", "observe", "authorize", "reduce"]
-            .iter()
-            .map(|role| {
-                definition
-                    .definition()
-                    .operation(role)
-                    .map(|(id, _)| id.to_owned())
-                    .ok_or_else(|| invalid("provider Agent role missing"))
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let mut roots: Vec<_> = definition
+            .definition()
+            .deterministic_operation_ids()
+            .collect();
         if let Some(wait) = &agent.model_wait {
-            roots.push(wait.helper_id.clone());
+            roots.push(wait.helper_id.as_str());
         }
-        let types = agent
-            .types
-            .iter()
-            .map(|role| crate::hir::DeclarationId::new(&role.stable_id))
-            .collect::<Vec<_>>();
         // The graph was checked against every original module before linkage.
         // This API retains its sealed module association and verifies linked HIR.
-        let linked = graph.linked_agent_role_program(entry, &roots, &types)?;
+        let linked = graph.linked_agent_role_program(entry, &roots, &agent.types)?;
         let selected = linked
             .agents
             .iter()

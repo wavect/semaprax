@@ -7,13 +7,9 @@
 //! separate API and is not implied by this transformation.
 
 use super::super::{aggregate, object, text, Result};
-use crate::ast::{
-    Expr, ExprKind, FieldInitializer, Function, ModuleUseKind, Param, ParamMode, Program, Type,
-};
+use crate::ast::{Expr, ExprKind, FieldInitializer, Function, Param, ParamMode, Program, Type};
 use crate::diagnostic::Diagnostic;
-use crate::hir::{
-    DeclarationId, OwnershipMode, ResolvedParam, ResolvedType, ResolvedTypeDeclarationKind,
-};
+use crate::hir::{OwnershipMode, ResolvedParam, ResolvedType, ResolvedTypeDeclarationKind};
 use crate::project::ProjectRevision;
 use serde_json::Value;
 
@@ -267,7 +263,7 @@ fn authenticate_parameter(
     } else {
         OwnershipMode::from(source.mode)
     };
-    let ty = source_type(program, &source.ty, work, 0)?;
+    let ty = source_type(program, &source.ty, work)?;
     if source.name != checked.name
         || source.span != checked.span
         || ownership != checked.ownership
@@ -280,92 +276,35 @@ fn authenticate_parameter(
     Ok(())
 }
 
-fn source_type(
-    program: &Program,
-    source: &Type,
-    work: &mut usize,
-    depth: usize,
-) -> Result<ResolvedType> {
-    *work = work
-        .checked_add(1)
-        .ok_or_else(|| authentication("owned result provider parameter type work overflow"))?;
-    if *work > super::super::MAX_WALK_NODES || depth > 64 {
-        return Err(authentication(
-            "owned result provider parameter type exceeds its authentication bound",
-        ));
-    }
-    Ok(match source {
-        Type::Never => {
-            return Err(authentication(
-                "compiler-only completion marker cannot be a provider signature",
-            ))
-        }
-        Type::Function { parameters, result } => ResolvedType::Function {
-            parameters: parameters
-                .iter()
-                .map(|ty| source_type(program, ty, work, depth + 1))
-                .collect::<Result<Vec<_>>>()?,
-            result: Box::new(source_type(program, result, work, depth + 1)?),
+fn source_type(program: &Program, source: &Type, work: &mut usize) -> Result<ResolvedType> {
+    use crate::project::candidate::source_type::{resolve, Error};
+    resolve(
+        program,
+        source,
+        work,
+        0,
+        super::super::MAX_WALK_NODES,
+        |name| match name {
+            "Option" => Some(crate::prelude::OPTION_ID),
+            "Result" => Some(crate::prelude::RESULT_ID),
+            _ => None,
         },
-        Type::I64 => ResolvedType::I64,
-        Type::I32 => ResolvedType::I32,
-        Type::Char => ResolvedType::Char,
-        Type::U8 => ResolvedType::U8,
-        Type::Usize => ResolvedType::Usize,
-        Type::ArrayU8(length) => ResolvedType::ArrayU8(*length),
-        Type::F32 => ResolvedType::F32,
-        Type::F64 => ResolvedType::F64,
-        Type::Bool => ResolvedType::Bool,
-        Type::String => ResolvedType::String,
-        Type::OnceFunction => ResolvedType::OnceFunction,
-        Type::OnceFunctionI64 => ResolvedType::OnceFunctionI64,
-        Type::OnceFunctionI64Pair => ResolvedType::OnceFunctionI64Pair,
-        Type::MutFunctionI64 => ResolvedType::MutFunctionI64,
-        Type::Bytes => ResolvedType::Bytes,
-        Type::Str => ResolvedType::Str,
-        Type::SliceU8 => ResolvedType::SliceU8,
-        Type::StringMap => ResolvedType::StringMap,
-        Type::Named { name, arguments } => {
-            *work = work
-                .checked_add(program.types.len() + program.module_uses.len())
-                .ok_or_else(|| authentication("owned result nominal binding work overflow"))?;
-            if *work > super::super::MAX_WALK_NODES {
-                return Err(authentication(
-                    "owned result nominal binding inventory exceeds its authentication bound",
-                ));
-            }
-            let mut identities = std::collections::BTreeSet::new();
-            for declaration in &program.types {
-                if declaration.name == *name {
-                    identities.insert(declaration.stable_id.as_str());
-                }
-            }
-            for binding in &program.module_uses {
-                if binding.kind == ModuleUseKind::Type && binding.alias == *name {
-                    identities.insert(binding.persistent_id.as_str());
-                }
-            }
-            if name == "Option" {
-                identities.insert(crate::prelude::OPTION_ID);
-            }
-            if name == "Result" {
-                identities.insert(crate::prelude::RESULT_ID);
-            }
-            if identities.len() != 1 {
-                return Err(authentication(
-                    "owned result provider parameter has an ambiguous nominal source binding",
-                ));
-            }
-            let declaration = DeclarationId::new(*identities.iter().next().expect("one identity"));
-            let mut resolved = Vec::with_capacity(arguments.len());
-            for argument in arguments {
-                resolved.push(source_type(program, argument, work, depth + 1)?);
-            }
-            ResolvedType::Nominal {
-                declaration,
-                arguments: resolved,
-            }
+    )
+    .map_err(|error| match error {
+        Error::WorkOverflow => authentication("owned result provider parameter type work overflow"),
+        Error::WorkBound => {
+            authentication("owned result provider parameter type exceeds its authentication bound")
         }
+        Error::Never => {
+            authentication("compiler-only completion marker cannot be a provider signature")
+        }
+        Error::InventoryOverflow => authentication("owned result nominal binding work overflow"),
+        Error::InventoryBound => authentication(
+            "owned result nominal binding inventory exceeds its authentication bound",
+        ),
+        Error::NominalBinding => authentication(
+            "owned result provider parameter has an ambiguous nominal source binding",
+        ),
     })
 }
 

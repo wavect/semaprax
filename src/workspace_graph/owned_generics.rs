@@ -961,26 +961,31 @@ impl super::WorkspaceGraphBuild {
         let _allocation_phase = crate::test_allocation_observer::function_phase_guard(
             "workspace_graph::linked_owned_data_api_program_with_roots",
         );
-        self.linked_owned_data_with_type_roots(entry_module, additional_roots, &[])
+        self.linked_owned_data_with_type_roots(
+            entry_module,
+            additional_roots.iter().map(String::as_str),
+            &[],
+        )
     }
 
     pub(crate) fn linked_agent_role_program(
         &self,
         entry_module: &str,
-        functions: &[String],
-        types: &[hir::DeclarationId],
+        functions: &[&str],
+        types: &[crate::ast::AgentTypeRoleDeclaration],
     ) -> Result<hir::ResolvedProgram, Vec<Diagnostic>> {
-        let mut program = self.linked_owned_data_with_type_roots(entry_module, functions, types)?;
+        let mut program =
+            self.linked_owned_data_with_type_roots(entry_module, functions.iter().copied(), types)?;
         self.attach_project_agents(&mut program)?;
         hir::validate(&program).map_err(|error| vec![error])?;
         Ok(program)
     }
 
-    fn linked_owned_data_with_type_roots(
+    fn linked_owned_data_with_type_roots<'a>(
         &self,
         entry_module: &str,
-        additional_roots: &[String],
-        type_roots: &[hir::DeclarationId],
+        additional_roots: impl Iterator<Item = &'a str>,
+        type_roots: &[crate::ast::AgentTypeRoleDeclaration],
     ) -> Result<hir::ResolvedProgram, Vec<Diagnostic>> {
         use super::*;
         validate_entry_module(entry_module)?;
@@ -1039,9 +1044,7 @@ impl super::WorkspaceGraphBuild {
         let entrypoint = entrypoint.clone();
         let mut roots = BTreeSet::from([entrypoint.clone()]);
         roots.extend(
-            additional_roots
-                .iter()
-                .map(|root| owned_generics::selected_root_identity(&available, root)),
+            additional_roots.map(|root| owned_generics::selected_root_identity(&available, root)),
         );
         let generics = owned_generics::OwnedGenericInventory::collect(
             &self.hir.modules,
@@ -1156,12 +1159,16 @@ impl super::WorkspaceGraphBuild {
                 "workspace owned-data type identity is duplicated",
             )]
         })?;
+        let type_roots: Vec<_> = type_roots
+            .iter()
+            .map(|role| available_types.root_identity(&role.stable_id))
+            .collect();
         let types = hir::reachable_authored_types_with_roots(
             &functions,
             &function_instances,
             &interfaces,
             &available_types,
-            type_roots,
+            &type_roots,
         )
         .map_err(|error| vec![error])?;
 

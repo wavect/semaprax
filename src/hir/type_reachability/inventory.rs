@@ -39,6 +39,13 @@ impl<'a> BorrowedTypeInventory<'a> {
         self.declarations.get(id).copied()
     }
 
+    pub(crate) fn root_identity(&self, text: &str) -> DeclarationId {
+        self.declarations.get(text).map_or_else(
+            || DeclarationId::new(text),
+            |declaration| declaration.id.clone(),
+        )
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.declarations.len()

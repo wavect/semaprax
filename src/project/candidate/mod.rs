@@ -92,6 +92,7 @@ mod record_field;
 mod recovery;
 mod schemas;
 mod source_review;
+mod source_type;
 mod strict_law_assurance;
 pub use strict_law_assurance::{
     apply_strict_law_publication, prepare_strict_law_publication, StrictCandidateLawInputs,

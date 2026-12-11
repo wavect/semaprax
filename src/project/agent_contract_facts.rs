@@ -149,26 +149,15 @@ impl AgentInteractionContractFacts {
                     .iter()
                     .find(|agent| agent.stable_id == agent_id)
                     .ok_or_else(|| invalid("linked Agent missing"))?;
-                let functions = ["initialize", "observe", "authorize", "reduce"]
-                    .iter()
-                    .map(|role| {
-                        definition
-                            .definition()
-                            .operation(role)
-                            .map(|(id, _)| id.to_owned())
-                            .ok_or_else(|| invalid("linked Agent role missing"))
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                let types = agent
-                    .types
-                    .iter()
-                    .map(|role| crate::hir::DeclarationId::new(&role.stable_id))
-                    .collect::<Vec<_>>();
+                let functions: Vec<_> = definition
+                    .definition()
+                    .deterministic_operation_ids()
+                    .collect();
                 Some(
                     linked_graph
                         .as_ref()
                         .ok_or_else(|| invalid("linked graph missing"))?
-                        .linked_agent_role_program(&program.module, &functions, &types)?,
+                        .linked_agent_role_program(&program.module, &functions, &agent.types)?,
                 )
             } else {
                 None

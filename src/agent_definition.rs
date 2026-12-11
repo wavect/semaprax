@@ -230,6 +230,14 @@ impl AgentDefinition {
             .map(|role| (self.role_operation(role), role.kind()))
     }
 
+    /// The checked deterministic role roots, in the definition's wire order.
+    pub(crate) fn deterministic_operation_ids(&self) -> impl Iterator<Item = &str> {
+        OperationRole::ALL
+            .into_iter()
+            .filter(|role| role.kind() == "deterministic")
+            .map(|role| self.role_operation(role))
+    }
+
     /// Returns the stable identity admitted for `role`. Admission binds
     /// exactly one identity to every role, so the lookup cannot miss.
     fn role_type(&self, role: TypeRole) -> &str {

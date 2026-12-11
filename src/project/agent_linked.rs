@@ -111,18 +111,11 @@ impl ProjectRevision {
                 "linked Agent definition differs from retained Project",
             ));
         }
-        let mut roots = Vec::new();
-        for role in ["initialize", "observe", "authorize", "reduce"] {
-            let (id, kind) = definition
-                .definition()
-                .operation(role)
-                .ok_or_else(|| fail("linked Agent deterministic role missing"))?;
-            if kind != "deterministic" {
-                return Err(fail("linked Agent role kind differs"));
-            }
-            roots.push(id.to_owned());
-        }
-        let role_roots = roots.clone();
+        let mut roots: Vec<_> = definition
+            .definition()
+            .deterministic_operation_ids()
+            .collect();
+        let role_count = roots.len();
         let migration_source = if let Some(migration_id) = migration_function {
             let local = parsed
                 .functions
@@ -155,8 +148,8 @@ impl ProjectRevision {
             } else {
                 return Err(fail("linked Agent migration function is not declared or explicitly imported by selected source"));
             };
-            if !roots.iter().any(|id| id == migration_id) {
-                roots.push(migration_id.to_owned());
+            if !roots.contains(&migration_id) {
+                roots.push(migration_id);
             }
             Some(path)
         } else {
@@ -187,14 +180,10 @@ impl ProjectRevision {
         }
         // This is an internal role closure, not an exported owned signature.
         // The existing linker and stage checker independently admit every call.
-        let types = agent
-            .types
-            .iter()
-            .map(|role| hir::DeclarationId::new(&role.stable_id))
-            .collect::<Vec<_>>();
-        let program = graph.linked_agent_role_program(&parsed.module, &roots, &types)?;
+        let program = graph.linked_agent_role_program(&parsed.module, &roots, &agent.types)?;
         hir::validate(&program).map_err(|error| vec![error])?;
-        for id in &role_roots {
+        let role_roots = &roots[..role_count];
+        for &id in role_roots {
             let function = program
                 .functions
                 .iter()

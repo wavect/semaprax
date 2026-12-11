@@ -5,7 +5,7 @@ use crate::ast::{
     ProtocolImplementationMember, ProtocolMethod, Span, Type, TypeDeclaration, TypeDeclarationKind,
 };
 use crate::diagnostic::Diagnostic;
-use crate::hir::{DeclarationId, OwnershipMode, ResolvedType};
+use crate::hir::{OwnershipMode, ResolvedType};
 use crate::project::ProjectRevision;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -797,7 +797,7 @@ fn authenticate_checked_bindings(
     }
     let mut work = 0usize;
     for (index, (field, checked)) in fields.iter().zip(checked_fields).enumerate() {
-        let ty = resolved_source_type(&programs[receiver_owner], &field.ty, &mut work, 0)?;
+        let ty = resolved_source_type(&programs[receiver_owner], &field.ty, &mut work)?;
         if checked.id.as_str() != field.stable_id
             || checked.name != field.name
             || checked.span != field.span
@@ -838,7 +838,7 @@ fn authenticate_checked_bindings(
             || checked.span != function.span
             || checked.params.len() != function.params.len()
             || checked.return_type
-                != resolved_source_type(&programs[owner], &function.return_type, &mut work, 0)?
+                != resolved_source_type(&programs[owner], &function.return_type, &mut work)?
             || checked.effects != function.effects
             || checked.requires.len() != function.requires.len()
             || checked.ensures.len() != function.ensures.len()
@@ -857,7 +857,7 @@ fn authenticate_checked_bindings(
             if retained.name != source.name
                 || retained.span != source.span
                 || retained.ownership != ownership
-                || retained.ty != resolved_source_type(&programs[owner], &source.ty, &mut work, 0)?
+                || retained.ty != resolved_source_type(&programs[owner], &source.ty, &mut work)?
             {
                 return Err(authentication(
                     "implementation function parameter source and retained HIR disagree",
@@ -887,72 +887,26 @@ fn resolved_source_type(
     program: &Program,
     source: &Type,
     work: &mut usize,
-    depth: usize,
 ) -> Result<ResolvedType> {
-    *work = work
-        .checked_add(1)
-        .ok_or_else(|| capacity("interface checked type authentication work overflow"))?;
-    if *work > MAX_ITEMS || depth > 64 {
-        return Err(capacity(
-            "interface checked type authentication exceeds its bound",
-        ));
-    }
-    Ok(match source {
-        Type::Never => {
-            return Err(authentication(
-                "compiler-only completion marker cannot be an interface signature",
-            ))
+    use crate::project::candidate::source_type::{resolve, Error};
+    resolve(program, source, work, 0, MAX_ITEMS, |name| {
+        crate::prelude::declarations()
+            .iter()
+            .find(|ty| ty.name == name)
+            .map(|ty| ty.stable_id.as_str())
+    })
+    .map_err(|error| match error {
+        Error::WorkOverflow => capacity("interface checked type authentication work overflow"),
+        Error::WorkBound => capacity("interface checked type authentication exceeds its bound"),
+        Error::Never => {
+            authentication("compiler-only completion marker cannot be an interface signature")
         }
-        Type::Function { parameters, result } => ResolvedType::Function {
-            parameters: parameters
-                .iter()
-                .map(|ty| resolved_source_type(program, ty, work, depth + 1))
-                .collect::<Result<Vec<_>>>()?,
-            result: Box::new(resolved_source_type(program, result, work, depth + 1)?),
-        },
-        Type::I64 => ResolvedType::I64,
-        Type::I32 => ResolvedType::I32,
-        Type::Char => ResolvedType::Char,
-        Type::U8 => ResolvedType::U8,
-        Type::Usize => ResolvedType::Usize,
-        Type::ArrayU8(length) => ResolvedType::ArrayU8(*length),
-        Type::F32 => ResolvedType::F32,
-        Type::F64 => ResolvedType::F64,
-        Type::Bool => ResolvedType::Bool,
-        Type::String => ResolvedType::String,
-        Type::OnceFunction => ResolvedType::OnceFunction,
-        Type::OnceFunctionI64 => ResolvedType::OnceFunctionI64,
-        Type::OnceFunctionI64Pair => ResolvedType::OnceFunctionI64Pair,
-        Type::MutFunctionI64 => ResolvedType::MutFunctionI64,
-        Type::Bytes => ResolvedType::Bytes,
-        Type::Str => ResolvedType::Str,
-        Type::SliceU8 => ResolvedType::SliceU8,
-        Type::StringMap => ResolvedType::StringMap,
-        Type::Named { name, arguments } => {
-            *work = work
-                .checked_add(program.types.len() + program.module_uses.len())
-                .ok_or_else(|| capacity("interface nominal authentication work overflow"))?;
-            if *work > MAX_ITEMS {
-                return Err(capacity(
-                    "interface nominal authentication exceeds its inventory bound",
-                ));
-            }
-            let prelude = crate::prelude::declarations()
-                .iter()
-                .find(|ty| ty.name == *name)
-                .map(|ty| ty.stable_id.as_str());
-            let id = super::unique_nominal_id(program, name, prelude).ok_or_else(|| {
-                authentication("interface checked nominal type lacks one exact source identity")
-            })?;
-            let declaration = DeclarationId::new(id);
-            let mut resolved = Vec::with_capacity(arguments.len());
-            for argument in arguments {
-                resolved.push(resolved_source_type(program, argument, work, depth + 1)?);
-            }
-            ResolvedType::Nominal {
-                declaration,
-                arguments: resolved,
-            }
+        Error::InventoryOverflow => capacity("interface nominal authentication work overflow"),
+        Error::InventoryBound => {
+            capacity("interface nominal authentication exceeds its inventory bound")
+        }
+        Error::NominalBinding => {
+            authentication("interface checked nominal type lacks one exact source identity")
         }
     })
 }

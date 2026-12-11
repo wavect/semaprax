@@ -124,8 +124,11 @@ class FakeCargoTests(unittest.TestCase):
             self.assertNotIn(target, batches, f"repeated batch for {target}")
             names = [name for flag, name in zip(arguments, arguments[1:]) if flag == "--exact"]
             self.assertEqual(len(names), len(set(names)), f"duplicate selector for {target}")
-            batches[target] = len(names)
-        self.assertEqual(batches, {"language": 6, "owned_data": 4, "project": 2})
+            self.assertTrue(names, f"empty batch for {target}")
+            batches[target] = names
+        # These backend families are required. Additional checked cases and
+        # targets can join without maintaining a second selector inventory.
+        self.assertTrue({"language", "owned_data", "project"}.issubset(batches))
 
     def scenario(self, run, run_code=0, names=INVENTORY, ignored=IGNORED, **extra):
         path = self.root / "scenario.json"

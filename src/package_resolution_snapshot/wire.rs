@@ -1,5 +1,4 @@
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
 use crate::bounded_output::{self, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -390,14 +389,7 @@ fn render_wrapper(payload: &str) -> String {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(INPUT_DOMAIN);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    bounded_output::budgeted_format(format_args!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    ))
+    crate::digest_hex::budgeted_payload_digest(INPUT_DOMAIN, bytes)
 }
 
 fn require_keys(value: &Value, keys: &[&str], label: &str) -> Result<(), Diagnostic> {

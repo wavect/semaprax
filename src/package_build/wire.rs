@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use crate::bounded_output::{self, BudgetedJoin as _};
+use crate::bounded_output::{bformat as bf, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::budgeted_payload_digest as domain_digest;
 
 use super::model::{
     BuildFacts, OfflinePackageBuildOptions, EVIDENCE_SCHEMA, MANIFEST_SCHEMA, NONCLAIMS, PROFILE,
@@ -24,10 +25,6 @@ const MAX_JSON_DEPTH: usize = 32;
 const MAX_JSON_VALUES: usize = 4_096;
 const MAX_JSON_OBJECTS: usize = 512;
 const MAX_JSON_KEYS: usize = 4_096;
-
-macro_rules! bf {
-    ($($argument:tt)*) => { bounded_output::budgeted_format(format_args!($($argument)*)) };
-}
 
 pub(crate) fn source_set_digest(source: &str) -> String {
     domain_digest(SOURCE_SET_DOMAIN, source.as_bytes())
@@ -767,16 +764,6 @@ fn string_rows(values: &[&str]) -> String {
         .budgeted_join(",")
 }
 
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    bf!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 #[cfg(test)]
 mod structural_bound_tests {
     use super::*;

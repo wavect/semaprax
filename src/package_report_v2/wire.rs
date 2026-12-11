@@ -1,8 +1,8 @@
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
-use crate::bounded_output;
+use crate::bounded_output::bformat as bf;
 use crate::diagnostic::Diagnostic;
+pub(super) use crate::digest_hex::budgeted_payload_digest as domain_digest;
 
 use super::{
     consistency_error, limit_error, report_quote_json as quote_json, PackageReportV2Options,
@@ -13,10 +13,6 @@ pub(super) const SOURCE_SCHEMA: &str = "semaprax.canonical-source.v1";
 pub(super) const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report-v2.source.v1\0";
 pub(super) const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report-v2.payload.v1\0";
 pub(super) const CONTRACT_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report-v2.contract-fact.v1\0";
-
-macro_rules! bf {
-    ($($argument:tt)*) => { bounded_output::budgeted_format(format_args!($($argument)*)) };
-}
 
 pub(super) struct ParsedSubject {
     pub(super) source: String,
@@ -158,16 +154,5 @@ pub(super) fn render_envelope(payload: &str) -> String {
         quote_json(&domain_digest(PAYLOAD_DIGEST_DOMAIN, payload.as_bytes())),
         payload.len(),
         payload
-    )
-}
-
-pub(super) fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    bf!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
     )
 }

@@ -1,12 +1,10 @@
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
-use crate::bounded_output;
+use crate::bounded_output::bformat as bf;
 use crate::diagnostic::{quote_json, Diagnostic};
+pub(super) use crate::digest_hex::budgeted_payload_digest as digest;
 
 use super::{CompatibilityOptions, DIGEST_DOMAIN, MAX_JSON_DEPTH, MAX_WORK_UNITS, SCHEMA};
-
-macro_rules! bf { ($($argument:tt)*) => { bounded_output::budgeted_format(format_args!($($argument)*)) }; }
 
 pub(super) fn required_str<'a>(value: &'a Value, key: &str) -> Result<&'a str, Diagnostic> {
     value
@@ -98,14 +96,6 @@ fn validate_json_depth(wire: &str) -> Result<(), Diagnostic> {
         return Err(wire_error("JSON nesting incomplete"));
     }
     Ok(())
-}
-
-pub(super) fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(domain);
-    h.update((bytes.len() as u64).to_le_bytes());
-    h.update(bytes);
-    bf!("sha256:{:x}", crate::digest_hex::LowerHex(h.finalize()))
 }
 
 pub(super) fn option_error(m: impl Into<String>) -> Diagnostic {

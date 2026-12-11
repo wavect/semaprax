@@ -80,35 +80,11 @@ pub(super) fn parse_wrapper<'a>(
 }
 
 fn validate_json_depth(wire: &str) -> Result<(), Diagnostic> {
-    let mut depth = 0usize;
-    let mut string = false;
-    let mut escaped = false;
-    for byte in wire.bytes() {
-        if string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                string = false;
-            }
-        } else if byte == b'"' {
-            string = true;
-        } else if matches!(byte, b'{' | b'[') {
-            depth = depth
-                .checked_add(1)
-                .ok_or_else(|| limit_error("JSON depth overflow"))?;
-            if depth > MAX_JSON_DEPTH {
-                return Err(limit_error("JSON depth exceeds limit"));
-            }
-        } else if matches!(byte, b'}' | b']') {
-            depth = depth
-                .checked_sub(1)
-                .ok_or_else(|| wire_error("JSON nesting underflow"))?;
-        }
-    }
-    if string || escaped || depth != 0 {
-        return Err(wire_error("JSON nesting is incomplete"));
-    }
-    Ok(())
+    use crate::json_depth::{check_wire_nesting, WireNestingError};
+
+    check_wire_nesting(wire, MAX_JSON_DEPTH).map_err(|error| match error {
+        WireNestingError::DepthExceeded => limit_error("JSON depth exceeds limit"),
+        WireNestingError::UnexpectedClose => wire_error("JSON nesting underflow"),
+        WireNestingError::Incomplete => wire_error("JSON nesting is incomplete"),
+    })
 }

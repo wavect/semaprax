@@ -987,42 +987,14 @@ fn canonical_body<'a>(source: &'a str, label: &str) -> Result<&'a str, Vec<Diagn
 }
 
 fn validate_json_depth(source: &str) -> Result<(), Vec<Diagnostic>> {
-    let mut depth = 0usize;
-    let mut string = false;
-    let mut escape = false;
-    for byte in source.bytes() {
-        if string {
-            if escape {
-                escape = false;
-            } else if byte == b'\\' {
-                escape = true;
-            } else if byte == b'"' {
-                string = false;
-            }
-            continue;
+    use crate::json_depth::{check_wire_nesting, WireNestingError};
+
+    check_wire_nesting(source, MAX_JSON_DEPTH).map_err(|error| match error {
+        WireNestingError::DepthExceeded => storage_limit("json_depth", MAX_JSON_DEPTH),
+        WireNestingError::UnexpectedClose | WireNestingError::Incomplete => {
+            grammar("Semantic Workspace JSON is unbalanced")
         }
-        match byte {
-            b'"' => string = true,
-            b'{' | b'[' => {
-                depth = depth
-                    .checked_add(1)
-                    .ok_or_else(|| storage_limit("json_depth", MAX_JSON_DEPTH))?;
-                if depth > MAX_JSON_DEPTH {
-                    return Err(storage_limit("json_depth", MAX_JSON_DEPTH));
-                }
-            }
-            b'}' | b']' => {
-                depth = depth
-                    .checked_sub(1)
-                    .ok_or_else(|| grammar("Semantic Workspace JSON is unbalanced"))?;
-            }
-            _ => {}
-        }
-    }
-    if string || depth != 0 {
-        return Err(grammar("Semantic Workspace JSON is unbalanced"));
-    }
-    Ok(())
+    })
 }
 
 fn exact_object<'a>(

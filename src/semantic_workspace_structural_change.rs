@@ -1431,37 +1431,8 @@ fn canonical_body(source: &str) -> Result<&str, Vec<Diagnostic>> {
 }
 
 fn validate_json_depth(source: &str) -> Result<(), Vec<Diagnostic>> {
-    let mut depth = 0usize;
-    let mut string = false;
-    let mut escape = false;
-    for byte in source.bytes() {
-        if string {
-            if escape {
-                escape = false;
-            } else if byte == b'\\' {
-                escape = true;
-            } else if byte == b'"' {
-                string = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => string = true,
-            b'{' | b'[' => {
-                depth = depth.checked_add(1).ok_or_else(canonical)?;
-                if depth > semantic_workspace::MAX_JSON_DEPTH {
-                    return Err(canonical());
-                }
-            }
-            b'}' | b']' => depth = depth.checked_sub(1).ok_or_else(canonical)?,
-            _ => {}
-        }
-    }
-    if string || depth != 0 {
-        Err(canonical())
-    } else {
-        Ok(())
-    }
+    crate::json_depth::check_wire_nesting(source, semantic_workspace::MAX_JSON_DEPTH)
+        .map_err(|_| canonical())
 }
 
 fn exact_object<'a>(

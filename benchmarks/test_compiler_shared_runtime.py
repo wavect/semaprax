@@ -372,6 +372,47 @@ class SharedRuntimeChecks(unittest.TestCase):
             finally:
                 os.close(fd)
 
+    def test_before_capture_preserves_project_strict_law_refusal(self):
+        from test_compiler_retained_receipt import CompilerRetainedReceiptTests
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            workspace = root / 'workspace'
+            workspace.mkdir()
+            project, _, argv, _, _, _ = CompilerRetainedReceiptTests().fixture(workspace)
+            values = broker.retained.options(argv)
+            values['project'] = project.name
+            fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+            self.addCleanup(os.close, fd)
+
+            def snapshot(name):
+                return broker._capture_before_inputs(
+                    workspace, str(workspace), values, 'receipt.json', fd, root / name)
+
+            (workspace / '.semaprax-strict-law').mkdir()
+            snapshot('unrelated-parent-policy')
+            marker = project / '.semaprax-strict-law'
+            marker.mkdir()
+            with self.assertRaisesRegex(Refusal, 'strict-law selection'):
+                snapshot('selected')
+            self.assertFalse((root / 'selected').exists())
+            marker.rmdir()
+            marker.symlink_to(project / 'absent')
+            with self.assertRaisesRegex(Refusal, 'strict-law selection'):
+                snapshot('dangling')
+            marker.unlink()
+
+            capture_inputs = broker.provenance.capture_inputs
+
+            def select_after_capture(*args, **kwargs):
+                result = capture_inputs(*args, **kwargs)
+                marker.mkdir()
+                return result
+
+            with mock.patch.object(broker.provenance, 'capture_inputs', side_effect=select_after_capture):
+                with self.assertRaisesRegex(Refusal, 'strict-law selection'):
+                    snapshot('changed')
+
     def test_timeout_eof_and_oversized_runtime_frames_refuse_without_a_runtime(self):
         session = object.__new__(runtime.Session)
         session.buffer = bytearray()

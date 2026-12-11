@@ -1,5 +1,6 @@
 """Validate runner-captured raw compiler outputs without executing candidate code."""
 from __future__ import annotations
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -13,29 +14,37 @@ INPUT_SNAPSHOT_SCHEMA = "semaprax.compiler-input-snapshot.v1"
 MAX_INPUT_RECEIPT_BYTES = 1024 * 1024
 
 
-def _snapshot_read(root_fd: int, relative: str, limit: int) -> bytes:
-    """Read only a regular file through no-follow, directory-relative handles."""
+@contextmanager
+def _snapshot_parent(root_fd: int, relative: str):
+    """Hold the parent of a validated relative path without following links."""
+    parts = Path(relative).parts
     parent_fd = os.dup(root_fd)
     try:
-        parts = Path(relative).parts
         for component in parts[:-1]:
             next_fd = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
             os.close(parent_fd)
             parent_fd = next_fd
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
-        try:
-            stream = os.fdopen(fd, "rb")
-        except BaseException:
-            os.close(fd)
-            raise
-        with stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError("snapshot input is not a regular file")
-            return stream.read(limit + 1)
-    except OSError as error:
-        raise ValueError("snapshot input cannot be opened without following symlinks") from error
+        yield parent_fd, parts[-1]
     finally:
         os.close(parent_fd)
+
+
+def _snapshot_read(root_fd: int, relative: str, limit: int) -> bytes:
+    """Read only a regular file through no-follow, directory-relative handles."""
+    try:
+        with _snapshot_parent(root_fd, relative) as (parent_fd, name):
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+            try:
+                stream = os.fdopen(fd, "rb")
+            except BaseException:
+                os.close(fd)
+                raise
+            with stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise ValueError("snapshot input is not a regular file")
+                return stream.read(limit + 1)
+    except OSError as error:
+        raise ValueError("snapshot input cannot be opened without following symlinks") from error
 
 
 def capture_inputs(candidate: Path, destination: Path, paths: list[str],

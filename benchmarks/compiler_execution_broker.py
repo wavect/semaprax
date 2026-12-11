@@ -82,11 +82,23 @@ def _portable_input_path(path, suffix):
         raise Refusal('before-generation input path is outside the portable Project scope')
 
 
+def _require_unselected_project(root_fd, manifest):
+    # Ordinary Project routes refuse any host-selected strict-law directory.
+    # A source-only snapshot cannot retain that host-owned selection.
+    with provenance._snapshot_parent(root_fd, manifest) as (project_fd, _):
+        try:
+            os.stat('.semaprax-strict-law', dir_fd=project_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+    raise Refusal('source-only snapshot cannot represent Project strict-law selection')
+
+
 def _capture_before_inputs(candidate, cwd, values, output, root_fd, destination):
     manifest, schema = capture._selection(candidate, cwd, values, root_fd)
     manifest_path = Path(manifest)
     if manifest_path.name != 'semaprax.toml' or any(part.startswith('.') for part in manifest_path.parts):
         raise Refusal('before-generation snapshot requires a Project manifest in the candidate')
+    _require_unselected_project(root_fd, manifest)
     manifest_bytes = provenance._snapshot_read(root_fd, manifest, MAX_MANIFEST_BYTES)
     if len(manifest_bytes) > MAX_MANIFEST_BYTES:
         raise Refusal('before-generation Project manifest exceeds the Project byte bound')
@@ -108,6 +120,7 @@ def _capture_before_inputs(candidate, cwd, values, output, root_fd, destination)
     if (held[manifest]['bytes'] != len(manifest_bytes)
             or held[manifest]['sha256'] != hashlib.sha256(manifest_bytes).hexdigest()):
         raise Refusal('Project manifest changed during before-generation capture')
+    _require_unselected_project(root_fd, manifest)
     return snapshot_sha, before, [held[manifest], held[schema]]
 
 

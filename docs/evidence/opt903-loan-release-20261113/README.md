@@ -1266,3 +1266,23 @@ The production and 8,192-visit control executables had SHA-256 values
 `ca11e994fc6695dd6acd78844ab1b8419cf3ccf281453c468a60cabc173f0d76`
 and `07f6bf286966d60a0e133f57cbbe566c6e85ae4e6e776103f494f63ec622844c`,
 respectively.
+
+#### Application owners after the December refactors
+
+Production library sources at `9218322eb` passed the unchanged
+`typed_catalog_derives_codecs_and_preserves_all_23_functional_cases`
+and `typed_record_shiftsim_derives_both_codecs_and_runs_retained_corpus`
+tests at the shipping 128 MiB default. The matched 64 MiB build changed
+the default and its diagnostic in a scratch copy. Both builds used
+default features, the locked dependencies and arm64 macOS Rust 1.98.0.
+
+| Owning route | Result at the 64 MiB default |
+| --- | --- |
+| Catalog23 | The 64,840,010-byte forecast fit for 18 modules. Live HIR expression and type lowering requested 40 bytes with eight remaining and a zero floor. |
+| ShiftSim15 | The sequential forecast retained 60,265,703 bytes before charging 13,130,193 bytes for `src/response.spx`. |
+| Catalog Normalizer | The published Project check retained 66,248,903 bytes for six earlier modules before charging 873,483 bytes for `dependencies/std.data.ndjson/0.1.0/ndjson.spx`. |
+
+All three original-cap results returned `SPX-G171`. Catalog23 and
+ShiftSim15 stopped during Project admission. The elapsed time or cost
+of a complete 64 MiB application run cannot be inferred from these
+refusals.

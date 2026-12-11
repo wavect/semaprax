@@ -98,6 +98,47 @@ delivery and replacement pull-request mergeability still need verification.
 The separate archive qualification also requires four original Git commit
 bindings that remain unavailable.
 
+### Ordered tree replay and pull-request inventory, 2026-12-11
+
+The 105 comparisons contain 25,936 path changes across 22,883 distinct
+paths. Of those paths, 1,275 change in multiple ranges. Replaying in table
+order from `4f8f598c7` matched every input mode and blob ID, reproduced
+each intermediate Git tree, and ended at the tree shared by the final PR
+head and its merge. This verifies the tree transitions without evaluating
+intermediate compiler behavior.
+
+Starting from the final PR base `6d101efd8` requires reconciliation. Across
+the review plan, 1,483 paths have a different mode or blob ID at their first
+touch on that base. Of these, 1,155 already match the first change's output.
+The other 328 differ from both sides of their first change. Range 1 already
+has such a path in `CHANGELOG.md`. This measures exact preimages. Git's
+three-way merge can independently reconcile some changes.
+
+GitHub returned 109 pull requests across all states and resolved all 167
+distinct base and head commit IDs to trees. Zero PRs had both trees of any
+documented range. Only #840 shared a range's head tree, at range 105.
+The REST PR object reported 21,177 changed files. Its raw diff returned
+HTTP 422 `not_available` with a generation timeout on this check. The
+individual Compare ranges and archive commit diffs remain available evidence.
+Per-partition PR diff and mergeability results still require actual PRs.
+
+Run the checker against a local repository containing the original release
+commits and the published review branch. It reads local trees with lazy
+fetching disabled, hashes each reconstructed Git tree, and leaves the index
+and working tree untouched. The optional GitHub check reads all PR base/head
+pairs and compares their tree IDs. [Replay checker](check_order.py)
+
+```sh
+git init --bare review.git
+git -C review.git remote add origin https://github.com/wavect/semaprax.git
+git -C review.git fetch --no-tags --filter=blob:none --depth=720 origin \
+  refs/heads/review/opt873-release-partitions:refs/heads/review
+git -C review.git fetch --no-tags --filter=blob:none --depth=2 origin \
+  ca8d5877c59015fc44ef6ff616057efebbfd2661:refs/heads/release-merge
+python3 check_order.py review.git
+python3 check_order.py review.git --github
+```
+
 ### File indexes for the four archive checkpoints
 
 Each index lists every changed path with its mode and an immutable GitHub

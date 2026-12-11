@@ -186,13 +186,12 @@ pub fn run(
     let callers_by_callee: &BTreeMap<_, _> = index.callers_by_callee();
 
     let mut matches = Vec::new();
-    for entry in &document.entries {
-        let id = DeclarationId::new(entry.id.clone());
-        let calls = ids(calls_by_owner.get(&id));
-        let called_by = ids(callers_by_callee.get(&id));
-        if admitted(entry, &calls, &called_by, filters) {
+    for entry in document.entries {
+        let calls = ids(calls_by_owner.get(entry.id.as_str()));
+        let called_by = ids(callers_by_callee.get(entry.id.as_str()));
+        if admitted(&entry, &calls, &called_by, filters) {
             matches.push(Match {
-                entry: entry.clone(),
+                entry,
                 calls,
                 called_by,
             });

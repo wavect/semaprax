@@ -204,6 +204,54 @@ The separate100-row paid-phase bank and its10×5×2 ordering remain unchanged.
 Matched old/current arms must retain this same additive observer API and hooks.
 
 
+### #899 scoped capture receipt
+
+The successor selector `shared_identity_replay_opt_in_capture_reports_actual_k_banks_and_complete_teardown`
+passed on arm64 macOS 26.5.1 using Rust 1.98.0
+(`88d9e12ae178fab0fb5cc050a94da85685d449ea`). Its 16-observation shared
+fixture ran through the actual comparator, active-builder account, independent
+per-pair census and allocation observer. The original selector and a second run
+that printed its results both passed every retained assertion. The single
+invocation completed with seven prepared pairs, 119 rounds, seven identity
+hits, 105 certified observations, 525 replayed work calls and zero captures.
+
+| Admitted bank | Admissions | Cumulative bytes |
+| --- | ---: | ---: |
+| Identity probe | 7 | 336 |
+| Identity detector | 7 | 119 |
+| Identity replay | 0 | 0 |
+
+The complete measured comparison reserved 74,338 builder bytes. Actual
+allocator requests and frees were 529 bytes each, with 529 bytes peak and
+zero bytes live at teardown. The fixture supplied its original
+`MAX_REPLAY_WORK_UNITS`, `usize::MAX` builder limit and zero floor.
+These numbers describe a test-scoped, instrumented synthetic invocation.
+The shipping whole-32 caller and external application receivers have separate
+qualification requirements.
+
+The measured checkout contained a pending replay change subsequently committed
+in `eb5db2f9cc884bffad1aa96ccbe39d536821f011`. That revision reproduced all
+82 staged source files and eight intact inputs, including the original
+`include_bytes!("shared_prefix_tests.rs")` binding. The file's SHA-256 was
+`9bfd857d505472493dc846ca8f0e34f976a0251933348f3fee003d1b75b9a796`.
+The historical `3522497d7db05f6531dd11fb2bcd209f36638fce` selector bound a
+different file, SHA-256
+`c06315604b876851db4bfadc733b6a7f6a11fd6e254170f11d95cc0c5399a6fe`,
+and checked an earlier set of banks.
+
+Use the replay script from this receipt with the measured source revision.
+Supply a fresh scratch directory, the `OUT_DIR` containing the Cargo build's
+generated `installed_diagnostic_codes.rs`, and the verbose log of its locked
+default-feature library build. The driver reuses those Rust and native
+dependencies, enables workflow profiling, and checks its source digest before
+linking. Omit `--cargo-log` to verify the source stage alone.
+[Scoped replay script](evidence/ordinary-plan-comparison-899/replay.py)
+
+```sh
+OUT_DIR="$build_output" python3 docs/evidence/ordinary-plan-comparison-899/replay.py \
+  --repo "$measured_checkout" --scratch "$external_scratch" --cargo-log "$cargo_log"
+```
+
 ## Path-family request census v1
 
 The feature-only resolved-core report additionally carries three fixed rows per

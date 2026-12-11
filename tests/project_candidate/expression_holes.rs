@@ -1,5 +1,9 @@
-//! Authenticated expression-hole regressions; authored, not locally executed.
-use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
+//! Authenticated expression-hole regressions.
+use semaprax::interpreter::DEFAULT_MAX_STEPS;
+use semaprax::project::{
+    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, PublicApiArgument,
+    PublicApiEvaluationOutcome, PublicApiValue,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -92,6 +96,21 @@ fn lexical_context_and_disjoint_fill_remap_preserve_unresolved_state() {
     let fixture = Fixture::new();
     let before = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
     let candidate = fixture.candidate();
+    let assert_result = |candidate: &ProjectCandidate, expected| {
+        let evaluation = candidate
+            .revision()
+            .evaluate_service_decision_v1(
+                "holes.locals",
+                &[PublicApiArgument::I64(20), PublicApiArgument::I64(99)],
+                DEFAULT_MAX_STEPS,
+            )
+            .unwrap();
+        assert_eq!(
+            evaluation.outcome,
+            PublicApiEvaluationOutcome::Returned(PublicApiValue::I64(expected))
+        );
+    };
+    assert_result(&candidate, 120);
     let first = selection(&candidate, "left + right");
     let second = selection(&candidate, "1");
     let draft = ProjectCandidateDraft::open(Arc::clone(&candidate)).unwrap();
@@ -123,19 +142,17 @@ fn lexical_context_and_disjoint_fill_remap_preserve_unresolved_state() {
         context["last_valid_revision"],
         serde_json::from_str::<Value>(filled.to_json()).unwrap()["last_valid_revision"]
     );
-    let complete = filled
-        .fill_hole(
-            filled.draft_digest(),
-            "b",
-            &json!({"kind":"place","name":"subtotal"}),
-        )
-        .unwrap();
-    let result = complete.complete(complete.draft_digest()).unwrap();
-    assert!(result
-        .revision()
-        .sources()
-        .iter()
-        .any(|source| source.source().contains("let bonus = subtotal;")));
+    for (binding, expected) in [("subtotal", 44), ("left", 42)] {
+        let complete = filled
+            .fill_hole(
+                filled.draft_digest(),
+                "b",
+                &json!({"kind":"place","name":binding}),
+            )
+            .unwrap();
+        let result = complete.complete(complete.draft_digest()).unwrap();
+        assert_result(&result, expected);
+    }
     assert_eq!(
         std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
         before

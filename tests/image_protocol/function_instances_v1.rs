@@ -1,27 +1,19 @@
 //! Authored, unrun navigation evidence; retained instances do not imply target execution.
+use super::temp_dir::TempDir;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ImageFacet, ImageFacetOptions, ProjectCandidate,
     ProjectSemanticImage, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-instance-navigation-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = TempDir::new("instance-navigation");
+        std::fs::create_dir(root.join("src")).unwrap();
+        let fixture = Self(root);
         std::fs::write(
             fixture.0.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -95,11 +87,6 @@ use function @id("instances.public") from instances.core as public_value;
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn options(size: usize) -> ImageFacetOptions {

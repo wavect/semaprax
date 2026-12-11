@@ -1,25 +1,16 @@
 //! Shared declaration dependency index: authored tests, intentionally unrun.
+use super::temp_dir::TempDir;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision, ProjectSemanticImage,
     SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+use std::sync::Arc;
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-declaration-dependencies-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = TempDir::new("declaration-dependencies");
+        std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -95,11 +86,6 @@ use function @id("deps.evaluate") from deps.core as evaluate;
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn image(revision: &Arc<ProjectRevision>) -> ProjectSemanticImage {

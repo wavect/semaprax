@@ -1,17 +1,13 @@
 //! Source-bound cleanup/loan dependency regressions.
+use super::temp_dir::TempDir;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision, ProjectSemanticImage,
     SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const CORE: &str = r#"module cleanup.core;
 @id("cleanup.packet") record Packet { @id("cleanup.packet.left") left:Bytes, @id("cleanup.packet.right") right:Bytes, @id("cleanup.packet.marker") marker:i64, }
 @id("cleanup.copy") record CopyValue { @id("cleanup.copy.value") value:i64, }
@@ -51,7 +47,7 @@ const VARIANT: &str = r#"module cleanup.core;
 @id("cleanup.consume-choice") fn consume(input:own Choice)->i64 {match own input {Choice::None {} => 0, Choice::Data {payload, marker} => marker, Choice::Error {code} => code,}}
 @id("cleanup.public") fn public_value(value:i64)->i64 {value}
 "#;
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
         Self::from_sources(CORE, APP)
@@ -66,13 +62,9 @@ use function @id("cleanup.public") from cleanup.core as public_value;
         )
     }
     fn from_sources(core: &str, app: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-cleanup-dependencies-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = TempDir::new("cleanup-dependencies");
+        std::fs::create_dir(root.join("src")).unwrap();
+        let fixture = Self(root);
         std::fs::write(
             fixture.0.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -118,11 +110,6 @@ use function @id("cleanup.public") from cleanup.core as public_value;
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn image(revision: &Arc<ProjectRevision>) -> ProjectSemanticImage {

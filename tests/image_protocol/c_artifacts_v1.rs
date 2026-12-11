@@ -1,4 +1,5 @@
 //! Exact pathless native-C/header evidence, authored and intentionally unrun.
+use super::temp_dir::TempDir;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ImageArtifactKind, ProjectCandidate, ProjectRevision,
@@ -6,12 +7,8 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use std::path::Path;
+use std::sync::Arc;
 const PATHS: [&str; 5] = [
     "semaprax.toml",
     "src/app.spx",
@@ -19,16 +16,12 @@ const PATHS: [&str; 5] = [
     "src/flags.spx",
     "src/tests.spx",
 ];
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-image-c-artifacts-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = TempDir::new("image-c-artifacts");
+        std::fs::create_dir(root.join("src")).unwrap();
+        let fixture = Self(root);
         std::fs::write(
             fixture.0.join("semaprax.toml"),
             r#"schema = "semaprax.project.v1"
@@ -86,11 +79,6 @@ use function @id("api.add") from api.core as add;
             .iter()
             .map(|path| std::fs::read(self.0.join(path)).unwrap())
             .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn image(revision: &Arc<ProjectRevision>) -> ProjectSemanticImage {
@@ -445,7 +433,7 @@ fn c_projection_rejects_tampering_stale_images_and_invalid_bounds_without_materi
         );
     }
     assert_eq!(fixture.bytes(), disk);
-    let mut files = std::fs::read_dir(&fixture.0)
+    let mut files = std::fs::read_dir(fixture.0.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect::<Vec<_>>();

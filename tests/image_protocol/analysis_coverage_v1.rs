@@ -1,14 +1,12 @@
 //! Retained analysis boundaries: authored regressions, intentionally unrun.
+use super::temp_dir::TempDir;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
     with_authenticated_project, ProjectSemanticImage, IMAGE_ANALYSIS_COVERAGE_SCHEMA,
     MAX_IMAGE_ANALYSIS_COVERAGE_BYTES,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "image/analysis-coverage";
 const FILES: [&str; 4] = [
     "semaprax.toml",
@@ -16,15 +14,11 @@ const FILES: [&str; 4] = [
     "src/core.spx",
     "src/tests.spx",
 ];
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 impl Fixture {
     fn new(interface: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-analysis-coverage-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = TempDir::new("analysis-coverage");
+        std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -61,7 +55,7 @@ tests = ["coverage.tests"]
             let program = semaprax::parse(text, path).unwrap();
             std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
     fn image(&self) -> ProjectSemanticImage {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
@@ -77,11 +71,6 @@ tests = ["coverage.tests"]
             .iter()
             .map(|path| std::fs::read(self.0.join(path)).unwrap())
             .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn report(image: &ProjectSemanticImage) -> (String, Value) {

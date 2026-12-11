@@ -213,15 +213,13 @@ pub(super) fn authenticate_declaration(
     if wire::digest(DECLARATION_DOMAIN, bytes) != expected_digest {
         return Err(binding("external API declaration digest disagrees"));
     }
-    let value: Value = serde_json::from_slice(bytes)
+    let mut value: Value = serde_json::from_slice(bytes)
         .map_err(|_| invalid("external API declaration is not bounded valid JSON"))?;
-    if wire::render(
-        value.clone(),
+    if !wire::matches_canonical(
+        &mut value,
+        bytes,
         MAX_PROJECT_CANDIDATE_EXTERNAL_API_CONTRACT_DECLARATION_BYTES,
-    )?
-    .as_bytes()
-        != bytes
-    {
+    )? {
         return Err(invalid(
             "external API declaration requires exact canonical JSON bytes",
         ));

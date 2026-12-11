@@ -259,15 +259,13 @@ fn authenticate_bundle(
             "candidate analysis-boundary bundle digest disagrees",
         ));
     }
-    let value: Value = serde_json::from_slice(bytes)
+    let mut value: Value = serde_json::from_slice(bytes)
         .map_err(|_| invalid("candidate analysis-boundary bundle is not bounded valid JSON"))?;
-    if wire::render(
-        value.clone(),
+    if !wire::matches_canonical(
+        &mut value,
+        bytes,
         MAX_PROJECT_CANDIDATE_ANALYSIS_BOUNDARY_BUNDLE_BYTES,
-    )?
-    .as_bytes()
-        != bytes
-    {
+    )? {
         return Err(invalid(
             "candidate analysis-boundary bundle requires exact canonical JSON bytes",
         ));

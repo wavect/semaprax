@@ -115,10 +115,7 @@ impl ProjectCandidate {
                 "nested_reports_carry_no_authority_beyond_their_existing_false_grants"
             ]
         });
-        let core = wire::render_mut(
-            &mut report,
-            MAX_PROJECT_CANDIDATE_ENVIRONMENT_REVIEW_BYTES,
-        )?;
+        let core = wire::render_mut(&mut report, MAX_PROJECT_CANDIDATE_ENVIRONMENT_REVIEW_BYTES)?;
         report["report_revision"] = json!(wire::digest(REPORT_DOMAIN, core.as_bytes()));
         wire::render(report, MAX_PROJECT_CANDIDATE_ENVIRONMENT_REVIEW_BYTES)
             .map_err(|_| capacity("candidate environment review exceeds its byte bound"))
@@ -139,7 +136,7 @@ fn parse_exact(bytes: &str, schema: &str, limit: usize, owner: &'static str) -> 
             "nested candidate environment review report has an unexpected compiler schema",
         ));
     }
-    if wire::render_mut(&mut value, limit)?.as_bytes() != bytes.as_bytes() {
+    if !wire::matches_canonical(&mut value, bytes.as_bytes(), limit)? {
         return Err(invalid(
             "nested candidate environment review report is not exact canonical JSON",
         ));

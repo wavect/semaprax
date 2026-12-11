@@ -215,15 +215,13 @@ fn authenticate_declaration(
     if wire::digest(DECLARATION_DOMAIN, bytes) != expected_digest {
         return Err(binding("deployment contract declaration digest disagrees"));
     }
-    let value: Value = serde_json::from_slice(bytes)
+    let mut value: Value = serde_json::from_slice(bytes)
         .map_err(|_| invalid("deployment contract declaration is not bounded valid JSON"))?;
-    if wire::render(
-        value.clone(),
+    if !wire::matches_canonical(
+        &mut value,
+        bytes,
         MAX_PROJECT_CANDIDATE_DEPLOYMENT_CONTRACT_DECLARATION_BYTES,
-    )?
-    .as_bytes()
-        != bytes
-    {
+    )? {
         return Err(invalid(
             "deployment contract declaration requires exact canonical JSON bytes",
         ));

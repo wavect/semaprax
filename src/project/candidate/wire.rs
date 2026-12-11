@@ -89,6 +89,14 @@ pub(super) fn render_mut(value: &mut Value, limit: usize) -> Result<String, Vec<
     crate::project::bounded_json::render_mut(value, limit, true).ok_or_else(output_limit)
 }
 
+pub(super) fn matches_canonical(
+    value: &mut Value,
+    bytes: &[u8],
+    limit: usize,
+) -> Result<bool, Vec<Diagnostic>> {
+    crate::project::bounded_json::matches(value, bytes, limit, true).ok_or_else(output_limit)
+}
+
 pub(super) fn rendered_len(value: &Value, limit: usize) -> Result<usize, Vec<Diagnostic>> {
     crate::project::bounded_json::serialized_len(value, limit, true).ok_or_else(output_limit)
 }

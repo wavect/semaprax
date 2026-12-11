@@ -222,15 +222,13 @@ fn authenticate_declaration(
             "generated-file provenance declaration digest disagrees",
         ));
     }
-    let value: Value = serde_json::from_slice(bytes)
+    let mut value: Value = serde_json::from_slice(bytes)
         .map_err(|_| invalid("generated-file provenance declaration is not bounded valid JSON"))?;
-    if wire::render(
-        value.clone(),
+    if !wire::matches_canonical(
+        &mut value,
+        bytes,
         MAX_PROJECT_CANDIDATE_GENERATED_FILE_PROVENANCE_DECLARATION_BYTES,
-    )?
-    .as_bytes()
-        != bytes
-    {
+    )? {
         return Err(invalid(
             "generated-file provenance declaration requires exact canonical JSON bytes",
         ));

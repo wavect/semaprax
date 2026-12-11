@@ -1,5 +1,7 @@
 //! Complete codec candidates derived from one immutable authored revision.
-use super::{derive_replacement, refusal, JsonCodecProfile};
+#[cfg(test)]
+use super::derive_replacement;
+use super::{derive_checked_replacement, refusal, JsonCodecProfile};
 use crate::diagnostic::Diagnostic;
 use crate::project::ProjectRevision;
 use crate::semantic_workspace::SemanticWorkspaceSource;
@@ -230,11 +232,14 @@ fn derive_draft(
     let mut replacements = BTreeMap::new();
     let mut receipts = Vec::new();
     for entry in ordered {
-        let generated = derive_replacement(
+        // A canonical source can contain vec_of, whose parser charges the active
+        // builder. Funded callers must replay it after the authored parse.
+        let (generated, checked) = derive_checked_replacement(
             revision,
             &entry.source_path,
             &entry.record_id,
             entry.profile,
+            crate::bounded_output::active_limit().is_none(),
         )?;
         let original = revision
             .sources()
@@ -248,7 +253,10 @@ fn derive_draft(
             .map(|t| t.stable_id.as_str())
             .chain(authored.functions.iter().map(|f| f.stable_id.as_str()))
             .collect::<BTreeSet<_>>();
-        let parsed = crate::parse(&generated, &entry.source_path).map_err(|e| vec![e])?;
+        let parsed = match checked {
+            Some(program) => program,
+            None => crate::parse(&generated, &entry.source_path).map_err(|e| vec![e])?,
+        };
         let mut generated_declarations = parsed
             .types
             .iter()

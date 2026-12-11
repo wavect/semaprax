@@ -142,6 +142,16 @@ fn derive_replacement(
     record_id: &str,
     profile: JsonCodecProfile,
 ) -> Result<String, Vec<Diagnostic>> {
+    Ok(derive_checked_replacement(revision, source_path, record_id, profile, false)?.0)
+}
+
+fn derive_checked_replacement(
+    revision: &ProjectRevision,
+    source_path: &str,
+    record_id: &str,
+    profile: JsonCodecProfile,
+    retain_program: bool,
+) -> Result<(String, Option<crate::ast::Program>), Vec<Diagnostic>> {
     revision.check()?;
     let source = revision
         .sources()
@@ -204,13 +214,13 @@ fn derive_replacement(
     if crate::format::canonical(&reparsed) != canonical {
         return Err(refusal("JSON codec canonical source did not round trip"));
     }
-    // The round trip has completed. These two complete ASTs and the fragment
-    // are not inputs to Project replay; release them before its peak allocation.
-    drop(reparsed);
+    // Source-only derivation and funded receipt replay drop the checked AST
+    // here, before the original trees and ordinary Project admission.
+    let retained = retain_program.then_some(reparsed);
     drop(program);
     drop(generated);
     drop(fragment);
-    Ok(canonical)
+    Ok((canonical, retained))
 }
 
 /// Move the canonical replacement through ordinary complete Project admission

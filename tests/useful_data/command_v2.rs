@@ -62,6 +62,19 @@ fn write_package(root: &Path, build: &project::ProjectNpmBuild) {
     }
 }
 
+fn run_node(root: &Path, args: &[&str], input: &[u8]) -> std::process::Output {
+    let mut child = Command::new("node")
+        .args(args)
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
 fn false_after_write_project() -> PathBuf {
     let temporary = std::fs::canonicalize(std::env::temp_dir()).unwrap();
     let root = temporary.join(format!(
@@ -186,12 +199,6 @@ fn v5_reuses_only_the_frozen_v4_facade_surface_and_v3_carrier_stays_valid() {
         .unwrap()
         .1;
     assert_ne!(v4_adapter, v5_adapter);
-    let v5_adapter = std::str::from_utf8(v5_adapter).unwrap();
-    assert!(
-        v5_adapter.contains("if (!matched) { runtime.discardTranscript(); process.exitCode = 1; }")
-    );
-    assert!(v5_adapter.contains("else { const transcript = runtime.takeTranscript();"));
-    assert!(v5_adapter.contains("rejectLoneSurrogate(argv[2]);"));
 }
 
 #[test]
@@ -252,22 +259,11 @@ process.stdout.write("guest-false-pristine\n");
     assert_eq!(guest.stdout, b"guest-false-pristine\n");
     assert!(guest.stderr.is_empty());
 
-    let mut child = Command::new("node")
-        .arg("semaprax.command.js")
-        .arg("unused")
-        .current_dir(&package)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"secret\0bytes")
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = run_node(
+        &package,
+        &["semaprax.command.js", "unused"],
+        b"secret\0bytes",
+    );
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(
@@ -279,7 +275,7 @@ process.stdout.write("guest-false-pristine\n");
 }
 
 #[test]
-fn v5_node_adapter_rejects_surrogates_and_maps_stdout_failure_to_exit_two() {
+fn v5_node_adapter_flushes_binary_stdout_and_reports_input_and_output_failures() {
     if Command::new("node").arg("--version").output().is_err() {
         return;
     }
@@ -290,6 +286,12 @@ fn v5_node_adapter_rejects_surrogates_and_maps_stdout_failure_to_exit_two() {
     ));
     let build = build(&fixture_v5());
     write_package(&root, &build);
+
+    let input = b"hello\0world\xf0\x9f\x99\x82\xff";
+    let matched = run_node(&root, &["semaprax.command.js", "world🙂"], input);
+    assert_eq!(matched.status.code(), Some(0));
+    assert_eq!(matched.stdout, input);
+    assert!(matched.stderr.is_empty());
 
     std::fs::write(
         root.join("surrogate.mjs"),
@@ -315,16 +317,7 @@ await import("./semaprax.command.js");
 "#,
     )
     .unwrap();
-    let mut broken = Command::new("node")
-        .arg("broken-stdout.mjs")
-        .current_dir(&root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    broken.stdin.take().unwrap().write_all(b"matched").unwrap();
-    let broken = broken.wait_with_output().unwrap();
+    let broken = run_node(&root, &["broken-stdout.mjs"], b"matched");
     assert_eq!(broken.status.code(), Some(2));
     assert!(broken.stdout.is_empty());
     assert_eq!(broken.stderr, b"spxgrep: command failed\n");

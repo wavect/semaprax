@@ -13,6 +13,7 @@ on:
     paths:
       - .github/workflows/reference-service-oci-runtime.yml
       - scripts/tests/reference_service_oci_runtime.py
+      - scripts/tests/reference_service_fixture.py
       - scripts/tests/reference-service-host.config.json
       - scripts/package-reference-service.py
       - crates/semaprax-native-host/**
@@ -65,6 +66,7 @@ jobs:
             sha256sum Cargo.lock \
               scripts/package-reference-service.py \
               scripts/tests/reference_service_oci_runtime.py \
+              scripts/tests/reference_service_fixture.py \
               scripts/tests/reference-service-host.config.json \
               examples/task-service-project/semaprax.toml \
               examples/task-service-project/src/app.spx \

@@ -90,8 +90,8 @@ fn check(root: &TypeDeclaration, kind: &Kind<'_>, ordinal: usize, _bound: usize)
   Kind::Scalar(Type::Bool)=>out.push_str("let kind=jv_kind(input,start);let _ = if kind!=5 && kind!=6{error=5;offset=start;false}else{true};\n"),
   Kind::Scalar(ty)=>{
    out.push_str("let _ = if jv_kind(input,start)!=4{error=5;offset=start;false}else{let end=jv_decimal_end(input,start);if jv_integer_end(input,start)!=end{error=6;offset=start;false}else{\n");
-   if *ty==Type::Usize {out.push_str("let negative=match byte_get(input,start){Option::Some{value}=>value==45u8,Option::None{}=>false,};let mut number=0usize;let mut at=start;let _ = if negative{error=6;offset=start;false}else{\nwhile error==0 && at<end{let digit=match byte_get(input,at){Option::Some{value}=>usize_from_u8(value-48u8),Option::None{}=>0usize,};let over=number>1844674407370955161usize || number==1844674407370955161usize && digit>5usize;let _ = if over{error=6;offset=start;false}else{number=number*10usize+digit;at=at+1usize;true};error==0 && at<end\n}true};\n");}
-   else {let extra=if *ty==Type::U8{" || number<0 || number>255"}else{""};writeln!(out,"let number=jv_i64_or(input,start,0);let other=jv_i64_or(input,start,1);let _ = if number!=other{extra}{{error=6;offset=start;false}}else{{true}};").unwrap();}
+   if matches!(ty, Type::Usize) {out.push_str("let negative=match byte_get(input,start){Option::Some{value}=>value==45u8,Option::None{}=>false,};let mut number=0usize;let mut at=start;let _ = if negative{error=6;offset=start;false}else{\nwhile error==0 && at<end{let digit=match byte_get(input,at){Option::Some{value}=>usize_from_u8(value-48u8),Option::None{}=>0usize,};let over=number>1844674407370955161usize || number==1844674407370955161usize && digit>5usize;let _ = if over{error=6;offset=start;false}else{number=number*10usize+digit;at=at+1usize;true};error==0 && at<end\n}true};\n");}
+   else {let extra=if matches!(ty, Type::U8){" || number<0 || number>255"}else{""};writeln!(out,"let number=jv_i64_or(input,start,0);let other=jv_i64_or(input,start,1);let _ = if number!=other{extra}{{error=6;offset=start;false}}else{{true}};").unwrap();}
    out.push_str("true}};\n");
   },
  }

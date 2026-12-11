@@ -142,16 +142,23 @@ leave the caller's result unpublished, settle all tracked pointers exactly once,
 and permit a later successful call with the same invocation context. Disarming
 one-shot fault injection does not reset that context's status arena or budgets.
 
-Ordinary native String allocation failure follows the existing fatal invariant
-policy, outside the language status-token channel (`native_runtime.rs` and
-`native_scalar_runtime.rs`; String helpers in `native_emit/mod.rs`). The same
-child observes the unmodified process termination and exact diagnostic, and
-checks the shared result slot remains unpublished. It does **not** interpret
-process retirement as zero-live-owner cleanup or recoverable failure. The
-OPT-724 requirement for zero leaks and recovery at every partial String/output
-allocation site therefore remains unmet by this witness. Changing that global
-failure policy requires a separate language/backend decision. This regression
-is authored, not executed; it establishes no application or efficiency result.
+The native sweep also observes the ordinary String allocation and output Bytes
+reservation aborts. It checks the exact diagnostic and the shared unpublished
+result slot after each child process exits. Only the returned Vec failures
+provide a live context in which the observer can check every allocation and
+release and execute another call. The sweep passed locally on macOS. Zero
+live owners after partial String/output allocation failure remains an open
+requirement of #724.
+
+The [checked allocation receiver](CHECKED-STRING-ALLOCATION-V1.md) binds each
+physical failure to a replayed cleanup-plan allocation edge and each payload
+to its matching release callback. Its native receiver currently admits only
+pure functions with scalar, String, borrowed text/slice or Bytes types. The
+ordinary nested codec also needs Vec, record and variant owners and the
+effectful stream command. The separately selected [native final UTF-8
+profile](NATIVE-FINAL-UTF8-ALLOCATION-V1.md) covers the last String constructor
+and its publication. Decoder construction and the output Bytes reservation
+still use their ordinary failure policies.
 
 ## Exact bounded writer composition (OPT-737)
 

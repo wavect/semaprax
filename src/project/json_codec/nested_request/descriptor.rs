@@ -17,10 +17,13 @@ pub(in crate::project::json_codec) struct Field<'a> {
     pub kind: Kind<'a>,
 }
 pub(in crate::project::json_codec) enum Kind<'a> {
-    Scalar(Type),
+    Scalar(&'a Type),
     Text,
     Record(Box<Record<'a>>),
-    Vector { element: Type, kind: Box<Kind<'a>> },
+    Vector {
+        element: &'a Type,
+        kind: Box<Kind<'a>>,
+    },
 }
 struct Census<'a> {
     active_records: Vec<&'a str>,
@@ -142,14 +145,14 @@ fn record<'a>(
 }
 fn kind<'a>(
     program: &'a Program,
-    ty: &Type,
+    ty: &'a Type,
     ordinal: usize,
     multiplier: usize,
     array_bound: usize,
     census: &mut Census<'a>,
 ) -> Result<Kind<'a>, Vec<Diagnostic>> {
     match ty {
-        Type::I64 | Type::U8 | Type::Usize | Type::Bool => Ok(Kind::Scalar(ty.clone())),
+        Type::I64 | Type::U8 | Type::Usize | Type::Bool => Ok(Kind::Scalar(ty)),
         Type::String => {
             census.strings += multiplier;
             census.owners += multiplier;
@@ -210,7 +213,7 @@ fn kind<'a>(
                 .ok_or_else(|| refusal("nested codec element census overflow"))?;
             let element_kind = kind(program, element, ordinal, element_multiplier, array_bound, census)?;
             Ok(Kind::Vector {
-                element: element.clone(),
+                element,
                 kind: Box::new(element_kind),
             })
         }

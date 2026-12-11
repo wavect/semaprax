@@ -174,13 +174,13 @@ def collect_artifacts(archives_dir, tag):
         if not path.is_file():
             missing.append(name)
             continue
-        data = path.read_bytes()
+        size, digest = _reconcile.asset_size_and_sha256(path)
         artifacts.append(
             {
                 "name": name,
                 "platform": target,
-                "size": len(data),
-                "digest": sha256_digest(data),
+                "size": size,
+                "digest": f"sha256:{digest}",
             }
         )
     if missing:
@@ -205,9 +205,9 @@ def collect_installers(archives_dir):
     for name in INSTALLER_NAMES:
         path = archives_dir / name
         if path.is_file():
-            data = path.read_bytes()
+            size, digest = _reconcile.asset_size_and_sha256(path)
             installers.append(
-                {"name": name, "size": len(data), "digest": sha256_digest(data)}
+                {"name": name, "size": size, "digest": f"sha256:{digest}"}
             )
     return installers
 

@@ -36,9 +36,9 @@ recomputing them.
 """
 
 import argparse
-import hashlib
 import json
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -46,6 +46,10 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+
+asset_size_and_sha256 = runpy.run_path(
+    str(Path(__file__).resolve().with_name("release_asset_hash.py"))
+)["asset_size_and_sha256"]
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
@@ -306,7 +310,7 @@ def verify_local_release_directory(archives_dir, expected_version, expected_comm
             expected_digest = recorded.get(name)
             if expected_digest is None:
                 continue
-            actual_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            _, actual_digest = asset_size_and_sha256(path)
             if actual_digest != expected_digest:
                 problems.append(
                     f"digest mismatch for {name}: SHA256SUMS says "

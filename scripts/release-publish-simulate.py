@@ -23,20 +23,20 @@ duplicate release record or duplicate assets.
 """
 
 import argparse
-import hashlib
 import json
+import runpy
 import sys
 from pathlib import Path
+
+asset_size_and_sha256 = runpy.run_path(
+    str(Path(__file__).resolve().with_name("release_asset_hash.py"))
+)["asset_size_and_sha256"]
 
 SCHEMA = "semaprax.release-publish-simulation.v1"
 
 
 def reject(message):
     raise ValueError(message)
-
-
-def sha256_digest(data):
-    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def load_store(path):
@@ -87,19 +87,19 @@ def create_release(store, tag, commit, manifest, notes, asset_paths):
         entry = manifest_artifacts.get(name)
         if entry is None:
             reject(f"asset {name} is not in the release manifest's artifact inventory")
-        data = asset_path.read_bytes()
-        digest = sha256_digest(data)
+        size, hexdigest = asset_size_and_sha256(asset_path)
+        digest = f"sha256:{hexdigest}"
         if digest != entry.get("digest"):
             reject(
                 f"asset {name} digest {digest} disagrees with manifest digest "
                 f"{entry.get('digest')}"
             )
-        if len(data) != entry.get("size"):
+        if size != entry.get("size"):
             reject(
-                f"asset {name} size {len(data)} disagrees with manifest size "
+                f"asset {name} size {size} disagrees with manifest size "
                 f"{entry.get('size')}"
             )
-        assets.append({"name": name, "size": len(data), "digest": digest})
+        assets.append({"name": name, "size": size, "digest": digest})
     missing = sorted(set(manifest_artifacts) - seen)
     if missing:
         reject(f"release is missing manifest artifact(s): {missing}")

@@ -232,6 +232,28 @@ class ManifestInstallers(unittest.TestCase):
             VERSION, TAG, COMMIT, False, WORKFLOW, CHANGELOG, assets
         )
 
+    def test_chunked_binary_asset_and_empty_installer_match_published_bytes(self):
+        simulation = load("t_release_simulation", "release-publish-simulate.py")
+        data = bytes(range(256)) * 4096 + b"\x00tail"
+        with tempfile.TemporaryDirectory() as scratch:
+            assets = Path(scratch)
+            write_assets(assets, installers=("install.sh",))
+            target, extension = reconcile.ARCHIVE_TARGETS[0]
+            name = f"semaprax-{TAG}-{target}.{extension}"
+            (assets / name).write_bytes(data)
+            (assets / "install.sh").write_bytes(b"")
+            built = self.build(assets)
+            expected = {"name": name, "size": len(data), "digest": sha(data)}
+            self.assertIn({**expected, "platform": target}, built["artifacts"])
+            self.assertEqual(
+                built["installers"], [{"name": "install.sh", "size": 0, "digest": sha(b"")}]
+            )
+            paths = [assets / entry["name"] for entry in built["artifacts"]]
+            store = simulation.create_release(
+                {"releases": {}}, TAG, COMMIT, built, "notes", paths
+            )
+            self.assertIn(expected, store["releases"][TAG]["assets"])
+
     def test_absent_installers_keep_the_original_shape(self):
         with tempfile.TemporaryDirectory() as scratch:
             assets = Path(scratch)

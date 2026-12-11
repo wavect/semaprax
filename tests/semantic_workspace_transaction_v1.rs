@@ -1,36 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use semaprax::workspace;
 use sha2::{Digest, Sha256};
 
-static FIXTURE: AtomicU64 = AtomicU64::new(0);
-
-struct TempRoot(PathBuf);
-
-impl TempRoot {
-    fn new(label: &str) -> Self {
-        let serial = FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-workspace-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 
 struct LockHolder {
     child: Child,
@@ -98,8 +75,8 @@ fn sha256(bytes: &[u8]) -> String {
     )
 }
 
-fn fixture(label: &str) -> (TempRoot, PathBuf, String, String) {
-    let root = TempRoot::new(label);
+fn fixture(label: &str) -> (TempDir, PathBuf, String, String) {
+    let root = TempDir::new(&format!("workspace-{label}"));
     let alpha = canonical(
         "module workspace.alpha; @id(\"workspace.alpha.helper\") fn helper()->i64{1} fn main()->i64{helper()}",
         "alpha.spx",

@@ -1,47 +1,24 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{repair, workspace};
 use sha2::{Digest, Sha256};
 
-static FIXTURE: AtomicU64 = AtomicU64::new(0);
+#[path = "../support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 
 const ZERO_REVISION: &str =
     "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
-struct TempRoot(PathBuf);
-
-impl TempRoot {
-    fn new(label: &str) -> Self {
-        let serial = FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-workspace-hostile-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 struct Fixture {
-    root: TempRoot,
+    root: TempDir,
     revision: String,
 }
 
 impl Fixture {
     fn initialized(label: &str, files: &[(&str, &str)]) -> Self {
-        let root = TempRoot::new(label);
+        let root = TempDir::new(&format!("workspace-hostile-{label}"));
         let path_set = write_fixture_inputs(root.path(), files);
         let revision = workspace::initialize(root.path(), &path_set).unwrap();
         Self { root, revision }
@@ -182,7 +159,7 @@ fn path_set_canonical_json_schema_and_portable_path_matrix_is_closed() {
         ("duplicate-path", path_set_json(&["alpha.spx", "alpha.spx"])),
     ];
     for (label, bytes) in cases {
-        let root = TempRoot::new(label);
+        let root = TempDir::new(&format!("workspace-hostile-{label}"));
         let path_set = root.path().join("paths.json");
         std::fs::write(&path_set, bytes).unwrap();
         assert_eq!(
@@ -218,7 +195,7 @@ fn path_set_canonical_json_schema_and_portable_path_matrix_is_closed() {
         long_path,
     ];
     for (index, hostile) in invalid.into_iter().enumerate() {
-        let root = TempRoot::new(&format!("path-{index}"));
+        let root = TempDir::new(&format!("workspace-hostile-path-{index}"));
         let path_set = root.path().join("paths.json");
         std::fs::write(&path_set, path_set_json(&["alpha.spx", &hostile])).unwrap();
         assert_eq!(
@@ -518,7 +495,7 @@ fn workspace_cli_has_exact_arity_and_api_byte_projection() {
         assert_eq!(String::from_utf8(output.stderr).unwrap(), message);
     }
 
-    let root = TempRoot::new("cli");
+    let root = TempDir::new("workspace-hostile-cli");
     let path_set = write_fixture_inputs(root.path(), &sources2());
     let init = Command::new(binary)
         .arg("workspace-init")

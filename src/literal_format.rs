@@ -150,9 +150,9 @@ pub(crate) fn scan_counts(template: &str) -> Result<ScanCounts, ScanError> {
 }
 
 /// Borrow plain literals and decode doubled braces into one owned string.
-pub(crate) fn scan(template: &str) -> Result<Vec<Piece<'_>>, ScanError> {
+pub(crate) fn scan_for_rendering(template: &str) -> Result<(Vec<Piece<'_>>, usize), ScanError> {
     let mut pieces = Vec::new();
-    scan_with(template, |fragment| {
+    let counts = scan_with(template, |fragment| {
         pieces.push(match fragment {
             Fragment::Literal {
                 raw, escapes: 0, ..
@@ -176,9 +176,15 @@ pub(crate) fn scan(template: &str) -> Result<Vec<Piece<'_>>, ScanError> {
             Fragment::Field => Piece::Field,
         });
     })?;
-    Ok(pieces)
+    Ok((pieces, counts.fields))
 }
 
+#[cfg(test)]
+pub(crate) fn scan(template: &str) -> Result<Vec<Piece<'_>>, ScanError> {
+    scan_for_rendering(template).map(|(pieces, _)| pieces)
+}
+
+#[cfg(test)]
 pub(crate) fn field_count(pieces: &[Piece<'_>]) -> usize {
     pieces
         .iter()
@@ -339,11 +345,14 @@ mod tests {
     }
 
     fn assert_matches_reference(template: &str) {
-        let expected = reference_scan(template);
-        assert_eq!(scan(template), expected);
+        let expected = reference_scan(template).map(|pieces| {
+            let fields = field_count(&pieces);
+            (pieces, fields)
+        });
+        assert_eq!(scan_for_rendering(template), expected);
         assert_eq!(
             scan_counts(template).map(|counts| (counts.fields, counts.pieces)),
-            expected.map(|pieces| (field_count(&pieces), pieces.len())),
+            expected.map(|(pieces, fields)| (fields, pieces.len())),
         );
     }
 

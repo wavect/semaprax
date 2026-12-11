@@ -46,6 +46,8 @@ mod owned_result_product;
 mod owned_tuple_product;
 #[path = "support/refused_connection.rs"]
 mod refused_connection;
+#[path = "support/retained_interpreter_project.rs"]
+mod retained_interpreter_project;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

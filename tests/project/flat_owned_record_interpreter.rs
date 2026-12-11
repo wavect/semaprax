@@ -1,21 +1,14 @@
 //! Retained-Project reference evaluation for Project-v9 flat owned records.
 
+use crate::{retained_interpreter_project as fixture_support, temp_dir::TempDir};
 use semaprax::interpreter::{OwnedDataCleanupEvent, DEFAULT_MAX_STEPS, MAX_STEPS_LIMIT};
 use semaprax::project::{
-    with_authenticated_project, FlatOwnedRecordEvaluation, FlatOwnedRecordEvaluationOutcome,
-    FlatOwnedRecordMemberValue, ProjectRevision, PublicApiArgument,
+    FlatOwnedRecordEvaluation, FlatOwnedRecordEvaluationOutcome, FlatOwnedRecordMemberValue,
+    ProjectRevision, PublicApiArgument,
 };
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
 use crate::flat_record_product as subject;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const EXTREMA_SOURCE: &str = r#"module extrema.app;
 @id("extrema.Record")
@@ -74,20 +67,10 @@ fn unselected(input: borrow Slice<u8>) -> Record {
 @id("extrema.main") fn main() -> i64 { 0 }
 "#;
 
-fn fixture() -> (Arc<ProjectRevision>, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-flat-record-interpreter-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+fn fixture() -> (Arc<ProjectRevision>, TempDir) {
+    let root = TempDir::new("flat-record-interpreter");
     let manifest = subject::write_project(&root, false);
-    let revision = with_authenticated_project(&manifest, |snapshot| {
-        snapshot.check()?;
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture_support::checked_revision(&manifest);
     assert_eq!(
         revision
             .flat_owned_record_api_descriptor()
@@ -99,15 +82,8 @@ fn fixture() -> (Arc<ProjectRevision>, PathBuf) {
     (revision, root)
 }
 
-fn extrema_fixture() -> (Arc<ProjectRevision>, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-flat-record-extrema-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
-    fs::create_dir(root.join("src")).unwrap();
+fn extrema_fixture() -> (Arc<ProjectRevision>, TempDir) {
+    let root = TempDir::new("flat-record-extrema");
     let source =
         semaprax::format::canonical(&semaprax::check(EXTREMA_SOURCE, "extrema.spx").unwrap());
     let tests = semaprax::format::canonical(
@@ -118,28 +94,12 @@ fn extrema_fixture() -> (Arc<ProjectRevision>, PathBuf) {
         .unwrap(),
     );
     let manifest = b"schema = \"semaprax.project.v9\"\nname = \"flat-extrema\"\nversion = \"0.1.0\"\nprofile = \"flat-owned-record-api.v1\"\nentry = \"extrema.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"extrema.cumulative\", \"extrema.eight\", \"extrema.value\", \"extrema.zero\"]\ntests = [\"extrema.tests\"]\n";
-    for (path, bytes) in [
-        (root.join("semaprax.toml"), manifest.as_slice()),
-        (root.join("src/app.spx"), source.as_bytes()),
-        (root.join("src/tests.spx"), tests.as_bytes()),
-    ] {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .unwrap()
-            .write_all(bytes)
-            .unwrap();
-    }
-    let revision = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-        snapshot.check()?;
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    fixture_support::write_prepared_sources(&root, manifest, &source, &tests);
+    let revision = fixture_support::checked_revision(&root.join("semaprax.toml"));
     (revision, root)
 }
 
-fn clean(root: &Path) {
+fn clean(root: TempDir) {
     let expected = [
         "semaprax.toml",
         "src/app.spx",
@@ -147,40 +107,8 @@ fn clean(root: &Path) {
         "src/right.spx",
         "src/tests.spx",
     ];
-    let mut actual = Vec::new();
-    for entry in fs::read_dir(root).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name().into_string().unwrap();
-        if name == "src" {
-            for child in fs::read_dir(entry.path()).unwrap() {
-                let child = child.unwrap();
-                actual.push(format!("src/{}", child.file_name().into_string().unwrap()));
-            }
-        } else {
-            actual.push(name);
-        }
-    }
-    actual.sort();
-    assert_eq!(actual, expected);
-    for relative in expected.into_iter().rev() {
-        let path = root.join(relative);
-        let metadata = fs::symlink_metadata(&path).unwrap();
-        assert!(metadata.is_file() && !metadata.file_type().is_symlink());
-        fs::remove_file(path).unwrap();
-    }
-    fs::remove_dir(root.join("src")).unwrap();
-    fs::remove_dir(root).unwrap();
-}
-
-fn clean_extrema(root: &Path) {
-    for relative in ["semaprax.toml", "src/app.spx", "src/tests.spx"] {
-        let path = root.join(relative);
-        let metadata = fs::symlink_metadata(&path).unwrap();
-        assert!(metadata.is_file() && !metadata.file_type().is_symlink());
-        fs::remove_file(path).unwrap();
-    }
-    fs::remove_dir(root.join("src")).unwrap();
-    fs::remove_dir(root).unwrap();
+    fixture_support::assert_source_inventory(&root, &expected);
+    fixture_support::remove_sources(root, expected.into_iter().rev());
 }
 
 fn evaluate(
@@ -229,7 +157,7 @@ fn returned(
 #[test]
 fn descriptor_order_controls_byte_first_and_byte_last_publication_at_boundaries() {
     let (revision, root) = fixture();
-    clean(&root);
+    clean(root);
     for input in [&[][..], &vec![0xa5; 65_536][..]] {
         assert_eq!(
             returned(
@@ -287,7 +215,7 @@ fn descriptor_order_controls_byte_first_and_byte_last_publication_at_boundaries(
 #[test]
 fn failure_before_or_after_byte_creation_never_publishes_partial_fields() {
     let (revision, root) = fixture();
-    clean(&root);
+    clean(root);
     for id in ["left.payload", "right.payload"] {
         let evaluation = evaluate(&revision, id, b"private", 0, true);
         assert_eq!(evaluation.function_id.as_str(), id);
@@ -305,7 +233,7 @@ fn failure_before_or_after_byte_creation_never_publishes_partial_fields() {
 #[test]
 fn scalar_extrema_and_explicit_unselected_export_remain_descriptor_bound() {
     let (revision, root) = extrema_fixture();
-    clean_extrema(&root);
+    fixture_support::remove_sources(root, fixture_support::PREPARED_FILES);
     for (low, flag) in [(i64::MIN, false), (i64::MAX, true)] {
         let evaluation = revision
             .evaluate_flat_owned_record_api_v1(
@@ -460,7 +388,7 @@ fn scalar_extrema_and_explicit_unselected_export_remain_descriptor_bound() {
 #[test]
 fn selector_argument_borrowed_capacity_and_fuel_guards_precede_publication() {
     let (revision, root) = fixture();
-    clean(&root);
+    clean(root);
     let valid = [
         PublicApiArgument::BorrowSliceU8(b"x"),
         PublicApiArgument::I64(i64::MAX),

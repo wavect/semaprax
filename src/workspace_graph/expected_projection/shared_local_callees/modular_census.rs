@@ -477,35 +477,6 @@ macro_rules! before_modular_closed_roots_body {
     }};
 }
 
-// The caller owns the initialized stack. Each root resets the active prefix
-// and every push replaces its slot, including after an earlier refusal. Inline
-// the walk so there is no new stack loan at each root.
-macro_rules! walk_name_nodes {
-    ($root:ident, $stack:ident, $callback:ident) => {{
-        $stack[0] = Some(($root, 0));
-        let mut length = 1;
-        'walk: {
-            while length != 0 {
-                let (expression, child_index) = $stack[length - 1].unwrap();
-                if child_index == 0 && !$callback(expression) {
-                    break 'walk false;
-                }
-                if let Some(child) = expression.child(child_index) {
-                    $stack[length - 1] = Some((expression, child_index + 1));
-                    if length == $stack.len() {
-                        break 'walk false;
-                    }
-                    $stack[length] = Some((child, 0));
-                    length += 1;
-                } else {
-                    length -= 1;
-                }
-            }
-            true
-        }
-    }};
-}
-
 #[allow(
     clippy::while_let_on_iterator,
     reason = "continue the same root iterator after the first open root"
@@ -572,7 +543,7 @@ pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a,
                     _ => true,
                 }
             };
-            walk_name_nodes!($root, $stack, record)
+            call_identity::walk_nodes!($root, $stack, record)
         }};
     }
     macro_rules! closed_root {

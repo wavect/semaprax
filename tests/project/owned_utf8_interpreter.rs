@@ -1,9 +1,7 @@
 //! Retained-Project reference evaluation for the closed Project-v10 API.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::{retained_interpreter_project as fixture_support, temp_dir::TempDir};
+use std::path::Path;
 
 use semaprax::interpreter::{DEFAULT_MAX_STEPS, MAX_STEPS_LIMIT};
 use semaprax::project::{
@@ -12,16 +10,6 @@ use semaprax::project::{
     MAX_OWNED_UTF8_LOGICAL_ALLOCATIONS, MAX_OWNED_UTF8_LOGICAL_ALLOCATION_BYTES,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 fn canonical(source: &str, path: &str) -> String {
     let parsed = semaprax::parse(source, Path::new(path)).unwrap();
     let output = semaprax::format::canonical(&parsed);
@@ -29,15 +17,8 @@ fn canonical(source: &str, path: &str) -> String {
     output
 }
 
-fn fixture() -> (Fixture, std::sync::Arc<ProjectRevision>) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-utf8-interpreter-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
-    fs::create_dir(root.join("src")).unwrap();
+fn fixture() -> (TempDir, std::sync::Arc<ProjectRevision>) {
+    let root = TempDir::new("owned-utf8-interpreter");
     let mut exports = (0..=8)
         .map(|arity| format!("mixed.arity{arity}"))
         .collect::<Vec<_>>();
@@ -168,25 +149,9 @@ fn hidden() -> i64 { 9 }
         "module v10.tests; @id(\"v10.tests.main\") fn main() -> i64 { 0 }",
         "src/tests.spx",
     );
-    for (path, bytes) in [
-        (root.join("semaprax.toml"), manifest.as_bytes()),
-        (root.join("src/app.spx"), app.as_bytes()),
-        (root.join("src/tests.spx"), tests.as_bytes()),
-    ] {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .unwrap()
-            .write_all(bytes)
-            .unwrap();
-    }
-    let revision = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-        snapshot.check()?;
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
-    (Fixture(root), revision)
+    fixture_support::write_prepared_sources(&root, manifest.as_bytes(), &app, &tests);
+    let revision = fixture_support::checked_revision(&root.join("semaprax.toml"));
+    (root, revision)
 }
 
 fn evaluate(

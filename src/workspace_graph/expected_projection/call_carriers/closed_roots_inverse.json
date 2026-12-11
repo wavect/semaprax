@@ -337,8 +337,8 @@
     },
     "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs": {
       "current": {
-        "length": 36251,
-        "sha256": "be7896f424f9e484e6bd1fd8cc1dc7b5a660929dc51051f06a0e9f9b0eef45ac"
+        "length": 35173,
+        "sha256": "80e2f7a730d604f617596f8aa7afbc79692925a043e280f7e80d27d624b099e1"
       },
       "edits": [
         {
@@ -349,223 +349,223 @@
         },
         {
           "start": 19299,
-          "end": 20507,
-          "after": "// The caller owns the initialized stack. Each root resets the active prefix\n// and every push replaces its slot, including after an earlier refusal. Inline\n// the walk so there is no new stack loan at each root.\nmacro_rules! walk_name_nodes {\n    ($root:ident, $stack:ident, $callback:ident) => {{\n        $stack[0] = Some(($root, 0));\n        let mut length = 1;\n        'walk: {\n            while length != 0 {\n                let (expression, child_index) = $stack[length - 1].unwrap();\n                if child_index == 0 && !$callback(expression) {\n                    break 'walk false;\n                }\n                if let Some(child) = expression.child(child_index) {\n                    $stack[length - 1] = Some((expression, child_index + 1));\n                    if length == $stack.len() {\n                        break 'walk false;\n                    }\n                    $stack[length] = Some((child, 0));\n                    length += 1;\n                } else {\n                    length -= 1;\n                }\n            }\n            true\n        }\n    }};\n}\n\n#[allow(\n    clippy::while_let_on_iterator,\n    reason = \"continue the same root iterator after the first open root\"\n)]\n",
+          "end": 19419,
+          "after": "#[allow(\n    clippy::while_let_on_iterator,\n    reason = \"continue the same root iterator after the first open root\"\n)]\n",
           "before": ""
         },
         {
-          "start": 20865,
-          "end": 20897,
+          "start": 19777,
+          "end": 19809,
           "after": "before_modular_closed_roots_body",
           "before": "before_closed_roots_body"
         },
         {
-          "start": 20907,
-          "end": 20908,
+          "start": 19819,
+          "end": 19820,
           "after": " ",
           "before": ""
         },
         {
-          "start": 20916,
-          "end": 20917,
+          "start": 19828,
+          "end": 19829,
           "after": " ",
           "before": ""
         },
         {
-          "start": 20923,
-          "end": 20924,
+          "start": 19835,
+          "end": 19836,
           "after": " ",
           "before": ""
         },
         {
-          "start": 21899,
-          "end": 23962,
-          "after": "    macro_rules! walk_names {\n        ($root:ident, $stack:ident) => {{\n            let mut record = |expression: &'p Expr| {\n                proof.charge(&expression);\n                match &expression.kind {\n                    ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {\n                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {\n                            names.insert(name, &mut proof)\n                        }\n                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {\n                            names.insert(item, &mut proof)\n                        }\n                        Statement::ForBorrow { item, index, .. } => {\n                            names.insert(item, &mut proof)\n                                && index\n                                    .as_ref()\n                                    .is_none_or(|i| names.insert(&i.name, &mut proof))\n                        }\n                        _ => true,\n                    }),\n                    ExprKind::Closure { params, .. } => params.iter().all(|p| {\n                        proof.charge(&p);\n                        names.insert(&p.name, &mut proof)\n                    }),\n                    ExprKind::Match { arms, .. } => arms\n                        .iter()\n                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),\n                    _ => true,\n                }\n            };\n            walk_name_nodes!($root, $stack, record)\n        }};\n    }\n    macro_rules! closed_root {\n        ($root:ident) => {{\n            // Pay selector actual/formal/return and bounded branch roles\n            // before forming the helper arguments.\n            proof.bytes = proof.bytes.saturating_add(\n                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,\n            );\n            crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(\n                $root, &mut proof,\n            )\n        }};\n    }\n",
+          "start": 20811,
+          "end": 22884,
+          "after": "    macro_rules! walk_names {\n        ($root:ident, $stack:ident) => {{\n            let mut record = |expression: &'p Expr| {\n                proof.charge(&expression);\n                match &expression.kind {\n                    ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {\n                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {\n                            names.insert(name, &mut proof)\n                        }\n                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {\n                            names.insert(item, &mut proof)\n                        }\n                        Statement::ForBorrow { item, index, .. } => {\n                            names.insert(item, &mut proof)\n                                && index\n                                    .as_ref()\n                                    .is_none_or(|i| names.insert(&i.name, &mut proof))\n                        }\n                        _ => true,\n                    }),\n                    ExprKind::Closure { params, .. } => params.iter().all(|p| {\n                        proof.charge(&p);\n                        names.insert(&p.name, &mut proof)\n                    }),\n                    ExprKind::Match { arms, .. } => arms\n                        .iter()\n                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),\n                    _ => true,\n                }\n            };\n            call_identity::walk_nodes!($root, $stack, record)\n        }};\n    }\n    macro_rules! closed_root {\n        ($root:ident) => {{\n            // Pay selector actual/formal/return and bounded branch roles\n            // before forming the helper arguments.\n            proof.bytes = proof.bytes.saturating_add(\n                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,\n            );\n            crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(\n                $root, &mut proof,\n            )\n        }};\n    }\n",
           "before": ""
         },
         {
-          "start": 25918,
-          "end": 25921,
+          "start": 24840,
+          "end": 24843,
           "after": "let",
           "before": "for"
         },
         {
-          "start": 25922,
-          "end": 25925,
+          "start": 24844,
+          "end": 24847,
           "after": "mut",
           "before": "root"
         },
         {
-          "start": 25926,
-          "end": 25933,
+          "start": 24848,
+          "end": 24855,
           "after": "roots =",
           "before": "in"
         },
         {
-          "start": 25964,
-          "end": 25974,
+          "start": 24886,
+          "end": 24896,
           "after": ";\n        ",
           "before": " {\n            "
         },
         {
-          "start": 25977,
-          "end": 25981,
+          "start": 24899,
+          "end": 24903,
           "after": "Keep",
           "before": "New selector actual/formal/return and every bounded branch role\n            // are paid before"
         },
         {
-          "start": 25986,
-          "end": 25994,
+          "start": 24908,
+          "end": 24916,
           "after": "original",
           "before": "helper"
         },
         {
-          "start": 25995,
-          "end": 25999,
+          "start": 24917,
+          "end": 24921,
           "after": "root",
           "before": "arguments"
         },
         {
-          "start": 26000,
-          "end": 26005,
+          "start": 24922,
+          "end": 24927,
           "after": "order",
           "before": "or"
         },
         {
-          "start": 26006,
-          "end": 26009,
+          "start": 24928,
+          "end": 24931,
           "after": "and",
           "before": "predicates"
         },
         {
-          "start": 26010,
-          "end": 26018,
+          "start": 24932,
+          "end": 24940,
           "after": "terminal",
           "before": "are"
         },
         {
-          "start": 26019,
-          "end": 26025,
+          "start": 24941,
+          "end": 24947,
           "after": "next()",
           "before": "formed"
         },
         {
-          "start": 26026,
-          "end": 26136,
+          "start": 24948,
+          "end": 25058,
           "after": " An all-closed\n        // function forms no walker; its first open root owns the original full\n        // bank",
           "before": "\n            proof"
         },
         {
-          "start": 26137,
-          "end": 26222,
+          "start": 25059,
+          "end": 25144,
           "after": " The same entering frame scans each remaining open root.\n        while let Some(root)",
           "before": "bytes"
         },
         {
-          "start": 26225,
-          "end": 26230,
+          "start": 25147,
+          "end": 25152,
           "after": "roots",
           "before": "proof"
         },
         {
-          "start": 26231,
-          "end": 26235,
+          "start": 25153,
+          "end": 25157,
           "after": "next",
           "before": "bytes.saturating_add"
         },
         {
-          "start": 26236,
-          "end": 26236,
+          "start": 25158,
+          "end": 25158,
           "after": "",
           "before": "\n                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,\n            "
         },
         {
-          "start": 26237,
-          "end": 26239,
+          "start": 25159,
+          "end": 25161,
           "after": " {",
           "before": ";"
         },
         {
-          "start": 26255,
-          "end": 26267,
+          "start": 25177,
+          "end": 25189,
           "after": "closed_root!",
           "before": "crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted"
         },
         {
-          "start": 26272,
-          "end": 26272,
+          "start": 25194,
+          "end": 25194,
           "after": "",
           "before": ", &mut proof"
         },
         {
-          "start": 26460,
-          "end": 26501,
+          "start": 25382,
+          "end": 25423,
           "after": "let mut stack = [None; 129];\n            ",
           "before": ""
         },
         {
-          "start": 26513,
-          "end": 26524,
+          "start": 25435,
+          "end": 25446,
           "after": "walk_names!",
           "before": "call_identity::walk"
         },
         {
-          "start": 26531,
-          "end": 26556,
+          "start": 25453,
+          "end": 25478,
           "after": "stack);\n            while",
           "before": "&mut"
         },
         {
-          "start": 26557,
-          "end": 26586,
+          "start": 25479,
+          "end": 25508,
           "after": "let Some(root) = roots.next()",
           "before": "|expression|"
         },
         {
-          "start": 26605,
-          "end": 26607,
+          "start": 25527,
+          "end": 25529,
           "after": "if",
           "before": "proof.charge(&expression);\n                match"
         },
         {
-          "start": 26608,
-          "end": 26627,
+          "start": 25530,
+          "end": 25549,
           "after": "!closed_root!(root)",
           "before": "&expression.kind"
         },
         {
-          "start": 26650,
-          "end": 26658,
+          "start": 25572,
+          "end": 25580,
           "after": "complete",
           "before": "ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {\n                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {\n                            names.insert(name,"
         },
         {
-          "start": 26660,
-          "end": 26661,
+          "start": 25582,
+          "end": 25583,
           "after": "=",
           "before": "mut"
         },
         {
-          "start": 26662,
-          "end": 26678,
+          "start": 25584,
+          "end": 25600,
           "after": "walk_names!(root",
           "before": "proof)\n                        }\n                        Statement::For { item"
         },
         {
-          "start": 26680,
-          "end": 26685,
+          "start": 25602,
+          "end": 25607,
           "after": "stack",
           "before": ".. } | Statement::ForOwn { item, .. } => {\n                            names.insert(item, &mut proof)\n                        }\n                        Statement::ForBorrow { item, index, .. } => {\n                            names.insert(item, &mut proof)\n                                && index\n                                    .as_ref()\n                                    .is_none_or(|i| names.insert(&i.name, &mut proof))\n                        }\n                        _ => true,\n                    }),\n                    ExprKind::Closure { params, .. } => params.iter().all(|p| {\n                        proof.charge(&p"
         },
         {
-          "start": 26687,
-          "end": 26687,
+          "start": 25609,
+          "end": 25609,
           "after": "",
           "before": "\n                        names.insert(&p.name, &mut proof)\n                    }),\n                    ExprKind::Match { arms, .. } => arms\n                        .iter()\n                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),\n                    _ => true,"
         },
         {
-          "start": 26719,
-          "end": 26737,
+          "start": 25641,
+          "end": 25659,
           "after": "\n            break",
           "before": ")"
         }

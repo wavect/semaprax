@@ -213,30 +213,41 @@ pub(super) fn roots(function: &Function) -> impl Iterator<Item = &Expr> {
         .chain(&function.ensures)
 }
 
+// A caller may retain the initialized stack between roots. Each walk starts
+// at slot zero and overwrites every slot before it enters the active prefix.
+macro_rules! walk_nodes {
+    ($root:ident, $stack:ident, $callback:ident) => {{
+        $stack[0] = Some(($root, 0));
+        let mut length = 1;
+        'walk: {
+            while length != 0 {
+                let (expression, child_index) = $stack[length - 1].unwrap();
+                if child_index == 0 && !$callback(expression) {
+                    break 'walk false;
+                }
+                if let Some(child) = expression.child(child_index) {
+                    $stack[length - 1] = Some((expression, child_index + 1));
+                    if length == $stack.len() {
+                        break 'walk false;
+                    }
+                    $stack[length] = Some((child, 0));
+                    length += 1;
+                } else {
+                    length -= 1;
+                }
+            }
+            true
+        }
+    }};
+}
+pub(super) use walk_nodes;
+
 /// Fixed scratch and conservative bailout: no new AST admission or unbounded
 /// lookup inventory. Closure and pattern bindings shadow candidates throughout
 /// the enclosing function, deliberately stronger than lexical visibility.
 pub(super) fn walk<'a>(root: &'a Expr, visit: &mut impl FnMut(&'a Expr) -> bool) -> bool {
     let mut stack = [None; 129];
-    stack[0] = Some((root, 0));
-    let mut length = 1;
-    while length != 0 {
-        let (expression, child_index) = stack[length - 1].unwrap();
-        if child_index == 0 && !visit(expression) {
-            return false;
-        }
-        if let Some(child) = expression.child(child_index) {
-            stack[length - 1] = Some((expression, child_index + 1));
-            if length == stack.len() {
-                return false;
-            }
-            stack[length] = Some((child, 0));
-            length += 1;
-        } else {
-            length -= 1;
-        }
-    }
-    true
+    walk_nodes!(root, stack, visit)
 }
 
 pub(super) fn complete_pattern<'a>(

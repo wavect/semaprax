@@ -129,9 +129,9 @@ impl Emitter<'_> {
             &ResolvedType::String,
             "literal format result",
         )?;
-        let pieces =
-            crate::literal_format::scan(template).map_err(|failure| error(failure.message()))?;
-        if crate::literal_format::field_count(&pieces) != args.len() {
+        let (pieces, fields) = crate::literal_format::scan_for_rendering(template)
+            .map_err(|failure| error(failure.message()))?;
+        if fields != args.len() {
             return Err(error("literal format field count changed after validation"));
         }
         let mut staged = Vec::with_capacity(args.len());
@@ -139,8 +139,7 @@ impl Emitter<'_> {
             .plan
             .literal_format_args
             .get(&expression.id)
-            .ok_or_else(|| error("literal format argument snapshots are missing"))?
-            .clone();
+            .ok_or_else(|| error("literal format argument snapshots are missing"))?;
         for (index, argument) in args.iter().enumerate() {
             if !crate::literal_format::accepts_hir_type(&argument.ty) {
                 return Err(error(

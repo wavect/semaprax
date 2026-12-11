@@ -1,11 +1,12 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::quality_route;
 
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 
 #[test]
 fn profiles_are_deterministic_and_broad_dispatch_files_force_full() {
@@ -431,22 +432,22 @@ fn changed_rejects_non_utf8_base_environment_without_fallback() {
 #[test]
 #[cfg(unix)]
 fn quality_executor_requires_each_profiles_exact_ordered_gate_sequence() {
-    let fixture = TempDirectory::new("quality-executor");
-    fs::create_dir(fixture.path.join("scripts")).unwrap();
-    fs::create_dir(fixture.path.join("bin")).unwrap();
-    fs::create_dir_all(fixture.path.join("editors/vscode")).unwrap();
+    let fixture = TempDir::new("quality-executor");
+    fs::create_dir(fixture.join("scripts")).unwrap();
+    fs::create_dir(fixture.join("bin")).unwrap();
+    fs::create_dir_all(fixture.join("editors/vscode")).unwrap();
     fs::copy(
         root().join("scripts/quality.sh"),
-        fixture.path.join("scripts/quality.sh"),
+        fixture.join("scripts/quality.sh"),
     )
     .unwrap();
     fs::copy(
         root().join("scripts/quality-route.sh"),
-        fixture.path.join("scripts/quality-route.sh"),
+        fixture.join("scripts/quality-route.sh"),
     )
     .unwrap();
-    let cargo = fixture.path.join("bin/cargo");
-    let git = fixture.path.join("bin/git");
+    let cargo = fixture.join("bin/cargo");
+    let git = fixture.join("bin/git");
     fs::write(
         &cargo,
         r#"#!/bin/sh
@@ -489,7 +490,7 @@ esac
         "#!/bin/sh\nprintf 'git:%s\\n' \"$*\" >>\"$QUALITY_LOG\"\n",
     )
     .unwrap();
-    let node = fixture.path.join("bin/node");
+    let node = fixture.join("bin/node");
     fs::write(
         &node,
         "#!/bin/sh\nprintf 'node:%s\\n' \"$*\" >>\"$QUALITY_LOG\"\n",
@@ -503,7 +504,7 @@ esac
     // Stubbed like every other external command here, so the gate still
     // announces itself and the sequence stays checkable without the fixture
     // needing real proof inputs or a Lean toolchain.
-    let python = fixture.path.join("bin/python3");
+    let python = fixture.join("bin/python3");
     fs::write(
         &python,
         "#!/bin/sh\nprintf 'python3:%s\\n' \"$*\" >>\"$QUALITY_LOG\"\n",
@@ -514,16 +515,16 @@ esac
     make_executable(&node);
     make_executable(&python);
 
-    let log = fixture.path.join("quality.log");
+    let log = fixture.join("quality.log");
     let path = format!(
         "{}:{}",
-        fixture.path.join("bin").display(),
+        fixture.join("bin").display(),
         std::env::var("PATH").unwrap_or_default()
     );
     let success = Command::new("sh")
         .arg("scripts/quality.sh")
         .arg("quick")
-        .current_dir(&fixture.path)
+        .current_dir(fixture.path())
         .env("PATH", &path)
         .env("QUALITY_LOG", &log)
         .output()
@@ -544,7 +545,7 @@ esac
     let help = Command::new("sh")
         .arg("scripts/quality.sh")
         .arg("--help")
-        .current_dir(&fixture.path)
+        .current_dir(fixture.path())
         .env("PATH", &path)
         .env("QUALITY_LOG", &log)
         .output()
@@ -558,7 +559,7 @@ esac
     let plan_only = Command::new("sh")
         .arg("scripts/quality.sh")
         .args(["quick", "--plan"])
-        .current_dir(&fixture.path)
+        .current_dir(fixture.path())
         .env("PATH", &path)
         .env("QUALITY_LOG", &log)
         .output()
@@ -572,7 +573,7 @@ esac
         let output = Command::new("sh")
             .arg("scripts/quality.sh")
             .arg(profile)
-            .current_dir(&fixture.path)
+            .current_dir(fixture.path())
             .env("PATH", &path)
             .env("QUALITY_LOG", &log)
             .output()
@@ -610,7 +611,7 @@ esac
         let output = Command::new("sh")
             .arg("scripts/quality.sh")
             .arg("changed")
-            .current_dir(&fixture.path)
+            .current_dir(fixture.path())
             .env("PATH", &path)
             .env("QUALITY_LOG", &log)
             .env("CHANGED_SURFACE", surface)
@@ -647,7 +648,7 @@ esac
         let rejected = Command::new("sh")
             .arg("scripts/quality.sh")
             .arg("changed")
-            .current_dir(&fixture.path)
+            .current_dir(fixture.path())
             .env("PATH", &path)
             .env("QUALITY_LOG", &log)
             .env("CHANGED_SURFACE", hostile)
@@ -668,7 +669,7 @@ esac
         let rejected = Command::new("sh")
             .arg("scripts/quality.sh")
             .arg("quick")
-            .current_dir(&fixture.path)
+            .current_dir(fixture.path())
             .env("PATH", &path)
             .env("QUALITY_LOG", &log)
             .env("HOSTILE_PLAN", hostile)
@@ -694,15 +695,13 @@ fn root() -> &'static Path {
 }
 
 struct Repository {
-    directory: PathBuf,
+    directory: TempDir,
     baseline: String,
-    _temporary: TempDirectory,
 }
 
 impl Repository {
     fn new() -> Self {
-        let temporary = TempDirectory::new("quality-routing");
-        let directory = temporary.path.clone();
+        let directory = TempDir::new("quality-routing");
         fs::create_dir(directory.join("docs")).unwrap();
         fs::create_dir(directory.join("src")).unwrap();
         fs::create_dir(directory.join("src/cli")).unwrap();
@@ -884,7 +883,6 @@ impl Repository {
         Self {
             directory,
             baseline,
-            _temporary: temporary,
         }
     }
 
@@ -973,30 +971,8 @@ fn quality_cli(repository: &Repository) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
     command
         .args(["quality-plan", "changed"])
-        .current_dir(&repository.directory);
+        .current_dir(repository.directory.path());
     command
-}
-
-struct TempDirectory {
-    path: PathBuf,
-}
-
-impl TempDirectory {
-    fn new(label: &str) -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-{label}-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        Self { path }
-    }
-}
-
-impl Drop for TempDirectory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.path).unwrap();
-    }
 }
 
 #[cfg(unix)]

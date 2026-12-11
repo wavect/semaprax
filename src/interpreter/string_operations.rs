@@ -13,9 +13,9 @@ impl Evaluator<'_> {
         depth: usize,
     ) -> Result<Value, Flow> {
         self.charge()?;
-        let pieces = crate::literal_format::scan(template)
+        let (pieces, fields) = crate::literal_format::scan_for_rendering(template)
             .map_err(|_| Flow::Guard("invalid checked literal format"))?;
-        if crate::literal_format::field_count(&pieces) != args.len() {
+        if fields != args.len() {
             return Err(Flow::Guard("checked literal format arity changed"));
         }
         let mut staged = Vec::with_capacity(args.len());

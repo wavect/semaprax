@@ -1,21 +1,15 @@
 //! Retained-Project reference evaluation for the complete Project-v8 API shape.
 
+use crate::{retained_interpreter_project as fixture_support, temp_dir::TempDir};
 use semaprax::interpreter::{OwnedDataCleanupEvent, DEFAULT_MAX_STEPS, MAX_STEPS_LIMIT};
 use semaprax::project::{
-    with_authenticated_project, ProjectRevision, PublicApiArgument, PublicApiEvaluation,
-    PublicApiEvaluationOutcome, PublicApiValue,
+    ProjectRevision, PublicApiArgument, PublicApiEvaluation, PublicApiEvaluationOutcome,
+    PublicApiValue,
 };
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
 use crate::owned_mixed_arity_product as mixed;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const FIRST_SLICE: &[u8] = &[0, 255, 128];
 const SECOND_SLICE: &[u8] = &[65, 0, 255, 127, 128, 42];
 
@@ -91,16 +85,9 @@ fn canonical(source: &str) -> String {
     canonical
 }
 
-fn fixture() -> (Arc<ProjectRevision>, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-mixed-interpreter-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+fn fixture() -> (Arc<ProjectRevision>, TempDir) {
+    let root = TempDir::new("mixed-interpreter");
     eprintln!("retained mixed interpreter fixture: {}", root.display());
-    fs::create_dir(root.join("src")).unwrap();
 
     let mut source = mixed::source(8);
     source.push_str(EXTRA_SOURCE);
@@ -117,24 +104,8 @@ fn fixture() -> (Arc<ProjectRevision>, PathBuf) {
     let manifest_text = format!(
         "schema = \"semaprax.project.v8\"\nname = \"mixed-interpreter\"\nversion = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"mixed.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [{exports}]\ntests = [\"mixed.tests\"]\n"
     );
-    for (path, bytes) in [
-        (root.join("semaprax.toml"), manifest_text.as_bytes()),
-        (root.join("src/app.spx"), source.as_bytes()),
-        (root.join("src/tests.spx"), tests.as_bytes()),
-    ] {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .unwrap()
-            .write_all(bytes)
-            .unwrap();
-    }
-    let revision = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-        snapshot.check()?;
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    fixture_support::write_prepared_sources(&root, manifest_text.as_bytes(), &source, &tests);
+    let revision = fixture_support::checked_revision(&root.join("semaprax.toml"));
     assert_eq!(
         revision.public_api_descriptor().unwrap().exports().len(),
         17
@@ -142,31 +113,9 @@ fn fixture() -> (Arc<ProjectRevision>, PathBuf) {
     (revision, root)
 }
 
-fn clean(root: &Path) {
-    let expected = ["semaprax.toml", "src/app.spx", "src/tests.spx"].map(str::to_owned);
-    let mut actual = Vec::new();
-    for entry in fs::read_dir(root).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name().into_string().unwrap();
-        if name == "src" {
-            for child in fs::read_dir(entry.path()).unwrap() {
-                let child = child.unwrap();
-                actual.push(format!("src/{}", child.file_name().into_string().unwrap()));
-            }
-        } else {
-            actual.push(name);
-        }
-    }
-    actual.sort();
-    assert_eq!(actual, expected);
-    for relative in ["semaprax.toml", "src/app.spx", "src/tests.spx"] {
-        let path = root.join(relative);
-        let metadata = fs::symlink_metadata(&path).unwrap();
-        assert!(metadata.is_file() && !metadata.file_type().is_symlink());
-        fs::remove_file(path).unwrap();
-    }
-    fs::remove_dir(root.join("src")).unwrap();
-    fs::remove_dir(root).unwrap();
+fn clean(root: TempDir) {
+    fixture_support::assert_source_inventory(&root, &fixture_support::PREPARED_FILES);
+    fixture_support::remove_sources(root, fixture_support::PREPARED_FILES);
 }
 
 fn evaluate(
@@ -202,7 +151,7 @@ fn mixed_arguments<'a>(first: &'a str, second: &'a str) -> [PublicApiArgument<'a
 #[test]
 fn retained_descriptor_drives_zero_through_eight_mixed_argument_positions() {
     let (revision, root) = fixture();
-    clean(&root);
+    clean(root);
     let arguments = mixed_arguments("é\0A", "Z\0λ!");
     for arity in 0..=8 {
         let evaluation = evaluate(
@@ -256,7 +205,7 @@ fn retained_descriptor_drives_zero_through_eight_mixed_argument_positions() {
 #[test]
 fn all_six_result_shapes_extrema_failures_and_cleanup_are_normalized() {
     let (revision, root) = fixture();
-    clean(&root);
+    clean(root);
 
     for value in [i64::MIN, 0, i64::MAX] {
         let arguments = [PublicApiArgument::I64(value)];
@@ -344,7 +293,7 @@ fn all_six_result_shapes_extrema_failures_and_cleanup_are_normalized() {
 #[test]
 fn arguments_are_bounded_and_authenticated_before_evaluation() {
     let (revision, root) = fixture();
-    clean(&root);
+    clean(root);
 
     let text = "é".repeat(32_767);
     assert_eq!(text.chars().count(), 32_767);
@@ -457,7 +406,7 @@ fn arguments_are_bounded_and_authenticated_before_evaluation() {
 #[test]
 fn fuel_is_bounded_before_work_and_exhaustion_publishes_no_owner_cleanup() {
     let (revision, root) = fixture();
-    clean(&root);
+    clean(root);
 
     let evaluation = revision
         .evaluate_public_api_v1(

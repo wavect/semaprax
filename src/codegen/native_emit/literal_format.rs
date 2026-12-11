@@ -40,9 +40,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 "literal format requires length-delimited native String",
             ));
         }
-        let pieces = crate::literal_format::scan(template)
+        let (pieces, fields) = crate::literal_format::scan_for_rendering(template)
             .map_err(|reason| backend_error(reason.message()))?;
-        if crate::literal_format::field_count(&pieces) != args.len() {
+        if fields != args.len() {
             return Err(backend_error(
                 "literal format field count changed after validation",
             ));

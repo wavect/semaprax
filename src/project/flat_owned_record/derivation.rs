@@ -55,7 +55,7 @@ pub fn derive_flat_owned_record_api_descriptor(
     let mut remaining_content = MAX_FLAT_RECORD_DESCRIPTOR_BYTES;
     for stable_id in selected {
         let function = functions
-            .get(&DeclarationId::new(stable_id.clone()))
+            .get(stable_id.as_str())
             .ok_or_else(|| error("flat owned-record export is absent"))?;
         exports.push(derive_export(
             program,

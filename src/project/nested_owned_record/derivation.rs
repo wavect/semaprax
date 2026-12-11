@@ -60,7 +60,7 @@ pub fn derive_nested_owned_record_api_descriptor(
     let mut rust_methods = BTreeSet::new();
     for selected_id in selected {
         let function = functions
-            .get(&DeclarationId::new(selected_id.clone()))
+            .get(selected_id.as_str())
             .ok_or_else(|| error("nested owned-record export is absent"))?;
         let fact = program
             .declarations

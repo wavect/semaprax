@@ -23,16 +23,6 @@ pub const MAX_PROJECT_CANDIDATE_GENERATED_FILE_PROVENANCE_FILES: usize = 64;
 const MAX_GENERATOR_ID_BYTES: usize = 256;
 const DECLARATION_DOMAIN: &[u8] =
     b"semaprax.project-candidate-generated-file-provenance-declaration.v1\0";
-const AREA_ORDER: [&str; 8] = [
-    "declared_source_inputs",
-    "declared_external_contracts",
-    "deployment_configuration",
-    "generated_file_provenance",
-    "generated_artifacts",
-    "external_api_behavior",
-    "runtime_environment",
-    "external_consumers",
-];
 
 impl ProjectCandidate {
     /// Attach one canonical caller declaration that names retained source files
@@ -69,12 +59,7 @@ impl ProjectCandidate {
             .get_mut("areas")
             .and_then(Value::as_array_mut)
             .ok_or_else(|| invalid("candidate analysis coverage areas are absent"))?;
-        if areas.len() != AREA_ORDER.len()
-            || areas
-                .iter()
-                .zip(AREA_ORDER)
-                .any(|(row, name)| row["area"].as_str() != Some(name))
-        {
+        if !super::analysis_coverage::areas_in_order(areas) {
             return Err(invalid(
                 "candidate analysis coverage area inventory is not canonical",
             ));
@@ -345,17 +330,8 @@ fn authenticate_declaration(
 
 fn validate_coverage(candidate: &ProjectCandidate, coverage: &Value) -> Result<()> {
     if coverage["schema"] != PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA
-        || coverage["candidate_revision"] != candidate.candidate_digest()
-        || coverage["base_project_revision"] != candidate.base.project_revision()
-        || coverage["project_revision"] != candidate.revision.project_revision()
-        || coverage["workspace_revision"] != candidate.revision.workspace_revision()
-        || coverage["project_graph_digest"] != candidate.revision.semantic_graph_digest()
+        || !candidate.matches_coverage_bindings(coverage)
         || coverage["evidence_class"] != "retained_source_analysis_boundary_inventory"
-        || coverage["source_authority"] != false
-        || coverage["external_io"] != false
-        || coverage["execution"] != false
-        || coverage["candidate_retained"] != false
-        || coverage["publication_authority"] != false
     {
         return Err(binding(
             "candidate analysis coverage and generated-file declaration bindings disagree",

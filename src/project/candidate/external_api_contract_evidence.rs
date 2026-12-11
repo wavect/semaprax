@@ -22,16 +22,6 @@ pub const MAX_PROJECT_CANDIDATE_EXTERNAL_API_CONTRACT_EVIDENCE_BYTES: usize = 2 
 
 const DECLARATION_DOMAIN: &[u8] =
     b"semaprax.project-candidate-external-api-contract-declaration.v1\0";
-const AREA_ORDER: [&str; 8] = [
-    "declared_source_inputs",
-    "declared_external_contracts",
-    "deployment_configuration",
-    "generated_file_provenance",
-    "generated_artifacts",
-    "external_api_behavior",
-    "runtime_environment",
-    "external_consumers",
-];
 
 impl ProjectCandidate {
     /// Attach caller-declared operation and schema digests for exact manifest
@@ -67,12 +57,7 @@ impl ProjectCandidate {
             .get_mut("areas")
             .and_then(Value::as_array_mut)
             .ok_or_else(|| invalid("candidate analysis coverage areas are absent"))?;
-        if areas.len() != AREA_ORDER.len()
-            || areas
-                .iter()
-                .zip(AREA_ORDER)
-                .any(|(row, name)| row["area"].as_str() != Some(name))
-        {
+        if !super::analysis_coverage::areas_in_order(areas) {
             return Err(invalid(
                 "candidate analysis coverage area inventory is not canonical",
             ));
@@ -332,18 +317,9 @@ pub(super) fn authenticate_declaration(
 
 fn validate_coverage(candidate: &ProjectCandidate, coverage: &Value) -> Result<()> {
     if coverage["schema"] != PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA
-        || coverage["candidate_revision"] != candidate.candidate_digest()
-        || coverage["base_project_revision"] != candidate.base.project_revision()
-        || coverage["project_revision"] != candidate.revision.project_revision()
-        || coverage["workspace_revision"] != candidate.revision.workspace_revision()
-        || coverage["project_graph_digest"] != candidate.revision.semantic_graph_digest()
+        || !candidate.matches_coverage_bindings(coverage)
         || coverage["evidence_class"] != "retained_source_analysis_boundary_inventory"
         || coverage["manifest"]["web_exports"] != json!(candidate.revision.manifest().web_exports())
-        || coverage["source_authority"] != false
-        || coverage["external_io"] != false
-        || coverage["execution"] != false
-        || coverage["candidate_retained"] != false
-        || coverage["publication_authority"] != false
     {
         return Err(binding(
             "candidate analysis coverage and external API declaration bindings disagree",

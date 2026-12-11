@@ -16,17 +16,6 @@ pub const PROJECT_CANDIDATE_ANALYSIS_RUNTIME_EVIDENCE_SCHEMA: &str =
     "semaprax.project-candidate-analysis-runtime-evidence.v1";
 pub const MAX_PROJECT_CANDIDATE_ANALYSIS_RUNTIME_EVIDENCE_BYTES: usize = 4 * 1024 * 1024;
 
-const AREA_ORDER: [&str; 8] = [
-    "declared_source_inputs",
-    "declared_external_contracts",
-    "deployment_configuration",
-    "generated_file_provenance",
-    "generated_artifacts",
-    "external_api_behavior",
-    "runtime_environment",
-    "external_consumers",
-];
-
 impl ProjectCandidate {
     /// Attach one freshly executed reference-interpreter attempt to this exact
     /// candidate's blind-spot report. The attempt does not establish target,
@@ -80,12 +69,7 @@ impl ProjectCandidate {
             .get_mut("areas")
             .and_then(Value::as_array_mut)
             .ok_or_else(|| invalid("candidate analysis coverage areas are absent"))?;
-        if areas.len() != AREA_ORDER.len()
-            || areas
-                .iter()
-                .zip(AREA_ORDER)
-                .any(|(row, name)| row["area"].as_str() != Some(name))
-        {
+        if !super::analysis_coverage::areas_in_order(areas) {
             return Err(invalid(
                 "candidate analysis coverage area inventory is not canonical",
             ));

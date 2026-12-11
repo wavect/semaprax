@@ -37,16 +37,6 @@ pub struct CandidateAnalysisCoverageChangeInput<'a> {
 }
 
 const REPORT_DOMAIN: &[u8] = b"semaprax.project-candidate-analysis-coverage-change.v1\0";
-const AREA_ORDER: [&str; 8] = [
-    "declared_source_inputs",
-    "declared_external_contracts",
-    "deployment_configuration",
-    "generated_file_provenance",
-    "generated_artifacts",
-    "external_api_behavior",
-    "runtime_environment",
-    "external_consumers",
-];
 const COMPARED_AREAS: [(&str, Option<&str>); 5] = [
     ("deployment_configuration", Some("deployment_configuration")),
     (
@@ -100,8 +90,8 @@ impl ProjectCandidate {
             counts.insert(change.to_owned(), json!(current + 1));
             let (base_blind_spot, final_blind_spot) = match blind_spot_domain {
                 Some(domain) => (
-                    Some(unique_blind_spot(&base, domain)?.clone()),
-                    Some(unique_blind_spot(&final_coverage, domain)?.clone()),
+                    Some(unique_blind_spot(&base, domain)?),
+                    Some(unique_blind_spot(&final_coverage, domain)?),
                 ),
                 None => (None, None),
             };
@@ -141,10 +131,6 @@ impl ProjectCandidate {
             "final_coverage_sha256":sha256(final_bytes.as_bytes()),
             "base_evidence_kind":base_kind,
             "final_evidence_kind":final_kind,
-            "base_coverage":base,
-            "final_coverage":final_coverage,
-            "area_changes":changes,
-            "counts":counts,
             "overall_change":overall,
             "evidence_class":"independently_regenerated_coverage_with_optional_canonical_boundary_declaration_replay",
             "completeness":"not_assessed",
@@ -170,9 +156,13 @@ impl ProjectCandidate {
                 "no_percentage_score_ranking_approval_source_or_publication_authority"
             ]
         });
-        let core = render(&report)?;
-        report["report_revision"] = json!(domain_digest(REPORT_DOMAIN, core.as_bytes()));
-        render(&report)
+        report["area_changes"] = Value::Array(changes);
+        report["counts"] = Value::Object(counts);
+        report["base_coverage"] = base;
+        report["final_coverage"] = final_coverage;
+        let core = render(&mut report)?;
+        report["report_revision"] = json!(super::wire::digest(REPORT_DOMAIN, core.as_bytes()));
+        render(&mut report)
     }
 }
 
@@ -217,17 +207,7 @@ fn parse_coverage(bytes: &str, schema: &str, maximum: usize) -> Result<Value> {
 }
 
 fn validate_bindings(candidate: &ProjectCandidate, coverage: &Value) -> Result<()> {
-    if coverage["candidate_revision"] != candidate.candidate_digest()
-        || coverage["base_project_revision"] != candidate.base.project_revision()
-        || coverage["project_revision"] != candidate.revision.project_revision()
-        || coverage["workspace_revision"] != candidate.revision.workspace_revision()
-        || coverage["project_graph_digest"] != candidate.revision.semantic_graph_digest()
-        || coverage["source_authority"] != false
-        || coverage["external_io"] != false
-        || coverage["execution"] != false
-        || coverage["candidate_retained"] != false
-        || coverage["publication_authority"] != false
-    {
+    if !candidate.matches_coverage_bindings(coverage) {
         return Err(invalid("analysis coverage change bindings disagree"));
     }
     Ok(())
@@ -236,13 +216,9 @@ fn validate_bindings(candidate: &ProjectCandidate, coverage: &Value) -> Result<(
 fn canonical_areas(coverage: &Value) -> Result<&[Value]> {
     let areas = coverage["areas"]
         .as_array()
-        .filter(|areas| areas.len() == AREA_ORDER.len())
+        .filter(|areas| areas.len() == super::analysis_coverage::AREA_ORDER.len())
         .ok_or_else(|| invalid("analysis coverage area inventory is incomplete"))?;
-    if areas
-        .iter()
-        .zip(AREA_ORDER)
-        .any(|(row, expected)| row["area"] != expected)
-    {
+    if !super::analysis_coverage::areas_in_order(areas) {
         return Err(invalid("analysis coverage area order disagrees"));
     }
     Ok(areas)
@@ -305,13 +281,13 @@ fn status_rank(status: &Value) -> Result<u8> {
     }
 }
 
-fn render(value: &Value) -> Result<String> {
-    super::super::image::render(
-        value.clone(),
-        false,
+fn render(value: &mut Value) -> Result<String> {
+    crate::project::bounded_json::render_mut(
+        value,
         MAX_PROJECT_CANDIDATE_ANALYSIS_COVERAGE_CHANGE_BYTES,
+        false,
     )
-    .map_err(|_| capacity("analysis coverage change report exceeds its byte bound"))
+    .ok_or_else(|| capacity("analysis coverage change report exceeds its byte bound"))
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -319,14 +295,6 @@ fn sha256(bytes: &[u8]) -> String {
         "sha256:{:x}",
         crate::digest_hex::LowerHex(Sha256::digest(bytes))
     )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

@@ -55,12 +55,12 @@ struct Child<'a> {
     digest: &'a str,
 }
 
-struct Merge<'a> {
+struct Merge {
     report_schema: &'static str,
     area: usize,
     blind_spot: usize,
     attachment: &'static str,
-    report: &'a Value,
+    report: Value,
 }
 
 impl ProjectCandidate {
@@ -115,21 +115,21 @@ impl ProjectCandidate {
                 area: 2,
                 blind_spot: 0,
                 attachment: "deployment_contract_declaration",
-                report: &deployment_report,
+                report: deployment_report,
             },
             Merge {
                 report_schema: PROJECT_CANDIDATE_GENERATED_FILE_PROVENANCE_EVIDENCE_SCHEMA,
                 area: 3,
                 blind_spot: 1,
                 attachment: "generated_file_provenance_declaration",
-                report: &generated_report,
+                report: generated_report,
             },
             Merge {
                 report_schema: PROJECT_CANDIDATE_EXTERNAL_API_CONTRACT_EVIDENCE_SCHEMA,
                 area: 5,
                 blind_spot: 2,
                 attachment: "external_api_contract_declaration",
-                report: &external_report,
+                report: external_report,
             },
         ];
         for merge in &merges {
@@ -147,35 +147,29 @@ impl ProjectCandidate {
             "evidence_class".into(),
             json!("retained_source_and_three_explicit_analysis_boundary_declarations"),
         );
-        let mut areas = object["areas"]
-            .as_array()
-            .expect("validated coverage areas")
-            .clone();
-        let mut blind_spots = object["blind_spots"]
-            .as_array()
-            .expect("validated coverage blind spots")
-            .clone();
-        let mut nonclaims = object["nonclaims"]
-            .as_array()
-            .expect("validated coverage nonclaims")
-            .clone();
+        let mut nonclaims = std::mem::take(
+            object["nonclaims"]
+                .as_array_mut()
+                .expect("validated coverage nonclaims"),
+        );
         let base_nonclaim_count = nonclaims.len();
         let mut seen = nonclaims
             .iter()
             .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect::<BTreeSet<_>>();
-        for merge in &merges {
-            areas[merge.area] = merge.report["areas"][merge.area].clone();
-            blind_spots[merge.blind_spot] = merge.report["blind_spots"][merge.blind_spot].clone();
+        for mut merge in merges {
+            object["areas"][merge.area] = merge.report["areas"][merge.area].take();
+            object["blind_spots"][merge.blind_spot] =
+                merge.report["blind_spots"][merge.blind_spot].take();
             object.insert(
                 merge.attachment.into(),
-                merge.report[merge.attachment].clone(),
+                merge.report[merge.attachment].take(),
             );
             let child_nonclaims = merge.report["nonclaims"]
-                .as_array()
+                .as_array_mut()
                 .expect("validated child nonclaims");
-            for value in &child_nonclaims[base_nonclaim_count..] {
+            for value in child_nonclaims.drain(base_nonclaim_count..) {
                 let text = value
                     .as_str()
                     .ok_or_else(|| invalid("candidate attachment nonclaim is not text"))?;
@@ -184,11 +178,9 @@ impl ProjectCandidate {
                         "candidate analysis-boundary bundle nonclaim is duplicated",
                     ));
                 }
-                nonclaims.push(value.clone());
+                nonclaims.push(value);
             }
         }
-        object.insert("areas".into(), Value::Array(areas.clone()));
-        object.insert("blind_spots".into(), Value::Array(blind_spots));
         object.insert("nonclaims".into(), Value::Array(nonclaims));
         object.insert(
             "analysis_boundary_bundle".into(),
@@ -223,9 +215,9 @@ impl ProjectCandidate {
                 "deployment_authority":false,
             }),
         );
-        if areas[2]["status"] != "partial"
-            || areas[3]["status"] != "partial"
-            || areas[5]["status"] != "partial"
+        if object["areas"][2]["status"] != "partial"
+            || object["areas"][3]["status"] != "partial"
+            || object["areas"][5]["status"] != "partial"
         {
             return Err(binding(
                 "candidate analysis-boundary bundle did not mark every owned area partial",
@@ -333,17 +325,8 @@ fn parse_report(bytes: &str, schema: &str) -> Result<Value> {
 
 fn validate_base(candidate: &ProjectCandidate, coverage: &Value) -> Result<()> {
     if coverage["schema"] != PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA
-        || coverage["candidate_revision"] != candidate.candidate_digest()
-        || coverage["base_project_revision"] != candidate.base.project_revision()
-        || coverage["project_revision"] != candidate.revision.project_revision()
-        || coverage["workspace_revision"] != candidate.revision.workspace_revision()
-        || coverage["project_graph_digest"] != candidate.revision.semantic_graph_digest()
+        || !candidate.matches_coverage_bindings(coverage)
         || coverage["evidence_class"] != "retained_source_analysis_boundary_inventory"
-        || coverage["source_authority"] != false
-        || coverage["external_io"] != false
-        || coverage["execution"] != false
-        || coverage["candidate_retained"] != false
-        || coverage["publication_authority"] != false
         || coverage["areas"]
             .as_array()
             .is_none_or(|rows| rows.len() != 8)
@@ -359,7 +342,7 @@ fn validate_base(candidate: &ProjectCandidate, coverage: &Value) -> Result<()> {
     Ok(())
 }
 
-fn validate_child(base: &Value, merge: &Merge<'_>) -> Result<()> {
+fn validate_child(base: &Value, merge: &Merge) -> Result<()> {
     if merge.report["schema"] != merge.report_schema {
         return Err(invalid(
             "candidate analysis-boundary child report schema disagrees",

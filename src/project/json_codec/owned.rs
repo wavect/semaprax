@@ -1,20 +1,14 @@
 //! Owned request materialization over the independently checked identifier policy.
 //! No generated declaration is privileged at source, HIR, profile or backend gates.
 use super::template::literal;
+use super::validated_fields as fields;
 pub(super) mod encode;
 #[cfg(test)]
 mod tests;
 
-use crate::ast::{FieldDeclaration, Program, Type, TypeDeclaration, TypeDeclarationKind};
+use crate::ast::{FieldDeclaration, Program, Type, TypeDeclaration};
 use crate::diagnostic::Diagnostic;
 use std::fmt::Write as _;
-
-fn fields(record: &TypeDeclaration) -> &[FieldDeclaration] {
-    match &record.kind {
-        TypeDeclarationKind::Record { fields } => fields,
-        _ => unreachable!(),
-    }
-}
 
 pub(super) fn source(
     program: &Program,
@@ -23,33 +17,15 @@ pub(super) fn source(
 ) -> Result<String, Vec<Diagnostic>> {
     // This closed selector inherits the exact existing wire policy and its
     // schema-derived normalized storage bound; no benchmark-name exception.
-    let mut out = if stream {
-        super::views::stream_request_source(program, root)?
-    } else {
-        super::views::request_source(program, root)?
-    };
-    let root_fields = fields(root);
-    let Type::Named { arguments, .. } = &root_fields[1].ty else {
-        unreachable!()
-    };
-    let Type::Named { name: row_name, .. } = &arguments[0] else {
-        unreachable!()
-    };
-    let row = program
-        .types
-        .iter()
-        .find(|ty| &ty.name == row_name)
-        .expect("validated row");
-    let string = fields(row)
-        .iter()
-        .find(|field| field.ty == Type::String)
-        .expect("validated identifier");
+    let (mut out, shape) = super::views::render_request(program, root, stream)?;
+    let row = shape.record;
+    let string = shape.text;
     let name = &root.name;
     let id = &root.stable_id;
     let row_name = &row.name;
     let row_id = &row.stable_id;
-    let first = &root_fields[0].name;
-    let second = &root_fields[1].name;
+    let first = &shape.strings.name;
+    let second = &shape.rows.name;
     writeln!(
         out,
         "@id(\"{id}.json.owned-result\") variant {name}JsonOwnedDecode {{

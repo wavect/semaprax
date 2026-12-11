@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::TypeDeclarationKind;
 
 const SCHEMA: &str = r#"module schema;
 @id("catalog.item") record Item {

@@ -1,53 +1,19 @@
 //! Two-array request views retain ordinary owner transfer and borrowed source.
 
+use super::super::request_shape::RequestShape;
 use super::*;
 
-pub(super) fn source(program: &Program, root: &TypeDeclaration) -> Result<String, Vec<Diagnostic>> {
-    let TypeDeclarationKind::Record {
-        fields: root_fields,
-    } = &root.kind
-    else {
-        return Err(refusal("request view root must be a record"));
-    };
-    validate_record_fields(root, |_| true)?;
-    if root_fields.len() != 2 {
-        return Err(refusal(
-            "request views require exactly an identifier array and an identifier-record array",
-        ));
-    }
-    let mut servers = None;
-    let mut patients = None;
-    for field in root_fields {
-        let Type::Named { name, arguments } = &field.ty else {
-            return Err(refusal("request fields must be Vec arrays"));
-        };
-        if name != "Vec" || arguments.len() != 1 {
-            return Err(refusal(
-                "request fields must be direct monomorphic Vec arrays",
-            ));
-        }
-        match &arguments[0] {
-            Type::String if servers.is_none() => servers = Some(field),
-            Type::Named { name, arguments } if arguments.is_empty() && patients.is_none() => {
-                let record=program.types.iter().find(|record|record.name==*name).ok_or_else(||refusal("request record array must reference an authored record in the same schema module"))?;
-                validate(record)?;
-                patients = Some((field, record));
-            }
-            _ => {
-                return Err(refusal(
-                    "request arrays must contain String identifiers and one flat identifier record",
-                ))
-            }
-        }
-    }
-    let servers = servers.ok_or_else(|| refusal("request lacks its String identifier array"))?;
-    let (patients, record) =
-        patients.ok_or_else(|| refusal("request lacks its identifier-record array"))?;
-    if root_fields[0].stable_id != servers.stable_id {
-        return Err(refusal(
-            "request view profile declares identifier array first, record array second",
-        ));
-    }
+pub(super) fn source(
+    program: &Program,
+    root: &TypeDeclaration,
+    shape: RequestShape<'_>,
+) -> Result<String, Vec<Diagnostic>> {
+    let RequestShape {
+        strings: servers,
+        rows: patients,
+        record,
+        text: string,
+    } = shape;
     // A source-derived bound on every semantically admissible raw non-space
     // token: six ASCII escape bytes per key/identifier byte, signed i64 width
     // twenty, fixed punctuation. Outside-string whitespace is not counted.
@@ -67,10 +33,6 @@ pub(super) fn source(program: &Program, root: &TypeDeclaration) -> Result<String
     let name = &root.name;
     let id = &root.stable_id;
     let row = &record.name;
-    let string = fields(record)
-        .iter()
-        .find(|field| field.ty == Type::String)
-        .unwrap();
     let key = &string.name;
     let mut out = imports(program);
     out.push_str(&body(record));

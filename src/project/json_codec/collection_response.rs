@@ -1,5 +1,6 @@
 //! A finite response source projection. Ordinary Project admission remains authoritative.
 use super::template::literal;
+use super::validated_fields as fields;
 mod descriptor;
 mod emit;
 mod record;
@@ -12,13 +13,6 @@ use crate::diagnostic::Diagnostic;
 use std::fmt::Write as _;
 
 use super::refusal;
-
-fn fields(record: &TypeDeclaration) -> &[FieldDeclaration] {
-    match &record.kind {
-        TypeDeclarationKind::Record { fields } => fields,
-        _ => unreachable!("validated record"),
-    }
-}
 
 pub(super) fn source(
     program: &Program,

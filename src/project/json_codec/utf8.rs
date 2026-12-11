@@ -1,5 +1,6 @@
 //! Explicit bounded UTF-8 owned request policy; no identifier domain or authority.
 use super::template::{key_array, literal};
+use super::validated_fields as fields;
 mod encode;
 mod request;
 #[cfg(test)]
@@ -16,16 +17,9 @@ pub(super) fn nested_decode_text(root: &TypeDeclaration, bound: usize) -> String
     text::nested_decode_source(root, bound)
 }
 
-use crate::ast::{FieldDeclaration, Program, Type, TypeDeclaration, TypeDeclarationKind};
+use crate::ast::{FieldDeclaration, Program, Type, TypeDeclaration};
 use crate::diagnostic::Diagnostic;
 use std::fmt::Write as _;
-
-fn fields(record: &TypeDeclaration) -> &[FieldDeclaration] {
-    match &record.kind {
-        TypeDeclarationKind::Record { fields } => fields,
-        _ => unreachable!(),
-    }
-}
 
 pub(super) fn stream_source(
     program: &Program,
@@ -53,29 +47,17 @@ pub(super) fn source(
             "UTF-8 owned request requires max_string_bytes in 1..=64",
         ));
     }
-    let mut out = request::source(program, root, max_string_bytes)?;
-    let root_fields = fields(root);
-    let Type::Named { arguments, .. } = &root_fields[1].ty else {
-        unreachable!()
-    };
-    let Type::Named { name: row_name, .. } = &arguments[0] else {
-        unreachable!()
-    };
-    let row = program
-        .types
-        .iter()
-        .find(|ty| &ty.name == row_name)
-        .expect("validated row");
-    let string = fields(row)
-        .iter()
-        .find(|field| field.ty == Type::String)
-        .expect("validated String field");
+    use super::request_shape::{RequestShape, RequestText};
+    let shape = RequestShape::validate(program, root, RequestText::Utf8)?;
+    let mut out = request::source(program, root, max_string_bytes, shape)?;
+    let row = shape.record;
+    let string = shape.text;
     let name = &root.name;
     let id = &root.stable_id;
     let row_name = &row.name;
     let row_id = &row.stable_id;
-    let first = &root_fields[0].name;
-    let second = &root_fields[1].name;
+    let first = &shape.strings.name;
+    let second = &shape.rows.name;
     writeln!(
         out,
         "@id(\"{id}.json.utf8.owned-result\") variant {name}JsonUtf8OwnedDecode {{

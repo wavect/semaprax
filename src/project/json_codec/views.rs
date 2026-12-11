@@ -1,5 +1,6 @@
 //! Checked ASCII identifier views. Integer spans never authenticate a source.
 use super::template::{key_array, literal};
+use super::validated_fields as fields;
 
 mod arrays;
 mod identifier_index;
@@ -21,23 +22,31 @@ pub(super) fn request_source(
     program: &Program,
     root: &TypeDeclaration,
 ) -> Result<String, Vec<Diagnostic>> {
-    request::source(program, root)
+    render_request(program, root, false).map(|(source, _)| source)
 }
 
 pub(super) fn stream_request_source(
     program: &Program,
     root: &TypeDeclaration,
 ) -> Result<String, Vec<Diagnostic>> {
-    if !program
-        .permits
-        .iter()
-        .any(|permit| permit == "process.stdin.read")
-    {
-        return Err(refusal("stream request derivation requires the original schema module's explicit process.stdin.read permit"));
+    render_request(program, root, true).map(|(source, _)| source)
+}
+
+pub(super) fn render_request<'a>(
+    program: &'a Program,
+    root: &'a TypeDeclaration,
+    stream: bool,
+) -> Result<(String, super::request_shape::RequestShape<'a>), Vec<Diagnostic>> {
+    use super::request_shape::{RequestShape, RequestText};
+    if stream {
+        require_stream_permit(program)?;
     }
-    let mut source = request::source(program, root)?;
-    source.push_str(&stream::source(root));
-    Ok(source)
+    let shape = RequestShape::validate(program, root, RequestText::Identifiers)?;
+    let mut source = request::source(program, root, shape)?;
+    if stream {
+        source.push_str(&stream::source(root));
+    }
+    Ok((source, shape))
 }
 
 /// Reuse the exact incremental grammar template without selecting identifier policy.
@@ -45,6 +54,11 @@ pub(super) fn stream_normalizer_source(
     program: &Program,
     root: &TypeDeclaration,
 ) -> Result<String, Vec<Diagnostic>> {
+    require_stream_permit(program)?;
+    Ok(stream::source(root))
+}
+
+fn require_stream_permit(program: &Program) -> Result<(), Vec<Diagnostic>> {
     if !program
         .permits
         .iter()
@@ -52,32 +66,24 @@ pub(super) fn stream_normalizer_source(
     {
         return Err(refusal("stream request derivation requires the original schema module's explicit process.stdin.read permit"));
     }
-    Ok(stream::source(root))
+    Ok(())
 }
 
-fn fields(record: &TypeDeclaration) -> &[crate::ast::FieldDeclaration] {
-    match &record.kind {
-        TypeDeclarationKind::Record { fields } => fields,
-        _ => unreachable!(),
-    }
-}
-
-pub(super) fn validate(record: &TypeDeclaration) -> Result<(), Vec<Diagnostic>> {
+pub(super) fn validated_text_field(
+    record: &TypeDeclaration,
+) -> Result<&crate::ast::FieldDeclaration, Vec<Diagnostic>> {
     let TypeDeclarationKind::Record { fields } = &record.kind else {
         return Err(refusal("identifier view root must be a record"));
     };
-    if fields
-        .iter()
-        .filter(|field| field.ty == Type::String)
-        .count()
-        != 1
-        || fields.len() > 7
-    {
-        return Err(refusal(
+    let mut strings = fields.iter().filter(|field| field.ty == Type::String);
+    let text = match (strings.next(), strings.next()) {
+        (Some(text), None) if fields.len() <= 7 => text,
+        _ => return Err(refusal(
             "identifier views require exactly one String identifier and at most six scalar fields",
-        ));
-    }
-    validate_record_fields(record, |ty| *ty == Type::String || is_flat_scalar(ty))
+        )),
+    };
+    validate_record_fields(record, |ty| *ty == Type::String || is_flat_scalar(ty))?;
+    Ok(text)
 }
 
 pub(super) fn imports(program: &Program) -> String {
@@ -121,7 +127,7 @@ pub(super) fn source(
     program: &Program,
     record: &TypeDeclaration,
 ) -> Result<String, Vec<Diagnostic>> {
-    validate(record)?;
+    validated_text_field(record)?;
     let mut out = imports(program);
     out.push_str(&body(record));
     out.push_str(&arrays::source(record));

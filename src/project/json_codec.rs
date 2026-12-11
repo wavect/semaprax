@@ -22,6 +22,7 @@ pub(super) use plan::tests as plan_tests;
 mod plan_input;
 pub use plan_input::decode_json_codec_plan;
 mod profile_selector;
+mod request_shape;
 pub use plan::{
     derive_json_codec_plan, verify_json_codec_plan, JsonCodecBundle, JsonCodecBundleSource,
     JsonCodecEntryReceipt, JsonCodecPlanEntry,
@@ -296,6 +297,13 @@ fn validate_record(record: &TypeDeclaration) -> Result<(), Vec<Diagnostic>> {
 
 fn is_flat_scalar(ty: &Type) -> bool {
     matches!(ty, Type::I64 | Type::U8 | Type::Usize | Type::Bool)
+}
+
+fn validated_fields(record: &TypeDeclaration) -> &[crate::ast::FieldDeclaration] {
+    match &record.kind {
+        TypeDeclarationKind::Record { fields } => fields,
+        _ => unreachable!("codec emission requires a validated record"),
+    }
 }
 
 fn validate_record_fields(

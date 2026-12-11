@@ -1,59 +1,21 @@
 //! Two-array request views retain ordinary owner transfer and borrowed source.
 
-use super::super::{refusal, validate_record_fields, views};
+use super::super::request_shape::RequestShape;
+use super::super::{refusal, views};
 use super::*;
-use views::validate;
 
 pub(super) fn source(
     program: &Program,
     root: &TypeDeclaration,
     max_string_bytes: usize,
+    shape: RequestShape<'_>,
 ) -> Result<String, Vec<Diagnostic>> {
-    let TypeDeclarationKind::Record {
-        fields: root_fields,
-    } = &root.kind
-    else {
-        return Err(refusal("request view root must be a record"));
-    };
-    validate_record_fields(root, |_| true)?;
-    if root_fields.len() != 2 {
-        return Err(refusal(
-            "UTF-8 request requires exactly a String array and a flat String-record array",
-        ));
-    }
-    let mut servers = None;
-    let mut patients = None;
-    for field in root_fields {
-        let Type::Named { name, arguments } = &field.ty else {
-            return Err(refusal("request fields must be Vec arrays"));
-        };
-        if name != "Vec" || arguments.len() != 1 {
-            return Err(refusal(
-                "request fields must be direct monomorphic Vec arrays",
-            ));
-        }
-        match &arguments[0] {
-            Type::String if servers.is_none() => servers = Some(field),
-            Type::Named { name, arguments } if arguments.is_empty() && patients.is_none() => {
-                let record=program.types.iter().find(|record|record.name==*name).ok_or_else(||refusal("request record array must reference an authored record in the same schema module"))?;
-                validate(record)?;
-                patients = Some((field, record));
-            }
-            _ => {
-                return Err(refusal(
-                    "UTF-8 request arrays must contain plain Strings and one flat String record",
-                ))
-            }
-        }
-    }
-    let servers = servers.ok_or_else(|| refusal("UTF-8 request lacks its String array"))?;
-    let (patients, record) =
-        patients.ok_or_else(|| refusal("UTF-8 request lacks its flat String-record array"))?;
-    if root_fields[0].stable_id != servers.stable_id {
-        return Err(refusal(
-            "UTF-8 request policy declares String array first, record array second",
-        ));
-    }
+    let RequestShape {
+        strings: servers,
+        rows: patients,
+        record,
+        text: _,
+    } = shape;
     // This is a canonical OUTPUT bound, not a bound on every possible raw
     // spelling. Authored identifier keys need no JSON escaping on output;
     // decoded String bytes can each require six bytes (e.g. NUL -> \u0000).

@@ -203,7 +203,6 @@ fn interpreter_evaluates_string_equality_like_the_backends() {
 }
 
 #[test]
-#[ignore = "String variant native pending"]
 fn native_string_programs_execute_identically_at_o0_o2() {
     if !command_available("clang") {
         return;
@@ -234,11 +233,10 @@ int main(void) {{
         entry_fn = symbol("app.main"),
         main_fn = symbol("app.main"),
     );
-    run_native_probe(&generated, &probe, "string scalars");
+    crate::native_probe::run_native_probe(&generated, &probe, "string scalars");
 }
 
 #[test]
-#[ignore = "String variant native pending"]
 fn native_string_inequality_and_pick_paths_stay_exact() {
     if !command_available("clang") {
         return;
@@ -283,46 +281,7 @@ int main(void) {{
 }}
 "#,
     );
-    run_native_probe(&generated, &probe, "string branches");
-}
-
-fn run_native_probe(generated: &str, probe: &str, label: &str) {
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-string-native-{label}-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{label} C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let status = executed.status.code();
-        let stderr = String::from_utf8_lossy(&executed.stderr).into_owned();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "{label} failed at {optimization}: status={status:?} stderr={stderr}"
-        );
-    }
+    crate::native_probe::run_native_probe(&generated, &probe, "string branches");
 }
 
 #[test]

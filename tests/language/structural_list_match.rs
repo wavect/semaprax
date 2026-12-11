@@ -1,4 +1,6 @@
 //! The monomorphic iterator tail is the source carrier for LAW-08's list lane.
+use crate::temp_dir::TempDir;
+
 const REVERSE: &str = include_str!("../fixtures/law08-structural-list.spx");
 
 const IMMUTABLE_LIST: &str = r#"module test.immutable_list;
@@ -32,10 +34,8 @@ fn immutable_list_source_matches_real_cons_tail_in_graph_and_interpreter() {
             .iter()
             .any(|diagnostic| diagnostic.code == "SPX-T291")
     );
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-law08-immutable-list-{}.spx",
-        std::process::id()
-    ));
+    let directory = TempDir::new("law08-immutable-list");
+    let path = directory.join("immutable-list.spx");
     std::fs::write(&path, &canonical).unwrap();
     let options = semaprax::interpreter::InterpreterOptions::new(
         65_536,
@@ -46,7 +46,6 @@ fn immutable_list_source_matches_real_cons_tail_in_graph_and_interpreter() {
     let result: serde_json::Value = serde_json::from_str(&outcome.envelope).unwrap();
     assert_eq!(result["payload"]["outcome"]["kind"], "returned");
     assert_eq!(result["payload"]["outcome"]["value"], "3");
-    let _ = std::fs::remove_file(path);
     let native = semaprax::codegen::emit_c(&reparsed).unwrap();
     assert_eq!(native, semaprax::codegen::emit_c(&reparsed).unwrap());
     assert!(native.contains("spx_list_cons"));
@@ -63,10 +62,8 @@ fn immutable_list_source_executes_in_core_wasm_with_private_cells_and_root_reset
     let program = semaprax::check(IMMUTABLE_LIST, "immutable-list-core-wasm.spx").unwrap();
     let bytes = semaprax::wasm::emit_module(&program).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-law08-immutable-list-{}.wasm",
-        std::process::id()
-    ));
+    let directory = TempDir::new("law08-immutable-wasm");
+    let path = directory.join("immutable-list.wasm");
     std::fs::write(&path, bytes).unwrap();
     let script = r#"
 import { readFileSync } from 'node:fs';
@@ -90,7 +87,6 @@ for (let i = 0; i < 3; i++) {
         .arg(&path)
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(path);
     assert!(
         run.status.success(),
         "Core Wasm stdout={} stderr={}",
@@ -140,14 +136,11 @@ int main(void) {{
 }}
 "#
     );
+    let directory = TempDir::new("law08-immutable-native");
     for optimization in ["-O0", "-O2"] {
-        let stem = format!(
-            "semaprax-law08-immutable-native-{}-{}",
-            std::process::id(),
-            &optimization[2..]
-        );
-        let c = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable = std::env::temp_dir().join(stem);
+        let stem = &optimization[2..];
+        let c = directory.join(format!("{stem}.c"));
+        let executable = directory.join(stem);
         std::fs::write(&c, format!("{generated}\n{probe}")).unwrap();
         let built = Command::new(&clang)
             .args([
@@ -175,8 +168,6 @@ int main(void) {{
             result.status,
             String::from_utf8_lossy(&result.stderr)
         );
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(executable);
     }
 }
 
@@ -185,6 +176,7 @@ fn wrong_reverse_bodies_keep_this_length_but_cannot_inherit_order_or_involution(
     use semaprax::proof_export::list_induction::{self, ProofModule};
     let proofs: ProofModule =
         serde_json::from_str(include_str!("../../proofs/law08/list-lemmas.json")).unwrap();
+    let directory = TempDir::new("law08-wrong");
     for (replacement, observed) in [
         ("vec_push<i64>(reverse(rest), 0)", "7"),
         (
@@ -194,7 +186,7 @@ fn wrong_reverse_bodies_keep_this_length_but_cannot_inherit_order_or_involution(
     ] {
         let source = REVERSE.replace("vec_push<i64>(reverse(rest), item)", replacement);
         let program = semaprax::check(&source, "wrong-reverse-law08.spx").unwrap();
-        let path = std::env::temp_dir().join(format!("semaprax-law08-wrong-{}.spx", observed));
+        let path = directory.join(format!("wrong-{observed}.spx"));
         std::fs::write(&path, &source).unwrap();
         let options = semaprax::interpreter::InterpreterOptions::new(
             65_536,
@@ -204,7 +196,6 @@ fn wrong_reverse_bodies_keep_this_length_but_cannot_inherit_order_or_involution(
         let result = semaprax::interpreter::interpret(&path, "app.main", &[], &options).unwrap();
         let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
         assert_eq!(envelope["payload"]["outcome"]["value"], observed);
-        let _ = std::fs::remove_file(path);
         // A successful three-element execution is only a bounded control.
         // The source authenticator refuses to relabel either as the exact
         // unbounded reverse definition and fixed order law.
@@ -233,10 +224,8 @@ fn monomorphic_owned_iterator_tail_can_return_sequence_from_match() {
     semaprax::hir::validate(&resolved).unwrap();
     let graph = semaprax::graph::to_json(&reparsed).unwrap();
     semaprax::graph::verify_json(&reparsed, &graph).unwrap();
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-law08-structural-list-{}.spx",
-        std::process::id()
-    ));
+    let directory = TempDir::new("law08-structural-list");
+    let path = directory.join("structural-list.spx");
     std::fs::write(&path, &canonical).unwrap();
     let options = semaprax::interpreter::InterpreterOptions::new(
         65_536,
@@ -247,7 +236,6 @@ fn monomorphic_owned_iterator_tail_can_return_sequence_from_match() {
     let result: serde_json::Value = serde_json::from_str(&outcome.envelope).unwrap();
     assert_eq!(result["payload"]["outcome"]["kind"], "returned");
     assert_eq!(result["payload"]["outcome"]["value"], "9");
-    let _ = std::fs::remove_file(path);
     let c = semaprax::codegen::emit_c(&reparsed).unwrap();
     assert_eq!(c, semaprax::codegen::emit_c(&reparsed).unwrap());
     let wasm = semaprax::wasm::emit_module(&reparsed).unwrap();
@@ -372,14 +360,11 @@ int main(void) {{
 }}
 "#
     );
+    let directory = TempDir::new("law08-native");
     for optimization in ["-O0", "-O2"] {
-        let stem = format!(
-            "semaprax-law08-native-{}-{}",
-            std::process::id(),
-            &optimization[2..]
-        );
-        let c = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable = std::env::temp_dir().join(stem);
+        let stem = &optimization[2..];
+        let c = directory.join(format!("{stem}.c"));
+        let executable = directory.join(stem);
         std::fs::write(&c, format!("{generated}\n{probe}")).unwrap();
         let built = Command::new(&clang)
             .args([
@@ -407,8 +392,6 @@ int main(void) {{
             result.status,
             String::from_utf8_lossy(&result.stderr)
         );
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(executable);
     }
 }
 
@@ -420,8 +403,8 @@ fn recursive_list_match_executes_in_core_wasm_with_owned_vec_host() {
     let program = semaprax::check(REVERSE, "structural-list-wasm.spx").unwrap();
     let bytes = semaprax::wasm::emit_module(&program).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
-    let path =
-        std::env::temp_dir().join(format!("semaprax-law08-wasm-{}.wasm", std::process::id()));
+    let directory = TempDir::new("law08-recursive-wasm");
+    let path = directory.join("structural-list.wasm");
     std::fs::write(&path, bytes).unwrap();
     let script = r#"
 import { readFileSync } from 'node:fs';
@@ -483,7 +466,6 @@ if (observed !== 9n || entries.size !== 0) {
         .arg(&path)
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(path);
     assert!(
         run.status.success(),
         "Core Wasm stdout={} stderr={}",

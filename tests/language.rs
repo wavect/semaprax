@@ -9,17 +9,17 @@
 //! compiler, so this family cost thirty-four executables to express one
 //! subject.
 //!
-//! The modules stay independent. None loads a shared `tests/support` file, none
-//! re-invokes the test binary, and each that writes fixtures derives them from a
-//! distinct literal prefix plus the process id, so nothing collides now that
-//! they share a process.
-//!
 //! Module names drop the `_v1` suffix, which marks a first and only revision;
 //! `string_ops_v1` and `string_ops_v2` keep theirs because both revisions are
 //! present and the bare stem would be ambiguous.
 //!
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
+
+#[path = "support/native_probe.rs"]
+mod native_probe;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 #[path = "language/borrowed_str_equality.rs"]
 mod borrowed_str_equality;

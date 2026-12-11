@@ -1,0 +1,37 @@
+use crate::temp_dir::TempDir;
+use std::process::Command;
+
+pub(crate) fn run_native_probe(generated: &str, probe: &str, label: &str) {
+    let dir = TempDir::new("native-probe");
+    let source = dir.join("probe.c");
+    let executable = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
+    for optimization in ["-O0", "-O2"] {
+        let compiled = Command::new("clang")
+            .args([
+                "-std=c11",
+                optimization,
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-DSPX_NO_ENTRY_WRAPPER",
+            ])
+            .arg(&source)
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .unwrap();
+        assert!(
+            compiled.status.success(),
+            "{label} C failed at {optimization}: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        let executed = Command::new(&executable).output().unwrap();
+        assert!(
+            executed.status.success(),
+            "{label} failed at {optimization}: {} {}",
+            executed.status,
+            String::from_utf8_lossy(&executed.stderr)
+        );
+    }
+}

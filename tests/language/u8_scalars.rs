@@ -468,7 +468,7 @@ int main(void) {{
         checked = symbol("b.checked"),
         main_fn = symbol("app.main"),
     );
-    run_native_probe(&generated, &probe, "u8 scalars");
+    crate::native_probe::run_native_probe(&generated, &probe, "u8 scalars");
 }
 
 #[test]
@@ -496,7 +496,7 @@ int main(void) {{
 }}
 "#,
     );
-    run_native_probe(&generated, &probe, "u8 underflow");
+    crate::native_probe::run_native_probe(&generated, &probe, "u8 underflow");
 
     let division_source = r#"
 module test.u8_division_wrapper;
@@ -505,7 +505,7 @@ fn main() -> i64 { if 4u8 / 0u8 == 0u8 { 1 } else { 2 } }
 "#;
     let program = parse(division_source, Path::new("u8-division.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
-    run_native_probe(&generated, &probe, "u8 division by zero");
+    crate::native_probe::run_native_probe(&generated, &probe, "u8 division by zero");
 
     // The ordinary entry wrapper publishes the checked-arithmetic failure
     // with the exact normalized exit path (71) and operation detail.
@@ -574,7 +574,7 @@ int main(void) {{
         heavier = symbol("tag.heavier_tag"),
         main_fn = symbol("app.main"),
     );
-    run_native_probe(&generated, &probe, "u8 records");
+    crate::native_probe::run_native_probe(&generated, &probe, "u8 records");
 }
 
 fn compile_entry_wrapper(source: &str, label: &str) -> std::process::Output {
@@ -603,45 +603,6 @@ fn compile_entry_wrapper(source: &str, label: &str) -> std::process::Output {
     let _ = std::fs::remove_file(&source_path);
     let _ = std::fs::remove_file(&executable_path);
     executed
-}
-
-fn run_native_probe(generated: &str, probe: &str, label: &str) {
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-u8-native-{label}-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{label} C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let status = executed.status.code();
-        let stderr = String::from_utf8_lossy(&executed.stderr).into_owned();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "{label} failed at {optimization}: status={status:?} stderr={stderr}"
-        );
-    }
 }
 
 #[test]

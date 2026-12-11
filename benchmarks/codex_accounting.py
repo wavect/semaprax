@@ -173,6 +173,15 @@ def trace_usage(exec_usage: dict[str, Any], rollout: Path) -> dict[str, Any]:
     }
 
 
+def _finite_rate(rate: Any) -> bool:
+    if not isinstance(rate, (int, float)) or isinstance(rate, bool) or rate < 0:
+        return False
+    try:
+        return math.isfinite(rate)
+    except OverflowError:
+        return False
+
+
 def list_price_estimate(requests: list[dict[str, Any]], price_book: dict[str, Any] | None = None) -> dict[str, Any]:
     """Conditional standard-price estimate; actual billing and cache-write amount remain unknown."""
     # Compatibility calls use the explicitly dated historical card, never a
@@ -183,8 +192,7 @@ def list_price_estimate(requests: list[dict[str, Any]], price_book: dict[str, An
     date = card.get("date") if isinstance(card, dict) else None
     card_valid = (isinstance(date, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date) is not None
         and isinstance(prices, dict) and set(prices) == set(PRICE_USD_PER_MTOK)
-        and all(isinstance(rate, (int, float)) and not isinstance(rate, bool)
-                and math.isfinite(rate) and rate >= 0 for rate in prices.values()))
+        and all(_finite_rate(rate) for rate in prices.values()))
     amount, writes = 0.0, 0
     valid = bool(requests) and card_valid
     if not card_valid:
@@ -192,18 +200,41 @@ def list_price_estimate(requests: list[dict[str, Any]], price_book: dict[str, An
     for request in requests:
         known = _usage(request.get("usage"))
         if not all(known[key] is not None for key in ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")):
-            valid = False; break
+            valid = False
+            break
         uncached = known["input_tokens"] - known["cached_input_tokens"] - known["cache_write_input_tokens"]
         if uncached < 0 or known["input_tokens"] > SHORT_CONTEXT_LIMIT:
-            valid = False; break
+            valid = False
+            break
         writes += known["cache_write_input_tokens"]
-        amount += (uncached * prices["input"] + known["cached_input_tokens"] * prices["cache_read"] + known["cache_write_input_tokens"] * prices["cache_write"] + known["output_tokens"] * prices["output"]) / 1_000_000
+        output_rate = prices["output"]
+        try:
+            # A zero rate needs no conversion of the exact output token count.
+            output_charge = known["output_tokens"] * output_rate if output_rate else output_rate
+            amount += (
+                uncached * prices["input"]
+                + known["cached_input_tokens"] * prices["cache_read"]
+                + known["cache_write_input_tokens"] * prices["cache_write"]
+                + output_charge
+            ) / 1_000_000
+        except OverflowError:
+            valid = False
+            break
         if not math.isfinite(amount):
-            valid = False; break
+            valid = False
+            break
+    write_cost = 0.0
+    if valid:
+        try:
+            write_cost = writes * prices["cache_write"] / 1_000_000
+        except OverflowError:
+            valid = False
+        else:
+            valid = math.isfinite(write_cost)
     return {
         "standard_short_context_api_equivalent_usd": round(amount, 6) if valid else None,
         "assumptions": "each request input <=272k; input/cache-read/cache-write/output use published standard rates",
         "actual_billed_usd": None, "cache_write_tokens": writes if valid else None,
-        "cache_write_cost_usd": round(writes * prices["cache_write"] / 1_000_000, 6) if valid else None,
+        "cache_write_cost_usd": round(write_cost, 6) if valid else None,
         "reason": None if valid else "missing/invalid dated rate card, per-request usage, bucket subset, or short-context threshold",
     }

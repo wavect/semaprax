@@ -145,6 +145,53 @@ class MetricAccountingTests(unittest.TestCase):
                     self.assertIsNone(campaign.list_price_estimate([{"usage": usage}], bad)["standard_short_context_api_equivalent_usd"])
                 self.assertIsNone(campaign.list_price_estimate([{"usage": {**usage, "cache_write_input_tokens": None}}], card)["standard_short_context_api_equivalent_usd"])
 
+    def test_codex_saved_card_and_usage_overflows_leave_estimates_unknown(self):
+        usage = {"input_tokens": 100, "cached_input_tokens": 30,
+                 "cache_write_input_tokens": 2, "output_tokens": 7, "reasoning_output_tokens": 3}
+        rates = {"input": 2.0, "cache_read": 0.1, "cache_write": 2.5, "output": 10.0}
+        beyond_float = 10 ** 400
+        request = {"usage": usage}
+        large_output = {"usage": {**usage, "output_tokens": beyond_float}}
+        incomplete_card = {key: value for key, value in rates.items() if key != "output"}
+        cases = [
+            ("unrepresentable rate", {**rates, "output": beyond_float}, [request]),
+            ("above short-context limit", rates, [{"usage": {**usage, "input_tokens": beyond_float}}]),
+            ("unrepresentable output", rates, [large_output]),
+            ("unrepresentable integer charge", {**rates, "output": 10}, [large_output]),
+            ("nonfinite line charge", {**rates, "output": 1.7e308}, [request]),
+            ("nonfinite final cache-write charge", {**rates, "cache_write": 8e307}, [request, request]),
+            ("missing rate", incomplete_card, [request]),
+            ("missing request", rates, []),
+            ("missing later usage", rates, [request, {}]),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "results.json"
+
+            def estimate(saved_rates, requests):
+                card = {"date": "2026-10-08", "standard_short_context_usd_per_million": saved_rates}
+                data = {"campaign": {"price_book": card}, "requests": requests}
+                path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                return codex.list_price_estimate(saved["requests"], saved["campaign"]["price_book"])
+
+            for label, saved_rates, requests in cases:
+                with self.subTest(case=label):
+                    result = estimate(saved_rates, requests)
+                    for field in ("standard_short_context_api_equivalent_usd", "actual_billed_usd",
+                                  "cache_write_tokens", "cache_write_cost_usd"):
+                        self.assertIsNone(result[field])
+                    self.assertEqual(result["reason"], "missing/invalid dated rate card, per-request usage, "
+                                     "bucket subset, or short-context threshold")
+
+            for zero in (0, 0.0):
+                with self.subTest(zero=zero):
+                    result = estimate({**rates, "output": zero}, [large_output])
+                    self.assertEqual(result["standard_short_context_api_equivalent_usd"], 0.000144)
+                    self.assertEqual(result["cache_write_tokens"], 2)
+                    self.assertEqual(result["cache_write_cost_usd"], 0.000005)
+                    self.assertIsNone(result["actual_billed_usd"])
+                    self.assertIsNone(result["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

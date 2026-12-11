@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use crate::native_symbols::declaration as symbol;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -85,14 +85,6 @@ fn function<'a>(program: &'a hir::ResolvedProgram, id: &str) -> &'a hir::Resolve
         .iter()
         .find(|function| function.id.as_str() == id)
         .unwrap()
-}
-
-fn symbol(id: &str) -> String {
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
 }
 
 #[test]

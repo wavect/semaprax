@@ -1,3 +1,4 @@
+use crate::native_symbols::declaration as symbol;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -7,15 +8,6 @@ use semaprax::interpreter::{self, ArgumentValue, InterpreterOptions};
 use semaprax::{codegen, format, graph, parse, verify, wasm};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
 
 const SOURCE: &str = r#"
 module test.useful_data_usize;

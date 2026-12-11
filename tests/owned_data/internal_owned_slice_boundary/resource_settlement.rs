@@ -1,18 +1,10 @@
 //! Native allocation accounting for an internally borrowed view of owned Bytes.
+use crate::native_symbols::declaration as symbol;
 use semaprax::{codegen, hir, verify};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn symbol(id: &str) -> String {
-    let mut result = String::from("spx_decl_");
-    for byte in id.bytes() {
-        use std::fmt::Write as _;
-        write!(result, "{byte:02x}").unwrap();
-    }
-    result
-}
 
 #[test]
 fn internal_owned_slice_calls_settle_physical_allocations_at_o0_and_o2() {

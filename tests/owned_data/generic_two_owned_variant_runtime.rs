@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use crate::native_symbols::{declaration as symbol, variant_instance as variant_symbol};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -7,7 +7,6 @@ use semaprax::cleanup::FieldLivenessShape;
 use semaprax::cleanup_plan::CleanupTransition;
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, hir, parse, verify, wasm};
-use sha2::{Digest as _, Sha256};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
@@ -156,29 +155,6 @@ fn consume(value: own Either<Bytes, Bytes>) -> i64 {
 }
 @id("app.main") fn main() -> i64 { 42 }
 "#;
-
-fn symbol(id: &str) -> String {
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
-
-fn variant_symbol(ty: &hir::ResolvedType) -> String {
-    let hir::ResolvedType::Nominal { declaration, .. } = ty else {
-        panic!("generic variant symbol requires a nominal type")
-    };
-    let mut result = symbol(declaration.as_str()).replacen("spx_decl_", "spx_variant_", 1);
-    let mut digest = Sha256::new();
-    digest.update(b"semaprax.native-variant-instance.v1\0");
-    digest.update(ty.identity_key().as_bytes());
-    result.push_str("_inst_");
-    for byte in digest.finalize() {
-        write!(result, "{byte:02x}").unwrap();
-    }
-    result
-}
 
 fn require_backends() -> bool {
     std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some()

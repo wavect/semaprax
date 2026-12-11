@@ -12,6 +12,8 @@ mod full_toolchain;
 #[cfg(windows)]
 #[path = "support/native_rust_cargo.rs"]
 mod native_rust_cargo;
+#[path = "support/native_symbols.rs"]
+mod native_symbols;
 #[path = "support/owned_npm_publication.rs"]
 mod owned_npm_publication;
 

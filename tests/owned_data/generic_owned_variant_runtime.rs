@@ -1,3 +1,4 @@
+use crate::native_symbols::declaration as symbol;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -166,15 +167,6 @@ fn consume(value: own Either<Bytes, i64>) -> i64 {
   consume(relay(Either<Bytes, i64>::Right { value: 42 }))
 }
 "#;
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
 
 fn require_backends() -> bool {
     std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some()

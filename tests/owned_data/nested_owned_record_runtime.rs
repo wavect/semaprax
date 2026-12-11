@@ -1,3 +1,4 @@
+use crate::native_symbols::declaration as symbol;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -297,15 +298,6 @@ fn fail() -> i64 {
     run() + check_u8() + check_i64() + check_i32() + check_usize() + check_char() + check_f32() + check_f64()
 }
 "#;
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
 
 #[test]
 fn concrete_generic_owned_records_execute_and_settle_on_all_three_backends() {

@@ -1,3 +1,4 @@
+use crate::native_symbols::{declaration as symbol, variant as variant_symbol};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -7,19 +8,6 @@ use semaprax::{codegen, parse};
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = include_str!("../owned_byte_variant_v1_fixture.spx");
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
-
-fn variant_symbol(id: &str) -> String {
-    symbol(id).replacen("spx_decl_", "spx_variant_", 1)
-}
 
 fn compile_and_run(source: &str, probe: &str, optimization: &str) {
     let serial = SERIAL.fetch_add(1, Ordering::Relaxed);

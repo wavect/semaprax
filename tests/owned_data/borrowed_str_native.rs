@@ -1,3 +1,4 @@
+use crate::native_symbols::declaration as symbol;
 use semaprax::{codegen, parse};
 use std::path::Path;
 use std::process::Command;
@@ -33,15 +34,6 @@ fn main() -> i64 { 0 }
 
 fn command_available(command: &str) -> bool {
     Command::new(command).arg("--version").output().is_ok()
-}
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
 }
 
 #[test]

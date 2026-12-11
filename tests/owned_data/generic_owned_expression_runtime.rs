@@ -1,3 +1,4 @@
+use crate::native_symbols::declaration as symbol;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
@@ -160,14 +161,6 @@ fn checked(entry: &str) -> (String, semaprax::ast::Program, hir::ResolvedProgram
     let resolved = hir::resolve(&parsed).expect("generic owned expressions resolve");
     hir::validate(&resolved).expect("generic owned expressions independently replay");
     (source, parsed, resolved)
-}
-
-fn symbol(id: &str) -> String {
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
 }
 
 #[test]

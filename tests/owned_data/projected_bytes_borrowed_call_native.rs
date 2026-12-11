@@ -2,8 +2,8 @@
 //! boundary. The same generated C is compiled at O0 and O2 so a textual
 //! pointer-shape assertion cannot hide an addressability or ownership defect.
 
+use crate::native_symbols::declaration as symbol;
 use semaprax::{codegen, hir, parse, verify};
-use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,14 +47,6 @@ fn exercise() -> i64 {
 
 @id("app.main") fn main() -> i64 { exercise() }
 "#;
-
-fn symbol(id: &str) -> String {
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
 
 #[test]
 fn native_o0_and_o2_preserve_projected_borrow_and_settle_only_the_owner() {

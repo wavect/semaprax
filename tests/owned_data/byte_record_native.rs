@@ -1,3 +1,4 @@
+use crate::native_symbols::declaration as symbol;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,15 +85,6 @@ fn main() -> i64 {
     consume(inspect(make(array_as_slice(left), array_as_slice(right))))
 }
 "#;
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
 
 fn compile_and_run(source: &str, probe: &str, optimization: &str) {
     let serial = SERIAL.fetch_add(1, Ordering::Relaxed);

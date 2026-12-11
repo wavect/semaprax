@@ -299,27 +299,8 @@ pub(super) fn resolved_call_params(
         return Ok(crate::vec_field::resolved_params(args));
     }
     if callee.as_str() == crate::literal_format::ID {
-        let ResolvedExprKind::LiteralFormat { args, template } = &expression.kind else {
-            return Err(replay_error(
-                function,
-                "literal format callee lacks its dedicated operation",
-            ));
-        };
-        let counts = crate::literal_format::scan_counts(template)
-            .map_err(|reason| replay_error(function, reason.message()))?;
-        if instance.is_some()
-            || !type_arguments.is_empty()
-            || args.len() != counts.fields
-            || args
-                .iter()
-                .any(|arg| !crate::literal_format::accepts_hir_type(&arg.ty))
-        {
-            return Err(replay_error(
-                function,
-                "literal format replay signature is inconsistent",
-            ));
-        }
-        return Ok(crate::literal_format::resolved_params(args));
+        return literal_format_call_args(function, expression, instance, type_arguments)
+            .map(crate::literal_format::resolved_params);
     }
     if instance.is_none() {
         if let Some(params) = crate::hir::closure::once::params(callee) {
@@ -526,4 +507,34 @@ pub(super) fn vector_params(
             .unwrap_or_default();
     }
     crate::vec_ops::resolved_params_in(index, op, element)
+}
+
+/// Authenticate the exact typed format inputs before projecting a signature.
+fn literal_format_call_args<'a>(
+    function: &ResolvedFunction,
+    expression: &'a crate::hir::ResolvedExpr,
+    instance: Option<&FunctionInstanceId>,
+    type_arguments: &[ResolvedType],
+) -> Result<&'a [crate::hir::ResolvedExpr], Diagnostic> {
+    let ResolvedExprKind::LiteralFormat { args, template } = &expression.kind else {
+        return Err(replay_error(
+            function,
+            "literal format callee lacks its dedicated operation",
+        ));
+    };
+    let counts = crate::literal_format::scan_counts(template)
+        .map_err(|reason| replay_error(function, reason.message()))?;
+    if instance.is_some()
+        || !type_arguments.is_empty()
+        || args.len() != counts.fields
+        || args
+            .iter()
+            .any(|arg| !crate::literal_format::accepts_hir_type(&arg.ty))
+    {
+        return Err(replay_error(
+            function,
+            "literal format replay signature is inconsistent",
+        ));
+    }
+    Ok(args)
 }

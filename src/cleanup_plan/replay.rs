@@ -3731,7 +3731,7 @@ fn expression_skeleton_run<'hir>(
                     }
                     ResolvedExprKind::LiteralFormat { args, .. } => {
                         typed_storage::unsupported_provider(work)?;
-                        let params = resolved_call_params(
+                        let params = resolved_call::resolved_call_param_view(
                             program,
                             function,
                             expression,
@@ -3746,7 +3746,7 @@ fn expression_skeleton_run<'hir>(
                                 frames,
                                 Frame::CallArgument {
                                     expression,
-                                    params: params.into(),
+                                    params,
                                     args,
                                     index: 0,
                                     states

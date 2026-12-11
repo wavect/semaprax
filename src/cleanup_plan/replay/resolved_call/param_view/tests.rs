@@ -1034,3 +1034,66 @@ fn valid_eight_scalar_generic_closures_keep_full_owned_fallback_projection_recei
         assert_eq!(old.unwrap_err(), current.err().unwrap());
     }
 }
+
+#[test]
+fn literal_format_reconstructs_borrowed_types_at_the_original_scanner_frontier() {
+    let program = program(
+        r#"module param.format;
+        @id("main") fn main()->i64 {
+            string_len(string_format("{}{}{}{}{}", 4, 5u8, 6usize, true, "é"))
+        }"#,
+    );
+    let function = &program.functions[0];
+    let length = replay_expression_child(&function.body, 0).unwrap();
+    let expression = replay_expression_child(length, 0).unwrap();
+    let ResolvedExprKind::LiteralFormat { args, .. } = &expression.kind else {
+        panic!("typed format fixture")
+    };
+    let callee = crate::literal_format::operation_id();
+    let saved = || resolved_call_params(&program, function, expression, callee, None, &[]);
+    let current = || resolved_call_param_view(&program, function, expression, callee, None, &[]);
+    let (old, refused, allowance, first) = with_limit_usage_refusal(usize::MAX, saved);
+    assert!(!refused && first.is_none() && allowance > 0);
+    let old = old.unwrap();
+    let (view, observed) = measure(|| current().unwrap());
+    assert_projection(&old, &view);
+    let Params::LiteralFormat(borrowed) = &view else {
+        panic!("borrowed format parameters")
+    };
+    assert!(std::ptr::eq(*borrowed, args.as_slice()));
+    assert_eq!((observed.allocations, observed.allocated), (0, 0));
+    assert!(!observed.invalid);
+    let (_, saved_allocation) = measure(|| drop(saved().unwrap()));
+    assert!(saved_allocation.allocations > 0 && saved_allocation.allocated > 0);
+    assert_eq!(saved_allocation.allocated, saved_allocation.freed);
+    for limit in [allowance - 1, allowance] {
+        let (old, old_refused, old_used, old_first) = with_limit_usage_refusal(limit, saved);
+        let (new, new_refused, new_used, new_first) = with_limit_usage_refusal(limit, current);
+        assert_eq!(
+            (old_refused, old_used, old_first),
+            (new_refused, new_used, new_first)
+        );
+        match (old, new) {
+            (Ok(old), Ok(new)) => assert_projection(&old, &new),
+            (Err(old), Err(new)) => assert_eq!(old, new),
+            _ => panic!("format scan admitted different signatures"),
+        }
+    }
+
+    let mut hostile = expression.clone();
+    let ResolvedExprKind::LiteralFormat { template, .. } = &mut hostile.kind else {
+        unreachable!()
+    };
+    template.push('{');
+    let explicit_types = [ResolvedType::I64];
+    let original =
+        resolved_call_params(&program, function, &hostile, callee, None, &explicit_types)
+            .err()
+            .unwrap();
+    let reconstructed =
+        resolved_call_param_view(&program, function, &hostile, callee, None, &explicit_types)
+            .err()
+            .unwrap();
+    assert_eq!(original, reconstructed);
+    assert!(reconstructed.message.contains("permits only"));
+}

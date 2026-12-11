@@ -213,12 +213,20 @@
     },
     {
       "source": "src/cleanup_plan/replay.rs",
-      "length": 326926,
-      "sha256": "3e89300daede8b284157cb5c24765fec66a76abd37487a89188cf64af66a1702",
+      "length": 326930,
+      "sha256": "895d337ea268c3a94f269429a15204a421a3b9006ca18f6fcf67d16d74e1d63d",
       "checkpoint_length": 326264,
       "checkpoint_sha256": "cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "archive": "e/cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "inverse": [
+        [
+          "                                frames,\n                                Frame::CallArgument {\n                                    expression,\n                                    params,\n                                    args,\n                                    index: 0,\n                                    states\n",
+          "                                frames,\n                                Frame::CallArgument {\n                                    expression,\n                                    params: params.into(),\n                                    args,\n                                    index: 0,\n                                    states\n"
+        ],
+        [
+          "                        let params = resolved_call::resolved_call_param_view(\n",
+          "                        let params = resolved_call_params(\n"
+        ],
         [
           "    )?;\n    if let Some(selection) = selection {\n        if upper != 0\n            && factored::strategy::select_from_enumerating_census(\n                function,\n                &cfg,\n                semantic_paths,\n                selection,\n            )\n        {\n            return Ok(0);\n        }\n    }\n    Ok(upper)\n",
           "    )\n"

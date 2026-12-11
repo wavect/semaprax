@@ -4,6 +4,7 @@ use crate::hir::OwnershipMode;
 
 pub(in crate::cleanup_plan::replay) enum Params<'a> {
     Borrowed(&'a [ResolvedParam]),
+    LiteralFormat(&'a [crate::hir::ResolvedExpr]),
     Owned(Vec<ResolvedParam>),
     Byte(crate::byte_ops::ByteOp),
     String(crate::string_ops::StringOp),
@@ -32,6 +33,7 @@ impl Params<'_> {
         match self {
             Self::Borrowed(params) => params.len(),
             Self::Owned(params) => params.len(),
+            Self::LiteralFormat(args) => args.len(),
             Self::Byte(op) => op.param_types().len().min(op.param_names().len()),
             Self::String(op) => op.param_types().len().min(op.param_names().len()),
             Self::Str(op) => op.param_types().len().min(op.param_names().len()),
@@ -44,6 +46,17 @@ impl Params<'_> {
         Some(match self {
             Self::Borrowed(params) => (&params[index]).into(),
             Self::Owned(params) => (&params[index]).into(),
+            Self::LiteralFormat(args) => {
+                let ty = &args[index].ty;
+                Param {
+                    ty,
+                    ownership: if *ty == ResolvedType::String {
+                        OwnershipMode::Own
+                    } else {
+                        OwnershipMode::Value
+                    },
+                }
+            }
             Self::Byte(op) => Param {
                 ty: &op.param_types()[index],
                 ownership: op.param_ownership(index),
@@ -186,7 +199,7 @@ fn owned_provider(callee: &DeclarationId) -> bool {
 pub(in crate::cleanup_plan::replay) fn resolved_call_param_view<'a>(
     program: &'a dyn crate::cleanup::ReplayContext,
     function: &ResolvedFunction,
-    expression: &crate::hir::ResolvedExpr,
+    expression: &'a crate::hir::ResolvedExpr,
     callee: &DeclarationId,
     instance: Option<&FunctionInstanceId>,
     type_arguments: &[ResolvedType],
@@ -202,7 +215,11 @@ pub(in crate::cleanup_plan::replay) fn resolved_call_param_view<'a>(
         )
         .map(Params::Owned);
     }
-    if callee.as_str() == crate::vec_field::ID || callee.as_str() == crate::literal_format::ID {
+    if callee.as_str() == crate::literal_format::ID {
+        return super::literal_format_call_args(function, expression, instance, type_arguments)
+            .map(Params::LiteralFormat);
+    }
+    if callee.as_str() == crate::vec_field::ID {
         return super::resolved_call_params(
             program,
             function,

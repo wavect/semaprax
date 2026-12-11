@@ -1,6 +1,7 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "src/hir/ids.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/ids.rs")),
         "tests/native/string_settlement/codec_allocation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/native/string_settlement/codec_allocation.rs")),
         "docs/evidence/prelude-forecast-286/exact-source-inverses.json" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/prelude-forecast-286/exact-source-inverses.json")),
         "docs/evidence/projection-audit-scope-v1/legacy-inputs.tsv" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/projection-audit-scope-v1/legacy-inputs.tsv")),
@@ -660,6 +661,7 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("src/hir/ids.rs", "d120d95fdd465df30b0a47f5b6556d6c6cd4604893dd0c2ba9030dd24b107e1d") => Some((45, 250)),
         ("src/cleanup_plan/replay/sequence_prefix/shipping_tests.rs", "d40e58b2b49d26942b7b30841bcd939c34e792fa0a10061dc326c7e72ac2e62c") => Some((44, 39)),
         ("src/cleanup_plan/replay/paid_type_facts/inventory_nested/tests.rs", "e1ba007fc640da3aeec1e0aa812ae5441737d66d6f1164d80105c07e86e4effc") => Some((44, 40)),
         ("src/hir/validation/frame_reuse/custody.rs", "2cf5ab2bc4bf5a0e09218b926209a109e4d3d132ea0d2d2198383f685fe65af2") => Some((44, 41)),

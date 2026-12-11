@@ -34,7 +34,13 @@ pub(crate) fn ids_before_warm_as_str(current: &str) -> &str {
     )
     .unwrap();
     assert_eq!(physical, current);
-    let (prior, appended) = current.split_at(BEFORE.len());
+    let warm_source = super::main_e177_final_inputs::declared_history_inputs::expected_value(
+        "src/hir/ids.rs",
+        "d120d95fdd465df30b0a47f5b6556d6c6cd4604893dd0c2ba9030dd24b107e1d",
+        current,
+    )
+    .expect("authenticate the complete identity source before restoring the warm invoice");
+    let (prior, appended) = warm_source.split_at(BEFORE.len());
     assert_eq!(
         format!(
             "{:x}",
@@ -43,7 +49,7 @@ pub(crate) fn ids_before_warm_as_str(current: &str) -> &str {
         "21ad61b58e1ffe670fe243b4f298a3b44af21b9f59f5d3705bc93cdd2f94a4da"
     );
     assert_eq!(prior, BEFORE);
-    prior
+    BEFORE
 }
 
 pub(crate) fn project(source: &str, current: &str) -> String {

@@ -57,6 +57,12 @@ impl DeclarationId {
         Self(DeclarationText::Shared(Arc::from(value)))
     }
 
+    /// Standalone unfunded construction directly from borrowed source text.
+    /// This consults no payer and allocates only the shared backing.
+    pub(crate) fn new_unfunded_borrowed(value: &str) -> Self {
+        Self(DeclarationText::Shared(Arc::from(value)))
+    }
+
     /// One fixed compiler identity. It allocates nothing, consults no payer
     /// and grants no prelude or admission authority; only the closed
     /// `CompilerDeclaration` set can reach it.

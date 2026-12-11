@@ -606,6 +606,12 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
             "legacy allocation remains in qualified {path}"
         );
     }
+    let mut unfunded = Vec::new();
+    constructor_sites(&root, &root, "DeclarationId::new_unfunded_borrowed(", &mut unfunded);
+    assert_eq!(
+        unfunded.iter().map(|(path, ..)| path.as_str()).collect::<Vec<_>>(),
+        ["project/agent_lowering.rs"],
+    );
     let ids = std::fs::read_to_string(root.join("hir/ids.rs")).unwrap();
     let legacy = ids
         .split("pub fn new(value: impl Into<String>)")

@@ -76,6 +76,11 @@ pub(super) fn prior_source(source: &str, current: &str) -> String {
             std::fs::read(root.join(source)).unwrap(),
             compiled.as_bytes()
         );
+        let current = crate::source_reflows::original_fixture_source(
+            source,
+            "d120d95fdd465df30b0a47f5b6556d6c6cd4604893dd0c2ba9030dd24b107e1d",
+            compiled,
+        );
         let predecessor = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/e/1eceacba63ce7ce7cbeb99ebe1ecfa05b3bdc25b679c6f74fadaa0b5b3a0284e"
@@ -93,7 +98,7 @@ pub(super) fn prior_source(source: &str, current: &str) -> String {
             .unwrap();
         assert!(added.ends_with("    };\n}\n"));
         assert_eq!(before, predecessor);
-        Some(before)
+        Some(predecessor)
     } else {
         None
     };

@@ -1042,14 +1042,14 @@ def closed_authored_inventory(candidate: Path, *, exclude_verified_node_modules:
     if candidate.is_symlink() or not candidate.is_dir():
         raise ValueError("candidate must be a regular directory")
     files = []
+    excluded_names = common.AUTHORED_EXCLUDED_DIRS - (
+        {"node_modules", ".cache"} if exclude_verified_node_modules else set())
     for directory, names, filenames in os.walk(candidate, topdown=True, followlinks=False):
         root = Path(directory)
         retained_names = []
         for name in sorted(names):
             path = root / name
             relative = path.relative_to(candidate)
-            excluded_names = common.AUTHORED_EXCLUDED_DIRS - (
-                {"node_modules", ".cache"} if exclude_verified_node_modules else set())
             if (name in excluded_names
                     or (name == "node_modules" and exclude_verified_node_modules
                         and relative.as_posix() == "node_modules")):
@@ -1068,12 +1068,7 @@ def closed_authored_inventory(candidate: Path, *, exclude_verified_node_modules:
             mode = path.stat(follow_symlinks=False).st_mode
             if path.is_symlink() or not stat.S_ISREG(mode):
                 raise ValueError(f"retained candidate file must be regular: {relative}")
-            if path.suffix.lower() not in common.AUTHORED_SUFFIXES | additional_suffixes and name not in common.AUTHORED_SPECIAL_NAMES:
-                continue
-            if path.suffix.lower() in {".c", ".h"}:
-                continue
-            if path.suffix.lower() in {".js", ".mjs", ".cjs"} and any(
-                    path.with_suffix(suffix).is_file() for suffix in (".ts", ".tsx", *sorted(additional_suffixes))):
+            if not common.is_authored_source_path(path, additional_suffixes):
                 continue
             files.append({"path": relative.as_posix(), "bytes": path.stat().st_size,
                           "sha256": common.digest(path)})

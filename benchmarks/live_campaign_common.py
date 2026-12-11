@@ -283,35 +283,50 @@ def tokenize_texts(texts: list[dict[str, str]], metadata: dict[str, Any]) -> lis
     return values
 
 
+def is_authored_source_path(path: Path, additional_suffixes: frozenset[str]) -> bool:
+    suffix = path.suffix.lower()
+    if suffix in {".c", ".h"}:
+        return False
+    if suffix not in AUTHORED_SUFFIXES and suffix not in additional_suffixes and path.name not in AUTHORED_SPECIAL_NAMES:
+        return False
+    return suffix not in {".js", ".mjs", ".cjs"} or not any(
+        path.with_suffix(extension).is_file() for extension in (".ts", ".tsx", *sorted(additional_suffixes))
+    )
+
+
 def authored_source_metrics(candidate: Path, metadata: dict[str, Any] | None, *,
                             exclude_verified_node_modules: bool = False,
                             additional_suffixes: frozenset[str] = frozenset()) -> dict[str, Any]:
     if metadata is None:
         return {"status": "unmeasured", "total_tokens": None, "files": [], "tokenizer": None}
-    files = []
-    for path in sorted(candidate.rglob("*")):
-        relative = path.relative_to(candidate)
-        excluded = AUTHORED_EXCLUDED_DIRS - ({"node_modules", ".cache"} if exclude_verified_node_modules else set())
-        if (not path.is_file() or path.is_symlink()
-                or any(part in excluded for part in relative.parts[:-1])
-                or (exclude_verified_node_modules and relative.parts[0] == "node_modules")):
-            continue
-        if path.suffix.lower() not in AUTHORED_SUFFIXES | additional_suffixes and path.name not in AUTHORED_SPECIAL_NAMES:
-            continue
-        if path.suffix.lower() in {".c", ".h"}:
-            continue
-        if path.suffix.lower() in {".js", ".mjs", ".cjs"} and any(
-            path.with_suffix(suffix).is_file() for suffix in (".ts", ".tsx", *sorted(additional_suffixes))
-        ):
-            continue
-        content = path.read_text(encoding="utf-8")
-        files.append({"path": relative.as_posix(), "content": content, "bytes": path.stat().st_size,
-                      "sha256": digest(path)})
-    texts = [{"path": row["path"], "content": row.pop("content")} for row in files]
+    excluded_directories = AUTHORED_EXCLUDED_DIRS
+    if exclude_verified_node_modules:
+        excluded_directories = excluded_directories - {"node_modules", ".cache"}
+    paths = []
+    for directory, names, filenames in os.walk(candidate, followlinks=False):
+        root = Path(directory)
+        names[:] = [name for name in names if name not in excluded_directories]
+        if exclude_verified_node_modules and root == candidate:
+            names[:] = [name for name in names if name != "node_modules"]
+            filenames = [name for name in filenames if name != "node_modules"]
+        for name in filenames:
+            path = root / name
+            if not path.is_symlink() and path.is_file() and is_authored_source_path(path, additional_suffixes):
+                paths.append(path)
+
+    files, texts = [], []
+    for path in sorted(paths):
+        relative = path.relative_to(candidate).as_posix()
+        raw = path.read_bytes()
+        files.append({"path": relative, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+        # read_text used universal newlines. Keep those tokenizer inputs while
+        # binding the receipt's length and hash to the exact bytes just read.
+        content = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        del raw
+        texts.append({"path": relative, "content": content})
     counts = tokenize_texts(texts, metadata)
     for row, count in zip(files, counts):
         row["tokens"] = count
-    excluded_directories = AUTHORED_EXCLUDED_DIRS - ({"node_modules", ".cache"} if exclude_verified_node_modules else set())
     if exclude_verified_node_modules:
         excluded_directories = set(excluded_directories) | {"node_modules (receipt-verified root only)"}
     return {

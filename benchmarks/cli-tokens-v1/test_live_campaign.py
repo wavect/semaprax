@@ -979,7 +979,7 @@ class LiveCampaignTests(unittest.TestCase):
             (candidate / "dist").mkdir(parents=True)
             (candidate / "node_modules" / "library").mkdir(parents=True)
             (candidate / "acceptance-fixtures").mkdir()
-            (candidate / "main.spx").write_text("abc\n")
+            (candidate / "main.spx").write_bytes(b"abc\r\nxyz\r")
             (candidate / "main.ts").write_text("defg\n")
             (candidate / "main.js").write_text("generated js\n")
             (candidate / "build.sh").write_text("hi\n")
@@ -991,10 +991,13 @@ class LiveCampaignTests(unittest.TestCase):
             metadata = live_campaign.tokenizer_metadata(root)
             result = live_campaign.authored_source_metrics(candidate, metadata)
         self.assertEqual(result["status"], "measured_proxy")
-        self.assertEqual(result["total_tokens"], len("abc\ndefg\nhi\n{}\n"))
+        self.assertEqual(result["total_tokens"], len("abc\nxyz\ndefg\nhi\n{}\n"))
         self.assertEqual([row["path"] for row in result["files"]], [
             "build.sh", "main.spx", "main.ts", "package.json",
         ])
+        source = next(row for row in result["files"] if row["path"] == "main.spx")
+        self.assertEqual(source["bytes"], len(b"abc\r\nxyz\r"))
+        self.assertEqual(source["sha256"], hashlib.sha256(b"abc\r\nxyz\r").hexdigest())
         self.assertEqual(result["tokenizer"]["package"], "@anthropic-ai/tokenizer")
         self.assertEqual(result["tokenizer"]["version"], "0.0.4")
         self.assertIn("legacy-Claude tokenizer proxy", result["tokenizer"]["claim"])

@@ -24,6 +24,8 @@ const PORT_PLACEHOLDER: &str = "__PORT__";
 
 /// Connect, send `PING\n`, stream the two-part response into stdout, observe
 /// end of stream twice (a zero-length stream and a `net_wait` of 2), close.
+/// A seven-byte read cap forces multiple reads for the twelve-byte response
+/// even when TCP delivers both writes together.
 const STREAM_SOURCE: &str = r#"
 module test.network_stream;
 
@@ -37,12 +39,18 @@ fn run() -> bool
     let handle = net_connect(array_as_slice(host), __PORT__usize);
     let request = [80u8, 73u8, 78u8, 71u8, 10u8];
     let sent = net_send(handle, array_as_slice(request));
-    let first = net_stream_stdout(handle, 4096usize);
-    let second = net_stream_stdout(handle, 4096usize);
-    let third = net_stream_stdout(handle, 4096usize);
+    let mut reads = 0usize;
+    let mut total = 0usize;
+    let mut chunk = net_stream_stdout(handle, 7usize);
+    while chunk > 0usize && total < 12usize {
+        reads = reads + 1usize;
+        total = total + chunk;
+        chunk = net_stream_stdout(handle, 7usize);
+        chunk > 0usize
+    }
     let waited = net_wait(handle, 1000usize);
     let closed = net_close(handle);
-    closed == 0usize && sent == 5usize && first > 0usize && second > 0usize && third == 0usize && waited == 2usize
+    closed == 0usize && sent == 5usize && reads >= 2usize && total == 12usize && chunk == 0usize && waited == 2usize
 }
 
 @id("main")
@@ -351,9 +359,9 @@ fn probe_number(fields: &HashMap<String, String>, key: &str) -> u64 {
 }
 
 /// Accept one connection, read exactly `request_len` bytes, write each
-/// response part with a short pause between them, then close. Returns the
+/// response parts and close the connection. Returns the
 /// bytes the client sent.
-fn spawn_server(request_len: usize, parts: Vec<Vec<u8>>) -> (u16, JoinHandle<Vec<u8>>) {
+fn spawn_server(request_len: usize, parts: &'static [&'static [u8]]) -> (u16, JoinHandle<Vec<u8>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = std::thread::spawn(move || {
@@ -363,12 +371,8 @@ fn spawn_server(request_len: usize, parts: Vec<Vec<u8>>) -> (u16, JoinHandle<Vec
             .unwrap();
         let mut request = vec![0u8; request_len];
         stream.read_exact(&mut request).unwrap();
-        for (index, part) in parts.iter().enumerate() {
-            if index > 0 {
-                std::thread::sleep(Duration::from_millis(80));
-            }
+        for part in parts {
             stream.write_all(part).unwrap();
-            stream.flush().unwrap();
         }
         drop(stream);
         request
@@ -749,7 +753,7 @@ fn native_interrupted_reads_select_the_same_failure_under_a_short_deadline() {
     if !clang_available() {
         return;
     }
-    let (port, server) = spawn_server(5, Vec::new());
+    let (port, server) = spawn_server(5, &[]);
     let program = resolved(&with_port(RECV_ONLY_SOURCE, port), "network-recv-only.spx");
     let generated = codegen::emit_hir_c_with_network_io(&program, "network-recv-only.run").unwrap();
     let started = std::time::Instant::now();
@@ -846,7 +850,7 @@ fn native_stream_stdout_round_trips_a_two_part_response() {
         return;
     }
     for optimization in ["-O0", "-O2"] {
-        let (port, server) = spawn_server(5, vec![b"HELLO, ".to_vec(), b"WORLD".to_vec()]);
+        let (port, server) = spawn_server(5, &[b"HELLO, ", b"WORLD"]);
         let program = resolved(&with_port(STREAM_SOURCE, port), "network-stream.spx");
         let generated =
             codegen::emit_hir_c_with_network_io(&program, "network-stream.run").unwrap();
@@ -873,7 +877,7 @@ fn native_recv_appends_owned_bytes_after_wait_reports_readable() {
     if !clang_available() {
         return;
     }
-    let (port, server) = spawn_server(5, vec![b"pong".to_vec()]);
+    let (port, server) = spawn_server(5, &[b"pong"]);
     let program = resolved(&with_port(RECV_SOURCE, port), "network-recv.spx");
     let generated = codegen::emit_hir_c_with_network_io(&program, "network-recv.run").unwrap();
     assert!(generated.contains("spx_host_net_recv_v1"));
@@ -894,7 +898,7 @@ fn native_wait_reports_peer_close_through_the_program_result() {
     if !clang_available() {
         return;
     }
-    let (port, server) = spawn_server(5, Vec::new());
+    let (port, server) = spawn_server(5, &[]);
     let program = resolved(&with_port(WAIT_CLOSED_SOURCE, port), "network-wait.spx");
     let generated = codegen::emit_hir_c_with_network_io(&program, "network-wait.run").unwrap();
     let outcome = run_harness(&generated, "wait-closed");

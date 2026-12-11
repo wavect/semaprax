@@ -535,7 +535,10 @@ case selector only.
 
 `scripts/doctor-provisioned-windows-gate.py --self-test` checks the gate's
 refusal and libtest-result parsing on any host; it provides no Windows runtime
-evidence. `--plan` prints the exact thirty-one-test selector. The live selection runs
+evidence. `--plan` prints the exact thirty-one-test selector. The gate uses
+`--ignored --show-output --test-threads=1` so libtest prints captured test
+diagnostics separately from the completion records used to verify the suite.
+The live selection runs
 `windows_runtime_launches_restricted_child_inside_acl_scratch_and_settles_it`
 and `windows_runtime_timeout_terminates_the_confined_job_and_settles_cancellation`,
 the CPU-time and committed-memory fixtures, and

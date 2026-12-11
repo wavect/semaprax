@@ -15,13 +15,14 @@ import argparse
 import csv
 import os
 import platform
-import re
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+from doctor_libtest import libtest_failures
 
 PACKAGE = "semaprax-native-rust-interop-platform-sys"
 PARENT_ENV = "SEMAPRAX_WINDOWS_CONFINEMENT_TEST_PARENT"
@@ -94,31 +95,6 @@ def precondition_failures(
     return failures
 
 
-def libtest_failures(output, return_code):
-    failures = []
-    output = output.replace("\r\n", "\n").replace("\r", "\n")
-    if return_code != 0:
-        failures.append(f"cargo test exited with status {return_code}")
-    for test in EXPECTED_TESTS:
-        matches = re.findall(rf"(?m)^test {re.escape(test)} \.\.\. ok$", output)
-        if len(matches) != 1:
-            failures.append(f"expected exactly one passing execution of {test}; saw {len(matches)}")
-    summary = re.search(
-        r"(?m)^test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;",
-        output,
-    )
-    if summary is None:
-        failures.append("libtest did not report a successful test summary")
-    else:
-        passed, failed, ignored = map(int, summary.groups())
-        if passed != len(EXPECTED_TESTS) or failed != 0 or ignored != 0:
-            failures.append(
-                f"libtest summary must show all {len(EXPECTED_TESTS)} selected runtime tests passing "
-                f"and no ignored matches; got {passed} passed, {failed} failed, {ignored} ignored"
-            )
-    return failures
-
-
 def inspect_parent():
     value = os.environ.get(PARENT_ENV)
     if not value:
@@ -153,13 +129,28 @@ def self_test():
     valid = precondition_failures("Windows", "AMD64", 64, True, True, True, False, True)
     assert not valid, valid
     assert precondition_failures("Linux", "x86_64", 64, False, False, False, False, False)
-    passing_output = "\n".join(
-        [*(f"test {name} ... ok" for name in EXPECTED_TESTS),
-         f"test result: ok. {len(EXPECTED_TESTS)} passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 1.00s"]
-    )
-    assert not libtest_failures(passing_output, 0)
-    assert libtest_failures("test result: ok. 0 passed; 0 failed; 0 ignored; 10 filtered out", 0)
-    assert libtest_failures(passing_output.replace(" ... ok", " ... ignored"), 0)
+    test_count = len(EXPECTED_TESTS)
+    summary = f"test result: ok. {test_count} passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 1.00s"
+    records = [f"test {name} ... ok" for name in EXPECTED_TESTS]
+    passing_output = "\r\n".join([
+        f"running {test_count} tests", *records, "", "successes:", "",
+        f"---- {EXPECTED_TESTS[0]} stdout ----",
+        "test unselected ... ok", "running 1 test", summary,
+        "", "successes:", *(f"    {name}" for name in EXPECTED_TESTS), "", summary,
+    ])
+    assert not libtest_failures(EXPECTED_TESTS, passing_output, 0)
+    zero = "running 0 tests\n" + summary.replace(f"{test_count} passed", "0 passed")
+    ignored = passing_output.replace(records[0], records[0].replace(" ... ok", " ... ignored"), 1)
+    assert libtest_failures(EXPECTED_TESTS, zero, 0)
+    assert libtest_failures(EXPECTED_TESTS, ignored, 0)
+    assert libtest_failures(EXPECTED_TESTS, passing_output.replace(records[0], "test unselected ... ok", 1), 0)
+    assert libtest_failures(EXPECTED_TESTS, passing_output.replace(records[0], records[0] + "\r\n" + records[0], 1), 0)
+    assert libtest_failures(EXPECTED_TESTS, passing_output.replace("0 measured", "1 measured"), 0)
+    assert libtest_failures(EXPECTED_TESTS, passing_output + "\r\n" + summary, 0)
+    assert libtest_failures(EXPECTED_TESTS, passing_output + "\r\n" + passing_output, 0)
+    assert libtest_failures(EXPECTED_TESTS, passing_output, 101)
+    command = suite_command()
+    assert command[command.index("--") + 1:] == ["--ignored", "--show-output", "--test-threads=1"]
     assert "taskkill" in windows_tree_kill_command(1234)
     assert tasklist_contains_pid('"cargo.exe","1234","Console","1","2,000 K"', 1234)
     assert not tasklist_contains_pid('"cargo.exe","1234","Console","1","2,000 K"', 4321)
@@ -242,14 +233,8 @@ def terminate_timed_out_process(process):
     raise RuntimeError("could not prove the timed-out Cargo PID is absent")
 
 
-def run_gate():
-    parent, failures = inspect_parent()
-    if failures:
-        for failure in failures:
-            print(f"Windows confinement gate refusal: {failure}", file=sys.stderr)
-        return 2
-
-    command = [
+def suite_command():
+    return [
         "cargo",
         "test",
         "--locked",
@@ -260,15 +245,28 @@ def run_gate():
         FILTER,
         "--",
         "--ignored",
-        "--nocapture",
+        "--show-output",
         "--test-threads=1",
     ]
+
+
+def run_gate():
+    parent, failures = inspect_parent()
+    if failures:
+        for failure in failures:
+            print(f"Windows confinement gate refusal: {failure}", file=sys.stderr)
+        return 2
+
+    command = suite_command()
+    environment = os.environ.copy()
+    environment.pop("RUST_TEST_NOCAPTURE", None)
     print(f"provisioned Windows test parent: {parent}")
     print(f"running all {len(EXPECTED_TESTS)} named restricted-token, child-launch, job, ACL, and settlement tests")
     try:
         process = subprocess.Popen(
             command,
             cwd=REPO_ROOT,
+            env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -300,7 +298,7 @@ def run_gate():
         )
         return 1
     print(output, end="")
-    failures = libtest_failures(output, process.returncode)
+    failures = libtest_failures(EXPECTED_TESTS, output, process.returncode)
     if failures:
         for failure in failures:
             print(f"Windows confinement gate refusal: {failure}", file=sys.stderr)
@@ -319,7 +317,7 @@ def main():
     if args.plan:
         print(f"host: Windows x86-64 or AArch64, 64-bit process")
         print(f"required provisioned parent: {PARENT_ENV} (existing, empty, non-reparse directory)")
-        print(f"Cargo selector: -p {PACKAGE} --lib {FILTER} -- --ignored --nocapture --test-threads=1")
+        print("Cargo selector: " + " ".join(suite_command()[4:]))
         for test in EXPECTED_TESTS:
             print(f"required executed test: {test}")
         print("selected tests use a deterministic test-only signing key; this is not release trust or ordinary Windows CLI transport evidence")

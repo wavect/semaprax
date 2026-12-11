@@ -45,6 +45,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from doctor_libtest import libtest_failures
+
 # --------------------------------------------------------------------------
 # Admitted host, kernel, cgroup and fixture inventory
 # --------------------------------------------------------------------------
@@ -493,84 +495,6 @@ def precondition_failures(probe):
         for tool in ("cargo", "rustc"):
             if not tools.get(tool):
                 reasons.append(f"{tool} version was not observed")
-
-    return reasons
-
-
-_SUMMARY = re.compile(
-    r"^test result: (?P<verdict>\S+)\. (?P<passed>\d+) passed; "
-    r"(?P<failed>\d+) failed; (?P<ignored>\d+) ignored; "
-    r"(?P<measured>\d+) measured; (?P<filtered>\d+) filtered out"
-)
-_OK = re.compile(r"^test (?P<name>\S+) \.\.\. ok\s*$")
-_NOT_OK = re.compile(r"^test (?P<name>\S+) \.\.\. (?P<verdict>\S.*?)\s*$")
-
-
-def libtest_failures(expected, stdout, exit_code):
-    """Every reason a harness run is not proof that `expected` executed.
-
-    A skip is the failure this function exists to catch. libtest reports a
-    still-ignored test as `ignored`, an unmatched filter as `0 passed`, and a
-    narrowed selection as fewer passes than requested; each is rejected here
-    exactly as loudly as an assertion failure would be.
-    """
-    expected = list(expected)
-    reasons = []
-    if exit_code != 0:
-        reasons.append(f"test harness exited {exit_code}")
-
-    observed_ok = []
-    observed_other = []
-    for line in stdout.splitlines():
-        match = _OK.match(line)
-        if match:
-            observed_ok.append(match.group("name"))
-            continue
-        match = _NOT_OK.match(line)
-        if match and match.group("verdict") != "ok":
-            observed_other.append((match.group("name"), match.group("verdict")))
-
-    summaries = [
-        match.groupdict()
-        for match in (_SUMMARY.match(line) for line in stdout.splitlines())
-        if match
-    ]
-    if not summaries:
-        reasons.append(
-            "test harness printed no `test result:` summary; the selection "
-            "did not run"
-        )
-    for summary in summaries:
-        if summary["verdict"] != "ok":
-            reasons.append(
-                f"test harness verdict is {summary['verdict']!r}, not 'ok'"
-            )
-        if int(summary["failed"]):
-            reasons.append(f"{summary['failed']} test(s) failed")
-        if int(summary["ignored"]):
-            reasons.append(
-                f"{summary['ignored']} test(s) were ignored rather than run; "
-                "a skip is not a passing confinement result"
-            )
-
-    passed = sum(int(summary["passed"]) for summary in summaries)
-    if passed != len(expected):
-        reasons.append(
-            f"{passed} test(s) passed, expected exactly {len(expected)}; "
-            "a narrowed or unmatched selection is not a passing result"
-        )
-
-    for name, verdict in observed_other:
-        reasons.append(f"test {name} reported {verdict!r}, not 'ok'")
-
-    ok = set(observed_ok)
-    for name in expected:
-        if name not in ok:
-            reasons.append(f"expected test {name} did not report ok")
-    for name in sorted(ok - set(expected)):
-        reasons.append(f"unexpected test {name} ran outside the selection")
-    if len(observed_ok) != len(ok):
-        reasons.append("a test name reported ok more than once")
 
     return reasons
 
@@ -1400,6 +1324,14 @@ def self_test(root=None):
     check(
         "a test outside the selection is rejected",
         any("unexpected test delta" in reason for reason in reasons),
+        repr(reasons),
+    )
+    split = _passing_output(names[:1]) + _passing_output(names[1:])
+    reasons = libtest_failures(names, split, 0)
+    check(
+        "two partial runs do not prove one complete suite",
+        any("expected one libtest run" in reason for reason in reasons)
+        and any("expected one libtest summary" in reason for reason in reasons),
         repr(reasons),
     )
     check(

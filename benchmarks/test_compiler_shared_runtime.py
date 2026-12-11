@@ -131,12 +131,33 @@ class SharedRuntimeChecks(unittest.TestCase):
                 {'id': 7, 'result': {}, 'forged': 'policy'}]:
             self.assertRaises(Refusal, session._dispatch, value)
 
-    def test_entire_original_structural_inventory_kernel_is_retained(self):
-        old = Path(broker.retained.__file__).read_text()
-        start = old.index('    receipt=_object(_decode(raw)')
-        end = old.index("    return {'schema':'semaprax.compiler-retained-receipt-observation.v1'")
-        self.assertIn(old[start:end], Path(broker.__file__).read_text())
-        self.assertNotIn("'observer': 'sandboxed_harness_proxy'", Path(broker.__file__).read_text())
+    def test_each_receipt_object_requires_all_wire_fields_on_both_routes(self):
+        from test_compiler_retained_receipt import CompilerRetainedReceiptTests
+
+        fixture = CompilerRetainedReceiptTests()
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate, compiler, argv, document, selected, observation = fixture.fixture(Path(tmp))
+            object_paths = [
+                (), ('held_inputs', 0), ('derivations', 1), ('bundle',),
+                ('bundle', 'authored_sources', 0), ('bundle', 'candidate_sources', 0),
+                ('bundle', 'entries', 0),
+            ]
+            for path in object_paths:
+                original = document
+                for part in path:
+                    original = original[part]
+                for field in original:
+                    with self.subTest(path=path, field=field):
+                        changed = copy.deepcopy(document)
+                        row = changed
+                        for part in path:
+                            row = row[part]
+                        del row[field]
+                        raw = fixture.raw(changed)
+                        with self.assertRaises(ValueError):
+                            broker.retained.validate(raw, argv, str(candidate), compiler, observation, selected)
+                        with self.assertRaises(ValueError):
+                            broker.validate_trusted_receipt(raw, argv, str(candidate), compiler, selected)
 
     def test_authority_scope_rejects_valid_but_wider_installed_protocol_requests(self):
         # Static plan-shaped metadata only: this does not construct a grant,
@@ -212,7 +233,7 @@ class SharedRuntimeChecks(unittest.TestCase):
                 {'exitCode': value, 'stdout': '', 'stderr': ''})
         self.assertRaises(Refusal, decode, b'{"value":1e9999}')
 
-    def test_complete_old_inventory_kernel_validates_synthetic_success_and_hostile_receipts(self):
+    def test_both_receipt_routes_bind_original_and_candidate_inventories(self):
         from test_compiler_retained_receipt import CompilerRetainedReceiptTests
         old = CompilerRetainedReceiptTests()
         with tempfile.TemporaryDirectory(prefix='869-structure-only-') as tmp:
@@ -220,9 +241,26 @@ class SharedRuntimeChecks(unittest.TestCase):
             candidate, compiler, argv, document, selected, _ = fixture
             original = old.validate(fixture)
             current = broker.validate_trusted_receipt(old.raw(document), argv, str(candidate), compiler, selected)
-            self.assertEqual(current['inventories'], original['inventories'])
+            groups = [
+                ('compiler_reported_original_held_inputs', document['held_inputs']),
+                ('compiler_reported_resolved_original_sources', document['bundle']['authored_sources']),
+                ('compiler_reported_full_mixed_candidate_sources', document['bundle']['candidate_sources']),
+            ]
+            expected = []
+            for kind, sources in groups:
+                files = []
+                for row in sources:
+                    data = row['source'].encode('utf-8')
+                    files.append({'path': row['path'], 'bytes': len(data),
+                                  'sha256': hashlib.sha256(data).hexdigest()})
+                expected.append({'kind': kind, 'files': files})
+            self.assertEqual(current['inventories'], expected)
+            self.assertEqual(original['inventories'], expected)
             self.assertFalse(current['ratio_eligible'])
             self.assertIsNone(current['actual_billed_usd'])
+            self.assertEqual(current['schema'], 'semaprax.trusted-receipt-structure.v1')
+            self.assertNotIn('compiler_binary_sha256_proxy_observed', current)
+            self.assertNotIn('exit_code_proxy_observed', current)
             self.assertNotIn('execution_independently_authenticated', current)
             for kind in range(9):
                 bad = copy.deepcopy(document)

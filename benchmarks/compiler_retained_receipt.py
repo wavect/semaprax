@@ -100,18 +100,8 @@ def _manifest_paths(text: str) -> tuple[list[str],list[str]]:
     if len(set(sources+subjects+['semaprax.toml'])) != len(sources)+len(subjects)+1:raise ValueError('manifest input paths overlap')
     return sources,subjects
 
-def validate(raw: bytes, argv: list[str], cwd: str, compiler: dict, observation: dict,
-             selected: list[dict]) -> dict:
-    """Validate retained bytes/claims, explicitly without trusting their origin."""
-    values=options(argv)
-    if values is None:raise ValueError('receipt invocation is not the exact additive grammar')
-    expected=invocation_sha256(compiler['real_binary'],argv,cwd)
-    observation=_object(observation,['observer','binary_sha256_before','binary_sha256_after','invocation_sha256','exit_code'])
-    if (observation['observer']!='sandboxed_harness_proxy' or type(observation['exit_code']) is not int
-        or observation['exit_code']!=0 or observation['invocation_sha256']!=expected
-        or observation['binary_sha256_before']!=compiler['binary_sha256']
-        or observation['binary_sha256_after']!=compiler['binary_sha256']):raise ValueError('compiler invocation/status/binary binding differs')
-    provenance._hex(compiler['binary_sha256'],64,'configured compiler binary')
+def validate_structure(raw: bytes, values: dict[str, str], selected: list[dict]):
+    """Validate compiler-reported bytes and inventories for one parsed codec selection."""
     receipt=_object(_decode(raw),['schema','compiler_package_version','compiler_binary_sha256','repeat_kind',
         'independent_execution','publication_policy','held_inputs','derivations','bundle'])
     if (receipt['schema']!='semaprax.json-codec-retained-receipt.v1' or receipt['compiler_binary_sha256'] is not None
@@ -161,21 +151,53 @@ def validate(raw: bytes, argv: list[str], cwd: str, compiler: dict, observation:
     bundle['authored_sources']=authored;bundle['candidate_sources']=candidate;bundle['entries']=[entry]
     encoded=json.dumps(bundle,ensure_ascii=False,separators=(',',':')).encode('utf-8')
     if type(receipt['derivations']) is not list or len(receipt['derivations'])!=2:raise ValueError('two compiler derivation records are required')
-    for ordinal,value in enumerate(receipt['derivations'],1):
-        row=_object(value,['ordinal','project_revision','bundle_bytes','bundle_sha256'])
-        if (_integer(row['ordinal'],2)!=ordinal or row['project_revision']!=bundle['authored_project_revision']
-            or _integer(row['bundle_bytes'])!=len(encoded) or _hash(row['bundle_sha256'])!=_digest(encoded)):raise ValueError('compiler repeat bytes/revision binding differs')
-    def inventory(kind,rows):
-        return {'kind':kind,'files':[{'path':row['path'],'bytes':len(row['source'].encode('utf-8')),'sha256':row['sha256'][7:]} for row in rows]}
+    repeat_digest = None
+    for ordinal, value in enumerate(receipt['derivations'], 1):
+        row = _object(value, ['ordinal', 'project_revision', 'bundle_bytes', 'bundle_sha256'])
+        if (_integer(row['ordinal'], 2) != ordinal
+                or row['project_revision'] != bundle['authored_project_revision']
+                or _integer(row['bundle_bytes']) != len(encoded)):
+            raise ValueError('compiler repeat bytes/revision binding differs')
+        recorded_digest = _hash(row['bundle_sha256'])
+        if repeat_digest is None:
+            repeat_digest = _digest(encoded)
+        if recorded_digest != repeat_digest:
+            raise ValueError('compiler repeat bytes/revision binding differs')
+
+    def inventory(kind, rows):
+        files = [{'path': row['path'], 'bytes': len(row['source'].encode('utf-8')),
+                  'sha256': row['sha256'][7:]} for row in rows]
+        return {'kind': kind, 'files': files}
+
+    return receipt['compiler_package_version'], repeat_digest, [
+        inventory('compiler_reported_original_held_inputs', held),
+        inventory('compiler_reported_resolved_original_sources', authored),
+        inventory('compiler_reported_full_mixed_candidate_sources', candidate),
+    ]
+
+
+def validate(raw: bytes, argv: list[str], cwd: str, compiler: dict, observation: dict,
+             selected: list[dict]) -> dict:
+    """Validate retained bytes/claims, explicitly without trusting their origin."""
+    values=options(argv)
+    if values is None:raise ValueError('receipt invocation is not the exact additive grammar')
+    expected=invocation_sha256(compiler['real_binary'],argv,cwd)
+    observation=_object(observation,['observer','binary_sha256_before','binary_sha256_after','invocation_sha256','exit_code'])
+    if (observation['observer']!='sandboxed_harness_proxy' or type(observation['exit_code']) is not int
+        or observation['exit_code']!=0 or observation['invocation_sha256']!=expected
+        or observation['binary_sha256_before']!=compiler['binary_sha256']
+        or observation['binary_sha256_after']!=compiler['binary_sha256']):raise ValueError('compiler invocation/status/binary binding differs')
+    provenance._hex(compiler['binary_sha256'],64,'configured compiler binary')
+    version, repeat_digest, inventories = validate_structure(raw, values, selected)
     return {'schema':'semaprax.compiler-retained-receipt-observation.v1','status':'structurally_valid_compiler_report',
-        'receipt_sha256':hashlib.sha256(raw).hexdigest(),'compiler_package_version_reported':receipt['compiler_package_version'],
+        'receipt_sha256':hashlib.sha256(raw).hexdigest(),'compiler_package_version_reported':version,
         'compiler_binary_sha256_proxy_observed':compiler['binary_sha256'],'invocation_sha256':expected,
         'exit_code_proxy_observed':0,'execution_independently_authenticated':False,
-        'compiler_reported_held_input_closure_complete':True,'compiler_reported_same_revision_repeat_sha256':_digest(encoded),
+        'compiler_reported_held_input_closure_complete':True,'compiler_reported_same_revision_repeat_sha256':repeat_digest,
         'semantic_replay_performed_by_host':False,'input_closure_complete':False,'exact_compiler_input_binding':False,
         'independent_execution_proof':None,'generated_source_classification':None,'authored_token_subtraction':None,
         'ratio_eligible':False,'actual_billed_usd':None,'fixed_context_tokens':None,
-        'inventories':[inventory('compiler_reported_original_held_inputs',held),inventory('compiler_reported_resolved_original_sources',authored),inventory('compiler_reported_full_mixed_candidate_sources',candidate)]}
+        'inventories':inventories}
 
 def measure(raw: bytes, observation: dict, metadata: dict | None) -> dict:
     """Tokenize each complete retained inventory separately, never subtract."""

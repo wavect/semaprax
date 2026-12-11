@@ -5,7 +5,6 @@ This source does not grant runtime authority, authorship, billing or ratio claim
 """
 from __future__ import annotations
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -245,85 +244,22 @@ class ExecuteBroker:
         self.close()
 
 
-# Preserve every v1 structural inventory, bytes, contract and derivation check.
-# The old proxy-origin adapter remains unmodified. This separate entry is called
-# only after this broker's trusted status/seal/authority boundary has succeeded.
-from compiler_retained_receipt import (
-    _object, _decode, _string, _integer, _hash, _digest, _manifest_paths, _files,
-)
-
 def validate_trusted_receipt(raw, argv, cwd, compiler, selected):
     values = retained.options(argv)
     if values is None:
         raise Refusal('trusted receipt selector differs')
-    receipt=_object(_decode(raw),['schema','compiler_package_version','compiler_binary_sha256','repeat_kind',
-        'independent_execution','publication_policy','held_inputs','derivations','bundle'])
-    if (receipt['schema']!='semaprax.json-codec-retained-receipt.v1' or receipt['compiler_binary_sha256'] is not None
-        or receipt['independent_execution'] is not False or receipt['repeat_kind']!='same-process.same-retained-revision.v1'
-        or receipt['publication_policy']!='explicit-new-artifact.no-overwrite.v1'):raise ValueError('compiler receipt truth/compatibility labels differ')
-    _string(receipt['compiler_package_version'],64)
-    inputs=receipt['held_inputs']
-    if type(inputs) is not list or not 2<=len(inputs)<=69:raise ValueError('compiler held inventory exceeds bound')
-    held=[];total=0
-    for value in inputs:
-        row=_object(value,['role','path','bytes','sha256','source']);provenance._relative(row['path'],'held input')
-        source=_string(row['source']);data=source.encode('utf-8');total+=len(data)
-        if _integer(row['bytes'],16*1024*1024)!=len(data) or _hash(row['sha256'])!=_digest(data) or total>16*1024*1024:raise ValueError('compiler original bytes/digest differ')
-        held.append(row)
-    declared,subjects=_manifest_paths(held[0]['source'])
-    expected_inputs=[('manifest','semaprax.toml')]+[('declared_source',p) for p in declared]+[('dependency_subject',p) for p in subjects]
-    if [(row['role'],row['path']) for row in held]!=expected_inputs:raise ValueError('compiler held closure differs from complete manifest inventory')
-    if values['--source'] not in declared:raise ValueError('receipt schema is not a declared original source')
-    if len(selected)!=2:raise ValueError('receipt requires retained selected original pair')
-    root=Path(selected[0]['path']).parent
-    for row,logical in zip(selected,['semaprax.toml',values['--source']]):
-        expected_row=next(value for value in held if value['path']==logical)
-        if row['path']!=(root/logical).as_posix() or row['bytes']!=expected_row['bytes'] or row['sha256']!=expected_row['sha256'][7:]:raise ValueError('receipt differs from before-selected original bytes')
-    bundle=_object(receipt['bundle'],['schema','authored_project_revision','candidate_project_revision','candidate_workspace_revision','manifest','authored_sources','candidate_sources','entries'])
-    if bundle['schema']!='semaprax.json-codec-bundle.v1':raise ValueError('inner compiler bundle schema differs')
-    for key in ['authored_project_revision','candidate_project_revision','candidate_workspace_revision']:_string(bundle[key],256)
-    if _manifest_paths(_string(bundle['manifest']))!=(declared,subjects):raise ValueError('candidate manifest inventory differs')
-    authored=_files(bundle['authored_sources']);candidate=_files(bundle['candidate_sources'])
-    if [row['path'] for row in authored]!=[row['path'] for row in candidate]:raise ValueError('candidate source closure differs')
-    originals={row['path']:row for row in authored};outputs={row['path']:row for row in candidate}
-    if any(outputs[path]!=row for path,row in originals.items() if path!=values['--source']):raise ValueError('unselected candidate source differs from its complete original')
-    for row in held[1:1+len(declared)]:
-        if row['path'] not in originals or originals[row['path']]['source']!=row['source']:raise ValueError('resolved original source differs from held original')
-    if type(bundle['entries']) is not list or len(bundle['entries'])!=1:raise ValueError('single invocation requires one exact entry')
-    entry=_object(bundle['entries'][0],['source_path','record_id','profile','max_string_bytes','max_array_items','authored_sha256','candidate_sha256','generated_declarations'])
-    if (entry['source_path']!=values['--source'] or entry['record_id']!=values['--type']
-        or entry['profile']!=values.get('--profile','flat-scalars.v1')
-        or entry['max_string_bytes']!=(int(values['--max-string-bytes']) if '--max-string-bytes' in values else None)
-        or entry['max_array_items']!=(int(values['--max-array-items']) if '--max-array-items' in values else None)
-        or entry['authored_sha256']!=originals[entry['source_path']]['sha256']
-        or entry['candidate_sha256']!=outputs[entry['source_path']]['sha256']):raise ValueError('compiler selection/output binding differs')
-    for key in ['max_string_bytes','max_array_items']:
-        if entry[key] is not None:_integer(entry[key],256)
-    ids=entry['generated_declarations']
-    if type(ids) is not list or len(ids)>4096 or any(type(value)is not str for value in ids) or ids!=sorted(set(ids)):raise ValueError('compiler generated identity inventory differs')
-    # Reconstruct the documented Rust struct field order, not arbitrary incoming object order.
-    bundle['authored_sources']=authored;bundle['candidate_sources']=candidate;bundle['entries']=[entry]
-    encoded=json.dumps(bundle,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-    if type(receipt['derivations']) is not list or len(receipt['derivations'])!=2:raise ValueError('two compiler derivation records are required')
-    for ordinal,value in enumerate(receipt['derivations'],1):
-        row=_object(value,['ordinal','project_revision','bundle_bytes','bundle_sha256'])
-        if (_integer(row['ordinal'],2)!=ordinal or row['project_revision']!=bundle['authored_project_revision']
-            or _integer(row['bundle_bytes'])!=len(encoded) or _hash(row['bundle_sha256'])!=_digest(encoded)):raise ValueError('compiler repeat bytes/revision binding differs')
-    def inventory(kind,rows):
-        return {'kind':kind,'files':[{'path':row['path'],'bytes':len(row['source'].encode('utf-8')),'sha256':row['sha256'][7:]} for row in rows]}
+    version, repeat_digest, inventories = retained.validate_structure(raw, values, selected)
     return {'schema': 'semaprax.trusted-receipt-structure.v1',
         'status': 'structurally_valid_compiler_report',
-        'compiler_package_version_reported': receipt['compiler_package_version'],
+        'compiler_package_version_reported': version,
         'compiler_reported_held_input_closure_complete': True,
-        'compiler_reported_same_revision_repeat_sha256': _digest(encoded),
+        'compiler_reported_same_revision_repeat_sha256': repeat_digest,
         'semantic_replay_performed_by_host': False,
         'independent_execution_proof': None, 'input_closure_complete': False,
         'exact_compiler_input_binding': False, 'generated_source_classification': None,
         'authored_token_subtraction': None, 'ratio_eligible': False,
         'actual_billed_usd': None, 'fixed_context_tokens': None,
-        'inventories': [inventory('compiler_reported_original_held_inputs', held),
-            inventory('compiler_reported_resolved_original_sources', authored),
-            inventory('compiler_reported_full_mixed_candidate_sources', candidate)]}
+        'inventories': inventories}
 
 
 def run_shared_trial(authority, configuration, arm, prompt, candidate, evidence):

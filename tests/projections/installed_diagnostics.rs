@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
-type CodeOccurrences = BTreeMap<String, BTreeSet<(String, u32)>>;
-type DynamicSites = BTreeSet<(String, u32)>;
+type SourceSites = BTreeSet<(String, u32)>;
+type CodeOccurrences = BTreeMap<String, SourceSites>;
 
 struct EmptyRoot(PathBuf);
 
@@ -161,13 +161,13 @@ fn line(source: &str, offset: usize) -> u32 {
         + 1) as u32
 }
 
-fn independently_scan() -> (CodeOccurrences, DynamicSites) {
+fn independently_scan() -> (CodeOccurrences, SourceSites) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     collect_rust(&root.join("src"), &mut files);
     collect_rust(&root.join("crates"), &mut files);
     files.sort();
-    let mut codes = BTreeMap::<String, BTreeSet<(String, u32)>>::new();
+    let mut codes = CodeOccurrences::new();
     let mut dynamic = BTreeSet::new();
     for path in files {
         let relative = path
@@ -211,6 +211,23 @@ fn error_code(errors: Vec<Diagnostic>) -> &'static str {
     errors[0].code
 }
 
+fn assert_source_sites(actual: &Value, expected: &SourceSites, label: &str) {
+    let rows = actual.as_array().expect("source sites must be an array");
+    for (row, (path, line)) in rows.iter().zip(expected) {
+        let scope = if path.starts_with("src/") {
+            "compiler_package"
+        } else {
+            "workspace_member_source"
+        };
+        assert_eq!(
+            row,
+            &json!({"line": line, "path": path, "scope": scope}),
+            "{label}"
+        );
+    }
+    assert_eq!(rows.len(), expected.len(), "source site count for {label}");
+}
+
 #[test]
 fn catalog_exactly_covers_static_tokens_and_reports_unresolved_dynamic_sites() {
     let catalog = installed_diagnostic_catalog().unwrap();
@@ -232,36 +249,23 @@ fn catalog_exactly_covers_static_tokens_and_reports_unresolved_dynamic_sites() {
         value["payload"]["coverage"]["classification"],
         "complete_static_code_token_inventory_with_unresolved_dynamic_constructor_sites"
     );
-    let expected_codes = codes
-        .iter()
-        .map(|(code, occurrences)| {
-            let namespace = code[4..].trim_end_matches(|c: char| c.is_ascii_digit());
-            json!({
-                "code":code,
-                "namespace":namespace,
-                "occurrences":occurrences.iter().map(|(path,line)|json!({
-                    "line":line,
-                    "path":path,
-                    "scope":if path.starts_with("src/") {"compiler_package"} else {"workspace_member_source"}
-                })).collect::<Vec<_>>()
-            })
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        value["payload"]["diagnostics"],
-        Value::Array(expected_codes)
-    );
-    let expected_dynamic = dynamic
-        .iter()
-        .map(|(path, line)| json!({
-            "line":line,
-            "path":path,
-            "scope":if path.starts_with("src/") {"compiler_package"} else {"workspace_member_source"}
-        }))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        value["payload"]["coverage"]["dynamic_constructor_sites"],
-        Value::Array(expected_dynamic)
+    let diagnostics = value["payload"]["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), codes.len());
+    for (row, (code, sites)) in diagnostics.iter().zip(&codes) {
+        let namespace = code[4..].trim_end_matches(|c: char| c.is_ascii_digit());
+        assert_eq!(
+            row.as_object().unwrap().len(),
+            3,
+            "catalog fields for {code}"
+        );
+        assert_eq!(row["code"], code.as_str());
+        assert_eq!(row["namespace"], namespace, "namespace for {code}");
+        assert_source_sites(&row["occurrences"], sites, code);
+    }
+    assert_source_sites(
+        &value["payload"]["coverage"]["dynamic_constructor_sites"],
+        &dynamic,
+        "dynamic diagnostic constructors",
     );
     assert_eq!(
         value["payload"]["coverage"]["dynamic_constructor_site_count"],

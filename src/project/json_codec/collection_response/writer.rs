@@ -17,35 +17,48 @@ pub(in crate::project::json_codec) fn source(
 
 /// Keys and punctuation are compile-time UTF-8 bytes, never temporary Strings.
 pub(in crate::project::json_codec) fn literal_write(
+    destination: &mut String,
     prefix: &str,
     output: &str,
     position: &str,
     value: &str,
     site: usize,
-) -> String {
+) {
     if value.len() == 1 {
-        return format!(
-            "{output}=bytes_set({output},{position},{}u8);{position}={position}+1usize;\n",
+        writeln!(
+            destination,
+            "{output}=bytes_set({output},{position},{}u8);{position}={position}+1usize;",
             value.as_bytes()[0]
-        );
+        )
+        .unwrap();
+        return;
     }
-    let bytes = value
-        .bytes()
-        .map(|byte| format!("{byte}u8"))
-        .collect::<Vec<_>>()
-        .join(",");
+    let bytes = super::super::template::key_array(value);
     // A fixed Copy array is ordinary stack data, not an owned String/Bytes
     // payload. Its borrow remains inside this statement's checked call.
     // Discard the Copy block result with an ordinary immutable let. Bare
     // expression statements are closed and discard bindings use distinct sites.
     // Keep renewal an exact direct Call; a Block-valued RHS consumes the owner
     // without carrying that ordinary renewal authority.
-    format!("let k{site}={{let k=[{bytes}];{output}={prefix}_writer_bytes(array_as_slice(k),{position},{output});0}};{position}={position}+{}usize;\n",value.len())
+    writeln!(destination, "let k{site}={{let k={bytes};{output}={prefix}_writer_bytes(array_as_slice(k),{position},{output});0}};{position}={position}+{}usize;",value.len()).unwrap();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rendered_literal(
+        prefix: &str,
+        output: &str,
+        position: &str,
+        value: &str,
+        site: usize,
+    ) -> String {
+        let mut destination = String::new();
+        literal_write(&mut destination, prefix, output, position, value, site);
+        destination
+    }
+
     #[test]
     fn functional_writer_is_ordinary_deterministic_and_minimum_safe() {
         let program = crate::parse(
@@ -87,9 +100,10 @@ mod tests {
             .split("@id(\"response.row.json.collection-response.writer.digit\")")
             .next()
             .unwrap();
-        let first = literal_write("json_Row_response", "output", "cursor", "\"first\":", 0);
-        let helper_first = literal_write("json_Row_response", "next", "cursor", "\"first\":", 0);
-        let helper_second = literal_write("json_Row_response", "next", "cursor", ",\"second\":", 0);
+        let first = rendered_literal("json_Row_response", "output", "cursor", "\"first\":", 0);
+        let helper_first = rendered_literal("json_Row_response", "next", "cursor", "\"first\":", 0);
+        let helper_second =
+            rendered_literal("json_Row_response", "next", "cursor", ",\"second\":", 0);
         let text = format!(
             "module writer;\n{bytes_helper}\n
 @id(\"writer.first\") fn first(position:usize,output:own Bytes)->Bytes{{
@@ -211,7 +225,7 @@ if cursor==44usize{{1}}else{{0}}}}\n"
     #[test]
     fn literal_keys_use_copy_arrays_without_generated_source_expansion() {
         let key = format!("\"{}\":", "k".repeat(64));
-        let output = literal_write("json_Root_response", "next", "cursor", &key, 0);
+        let output = rendered_literal("json_Root_response", "next", "cursor", &key, 0);
         assert!(output.starts_with("let k0={let k=[34u8,107u8"));
         assert!(output.contains("writer_bytes(array_as_slice(k),cursor,next)"));
         assert!(output.contains("cursor=cursor+67usize"));
@@ -219,7 +233,7 @@ if cursor==44usize{{1}}else{{0}}}}\n"
         assert!(!output.contains("string_"));
         assert!(output.len() < 512);
         assert_eq!(
-            literal_write("unused", "next", "cursor", "}", 0),
+            rendered_literal("unused", "next", "cursor", "}", 0),
             "next=bytes_set(next,cursor,125u8);cursor=cursor+1usize;\n"
         );
     }

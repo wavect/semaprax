@@ -98,13 +98,8 @@ fn object(
     writeln!(out, "if valid{{total}}else{{{INVALID}}}\n}}
 @id(\"{id}.json.{family}.object-render.{n}\") fn json_{name}_{namespace}_object_render_{n}({parameters},position:usize,output:own Bytes)->Bytes
 requires json_{name}_{namespace}_object_len_{n}({arguments})!={INVALID} && position<=byte_len(bytes_as_slice(output)) && json_{name}_{namespace}_object_len_{n}({arguments})<=byte_len(bytes_as_slice(output))-position {{let mut next=output;let mut cursor=position;").unwrap();
-    out.push_str(&writer::literal_write(
-        &format!("json_{name}_{namespace}"),
-        "next",
-        "cursor",
-        "{",
-        0,
-    ));
+    let prefix = format!("json_{name}_{namespace}");
+    writer::literal_write(&mut out, &prefix, "next", "cursor", "{", 0);
     for (index, field) in record.fields.iter().enumerate() {
         let key = format!(
             "{}\"{}\":",
@@ -117,13 +112,7 @@ requires json_{name}_{namespace}_object_len_{n}({arguments})!={INVALID} && posit
         } else {
             &access
         };
-        out.push_str(&writer::literal_write(
-            &format!("json_{name}_{namespace}"),
-            "next",
-            "cursor",
-            &key,
-            index,
-        ));
+        writer::literal_write(&mut out, &prefix, "next", "cursor", &key, index);
         let rendered = render(root, &field.kind, field.ordinal, operand, version);
         writeln!(
             out,
@@ -132,13 +121,14 @@ requires json_{name}_{namespace}_object_len_{n}({arguments})!={INVALID} && posit
         )
         .unwrap();
     }
-    out.push_str(&writer::literal_write(
-        &format!("json_{name}_{namespace}"),
+    writer::literal_write(
+        &mut out,
+        &prefix,
         "next",
         "cursor",
         "}",
         record.fields.len(),
-    ));
+    );
     out.push_str("next\n}\n");
     out
 }

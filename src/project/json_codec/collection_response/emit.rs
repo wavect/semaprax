@@ -41,23 +41,12 @@ fn json_{name}_collection_response_encode(value:borrow {name},output_limit:usize
 let required=json_{name}_collection_response_encoded_len(value);
 if required==18446744073709551615usize || required>output_limit {{{name}JsonCollectionResponseEncode::Refused{{required:required}}}}else{{
 let mut output=bytes_zeroed_bounded(required,131072usize);let mut cursor=0usize;");
-    out.push_str(&writer::literal_write(
-        &format!("json_{row}_response"),
-        "output",
-        "cursor",
-        "{",
-        0,
-    ));
+    let prefix = format!("json_{row}_response");
+    writer::literal_write(&mut out, &prefix, "output", "cursor", "{", 0);
     // Root declaration order controls wire order, independently of vector sorting.
     for (index, field) in fields(root).iter().enumerate() {
         let key = format!("{}\"{}\":", if index == 0 { "" } else { "," }, field.name);
-        out.push_str(&writer::literal_write(
-            &format!("json_{row}_response"),
-            "output",
-            "cursor",
-            &key,
-            index,
-        ));
+        writer::literal_write(&mut out, &prefix, "output", "cursor", &key, index);
         if field.stable_id == shape.items.stable_id {
             writeln!(
                 out,

@@ -108,19 +108,24 @@ pub(super) fn literal(value: &str) -> String {
     out
 }
 
-/// Emit the UTF-8 bytes of a schema field as a source array literal.
-pub(super) fn key_array(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(2 + 6 * value.len());
-    out.push('[');
-    for (index, byte) in value.bytes().enumerate() {
-        if index != 0 {
-            out.push(',');
+/// Render the UTF-8 bytes of a key or other literal as a source array.
+pub(super) fn key_array(value: &str) -> impl std::fmt::Display + '_ {
+    KeyArray(value)
+}
+
+struct KeyArray<'a>(&'a str);
+
+impl std::fmt::Display for KeyArray<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("[")?;
+        for (index, byte) in self.0.bytes().enumerate() {
+            if index != 0 {
+                out.write_str(",")?;
+            }
+            write!(out, "{byte}u8")?;
         }
-        write!(out, "{byte}u8").unwrap();
+        out.write_str("]")
     }
-    out.push(']');
-    out
 }
 
 pub(super) fn type_name(ty: &crate::ast::Type) -> &str {

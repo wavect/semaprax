@@ -73,8 +73,7 @@ for(let repeat=0;repeat<3;repeat++){
 }
 
 // Exercise exact derived capacity and +1, without changing production bytes.
-const text=await readFile(new URL('./semaprax.js',import.meta.url),'utf8');
-const capacity=Number(/entries\.size>=(\d+)\|\|/.exec(text)?.[1]);
+const capacity=Number(process.argv[2]);
 if(!Number.isInteger(capacity)||capacity<18||capacity>0x7fffffff)throw Error('derived capacity');
 const quota=probeArena(); quota.bind(instance); quota.begin();
 const owners=[];

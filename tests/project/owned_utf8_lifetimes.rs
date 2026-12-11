@@ -4,17 +4,16 @@
 //! Loop evidence retains one owner across a Copy-only loop; it does not claim
 //! direct String expressions or per-iteration allocation inside public v10 loops.
 
+use crate::temp_dir::TempDir;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{
     derive_public_api_descriptor, prepare_owned_data_npm_build, ProjectNpmBuild, PublicApiSubject,
     PUBLIC_OWNED_UTF8_PROJECT_SCHEMA,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const FACT: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 const SELECTED: &[&str] = &[
     "s.branch",
@@ -70,7 +69,7 @@ fn subject() -> PublicApiSubject<'static> {
     }
 }
 
-fn prepare() -> ProjectNpmBuild {
+fn prepare() -> (ProjectNpmBuild, usize) {
     let program =
         semaprax::hir::resolve(&semaprax::check(&source(), "string-lifetimes.spx").unwrap())
             .unwrap();
@@ -93,7 +92,20 @@ fn prepare() -> ProjectNpmBuild {
     .unwrap();
     build.verify().unwrap();
     ProjectNpmBuild::inspect_envelope(build.envelope(), build.max_bytes()).unwrap();
-    build
+    // pressure -> sink is the longest owner path in this fixture. Each
+    // of its String slots has one leaf. The arena also needs a handoff slot.
+    let capacity = 1 + ["s.pressure", "s.sink"]
+        .iter()
+        .map(|id| {
+            let function = program
+                .functions
+                .iter()
+                .find(|f| f.id.as_str() == *id)
+                .unwrap();
+            function.cleanup_plan.slots.len()
+        })
+        .sum::<usize>();
+    (build, capacity)
 }
 
 fn write_package(build: &ProjectNpmBuild, root: &Path) {
@@ -108,25 +120,14 @@ fn write_package(build: &ProjectNpmBuild, root: &Path) {
     }
 }
 
-fn temporary(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-string-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
-    root
-}
-
 #[test]
 fn admitted_v10_strings_settle_with_exact_clone_call_loop_and_failure_counts() {
-    let build = prepare();
-    let root = temporary("arena");
+    let (build, capacity) = prepare();
+    let root = TempDir::new("owned-utf8-arena");
     write_package(&build, &root);
     // Test-only access to the exact generated private arena, after package
     // replay. No additional export is added to any production artifact.
     let runtime = fs::read_to_string(root.join("semaprax.js")).unwrap();
-    assert!(!runtime.contains("entries.size>=16||"));
     fs::write(
         root.join("arena-probe.mjs"),
         format!("{runtime}\nexport {{createArena as probeArena}};\n"),
@@ -139,6 +140,7 @@ fn admitted_v10_strings_settle_with_exact_clone_call_loop_and_failure_counts() {
     .unwrap();
     let result = Command::new("node")
         .arg(root.join("probe.mjs"))
+        .arg(capacity.to_string())
         .output()
         .expect("Node is required for V10 lifetime evidence");
     assert!(
@@ -148,19 +150,6 @@ fn admitted_v10_strings_settle_with_exact_clone_call_loop_and_failure_counts() {
         String::from_utf8_lossy(&result.stderr),
         root.display()
     );
-    for name in [
-        "app.wasm",
-        "semaprax.js",
-        "semaprax.bindings.js",
-        "semaprax.bindings.d.ts",
-        "semaprax.api.json",
-        "package.json",
-        "arena-probe.mjs",
-        "probe.mjs",
-    ] {
-        fs::remove_file(root.join(name)).unwrap();
-    }
-    fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -248,7 +237,7 @@ fn native_success_values_match_the_admitted_v10_lifetime_corpus_at_o0_and_o2() {
         probe.push_str(&format!("if({}(&ctx,&result)!=SPX_STATUS_SUCCESS)return 2; if(strcmp(result,\"done\")!=0)return 3; spx_string_drop(result); result=NULL;\n", symbol(id)));
     }
     probe.push_str("return 0; }\n");
-    let root = temporary("native");
+    let root = TempDir::new("owned-utf8-native");
     fs::write(root.join("probe.c"), format!("{generated}{probe}")).unwrap();
     let executable = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
     for optimization in ["-O0", "-O2"] {
@@ -273,7 +262,4 @@ fn native_success_values_match_the_admitted_v10_lifetime_corpus_at_o0_and_o2() {
         );
         assert!(Command::new(&executable).status().unwrap().success());
     }
-    fs::remove_file(root.join("probe.c")).unwrap();
-    fs::remove_file(executable).unwrap();
-    fs::remove_dir(root).unwrap();
 }

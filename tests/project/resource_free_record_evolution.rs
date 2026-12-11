@@ -1,26 +1,17 @@
 //! Resource-free record evolution regression source.
+use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{self, DeclarationId, ResolvedType, TypeFacts};
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-resource-free-record-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let fixture = Self(TempDir::new("resource-free-record"));
+        std::fs::create_dir(fixture.0.join("src")).unwrap();
         std::fs::write(
             fixture.0.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -92,11 +83,6 @@ use function @id("evolve.evaluate") from evolve.core as evaluate;
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn source(candidate: &ProjectCandidate) -> &str {
@@ -244,7 +230,6 @@ fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: Semanti
 }
 
 #[test]
-#[ignore = "nested Bytes outside flat record v1 needs triage"]
 fn string_and_nested_string_record_source_constructors_append_defaults_without_claiming_entry_target_support(
 ) {
     let fixture = Fixture::new();
@@ -329,7 +314,6 @@ fn string_and_nested_string_record_source_constructors_append_defaults_without_c
 }
 
 #[test]
-#[ignore = "nested Bytes outside flat record v1 needs triage"]
 fn copy_variant_storage_constructor_migrates_outside_the_entry_target_closure() {
     let fixture = Fixture::new();
     let disk = fixture.bytes();
@@ -361,7 +345,6 @@ fn copy_variant_storage_constructor_migrates_outside_the_entry_target_closure() 
 }
 
 #[test]
-#[ignore = "nested Bytes outside flat record v1 needs triage"]
 fn inline_array_storage_preserves_constructor_order_and_checked_entry_plans() {
     let fixture = Fixture::new();
     let disk = fixture.bytes();
@@ -410,7 +393,6 @@ fn inline_array_storage_preserves_constructor_order_and_checked_entry_plans() {
 }
 
 #[test]
-#[ignore = "nested Bytes outside flat record v1 needs triage"]
 fn generic_nonrecord_owned_defaults_collision_range_and_field_count_limits_remain_closed() {
     let fixture = Fixture::new();
     let disk = fixture.bytes();
@@ -461,7 +443,6 @@ fn generic_nonrecord_owned_defaults_collision_range_and_field_count_limits_remai
 }
 
 #[test]
-#[ignore = "nested Bytes outside flat record v1 needs triage"]
 fn broader_candidate_selection_accepts_nested_owned_patterns_but_keeps_unsupported_storage_closed()
 {
     let fixture = Fixture::new();

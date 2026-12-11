@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shlex
 import shutil
 import subprocess
 import sys
@@ -98,6 +99,33 @@ class FakeCargoTests(unittest.TestCase):
                      (inserted, old_neighbor, selected)):
             with self.subTest(jobs=jobs):
                 self.assertEqual(workflow_job("jobs:\n" + "".join(jobs), "verify-tests"), selected_body)
+
+    def test_nested_generic_relay_step_checks_one_serial_batch_per_target(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        job = workflow_job(workflow, "verify")
+        header = "      - name: Require nested generic-owned relay and forwarding on every internal backend\n"
+        self.assertEqual(job.count(header), 1)
+        step = job.split(header, 1)[1].split("\n      - ", 1)[0]
+        for requirement in ("if: runner.os == 'Linux'", "shell: bash",
+                            'SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS: "1"',
+                            "set -euo pipefail", "clang --version", "node --version"):
+            self.assertIn(requirement, step)
+        self.assertNotIn("cargo test", step)
+        batches = {}
+        for line in step.replace("\\\n", " ").splitlines():
+            arguments = shlex.split(line)
+            if arguments[:3] != ["python3", "scripts/ci-msrv.py", "checked"]:
+                continue
+            package = arguments[arguments.index("-p") + 1]
+            target = arguments[arguments.index("--test") + 1]
+            self.assertEqual(package, "semaprax")
+            self.assertIn("--nocapture", arguments)
+            self.assertIn("--test-threads=1", arguments)
+            self.assertNotIn(target, batches, f"repeated batch for {target}")
+            names = [name for flag, name in zip(arguments, arguments[1:]) if flag == "--exact"]
+            self.assertEqual(len(names), len(set(names)), f"duplicate selector for {target}")
+            batches[target] = len(names)
+        self.assertEqual(batches, {"language": 6, "owned_data": 4, "project": 2})
 
     def scenario(self, run, run_code=0, names=INVENTORY, ignored=IGNORED, **extra):
         path = self.root / "scenario.json"

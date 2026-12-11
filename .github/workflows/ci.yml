@@ -1666,23 +1666,28 @@ jobs:
         run: python3 scripts/ci-fetch-registry-sdk.py
       - name: Require nested generic-owned relay and forwarding on every internal backend
         if: runner.os == 'Linux'
+        shell: bash
         env:
           SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS: "1"
         run: |
+          set -euo pipefail
           clang --version
           node --version
-          cargo test --locked -p semaprax --test language generic_functions::nested_owning_generic_relays_preserve_exact_instances_for_every_copy_scalar -- --exact --nocapture
-          cargo test --locked -p semaprax --test language generic_functions::generic_forwarding_closes_over_transitive_instances_in_authored_fifo_order -- --exact --nocapture
-          cargo test --locked -p semaprax --test language generic_functions::generic_forwarding_rejects_incompatible_nonidentity_returns_and_cycles_stably -- --exact --nocapture
-          cargo test --locked -p semaprax --test language generic_functions::nested_owning_generic_relay_source_and_hir_boundaries_fail_closed -- --exact --nocapture
-          cargo test --locked -p semaprax --test language generic_functions::nested_owning_generic_relay_uses_the_existing_global_depth_bound -- --exact --nocapture
-          cargo test --locked -p semaprax --test language generic_functions::nested_owning_generic_relay_uses_the_existing_global_owned_leaf_bound -- --exact --nocapture
-          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::generic_owned_function_instances_settle_and_reenter_on_three_engines -- --exact --nocapture
-          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::nested_generic_relay_substitution_and_hir_carriers_fail_closed -- --exact --nocapture
-          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::generic_forwarding_rejects_vector_changes_and_template_cycles -- --exact --nocapture
-          cargo test --locked -p semaprax --test owned_data generic_owned_function_runtime::generic_forwarding_instance_closure_bound_is_exact -- --exact --nocapture
-          cargo test --locked -p semaprax --test project generic_owned_dependency_runtime::dependency_internal_generic_owned_record_executes_without_public_generic_abi -- --exact --nocapture
-          cargo test --locked -p semaprax --test project generic_owned_dependency_runtime::generic_owned_dependency_subject_tamper_is_rejected_before_callback -- --exact --nocapture
+          python3 scripts/ci-msrv.py checked --label generic-owned-relay -p semaprax --test language --nocapture --test-threads=1 \
+            --exact generic_functions::nested_owning_generic_relays_preserve_exact_instances_for_every_copy_scalar \
+            --exact generic_functions::generic_forwarding_closes_over_transitive_instances_in_authored_fifo_order \
+            --exact generic_functions::generic_forwarding_rejects_incompatible_nonidentity_returns_and_cycles_stably \
+            --exact generic_functions::nested_owning_generic_relay_source_and_hir_boundaries_fail_closed \
+            --exact generic_functions::nested_owning_generic_relay_uses_the_existing_global_depth_bound \
+            --exact generic_functions::nested_owning_generic_relay_uses_the_existing_global_owned_leaf_bound
+          python3 scripts/ci-msrv.py checked --label generic-owned-relay -p semaprax --test owned_data --nocapture --test-threads=1 \
+            --exact generic_owned_function_runtime::generic_owned_function_instances_settle_and_reenter_on_three_engines \
+            --exact generic_owned_function_runtime::nested_generic_relay_substitution_and_hir_carriers_fail_closed \
+            --exact generic_owned_function_runtime::generic_forwarding_rejects_vector_changes_and_template_cycles \
+            --exact generic_owned_function_runtime::generic_forwarding_instance_closure_bound_is_exact
+          python3 scripts/ci-msrv.py checked --label generic-owned-relay -p semaprax --test project --nocapture --test-threads=1 \
+            --exact generic_owned_dependency_runtime::dependency_internal_generic_owned_record_executes_without_public_generic_abi \
+            --exact generic_owned_dependency_runtime::generic_owned_dependency_subject_tamper_is_rejected_before_callback
       - name: Require concrete generic owned-record Copy-scalar and hostile-plan evidence
         if: runner.os == 'Linux'
         env:

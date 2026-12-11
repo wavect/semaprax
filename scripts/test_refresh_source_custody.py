@@ -408,6 +408,38 @@ class DeclaredHistoryRefreshTests(unittest.TestCase):
         self.assertIn(CUSTODY.DECLARED_HISTORY_RS, repo.written)
         self.assertEqual(self.snapshot(), before)
 
+    def test_invalid_compiled_pin_keeps_the_entire_refresh_retryable(self):
+        holder_path = self.root / CUSTODY.DECLARED_HISTORY_RS
+        holder = holder_path.read_text()
+        pin = digest(canonical([self.row]))
+        self.put(self.source, b'new owner bytes\n')
+        for label, invalid in (
+            ('missing digest', holder.replace(pin, '0' * 64)),
+            ('mismatched include', holder.replace(f'"/{self.part}"', '"/other.json"')),
+            ('duplicate row', holder + holder),
+        ):
+            with self.subTest(label=label):
+                holder_path.write_text(invalid)
+                before = self.snapshot()
+                with self.assertRaisesRegex(AssertionError, 'compiled history-table pin'):
+                    CUSTODY.refresh_declared_history(CUSTODY.Repo(self.root, False))
+                self.assertEqual(self.snapshot(), before)
+        holder_path.write_text(holder)
+        self.assertEqual(CUSTODY.refresh_declared_history(CUSTODY.Repo(self.root, False)), [self.source])
+
+    def test_invalid_later_part_keeps_earlier_part_and_archives_unchanged(self):
+        first = canonical([self.row])
+        second = self.part.replace("part-0", "part-1")
+        self.put(second, first)
+        holder = self.root / CUSTODY.DECLARED_HISTORY_RS
+        holder.write_text(holder.read_text() + holder.read_text().replace(self.part, second).replace(
+            digest(first), '0' * 64))
+        self.put(self.source, b'new owner bytes\n')
+        before = self.snapshot()
+        with self.assertRaisesRegex(AssertionError, 'compiled history-table pin'):
+            CUSTODY.refresh_declared_history(CUSTODY.Repo(self.root, False))
+        self.assertEqual(self.snapshot(), before)
+
     def test_out_of_bounds_empty_edit_cannot_rebind_declared_history(self):
         # Python clamps slices past the end. The compiled Rust reader rejects
         # this invalid edit even though it changes no bytes of the predecessor.

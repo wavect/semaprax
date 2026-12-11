@@ -352,13 +352,27 @@ def refresh_declared_history(repo):
     Authenticate both sealed archives and replay the original inverse first.
     Preserve every historical byte, provenance field and unrelated table row.
     """
+    with repo.stage_writes():
+        return _rebind_declared_history(repo)
+
+
+def _rebind_declared_history(repo):
     changed = []
-    holder = None
-    for path in sorted((repo.root / DECLARED_HISTORY).glob('part-*.json')):
+    parts = sorted((repo.root / DECLARED_HISTORY).glob('part-*.json'))
+    if not parts:
+        return changed
+    holder = repo.raw(DECLARED_HISTORY_RS).decode()
+    for path in parts:
         relative = str(path.relative_to(repo.root))
         raw = repo.raw(relative)
         rows = json.loads(raw)
         assert (json.dumps(rows, separators=(',', ':')) + '\n').encode() == raw
+        source = re.escape(relative)
+        pattern = (rf'("{source}",\s*include_str!\(concat!\(\s*env!\("CARGO_MANIFEST_DIR"\),'
+                   rf'\s*"/{source}"\s*\)\),\s*){len(raw)},\s*"{sha(raw)}"')
+        matches = list(re.finditer(pattern, holder))
+        assert len(matches) == 1, f'{relative}: exactly one compiled history-table pin'
+        pin = matches[0]
         dirty = False
         for row in rows:
             live = repo.raw(row['source'])
@@ -384,14 +398,9 @@ def refresh_declared_history(repo):
             new = (json.dumps(rows, separators=(',', ':')) + '\n').encode()
             assert len(new) <= 2_097_152, 'unchanged declared-history table cap'
             repo.write(relative, new)
-            if holder is None:
-                holder = repo.raw(DECLARED_HISTORY_RS).decode()
-            pattern = (r'("' + re.escape(relative) + r'",\s*include_str!\(concat!\(.*?\)\),\s*)'
-                       + str(len(raw)) + r',\s*"' + sha(raw) + r'"')
-            holder, count = re.subn(pattern, lambda m: m[1] + str(len(new)) + ',\n        "' + sha(new) + '"',
-                                    holder, count=1, flags=re.S)
-            assert count == 1, f'{relative}: exactly one compiled history-table pin'
-    if holder is not None:
+            holder = (holder[:pin.end(1)] + str(len(new)) + ',\n        "' + sha(new) + '"'
+                      + holder[pin.end():])
+    if changed:
         repo.write(DECLARED_HISTORY_RS, holder)
     return changed
 
@@ -423,8 +432,8 @@ class Repo:
         return True
 
     @contextmanager
-    def stage_overlay(self):
-        """Publish the new page, archives and reader pins after validation."""
+    def stage_writes(self):
+        """Keep pending writes visible to this operation and publish them after validation."""
         assert self._pending is None
         pending = {}
         self._pending = pending
@@ -828,7 +837,7 @@ def refresh_overlay(repo, label, admit=()):
     if admit and not label:
         raise SystemExit('--label is required with --admit')
     if compressed:
-        with repo.stage_overlay():
+        with repo.stage_writes():
             return refresh_overlay_v21(repo, guard, before, policy, wire, composed, label, admit)
     old_rows = before['rows']
     position = {r['source']: i for i, r in enumerate(old_rows)}

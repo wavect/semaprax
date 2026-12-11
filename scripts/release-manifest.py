@@ -221,24 +221,11 @@ def verify_against_sums(archives_dir, artifacts):
     exactly the class of bug this check exists to catch before either is
     trusted.
     """
-    sums_path = Path(archives_dir) / "SHA256SUMS"
-    if not sums_path.is_file():
-        return
-    recorded = {}
-    for line in sums_path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        digest, _, name = line.partition("  ")
-        recorded[name] = f"sha256:{digest}"
-    for artifact in artifacts:
-        expected = recorded.get(artifact["name"])
-        if artifact["name"] in INSTALLER_NAMES and expected is None:
-            reject(f"SHA256SUMS does not list installer {artifact['name']}")
-        if expected is not None and expected != artifact["digest"]:
-            reject(
-                f"digest mismatch for {artifact['name']}: SHA256SUMS says "
-                f"{expected}, computed {artifact['digest']}"
-            )
+    problems = _reconcile.release_checksum_problems(
+        archives_dir, ((row["name"], row["digest"].removeprefix("sha256:")) for row in artifacts)
+    )
+    if problems:
+        reject("\n".join(problems))
 
 
 def build_manifest(version, tag, commit, prerelease, workflow_text, changelog_text, archives_dir):

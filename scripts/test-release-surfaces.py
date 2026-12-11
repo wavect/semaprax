@@ -309,6 +309,22 @@ class ManifestInstallers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.build(assets)
 
+    def test_archive_checksum_rows_must_be_present_and_unique(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            assets = Path(scratch)
+            write_assets(assets, installers=("install.sh",))
+            files = sorted(assets.iterdir())
+            lines = [f"{hashlib.sha256(path.read_bytes()).hexdigest()} *{path.name}" for path in files]
+            sums = assets / "SHA256SUMS"
+            sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            self.build(assets)
+            archive = next(line for line in lines if line.endswith(".tar.gz"))
+            for rows in ([line for line in lines if line != archive], [archive, *lines],
+                         [("0" * 64) + archive[64:], *lines]):
+                sums.write_text("\n".join(rows) + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, re.escape(archive[66:])):
+                    self.build(assets)
+
     def test_check_flags_installer_drift(self):
         with tempfile.TemporaryDirectory() as scratch:
             assets = Path(scratch)

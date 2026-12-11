@@ -261,6 +261,33 @@ def _read_manifest(archive_path, target, extension):
         return json.loads(candidates[0].read_text(encoding="utf-8"))
 
 
+def release_checksum_problems(archives_dir, assets):
+    """Compare every selected asset to its one physical row in a sibling checksum file."""
+    path = Path(archives_dir) / "SHA256SUMS"
+    if not path.is_file():
+        return []
+    recorded = {}
+    duplicate = set()
+    with path.open(encoding="utf-8") as lines:
+        for line in lines:
+            # sha256sum uses a space or '*' before the filename for text or binary mode.
+            match = re.fullmatch(r"(\S+)[ \t]+\*?(.+)", line.rstrip("\r\n"))
+            if match:
+                digest, name = match.groups()
+                if name in recorded:
+                    duplicate.add(name)
+                recorded[name] = digest
+    problems = []
+    for name, actual in assets:
+        if name in duplicate:
+            problems.append(f"SHA256SUMS lists {name} more than once")
+        elif name not in recorded:
+            problems.append(f"SHA256SUMS does not list {name}")
+        elif recorded[name] != actual:
+            problems.append(f"digest mismatch for {name}: SHA256SUMS says {recorded[name]}, computed {actual}")
+    return problems
+
+
 def verify_local_release_directory(archives_dir, expected_version, expected_commit):
     """Cross-check every expected archive's manifest against the expected release.
 
@@ -294,24 +321,9 @@ def verify_local_release_directory(archives_dir, expected_version, expected_comm
                 f"wrong commit in {name}: manifest says "
                 f"{manifest.get('commit')!r}, expected {expected_commit!r}"
             )
-    sums_path = archives_dir / "SHA256SUMS"
-    if sums_path.is_file() and present:
-        recorded = {}
-        for line in sums_path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            digest, _, name = line.partition("  ")
-            recorded[name] = digest
-        for name, path in present.items():
-            expected_digest = recorded.get(name)
-            if expected_digest is None:
-                continue
-            _, actual_digest = asset_size_and_sha256(path)
-            if actual_digest != expected_digest:
-                problems.append(
-                    f"digest mismatch for {name}: SHA256SUMS says "
-                    f"{expected_digest}, archive hashes to {actual_digest}"
-                )
+    problems.extend(release_checksum_problems(
+        archives_dir, ((name, asset_size_and_sha256(path)[1]) for name, path in present.items())
+    ))
     return problems
 
 

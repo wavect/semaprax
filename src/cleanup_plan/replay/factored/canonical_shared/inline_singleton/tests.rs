@@ -97,6 +97,7 @@ struct Run {
     spent: usize,
     paid: usize,
     refused: bool,
+    refusal: Option<crate::bounded_output::ReservationRefusal>,
     heap: Metrics,
     shapes: shape_census::Row,
     successors: old_census::Report,
@@ -116,7 +117,7 @@ fn run(
     work: usize,
     floor: usize,
 ) -> Run {
-    let ((result, remaining, skeleton, spent, heap, shapes, successors), refused, paid, _) =
+    let ((result, remaining, skeleton, spent, heap, shapes, successors), refused, paid, refusal) =
         with_limit_usage_refusal(limit, || {
             let ((result, remaining, skeleton, spent, shapes, successors), heap) = measure(|| {
                 let mut b = ReplayBudget::with_skeleton_limit(work);
@@ -168,6 +169,7 @@ fn run(
         spent,
         paid,
         refused,
+        refusal,
         heap,
         shapes,
         successors,
@@ -373,6 +375,90 @@ fn every_small_work_cut_and_cycle_keep_six_fields_before_later_receiving() {
     same(&old, &current);
     assert!(current.result.is_err());
 }
+#[test]
+fn singleton_child_frame_growth_admits_at_exact_debit_and_refuses_one_byte_short() {
+    let function = function();
+    let (automaton, sink, root) = graph(&function, 4, 1, false);
+    let growth_bytes = 8 * size_of::<CanonicalFrame<'static>>();
+    let phase = "factored canonical child frames";
+    let diagnostic = failure(Diagnostic::io(
+        "SPX-H006",
+        format!(
+            "cleanup plan for function `{}` failed independent replay: cleanup replay physical reservation exhausted during {phase}",
+            function.id.as_str()
+        ),
+    ));
+
+    let observe = |old| {
+        let with_limit = |limit, floor| {
+            run(
+                old,
+                &function,
+                &automaton,
+                sink,
+                root,
+                1,
+                limit,
+                MAX_REPLAY_WORK_UNITS,
+                floor,
+            )
+        };
+        let full = with_limit(64 * 1024 * 1024, 0);
+        assert!(matches!(full.result, Ok(Some(_))));
+        balanced(&full);
+
+        // Walk only actual required allocations, following each refusal to
+        // its exact admission. This finds a growth event before teardown.
+        let mut limit = 0;
+        let before_growth = (0..4096)
+            .find_map(|_| {
+                let attempt = with_limit(limit, 0);
+                assert!(attempt.refused && !attempt.shapes.complete);
+                balanced(&attempt);
+                let refusal = attempt.refusal.expect("actual first reservation");
+                assert_eq!(limit, attempt.paid + refusal.remaining);
+                assert_eq!(refusal.floor, 0);
+                let exact = attempt.paid.checked_add(refusal.requested).unwrap();
+                assert!(exact > limit && exact <= full.paid);
+                limit = exact;
+                (refusal.requested == growth_bytes
+                    && attempt.result.as_ref().err() == Some(&diagnostic))
+                .then_some(attempt.paid)
+            })
+            .expect("late singleton child frame must replace the four-slot backing");
+        let exact_limit = before_growth + growth_bytes;
+        let exact = with_limit(exact_limit, 0);
+        let short = with_limit(exact_limit - 1, 0);
+        let shifted = with_limit(exact_limit - 1 + 17, 17);
+        balanced(&exact);
+        for (observed, floor) in [(&short, 0), (&shifted, 17)] {
+            balanced(observed);
+            let first = observed.refusal.unwrap();
+            assert_eq!(observed.result.as_ref().err(), Some(&diagnostic));
+            assert_eq!(
+                (first.requested, first.remaining, first.floor),
+                (growth_bytes, growth_bytes - 1 + floor, floor)
+            );
+            assert_eq!(observed.paid, before_growth);
+            assert_eq!((observed.remaining, observed.skeleton), (0, 0));
+        }
+        assert_eq!(short.heap, shifted.heap);
+        assert_eq!(short.spent, shifted.spent);
+        assert!(exact.paid >= exact_limit);
+        assert!(exact.heap.allocated >= short.heap.allocated + growth_bytes);
+        assert!(exact.heap.reallocations > short.heap.reallocations);
+        eprintln!(
+            "OPT889 frame growth old={old} prefix={before_growth} request={growth_bytes} short={:?} exact={:?}",
+            short.heap, exact.heap,
+        );
+        (full, short.spent)
+    };
+    let (old, old_spent) = observe(true);
+    let (current, current_spent) = observe(false);
+    same(&old, &current);
+    assert_eq!(old_spent, current_spent);
+}
+
 #[test]
 fn actual_inline_owner_exact_short_zero_and_floor_refusals_release_every_owner() {
     let f = function();

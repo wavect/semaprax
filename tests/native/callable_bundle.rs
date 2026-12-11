@@ -2,11 +2,12 @@
 mod cargo_consumer;
 #[path = "../support/surface_consumer.rs"]
 mod surface_consumer;
+#[path = "../support/temp_dir.rs"]
+mod temp_dir;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::codegen::{build_native_callable_bundle, emit_c, preflight_native_callable_bundle};
 use semaprax::diagnostic::Diagnostic;
@@ -15,32 +16,15 @@ use sha2::{Digest, Sha256};
 
 const SOURCE: &str = include_str!("../../examples/native_callable.spx");
 const FUNCTION_ID: &str = "example.token.identity";
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
 struct Fixture {
-    root: PathBuf,
+    root: temp_dir::TempDir,
 }
 
 impl Fixture {
     fn create(label: &str) -> Self {
-        loop {
-            let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
-                "semaprax-native-callable-bundle-{label}-{}-{sequence}",
-                std::process::id()
-            ));
-            match fs::create_dir(&root) {
-                Ok(()) => {
-                    return Self {
-                        root: root.canonicalize().unwrap(),
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!(
-                    "create native-callable test directory at {}: {error}",
-                    root.display()
-                ),
-            }
+        Self {
+            root: temp_dir::TempDir::new(&format!("native-callable-bundle-{label}")),
         }
     }
 
@@ -51,13 +35,12 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let Ok(metadata) = fs::symlink_metadata(&self.root) else {
-            return;
-        };
-        if metadata.file_type().is_symlink() || metadata.is_file() {
-            let _ = fs::remove_file(&self.root);
-        } else if metadata.is_dir() {
-            let _ = fs::remove_dir_all(&self.root);
+        // A filesystem refusal probe may replace its fixture root with a file.
+        // TempDir handles directories, including ordinary unwinding.
+        if fs::symlink_metadata(self.root.path())
+            .is_ok_and(|metadata| metadata.is_file() || metadata.file_type().is_symlink())
+        {
+            let _ = fs::remove_file(self.root.path());
         }
     }
 }
@@ -332,7 +315,7 @@ fn build_refuses_existing_files_directories_and_symlinks_without_mutation() {
         assert!(!target.exists());
     }
 
-    assert!(fs::read_dir(&fixture.root).unwrap().all(|entry| {
+    assert!(fs::read_dir(fixture.root.path()).unwrap().all(|entry| {
         !entry
             .unwrap()
             .file_name()
@@ -435,7 +418,7 @@ fn cli_builds_selected_bundle_and_requires_function_without_opening_native_run()
     assert!(output.join("semaprax.native-callable.json").is_file());
 
     let bare = Command::new(binary)
-        .current_dir(&fixture.root)
+        .current_dir(fixture.root.path())
         .args(["build"])
         .arg(&source)
         .args([
@@ -491,13 +474,13 @@ fn cli_builds_selected_bundle_and_requires_function_without_opening_native_run()
             "-o",
         ])
         .arg(&compiler_failure_output)
-        .env("PATH", &fixture.root)
+        .env("PATH", fixture.root.path())
         .output()
         .unwrap();
     assert_eq!(compiler_failure.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&compiler_failure.stderr).contains("SPX-B105"));
     assert!(!compiler_failure_output.exists());
-    assert!(fs::read_dir(&fixture.root).unwrap().all(|entry| {
+    assert!(fs::read_dir(fixture.root.path()).unwrap().all(|entry| {
         !entry
             .unwrap()
             .file_name()

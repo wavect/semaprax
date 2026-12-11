@@ -49,6 +49,8 @@ mod interface_artifact_facts;
 mod modular_law;
 #[path = "workspace/next_construct_query.rs"]
 mod next_construct_query;
+#[path = "workspace/patch_fixture.rs"]
+mod patch_fixture;
 #[path = "workspace/persistent_incremental_semantic_service.rs"]
 mod persistent_incremental_semantic_service;
 #[path = "workspace/persistent_semantic_service_compact_projection.rs"]
@@ -89,6 +91,8 @@ mod session_cli;
 mod session_read_batch_cli;
 #[path = "workspace/session_semantic_cache_cli.rs"]
 mod session_semantic_cache_cli;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 #[path = "workspace/unified_review_cli.rs"]
 mod unified_review_cli;
 #[path = "workspace/universal_semantic_composition_cli.rs"]

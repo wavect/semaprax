@@ -17,7 +17,7 @@ fn run(
     work: usize,
     floor: usize,
 ) -> Run {
-    let ((result, remaining, skeleton, spent, heap, shapes, successors), refused, paid, _) =
+    let ((result, remaining, skeleton, spent, heap, shapes, successors), refused, paid, refusal) =
         with_limit_usage_refusal(limit, || {
             let ((result, remaining, skeleton, spent, shapes, successors), heap) = measure(|| {
                 let mut b = ReplayBudget::with_skeleton_limit(work);
@@ -62,6 +62,7 @@ fn run(
         spent,
         paid,
         refused,
+        refusal,
         heap,
         shapes,
         successors,

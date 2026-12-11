@@ -3,30 +3,23 @@ mod cargo_consumer;
 #[path = "../support/surface_consumer.rs"]
 mod surface_consumer;
 
+use super::temp_dir::TempDir;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use fs2::FileExt;
 use semaprax::{format, parse, semantic_workspace, semantic_workspace_operations, workspace};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 struct Fixture {
-    root: PathBuf,
+    root: TempDir,
     proposal: PathBuf,
     proposal_source: String,
 }
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-semantic-workspace-operations-v1-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = TempDir::new(&format!("semantic-workspace-operations-v1-{label}"));
         write_source(
             &root,
             "a/provider.spx",
@@ -100,12 +93,6 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 fn write_source(root: &Path, path: &str, source: &str) {
     let destination = root.join(path);
     std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
@@ -116,7 +103,7 @@ fn write_source(root: &Path, path: &str, source: &str) {
 fn run_cli(command: &str, fixture: &Fixture) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg(command)
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(&fixture.proposal)
         .output()
         .unwrap()
@@ -259,7 +246,7 @@ fn public_arity_locking_i216_and_mode_separation_are_fail_closed() {
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg(command)
-            .arg(&fixture.root)
+            .arg(fixture.root.path())
             .arg(&missing)
             .output()
             .unwrap();
@@ -271,12 +258,7 @@ fn public_arity_locking_i216_and_mode_separation_are_fail_closed() {
         );
     }
 
-    let ordinary_root = std::env::temp_dir().join(format!(
-        "semaprax-ordinary-operations-mode-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&ordinary_root).unwrap();
+    let ordinary_root = TempDir::new("ordinary-operations-mode");
     write_source(
         &ordinary_root,
         "a/provider.spx",
@@ -298,7 +280,6 @@ fn public_arity_locking_i216_and_mode_separation_are_fail_closed() {
         .err()
         .unwrap();
     assert_eq!(diagnostics[0].code, "SPX-G174");
-    let _ = std::fs::remove_dir_all(ordinary_root);
 }
 
 #[test]
@@ -403,7 +384,7 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
     );
     let cli_verify = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("verify-semantic-workspace-operations-evidence")
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(&fixture.proposal)
         .arg(&evidence_path)
         .output()
@@ -450,7 +431,7 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
     std::fs::write(&cli_apply_evidence, cli_apply_bundle.operations_evidence()).unwrap();
     let cli_apply = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("apply-semantic-workspace-operations-evidence")
-        .arg(&cli_apply_fixture.root)
+        .arg(cli_apply_fixture.root.path())
         .arg(&cli_apply_fixture.proposal)
         .arg(&cli_apply_evidence)
         .output()
@@ -509,12 +490,7 @@ fn public_operations_evidence_cli_arity_help_and_errors_are_exact() {
 
 #[test]
 fn external_consumer_cannot_construct_format_clone_or_reach_private_operations_authority() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-operations-external-surface-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = TempDir::new("operations-external-surface");
     let source = r#"use semaprax::semantic_workspace_operations::{apply_with_hook, derive_with_hook, parse_proposal, OperationsDerivePoint, OperationsEvidencePoint, SemanticWorkspaceOperationsDerivation, SemanticWorkspaceOperationsEvidenceArtifacts};
 
 fn require_clone<T: Clone>() {}
@@ -556,7 +532,6 @@ fn main() {
     assert!(stderr.contains("Clone"));
     assert!(stderr.contains("Debug"));
     assert!(stderr.contains("private"));
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[path = "semantic_operations/reporting.rs"]

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::{workspace, workspace_patch_evidence};
+use semaprax::workspace_patch_evidence;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use super::patch_fixture::{canonical, revision, write_workspace_patch};
+use super::temp_dir::TempDir;
 
 struct SourceCase<'a> {
     path: &'a str,
@@ -13,68 +13,28 @@ struct SourceCase<'a> {
 }
 
 struct Fixture {
-    root: PathBuf,
+    root: TempDir,
     patch: PathBuf,
     evidence: PathBuf,
 }
 
 impl Fixture {
     fn new(label: &str, sources: &[SourceCase<'_>]) -> Self {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-workspace-patch-evidence-hostile-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
-
-        let mut paths = Vec::with_capacity(sources.len());
-        let mut patches = Vec::with_capacity(sources.len());
+        let root = TempDir::new(&format!("workspace-patch-evidence-hostile-{label}"));
+        let mut entries = Vec::with_capacity(sources.len());
         for source_case in sources {
             let source = canonical(source_case.source, source_case.path);
             std::fs::write(root.join(source_case.path), &source).unwrap();
-            paths.push(source_case.path);
-            patches.push(format!(
+            let patch = format!(
                 "base {}\nrename {} to {}\n",
                 revision(&source, source_case.path),
                 source_case.target,
                 source_case.renamed
-            ));
+            );
+            entries.push((source_case.path.to_owned(), patch));
         }
 
-        let path_set = root.join("paths.json");
-        let files = paths
-            .iter()
-            .map(|path| format!("{{\"path\":{}}}", serde_json::to_string(path).unwrap()))
-            .collect::<Vec<_>>()
-            .join(",");
-        std::fs::write(
-            &path_set,
-            format!("{{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{files}]}}\n"),
-        )
-        .unwrap();
-        let workspace_revision = workspace::initialize(&root, &path_set).unwrap();
-
-        let patch = root.join("change.wspatch");
-        let files = paths
-            .iter()
-            .zip(patches)
-            .map(|(path, patch)| {
-                format!(
-                    "{{\"path\":{},\"patch\":{}}}",
-                    serde_json::to_string(path).unwrap(),
-                    serde_json::to_string(&patch).unwrap()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        std::fs::write(
-            &patch,
-            format!(
-                "{{\"schema\":\"semaprax.semantic-workspace-patch.v1\",\"base_workspace_revision\":\"{workspace_revision}\",\"files\":[{files}]}}\n"
-            ),
-        )
-        .unwrap();
-
+        let patch = write_workspace_patch(&root, &entries);
         Self {
             evidence: root.join("evidence.json"),
             root,
@@ -88,20 +48,6 @@ impl Fixture {
             .expect_err("hostile evidence must reject")[0]
             .code
     }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn canonical(source: &str, path: &str) -> String {
-    semaprax::format::canonical(&semaprax::parse(source, path).unwrap())
-}
-
-fn revision(source: &str, path: &str) -> String {
-    semaprax::graph::revision(&semaprax::parse(source, path).unwrap())
 }
 
 fn replace_once(source: &str, old: &str, new: &str) -> String {

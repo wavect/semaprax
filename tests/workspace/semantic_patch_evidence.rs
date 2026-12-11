@@ -1,128 +1,12 @@
-use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::{patch_evidence, repair, workspace, workspace_patch_evidence};
+use semaprax::{patch_evidence, workspace, workspace_patch_evidence};
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Clone, Copy)]
-enum Family {
-    V1,
-    V2,
-    V3,
-}
-
-struct Fixture {
-    root: PathBuf,
-    patch: PathBuf,
-    evidence: PathBuf,
-}
+use super::patch_fixture::{assert_exclusive_lock_available, Family, Fixture};
 
 impl Fixture {
-    fn new(label: &str, families: &[Family]) -> Self {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-workspace-patch-evidence-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let mut paths = Vec::new();
-        let mut child_patches = Vec::new();
-        for (index, family) in families.iter().copied().enumerate() {
-            let stem = ["alpha", "beta", "gamma", "delta"][index];
-            let path = format!("{stem}.spx");
-            let module = format!("workspace_evidence.{stem}");
-            let source = match family {
-                Family::V1 | Family::V2 => canonical(
-                    &format!(
-                        "module {module}; @id(\"{module}.helper\") fn helper()->i64{{{index}}} @id(\"{module}.main\") fn main()->i64{{helper()}}"
-                    ),
-                    &path,
-                ),
-                Family::V3 => canonical(
-                    &format!(
-                        "module {module}; fn helper(value:i64)->i64{{value+1}} @id(\"{module}.caller\") fn caller(value:i64)->i64{{helper(value)}} @id(\"{module}.main\") fn main()->i64{{caller({index})}}"
-                    ),
-                    &path,
-                ),
-            };
-            let source_path = root.join(&path);
-            std::fs::write(&source_path, &source).unwrap();
-            let child_patch = match family {
-                Family::V1 => format!(
-                    "base {}\nrename {module}.helper to {stem}_answer\n",
-                    revision(&source, &path)
-                ),
-                Family::V2 => format!(
-                    "schema semaprax.semantic-patch.v2\nbase {}\nrename {module}.helper to {stem}_answer\nrequire no-new-effects\n",
-                    revision(&source, &path)
-                ),
-                Family::V3 => {
-                    let query = repair::DiagnosticRepairQuery::assign_function_id(format!(
-                        "auto:{module}.helper"
-                    ))
-                    .unwrap();
-                    let repairs: serde_json::Value =
-                        serde_json::from_str(&repair::query(&source_path, &query).unwrap()).unwrap();
-                    let preview: serde_json::Value = serde_json::from_str(
-                        &repair::instantiate(
-                            &source_path,
-                            repairs["repair"]["id"].as_str().unwrap(),
-                            &repair::PersistentDeclarationId::new(format!("{module}.helper"))
-                                .unwrap(),
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap();
-                    preview["patch"]["source"].as_str().unwrap().to_owned()
-                }
-            };
-            paths.push(path);
-            child_patches.push(child_patch);
-        }
-        let path_set = root.join("paths.json");
-        let files = paths
-            .iter()
-            .map(|path| format!("{{\"path\":{}}}", serde_json::to_string(path).unwrap()))
-            .collect::<Vec<_>>()
-            .join(",");
-        std::fs::write(
-            &path_set,
-            format!("{{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{files}]}}\n"),
-        )
-        .unwrap();
-        let workspace_revision = workspace::initialize(&root, &path_set).unwrap();
-        let patch = root.join("change.wspatch");
-        let files = paths
-            .iter()
-            .zip(&child_patches)
-            .map(|(path, patch)| {
-                format!(
-                    "{{\"path\":{},\"patch\":{}}}",
-                    serde_json::to_string(path).unwrap(),
-                    serde_json::to_string(patch).unwrap()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        std::fs::write(
-            &patch,
-            format!(
-                "{{\"schema\":\"semaprax.semantic-workspace-patch.v1\",\"base_workspace_revision\":\"{workspace_revision}\",\"files\":[{files}]}}\n"
-            ),
-        )
-        .unwrap();
-        let evidence = root.join("evidence.json");
-        Self {
-            root,
-            patch,
-            evidence,
-        }
-    }
-
-    fn control_inventory(&self) -> Vec<(String, String, Vec<u8>)> {
+    fn physical_control_inventory(&self) -> Vec<(String, String, Vec<u8>)> {
         let control = self.root.join(".semaprax-workspace");
         let mut output = Vec::new();
         let mut stack = vec![control.clone()];
@@ -172,20 +56,6 @@ fn physical_identity(path: &std::path::Path) -> String {
     )
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn canonical(source: &str, path: &str) -> String {
-    semaprax::format::canonical(&semaprax::parse(source, path).unwrap())
-}
-
-fn revision(source: &str, path: &str) -> String {
-    semaprax::graph::revision(&semaprax::parse(source, path).unwrap())
-}
-
 fn sha256(value: &str) -> String {
     format!(
         "{:x}",
@@ -202,17 +72,6 @@ fn domain_digest(domain: &[u8], value: &str) -> String {
         "sha256:{:x}",
         semaprax::digest_hex::LowerHex(digest.finalize())
     )
-}
-
-fn assert_exclusive_lock_available(root: &std::path::Path) {
-    let lock = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(root.join(".semaprax-workspace/LOCK"))
-        .unwrap();
-    fs2::FileExt::try_lock_exclusive(&lock)
-        .expect("a rejected evidence read must synchronously release LOCK");
-    fs2::FileExt::unlock(&lock).unwrap();
 }
 
 #[test]
@@ -245,7 +104,7 @@ fn capsule_and_receipt_v1_v2_v3_mixed_literal_kats_and_no_write() {
     ];
     for (label, families, capsule_kat, receipt_kat) in cases {
         let fixture = Fixture::new(label, families);
-        let inventory = fixture.control_inventory();
+        let inventory = fixture.physical_control_inventory();
         let base_revision = workspace::snapshot(&fixture.root)
             .unwrap()
             .workspace_revision()
@@ -348,7 +207,7 @@ fn capsule_and_receipt_v1_v2_v3_mixed_literal_kats_and_no_write() {
         assert_eq!(capsule_sha, capsule_kat, "capsule {label}");
         assert_eq!(receipt_sha, receipt_kat, "receipt {label}");
         assert!(receipt.ends_with('\n'));
-        assert_eq!(fixture.control_inventory(), inventory);
+        assert_eq!(fixture.physical_control_inventory(), inventory);
         assert_eq!(
             workspace::snapshot(&fixture.root)
                 .unwrap()
@@ -384,7 +243,7 @@ fn capsule_and_receipt_v1_v2_v3_mixed_literal_kats_and_no_write() {
 #[test]
 fn strict_parser_rejects_canonicality_substitution_and_receipt_confusion() {
     let fixture = Fixture::new("hostile", &[Family::V1, Family::V2]);
-    let inventory = fixture.control_inventory();
+    let inventory = fixture.physical_control_inventory();
     let capsule = workspace_patch_evidence::generate(&fixture.root, &fixture.patch).unwrap();
     let mutations = [
         capsule.trim_end().to_owned(),
@@ -446,7 +305,7 @@ fn strict_parser_rejects_canonicality_substitution_and_receipt_confusion() {
             .code,
         "SPX-G160"
     );
-    assert_eq!(fixture.control_inventory(), inventory);
+    assert_eq!(fixture.physical_control_inventory(), inventory);
 
     let foreign = Fixture::new("foreign", &[Family::V1, Family::V2]);
     let foreign_patch = std::fs::read_to_string(&foreign.patch)
@@ -468,7 +327,7 @@ fn strict_parser_rejects_canonicality_substitution_and_receipt_confusion() {
             .code,
         "SPX-G162"
     );
-    assert_eq!(fixture.control_inventory(), inventory);
+    assert_eq!(fixture.physical_control_inventory(), inventory);
 }
 
 #[test]
@@ -478,7 +337,7 @@ fn cli_api_lf_and_arity_are_exact() {
     let binary = env!("CARGO_BIN_EXE_semaprax");
     let generated = Command::new(binary)
         .args(["workspace-patch-evidence"])
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(&fixture.patch)
         .output()
         .unwrap();
@@ -489,7 +348,7 @@ fn cli_api_lf_and_arity_are_exact() {
         workspace_patch_evidence::verify(&fixture.root, &fixture.patch, &fixture.evidence).unwrap();
     let verified = Command::new(binary)
         .args(["verify-workspace-patch-evidence"])
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(&fixture.patch)
         .arg(&fixture.evidence)
         .output()
@@ -514,7 +373,7 @@ fn cli_api_lf_and_arity_are_exact() {
     std::fs::write(&fixture.evidence, "not-json\n").unwrap();
     let rejected = Command::new(binary)
         .args(["verify-workspace-patch-evidence"])
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(&fixture.patch)
         .arg(&fixture.evidence)
         .output()
@@ -530,7 +389,7 @@ fn cli_api_lf_and_arity_are_exact() {
     std::fs::write(&fixture.patch, "not a workspace patch\n").unwrap();
     let rejected = Command::new(binary)
         .args(["workspace-patch-evidence"])
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(&fixture.patch)
         .output()
         .unwrap();
@@ -544,7 +403,7 @@ fn cli_api_lf_and_arity_are_exact() {
 #[test]
 fn evidence_bound_is_checked_before_workspace_semantic_replay() {
     let fixture = Fixture::new("bound", &[Family::V1, Family::V2]);
-    let inventory = fixture.control_inventory();
+    let inventory = fixture.physical_control_inventory();
     let valid_evidence = workspace_patch_evidence::generate(&fixture.root, &fixture.patch).unwrap();
     let active = fixture.root.join(".semaprax-workspace/ACTIVE");
     let held_active = fixture.root.join("held-active");
@@ -597,13 +456,13 @@ fn evidence_bound_is_checked_before_workspace_semantic_replay() {
     assert_eq!(error[0].code, "SPX-G151");
     assert_eq!(error[0].message, "workspace input exceeds its byte limit");
     assert_exclusive_lock_available(&fixture.root);
-    assert_eq!(fixture.control_inventory(), inventory);
+    assert_eq!(fixture.physical_control_inventory(), inventory);
 }
 
 #[test]
 fn evidence_file_cardinality_and_json_depth_boundaries_are_exact() {
     let fixture = Fixture::new("parser-bounds", &[Family::V1, Family::V2]);
-    let inventory = fixture.control_inventory();
+    let inventory = fixture.physical_control_inventory();
     let capsule = workspace_patch_evidence::generate(&fixture.root, &fixture.patch).unwrap();
     let value: serde_json::Value = serde_json::from_str(&capsule).unwrap();
 
@@ -671,13 +530,13 @@ fn evidence_file_cardinality_and_json_depth_boundaries_are_exact() {
     assert!(error[0]
         .message
         .contains("workspace evidence file cardinality is outside the closed schema"));
-    assert_eq!(fixture.control_inventory(), inventory);
+    assert_eq!(fixture.physical_control_inventory(), inventory);
 }
 
 #[test]
 fn shared_lock_contention_fails_without_workspace_writes() {
     let fixture = Fixture::new("lock", &[Family::V1, Family::V2]);
-    let inventory = fixture.control_inventory();
+    let inventory = fixture.physical_control_inventory();
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -688,11 +547,11 @@ fn shared_lock_contention_fails_without_workspace_writes() {
         .expect_err("an exclusive workspace writer excludes evidence generation");
     assert_eq!(error[0].code, "SPX-I210");
     fs2::FileExt::unlock(&lock).unwrap();
-    assert_eq!(fixture.control_inventory(), inventory);
+    assert_eq!(fixture.physical_control_inventory(), inventory);
 
     let capsule = workspace_patch_evidence::generate(&fixture.root, &fixture.patch).unwrap();
     assert!(!capsule.is_empty());
-    assert_eq!(fixture.control_inventory(), inventory);
+    assert_eq!(fixture.physical_control_inventory(), inventory);
     fs2::FileExt::try_lock_exclusive(&lock).unwrap();
     fs2::FileExt::unlock(&lock).unwrap();
 }

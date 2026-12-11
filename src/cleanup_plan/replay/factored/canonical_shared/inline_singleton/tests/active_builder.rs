@@ -78,7 +78,7 @@ fn run(
     Canonicalizer::active_finish_calls(true);
     Canonicalizer::active_avoided_label_nodes(true);
     Canonicalizer::active_initial_label_maps(true);
-    let ((result, remaining, skeleton, spent, heap, shapes, successors), refused, paid, _) =
+    let ((result, remaining, skeleton, spent, heap, shapes, successors), refused, paid, refusal) =
         with_limit_usage_refusal(limit, || {
             let ((result, remaining, skeleton, spent, shapes, successors), heap) = measure(|| {
                 let mut b = ReplayBudget::with_skeleton_limit(work);
@@ -123,6 +123,7 @@ fn run(
         spent,
         paid,
         refused,
+        refusal,
         heap,
         shapes,
         successors,

@@ -203,7 +203,7 @@ fn derive_one(
     if !declaration.type_parameters.is_empty() {
         return Err(invariant("type.generic"));
     }
-    persistent(resolved, type_id, "type.identity_origin")?;
+    persistent(resolved, &declaration.id, "type.identity_origin")?;
     visiting.push(type_id.to_owned());
     let shape = match &declaration.kind {
         ResolvedTypeDeclarationKind::Record { fields } => TypeShape::Record {
@@ -215,7 +215,7 @@ fn derive_one(
             }
             let mut rows = Vec::with_capacity(cases.len());
             for case in cases {
-                persistent(resolved, case.id.as_str(), "type.case.identity_origin")?;
+                persistent(resolved, &case.id, "type.case.identity_origin")?;
                 rows.push(CaseRow {
                     stable_id: case.id.as_str().to_owned(),
                     fields: field_rows(resolved, &case.fields, types, visiting, depth)?,
@@ -245,7 +245,7 @@ fn field_rows(
 ) -> Result<Vec<FieldRow>, Diagnostic> {
     let mut rows = Vec::with_capacity(fields.len());
     for field in fields {
-        persistent(resolved, field.id.as_str(), "type.field.identity_origin")?;
+        persistent(resolved, &field.id, "type.field.identity_origin")?;
         let ty = classify(resolved, &field.ty, types, visiting, depth)?;
         rows.push(FieldRow {
             stable_id: field.id.as_str().to_owned(),
@@ -279,10 +279,14 @@ fn classify(
     Err(invariant("type.field.unsupported"))
 }
 
-fn persistent(resolved: &ResolvedProgram, id: &str, field: &str) -> Result<(), Diagnostic> {
+fn persistent(
+    resolved: &ResolvedProgram,
+    id: &DeclarationId,
+    field: &str,
+) -> Result<(), Diagnostic> {
     let declaration = resolved
         .declarations
-        .declaration(&DeclarationId::new(id))
+        .declaration(id)
         .ok_or_else(|| invariant("type.unresolved"))?;
     if !declaration.identity_origin.is_persistent() {
         return Err(invariant(field));

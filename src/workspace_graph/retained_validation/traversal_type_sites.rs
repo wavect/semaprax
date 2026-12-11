@@ -10,8 +10,10 @@ fn require_one(
     target: &str,
     sites: &[type_projection::TypeSite<'_>],
 ) -> Result<(), Vec<Diagnostic>> {
-    let owner_id = hir::DeclarationId::new(crate::bounded_output::budgeted_clone(owner));
-    let expression = hir::budgeted_workspace_expression_identity(&owner_id, call_path);
+    let expression = hir::budgeted_workspace_expression_identity_text(
+        crate::bounded_output::borrowed_clone_view(owner),
+        call_path,
+    );
     let path = crate::bounded_output::budgeted_format(format_args!("{call_path}.type_argument.0"));
     if crate::bounded_output::active_refused() {
         return Err(vec![limit_error(

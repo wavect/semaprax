@@ -53,3 +53,5 @@ mod resolver_cli;
 mod semantic_graph;
 #[path = "offline_package/standalone.rs"]
 mod standalone;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;

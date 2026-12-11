@@ -1,9 +1,12 @@
 use std::path::Path;
 use std::process::Command;
 
+use crate::temp_dir::TempDir;
+
 #[test]
 fn standalone_rejects_private_commands_before_creating_output() {
-    let root = std::env::temp_dir().join(format!("semaprax-standalone-{}", std::process::id()));
+    let scratch = TempDir::new("standalone");
+    let root = scratch.join("output");
     assert!(!root.exists());
     let manifest =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project/semaprax.toml");

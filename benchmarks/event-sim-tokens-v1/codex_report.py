@@ -11,6 +11,8 @@ import hashlib
 import json
 import math
 import statistics
+from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -35,17 +37,59 @@ def require(condition: bool, message: str) -> None:
 
 
 def _number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def _report_number(value: Any) -> int | float | None:
+    if not _number(value):
+        return None
+    if type(value) is int:
+        # A derived integer can exceed the JSON encoder's decimal digit limit
+        # even though its input counts fitted.
+        try:
+            str(value)
+        except ValueError:
+            return None
+    return value
+
+
+def _finite_result(calculate: Callable[[], int | float]) -> int | float | None:
+    try:
+        value = calculate()
+    except OverflowError:
+        return None
+    return _report_number(value)
+
+
+def _median(values: list[Any]) -> int | float | None:
+    median = _finite_result(lambda: statistics.median(values))
+    if median is not None or len(values) % 2:
+        return median
+    # An even median can overflow its intermediate addition or conversion.
+    # mean recovers the midpoint using exact arithmetic when representable.
+    middle = len(values) // 2
+    return _finite_result(lambda: statistics.mean(sorted(values)[middle - 1:middle + 1]))
 
 
 def _metric(values: list[Any]) -> dict[str, Any] | None:
     if not values or not all(_number(value) for value in values):
         return None
     return {
-        "total": sum(values),
-        "mean_per_attempt": statistics.mean(values),
-        "median_per_attempt": statistics.median(values),
+        "total": _finite_result(lambda: sum(values)),
+        "mean_per_attempt": _finite_result(lambda: statistics.mean(values)),
+        "median_per_attempt": _median(values),
     }
+
+
+def _per_accepted(values: list[Any], total: int | float | None, accepted: int) -> float | None:
+    if not accepted:
+        return None
+    if total is not None:
+        average = _finite_result(lambda: total / accepted)
+        if average is not None:
+            return average
+    # A finite ratio can survive an overflowing total.
+    return _finite_result(lambda: float(sum(map(Fraction, values)) / accepted))
 
 
 def summarize(data: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -67,8 +111,11 @@ def summarize(data: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any
         selected = [row for row in rows if row.get("arm") == arm]
         accepted = sum(row.get("status") == "accepted" for row in selected)
         costs = [row.get("conditional_api_equivalent_usd") for row in selected]
-        total_cost = sum(costs) if costs and all(_number(value) for value in costs) else None
+        costs_known = bool(costs) and all(_number(value) for value in costs)
+        total_cost = _finite_result(lambda: sum(costs)) if costs_known else None
         values = {key: [row.get(key) for row in selected] for key in METRICS}
+        metrics = {key: _metric(value) for key, value in values.items()}
+        turns = metrics["model_request_turns"]
         arms[arm] = {
             "planned": order.count(arm),
             "recorded": len(selected),
@@ -77,22 +124,19 @@ def summarize(data: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any
             "failed_or_rejected": len(selected) - accepted,
             "conditional_short_context_api_equivalent_usd_all_recorded_attempts": total_cost,
             "conditional_short_context_api_equivalent_usd_per_accepted_task": (
-                total_cost / accepted if total_cost is not None and accepted else None
+                _per_accepted(costs, total_cost, accepted) if costs_known else None
             ),
             "actual_billed_usd": None,
             "actual_billed_usd_per_accepted_task": None,
             "wall_seconds_per_accepted_task_including_failures": {
-                key: sum(values[key]) / accepted
-                if accepted and values[key] and all(_duration(value) for value in values[key]) else None
+                key: _per_accepted(values[key], metrics[key]["total"], accepted)
+                if metrics[key] is not None and all(_duration(value) for value in values[key]) else None
                 for key in ("agent_wall_seconds", "acceptance_wall_seconds")
             },
-            "metrics_all_recorded_attempts": {key: _metric(value) for key, value in values.items()},
+            "metrics_all_recorded_attempts": metrics,
             "metrics_per_attempt": values,
             "model_request_turns_per_attempt": values["model_request_turns"],
-            "model_request_turns_total": (sum(values["model_request_turns"])
-                                           if values["model_request_turns"] and
-                                           all(_number(value) for value in values["model_request_turns"])
-                                           else None),
+            "model_request_turns_total": turns["total"] if turns is not None else None,
             "raw_input_tokens_per_attempt": values["raw_input_tokens"],
             "cached_input_tokens_per_attempt": values["cached_input_tokens"],
             "cache_write_input_tokens_per_attempt": values["cache_write_input_tokens"],
@@ -153,7 +197,7 @@ def _acceptance_subprocess_seconds(original: dict[str, Any]) -> float | None:
         return None
     phases.extend(checks)
     pieces = [phase.get("seconds") if isinstance(phase, dict) else None for phase in phases]
-    return sum(pieces) if pieces and all(_duration(value) for value in pieces) else None
+    return _finite_result(lambda: sum(pieces)) if pieces and all(_duration(value) for value in pieces) else None
 
 
 def _recount_trial(original: dict[str, Any], price_book: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -202,7 +246,9 @@ def _recount_trial(original: dict[str, Any], price_book: dict[str, Any] | None =
         "cached_input_tokens": usage.get("cached_input_tokens"),
         "cache_write_input_tokens": usage.get("cache_write_input_tokens"),
         "output_tokens": usage.get("output_tokens"),
-        "legacy_net_input_tokens": observed.get("legacy_net_input_tokens") if observed.get("reconciled") else None,
+        "legacy_net_input_tokens": (
+            _report_number(observed.get("legacy_net_input_tokens")) if observed.get("reconciled") else None
+        ),
         "legacy_net_input_is_proxy": True,
         "final_authored_tokens_proxy": authored,
         "agent_wall_seconds": elapsed,

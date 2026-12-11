@@ -1,4 +1,5 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -125,6 +126,81 @@ class ReportTests(unittest.TestCase):
             path.write_text(json.dumps({"campaign": {"trial_order": []}, "trials": [None]}))
             with self.assertRaisesRegex(ValueError, "malformed trial"):
                 recount(path)
+
+    def test_recount_keeps_exact_token_counts_when_summary_fractions_overflow(self):
+        large = 10 ** 400
+        cases = [
+            ("integral midpoint", [large, large + 2], 0.0, False, 2 * large + 2, large + 1, large + 1),
+            ("unrepresentable midpoint", [large, large + 1], 10.0, False, 2 * large + 1, None, None),
+            ("exact odd median", [large, large + 1, large + 1], 0.0, True, 3 * large + 2, None, large + 1),
+        ]
+        digit_limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+        if digit_limit:
+            largest_digits = 9 * 10 ** (digit_limit - 1)
+            cases.append(("total exceeds JSON digit limit", [largest_digits, largest_digits],
+                          0.0, False, None, largest_digits, largest_digits))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            results = root / "results.json"
+            for label, outputs, rate, large_input, total, mean, median in cases:
+                with self.subTest(case=label):
+                    trials = []
+                    inputs = []
+                    for number, output in enumerate(outputs, 1):
+                        inputs.append(large + number if large_input else 100)
+                        usage = {"input_tokens": inputs[-1], "cached_input_tokens": 30,
+                                 "cache_write_input_tokens": 2, "output_tokens": output,
+                                 "reasoning_output_tokens": 3}
+                        stream = root / f"exec-{number}.jsonl"
+                        trace = root / f"rollout-{number}.jsonl"
+                        stream.write_text(json.dumps({"type": "turn.completed", "usage": usage}))
+                        trace.write_text(json.dumps({"type": "token_usage_record", "payload": {
+                            "response_id": "r1", "usage": usage,
+                        }}))
+                        trials.append({"arm": "semaprax", "number": number, "status": "accepted",
+                                       "transcript": str(stream), "rollout_trace": str(trace)})
+                    trials.append({"arm": "typescript", "number": 1, "status": "failed"})
+                    card = {"date": "2026-10-08", "standard_short_context_usd_per_million": {
+                        "input": 2.0, "cache_read": 0.1, "cache_write": 2.5, "output": rate,
+                    }}
+                    results.write_text(json.dumps({
+                        "campaign": {"trial_order": [trial["arm"] for trial in trials], "price_book": card},
+                        "trials": trials,
+                    }))
+                    report = json.loads(json.dumps(recount(results), allow_nan=False))
+                    rows = report["trials"][:-1]
+                    self.assertTrue(all(record["trace_status"] == "reconciled" for record in rows))
+                    self.assertEqual([record["output_tokens"] for record in rows], outputs)
+                    self.assertEqual([record["raw_input_tokens"] for record in rows], inputs)
+                    price = 0.000144 if rate == 0 and not large_input else None
+                    self.assertEqual([record["conditional_api_equivalent_usd"] for record in rows],
+                                     [price] * len(rows))
+                    arm = report["arms"]["semaprax"]
+                    self.assertEqual(arm["output_tokens_per_attempt"], outputs)
+                    self.assertEqual(arm["raw_input_tokens_per_attempt"], inputs)
+                    metrics = arm["metrics_all_recorded_attempts"]
+                    self.assertEqual(metrics["raw_input_tokens"]["total"], sum(inputs))
+                    self.assertEqual(metrics["output_tokens"], {
+                        "total": total, "mean_per_attempt": mean, "median_per_attempt": median,
+                    })
+                    self.assertEqual(arm["model_request_turns_total"], len(outputs))
+                    missing = report["arms"]["typescript"]["metrics_all_recorded_attempts"]
+                    self.assertIsNone(missing["output_tokens"])
+                    self.assertIsNone(report["trials"][-1]["conditional_api_equivalent_usd"])
+
+    def test_unrepresentable_float_total_keeps_finite_summary_statistics(self):
+        data = {"campaign": {"trial_order": ["semaprax", "semaprax"]}}
+        rows = [row("semaprax", number, cost=1.7e308) for number in (1, 2)]
+        for attempt in rows:
+            attempt["agent_wall_seconds"] = 1.7e308
+        arm = summarize(data, rows)["arms"]["semaprax"]
+        self.assertEqual(arm["metrics_all_recorded_attempts"]["agent_wall_seconds"], {
+            "total": None, "mean_per_attempt": 1.7e308, "median_per_attempt": 1.7e308,
+        })
+        self.assertEqual(arm["wall_seconds_per_accepted_task_including_failures"]["agent_wall_seconds"],
+                         1.7e308)
+        self.assertIsNone(arm["conditional_short_context_api_equivalent_usd_all_recorded_attempts"])
+        self.assertEqual(arm["conditional_short_context_api_equivalent_usd_per_accepted_task"], 1.7e308)
 
     def test_failed_attempt_cost_is_in_per_accepted_denominator(self):
         data = {"campaign": {"trial_order": ["semaprax", "typescript", "typescript", "semaprax"]}}

@@ -8,8 +8,8 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::graph;
 use crate::hir::{
-    self, DeclarationId, FunctionInstanceId, IdentityOrigin, ResolvedExprKind, ResolvedProgram,
-    ResolvedStatement, ResolvedType,
+    self, FunctionInstanceId, IdentityOrigin, ResolvedExprKind, ResolvedProgram, ResolvedStatement,
+    ResolvedType,
 };
 
 use super::component_status::{
@@ -111,12 +111,16 @@ impl Shape {
         }
     }
 
-    const fn template(self) -> &'static str {
+    const fn template_index(self) -> usize {
         match self {
-            Self::PreserveI64 | Self::PreserveBool => TEMPLATE_IDS[0],
-            Self::InvertI64 | Self::InvertBool => TEMPLATE_IDS[1],
-            Self::OrderedI64Bool | Self::OrderedBoolI64 => TEMPLATE_IDS[2],
+            Self::PreserveI64 | Self::PreserveBool => 0,
+            Self::InvertI64 | Self::InvertBool => 1,
+            Self::OrderedI64Bool | Self::OrderedBoolI64 => 2,
         }
+    }
+
+    const fn template(self) -> &'static str {
+        TEMPLATE_IDS[self.template_index()]
     }
 
     fn type_arguments(self) -> Vec<ResolvedType> {
@@ -128,8 +132,9 @@ impl Shape {
         }
     }
 
-    fn instance(self) -> FunctionInstanceId {
-        FunctionInstanceId::derive(&DeclarationId::new(self.template()), &self.type_arguments())
+    fn instance(self, program: &ResolvedProgram) -> FunctionInstanceId {
+        let template = &program.function_templates[self.template_index()].id;
+        FunctionInstanceId::derive(template, &self.type_arguments())
     }
 
     const fn invert(self) -> bool {
@@ -187,7 +192,7 @@ pub(crate) fn emit_private_generic_function_core_v9(
         ));
     }
     let graph_digest = Sha256::digest(graph_json.as_bytes()).into();
-    let plan_digest = plan_digest();
+    let plan_digest = plan_digest(&resolved);
     let bytes = compose(lowering, &source_revision, graph_digest, plan_digest)?;
     Ok(PrivateGenericFunctionCoreArtifactV9 {
         bytes,
@@ -225,7 +230,7 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<FunctionInstanceId>
         } else {
             &[("T", 0_u32)][..]
         };
-        if template.id != DeclarationId::new(TEMPLATE_IDS[index])
+        if template.id.as_str() != TEMPLATE_IDS[index]
             || template.type_parameters.len() != expected_parameter_count
             || !template
                 .type_parameters
@@ -249,7 +254,7 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<FunctionInstanceId>
         }
     }
 
-    let expected = Shape::ALL.map(Shape::instance);
+    let expected = Shape::ALL.map(|shape| shape.instance(program));
     for (index, (instance, shape)) in program
         .function_instances
         .iter()
@@ -257,7 +262,7 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<FunctionInstanceId>
         .enumerate()
     {
         if instance.id != expected[index]
-            || instance.template != DeclarationId::new(shape.template())
+            || instance.template.as_str() != shape.template()
             || instance.type_arguments != shape.type_arguments()
             || instance.function.params.len() != 2
             || instance.function.params[0].ty != ResolvedType::Bool
@@ -287,9 +292,9 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<FunctionInstanceId>
             ));
         }
     }
-    if program.functions[0].id != DeclarationId::new(MATERIALIZE_ID)
-        || program.functions[1].id != DeclarationId::new("app.main")
-        || program.entrypoint != DeclarationId::new("app.main")
+    if program.functions[0].id.as_str() != MATERIALIZE_ID
+        || program.functions[1].id.as_str() != "app.main"
+        || program.entrypoint.as_str() != "app.main"
     {
         return Err(profile_error(
             "generic-function v9 monomorphic function set changed",
@@ -347,9 +352,9 @@ fn validate_materialize(function: &crate::hir::ResolvedFunction) -> Result<(), D
         };
         if binding.ty != ResolvedType::Bool
             || value.ty != ResolvedType::Bool
-            || callee != &DeclarationId::new(shape.template())
+            || callee.as_str() != shape.template()
             || type_arguments != &shape.type_arguments()
-            || instance != &shape.instance()
+            || instance != &FunctionInstanceId::derive(callee, &shape.type_arguments())
             || args.len() != 2
             || !matches!(&args[0].kind, ResolvedExprKind::Bool(value) if *value == expected_marker)
             || !matches!(&args[1].kind, ResolvedExprKind::Int(0))
@@ -419,7 +424,7 @@ fn validate_main(function: &crate::hir::ResolvedFunction) -> Result<(), Diagnost
                 type_arguments,
                 instance: None,
                 args,
-            } if callee == &DeclarationId::new(MATERIALIZE_ID)
+            } if callee.as_str() == MATERIALIZE_ID
                 && type_arguments.is_empty()
                 && args.is_empty()
         )
@@ -518,13 +523,13 @@ fn is_exact_int(expression: &crate::hir::ResolvedExpr, expected: i64) -> bool {
     }
 }
 
-fn plan_digest() -> [u8; 32] {
+fn plan_digest(program: &ResolvedProgram) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(PLAN_DOMAIN);
     for shape in Shape::ALL {
         for field in [
             shape.template().as_bytes(),
-            shape.instance().as_str().as_bytes(),
+            shape.instance(program).as_str().as_bytes(),
             CANONICAL_EXPORTS[shape.index()].as_bytes(),
         ] {
             hash.update((field.len() as u64).to_le_bytes());

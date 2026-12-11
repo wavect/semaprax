@@ -74,23 +74,14 @@ pub(crate) fn emit_private_nested_record_core_v6(
     })?;
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
-    validate_profile(&resolved)?;
-    let inner = AggregateLayout::for_record(
-        &resolved,
-        AggregateTarget::Wasm32,
-        &DeclarationId::new(INNER_ID),
-    )?;
-    let outer = AggregateLayout::for_record(
-        &resolved,
-        AggregateTarget::Wasm32,
-        &DeclarationId::new(OUTER_ID),
-    )?;
+    let (inner_id, outer_id, selected) = validate_profile(&resolved)?;
+    let inner = AggregateLayout::for_record(&resolved, AggregateTarget::Wasm32, inner_id)?;
+    let outer = AggregateLayout::for_record(&resolved, AggregateTarget::Wasm32, outer_id)?;
     require_layouts(&inner, &outer)?;
     let inner_layout_digest = inner.digest();
     let outer_layout_digest = outer.digest();
-    let selected = DeclarationId::new(FUNCTION_ID);
     let lowering =
-        aggregate::lower_selected_functions(&resolved, std::slice::from_ref(&selected), &selected)?;
+        aggregate::lower_selected_functions(&resolved, std::slice::from_ref(selected), selected)?;
     let source_revision = graph::revision(program);
     let bytes = compose(
         lowering,
@@ -106,7 +97,9 @@ pub(crate) fn emit_private_nested_record_core_v6(
     })
 }
 
-fn validate_profile(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+fn validate_profile(
+    program: &ResolvedProgram,
+) -> Result<(&DeclarationId, &DeclarationId, &DeclarationId), Diagnostic> {
     if !program.permits.is_empty() || !program.interfaces.is_empty() || program.functions.len() != 2
     {
         return Err(profile_error(
@@ -124,8 +117,8 @@ fn validate_profile(program: &ResolvedProgram) -> Result<(), Diagnostic> {
         })
         .collect::<Vec<_>>();
     if authored.len() != 2
-        || authored[0].id != DeclarationId::new(INNER_ID)
-        || authored[1].id != DeclarationId::new(OUTER_ID)
+        || authored[0].id.as_str() != INNER_ID
+        || authored[1].id.as_str() != OUTER_ID
         || !matches!(authored[0].kind, ResolvedTypeDeclarationKind::Record { .. })
         || !matches!(authored[1].kind, ResolvedTypeDeclarationKind::Record { .. })
     {
@@ -134,13 +127,9 @@ fn validate_profile(program: &ResolvedProgram) -> Result<(), Diagnostic> {
         ));
     }
     let transform = &program.functions[0];
-    if transform.id != DeclarationId::new(FUNCTION_ID)
+    if transform.id.as_str() != FUNCTION_ID
         || transform.params.len() != 2
-        || transform.params[0].ty
-            != (ResolvedType::Nominal {
-                declaration: DeclarationId::new(OUTER_ID),
-                arguments: Vec::new(),
-            })
+        || !is_named_record(&transform.params[0].ty, OUTER_ID)
         || transform.params[1].ty != ResolvedType::I64
         || transform.return_type != transform.params[0].ty
         || !transform.effects.is_empty()
@@ -160,7 +149,7 @@ fn validate_profile(program: &ResolvedProgram) -> Result<(), Diagnostic> {
         validate_expr(expression)?;
     }
     let main = &program.functions[1];
-    if main.id != DeclarationId::new("app.main")
+    if main.id.as_str() != "app.main"
         || !main.params.is_empty()
         || main.return_type != ResolvedType::I64
         || !main.effects.is_empty()
@@ -169,7 +158,13 @@ fn validate_profile(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     {
         return Err(profile_error("nested-record v6 app.main shape changed"));
     }
-    validate_expr(&main.body)
+    validate_expr(&main.body)?;
+    Ok((&authored[0].id, &authored[1].id, &transform.id))
+}
+
+fn is_named_record(ty: &ResolvedType, expected: &str) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+        if declaration.as_str() == expected && arguments.is_empty())
 }
 
 fn validate_expr(expression: &ResolvedExpr) -> Result<(), Diagnostic> {
@@ -237,7 +232,7 @@ fn require_layouts(inner: &AggregateLayout, outer: &AggregateLayout) -> Result<(
         ("component.outer.inner", 0_u32, 16_u32, 8_u32),
         ("component.outer.other", 16, 8, 8),
     ];
-    if inner.record != DeclarationId::new(INNER_ID)
+    if inner.record.as_str() != INNER_ID
         || inner.size != 16
         || inner.align != 8
         || inner.fields.len() != 2
@@ -250,15 +245,11 @@ fn require_layouts(inner: &AggregateLayout, outer: &AggregateLayout) -> Result<(
             .any(|(field, expected)| {
                 (field.field.as_str(), field.offset, field.size, field.align) != expected
             })
-        || outer.record != DeclarationId::new(OUTER_ID)
+        || outer.record.as_str() != OUTER_ID
         || outer.size != 24
         || outer.align != 8
         || outer.fields.len() != 2
-        || outer.fields[0].ty
-            != (ResolvedType::Nominal {
-                declaration: DeclarationId::new(INNER_ID),
-                arguments: Vec::new(),
-            })
+        || !is_named_record(&outer.fields[0].ty, INNER_ID)
         || outer.fields[1].ty != ResolvedType::I64
         || outer
             .fields

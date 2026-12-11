@@ -2,6 +2,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::*;
+use crate::hir::DeclarationId;
 
 fn artifact() -> PrivateGenericFunctionCoreArtifactV9 {
     let program = crate::parse(SOURCE_V9, Path::new("component-generic-function-v9.spx")).unwrap();
@@ -44,7 +45,7 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
         lowering,
         &graph::revision(&program),
         Sha256::digest(graph_json.as_bytes()).into(),
-        plan_digest(),
+        plan_digest(&resolved),
     )
     .unwrap()
 }
@@ -114,7 +115,7 @@ fn hostile_resolved_profiles_reject_identity_and_call_confusion() {
     let ResolvedExprKind::Call { instance, .. } = &mut value.kind else {
         panic!("materialize call shape drifted");
     };
-    *instance = Some(Shape::PreserveBool.instance());
+    *instance = Some(Shape::PreserveBool.instance(&resolved));
     assert!(validate_profile(&hostile).is_err());
 
     let mut hostile = resolved;

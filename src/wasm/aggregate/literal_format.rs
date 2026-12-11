@@ -179,7 +179,7 @@ impl Emitter<'_> {
             };
             staged.push(local);
         }
-        let mut commits = self
+        let transitions = self
             .cleanup_plan
             .blocks
             .iter()
@@ -187,41 +187,13 @@ impl Emitter<'_> {
                 self.cleanup_plan
                     .lexical_block_in_context(self.lexical_resume, block.id)
             })
-            .flat_map(|block| &block.transitions)
-            .filter_map(|transition| match transition {
-                crate::cleanup_plan::CleanupTransition::CallCommit { call, arguments }
-                    if call == &expression.id =>
-                {
-                    Some(arguments)
-                }
-                _ => None,
-            });
-        let committed = commits
-            .next()
-            .ok_or_else(|| error("literal format lacks canonical CallCommit"))?;
-        if commits.next().is_some() {
-            return Err(error("literal format has duplicate CallCommit"));
-        }
-        let expected = args
-            .iter()
-            .enumerate()
-            .filter(|(_, argument)| argument.ty == ResolvedType::String)
-            .collect::<Vec<_>>();
-        if committed.len() != expected.len() {
-            return Err(error("literal format CallCommit ownership disagrees"));
-        }
-        for (transfer, (index, argument)) in committed.iter().zip(expected) {
-            if transfer.parameter_index != index as u32
-                || !transfer.source.projections.is_empty()
-                || !matches!(&transfer.source.storage,
-                    crate::cleanup_plan::StorageId::CallArgument { call, parameter_index, value_expression }
-                    if call == &expression.id && *parameter_index == index as u32 && value_expression == &argument.id)
-            {
-                return Err(error(
-                    "literal format CallCommit is not source-authenticated",
-                ));
-            }
-        }
+            .flat_map(|block| &block.transitions);
+        crate::cleanup_plan::CleanupPlan::authenticate_literal_format_commit(
+            transitions,
+            &expression.id,
+            args,
+        )
+        .map_err(error)?;
         self.apply_call_commit(&expression.id)?;
         let previous_failure = self.failure_expression.replace(expression.id.clone());
         let scratch = *self

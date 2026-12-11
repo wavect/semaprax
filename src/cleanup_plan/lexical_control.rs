@@ -1,8 +1,10 @@
 //! Finite lexical-control certificates. These carry proof data, not authority.
-use super::{BlockId, CleanupPlan, CleanupRegionId, ExitTarget, ExitTargetId};
+use super::{
+    BlockId, CleanupPlan, CleanupRegionId, CleanupTransition, ExitTarget, ExitTargetId, StorageId,
+};
 use crate::ast::LexicalExitKind;
 use crate::cleanup::LivenessFlagId;
-use crate::hir::{ControlTarget, ExpressionId, LoopLatchKind};
+use crate::hir::{ControlTarget, ExpressionId, LoopLatchKind, ResolvedExpr, ResolvedType};
 
 pub const SCHEMA: &str = "semaprax.lexical-control-flow.v1";
 
@@ -89,6 +91,47 @@ impl CleanupPlan {
                 .iter()
                 .any(|resume| resume.blocks.contains(&block))
         })
+    }
+
+    /// Authenticate the literal formatter's grouped transfer after the backend
+    /// has selected transitions from its current lexical execution domain.
+    pub(crate) fn authenticate_literal_format_commit<'a>(
+        transitions: impl Iterator<Item = &'a CleanupTransition>,
+        call: &ExpressionId,
+        args: &[ResolvedExpr],
+    ) -> Result<(), &'static str> {
+        let mut commits = transitions.filter_map(|transition| match transition {
+            CleanupTransition::CallCommit {
+                call: owner,
+                arguments,
+            } if owner == call => Some(arguments),
+            _ => None,
+        });
+        let committed = commits
+            .next()
+            .ok_or("literal format lacks canonical CallCommit")?;
+        if commits.next().is_some() {
+            return Err("literal format has duplicate CallCommit");
+        }
+        let expected = args
+            .iter()
+            .enumerate()
+            .filter(|(_, argument)| argument.ty == ResolvedType::String);
+        if committed.len() != expected.clone().count() {
+            return Err("literal format CallCommit ownership disagrees");
+        }
+        for (transfer, (index, argument)) in committed.iter().zip(expected) {
+            let index = index as u32;
+            if transfer.parameter_index != index
+                || !transfer.source.projections.is_empty()
+                || !matches!(&transfer.source.storage,
+                    StorageId::CallArgument { call: owner, parameter_index, value_expression }
+                    if owner == call && *parameter_index == index && value_expression == &argument.id)
+            {
+                return Err("literal format CallCommit is not source-authenticated");
+            }
+        }
+        Ok(())
     }
 
     pub fn lexical_loop(&self, condition: &ExpressionId) -> Option<&LoopCertificate> {

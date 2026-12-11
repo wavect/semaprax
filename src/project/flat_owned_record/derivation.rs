@@ -8,8 +8,8 @@ use crate::hir::{
 };
 
 use super::super::public_api::{
-    parameter_type, rust_method_name, selected_closure, valid_sha256_fact,
-    validate_closure_function, validate_selected,
+    parameter_type, rust_method_name, valid_sha256_fact, validate_selected,
+    validate_selected_closure,
 };
 use super::{
     error, FlatOwnedRecordApiDescriptor, FlatOwnedRecordExport, FlatOwnedRecordField,
@@ -38,17 +38,17 @@ pub fn derive_flat_owned_record_api_descriptor(
     let functions = program
         .functions
         .iter()
-        .map(|function| (function.id.clone(), function))
+        .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
     let index = PersistentCallIndex::build(program)?;
-    let closure = selected_closure(program, selected, &functions, &BTreeMap::new(), &index)?;
-    for id in closure {
-        validate_closure_function(
-            functions
-                .get(&id)
-                .ok_or_else(|| error("flat owned-record closure is incomplete"))?,
-        )?;
-    }
+    validate_selected_closure(
+        program,
+        selected,
+        &functions,
+        &BTreeMap::new(),
+        &index,
+        subject.project_schema,
+    )?;
 
     let mut exports = Vec::with_capacity(selected.len());
     let mut rust_methods = BTreeSet::new();

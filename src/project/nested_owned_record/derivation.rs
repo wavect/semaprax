@@ -8,8 +8,8 @@ use crate::hir::{
 };
 
 use super::super::public_api::{
-    parameter_type, rust_method_name, selected_closure, valid_sha256_fact,
-    validate_closure_function, validate_selected,
+    parameter_type, rust_method_name, valid_sha256_fact, validate_selected,
+    validate_selected_closure,
 };
 use super::*;
 
@@ -33,20 +33,21 @@ pub fn derive_nested_owned_record_api_descriptor(
     }
     let mut functions = BTreeMap::new();
     for function in &program.functions {
-        if functions.insert(function.id.clone(), function).is_some() {
+        if functions.insert(function.id.as_str(), function).is_some() {
             return Err(error(
                 "nested owned-record linked executable identities are not unique",
             ));
         }
     }
     let index = PersistentCallIndex::build(program)?;
-    for id in selected_closure(program, selected, &functions, &BTreeMap::new(), &index)? {
-        validate_closure_function(
-            functions
-                .get(&id)
-                .ok_or_else(|| error("nested owned-record closure is incomplete"))?,
-        )?;
-    }
+    validate_selected_closure(
+        program,
+        selected,
+        &functions,
+        &BTreeMap::new(),
+        &index,
+        subject.project_schema,
+    )?;
     let mut types = BTreeMap::new();
     for ty in &program.types {
         if types.insert(ty.id.clone(), ty).is_some() {

@@ -284,36 +284,31 @@ fn derive_public_api_descriptor_input(
     let functions = program
         .functions
         .iter()
-        .map(|function| (function.id.clone(), function))
+        .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
     let templates = program
         .function_templates
         .iter()
-        .map(|template| (template.id.clone(), template))
+        .map(|template| (template.id.as_str(), template))
         .collect::<BTreeMap<_, _>>();
-    let closure = selected_closure(program, selected, &functions, &templates, &call_index)?;
-    for id in &closure {
-        if let Some(template) = templates.get(id) {
-            validate_closure_template(template)?;
-            continue;
-        }
-        let function = functions
-            .get(id)
-            .ok_or_else(|| api_error("selected closure contains a non-monomorphic callable"))?;
-        validate_closure_function(function)?;
-        if subject.project_schema == PUBLIC_OWNED_UTF8_PROJECT_SCHEMA {
-            validate_owned_utf8_shape(function).map_err(api_error)?;
-        }
-    }
+    validate_selected_closure(
+        program,
+        selected,
+        &functions,
+        &templates,
+        &call_index,
+        subject.project_schema,
+    )?;
 
     let mut exports = Vec::with_capacity(selected.len());
     let mut rust_names = BTreeSet::new();
     for stable_id in selected {
-        let (id, function) = functions.get_key_value(stable_id.as_str()).ok_or_else(|| {
+        let function = functions.get(stable_id.as_str()).ok_or_else(|| {
             api_error(format!(
                 "selected public API export `{stable_id}` is absent"
             ))
         })?;
+        let id = &function.id;
         let declaration = program.declarations.declaration(id).ok_or_else(|| {
             api_error(format!(
                 "selected public API export `{stable_id}` lacks declaration metadata"
@@ -526,68 +521,96 @@ pub(super) fn validate_selected(selected: &[String]) -> Result<(), Diagnostic> {
 /// to describe. An interior callee may name an admitted generic template, which
 /// the caller supplies explicitly; a profile that passes no templates keeps the
 /// strictly monomorphic closure it had.
-pub(super) fn selected_closure(
+pub(super) fn validate_selected_closure(
     program: &ResolvedProgram,
     selected: &[String],
-    functions: &BTreeMap<DeclarationId, &ResolvedFunction>,
-    templates: &BTreeMap<DeclarationId, &ResolvedFunctionTemplate>,
+    functions: &BTreeMap<&str, &ResolvedFunction>,
+    templates: &BTreeMap<&str, &ResolvedFunctionTemplate>,
     index: &PersistentCallIndex,
-) -> Result<BTreeSet<DeclarationId>, Diagnostic> {
-    let mut states = BTreeMap::<DeclarationId, u8>::new();
-    let mut closure = BTreeSet::new();
+    project_schema: &str,
+) -> Result<(), Diagnostic> {
+    enum Callable<'a> {
+        Function(&'a ResolvedFunction),
+        Template(&'a ResolvedFunctionTemplate),
+    }
+    struct Visit<'a> {
+        active: bool,
+        callable: Callable<'a>,
+    }
+    let mut visits = BTreeMap::<&DeclarationId, Visit<'_>>::new();
     for stable_id in selected {
-        let (root, _) = functions.get_key_value(stable_id.as_str()).ok_or_else(|| {
+        let root = functions.get(stable_id.as_str()).ok_or_else(|| {
             api_error(format!(
                 "selected public API export `{stable_id}` is not a monomorphic function"
             ))
         })?;
-        if states.get(root) == Some(&2) {
+        if visits.contains_key(&root.id) {
             continue;
         }
-        let mut stack = vec![(root.clone(), false)];
+        let mut stack = vec![(&root.id, false)];
         while let Some((id, exiting)) = stack.pop() {
             if exiting {
-                states.insert(id, 2);
+                visits.get_mut(id).expect("exit follows entry").active = false;
                 continue;
             }
-            match states.get(&id).copied() {
-                Some(1) => return Err(api_error("public API selected closure must be acyclic")),
-                Some(2) => continue,
-                _ => {}
+            if let Some(visit) = visits.get(id) {
+                if visit.active {
+                    return Err(api_error("public API selected closure must be acyclic"));
+                }
+                continue;
             }
-            let admitted = match index.kind(&id) {
-                Some(PersistentCallableKind::Function) => functions.contains_key(&id),
-                Some(PersistentCallableKind::FunctionTemplate) => templates.contains_key(&id),
-                _ => false,
-            };
-            if !admitted {
-                return Err(api_error("public API selected closure must be monomorphic"));
+            let callable = match index.kind(id) {
+                Some(PersistentCallableKind::Function) => functions
+                    .get(id.as_str())
+                    .map(|function| Callable::Function(function)),
+                Some(PersistentCallableKind::FunctionTemplate) => templates
+                    .get(id.as_str())
+                    .map(|template| Callable::Template(template)),
+                _ => None,
             }
-            states.insert(id.clone(), 1);
-            closure.insert(id.clone());
-            if closure.len() > MAX_PUBLIC_API_CLOSURE_FUNCTIONS {
+            .ok_or_else(|| api_error("public API selected closure must be monomorphic"))?;
+            visits.insert(
+                id,
+                Visit {
+                    active: true,
+                    callable,
+                },
+            );
+            if visits.len() > MAX_PUBLIC_API_CLOSURE_FUNCTIONS {
                 return Err(api_error(format!(
                     "public API selected closure exceeds {MAX_PUBLIC_API_CLOSURE_FUNCTIONS} functions"
                 )));
             }
-            stack.push((id.clone(), true));
-            if let Some(callees) = index.calls_by_owner().get(&id) {
+            stack.push((id, true));
+            if let Some(callees) = index.calls_by_owner().get(id) {
                 for callee in callees.iter().rev() {
-                    match states.get(callee).copied() {
-                        Some(1) => {
+                    match visits.get(callee) {
+                        Some(visit) if visit.active => {
                             return Err(api_error("public API selected closure must be acyclic"))
                         }
-                        Some(2) => {}
-                        _ => stack.push((callee.clone(), false)),
+                        Some(_) => {}
+                        None => stack.push((callee, false)),
                     }
                 }
             }
         }
     }
-    if closure.is_empty() || program.functions.is_empty() {
+    if visits.is_empty() || program.functions.is_empty() {
         return Err(api_error("public API selected closure is empty"));
     }
-    Ok(closure)
+    // Complete admission first, then inspect bodies in stable-identity order.
+    for visit in visits.into_values() {
+        match visit.callable {
+            Callable::Template(template) => validate_closure_template(template)?,
+            Callable::Function(function) => {
+                validate_closure_function(function)?;
+                if project_schema == PUBLIC_OWNED_UTF8_PROJECT_SCHEMA {
+                    validate_owned_utf8_shape(function).map_err(api_error)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A retained generic template carries the same closure obligations as a

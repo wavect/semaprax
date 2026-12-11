@@ -217,6 +217,8 @@ fn validate_retained_facts_inner(
             "workspace explicit type-reference facts disagree with retained HIR",
         )]);
     }
+    // Release the validated type paths before constructing call and effect evidence.
+    drop(actual_type_sites);
     // The edge proof is the independent replay below. No discarded text
     // projection is constructed after these exact source/HIR comparisons.
     crate::bounded_output::with_reservation_stage(

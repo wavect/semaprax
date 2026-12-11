@@ -50,7 +50,20 @@ All six authenticated Projects retained their exact Project revisions and semant
 
 The measured prototype stays out of production. Peak arena backing fell on all six fixtures, while child-ledger and inclusive cleanup validation debits rose on all six. The call-dense fixture also requested more physical arena bytes cumulatively. Synthetic Projects use byte-exact sources and manifests embedded in the receipt. The `calls64` expression is wrapped in a canonical Project with a scalar export and a test module. The call-free fixture stresses arithmetic expressions, and the call-dense fixture nests 32 calls around a zero-argument call. [Comparison receipt](receipt.json)
 
-The isolated teardown test extracts the candidate's actual lookup and drain methods from the authenticated patch and substitutes observable key and payload destructors. It checks lookup presence, borrowing, key-then-payload order across 99 partially built prefixes that unwind, and cleared capacity reuse under alternating sizes. The application probe separately injects 12 baseline and 22 candidate allocator refusals at recorded node and payload growths. All 34 cases reach the expected growth prefix, return the recorded `SPX-H006`, and release every tracked vector without reallocation. The allocator probe observes vector lifetimes. Exact and one-short logical budgets, zero/floor/sticky/foreign/expired scopes, and the full Selected and historical producer qualification remain open. [Isolated drop-order test](drop_order.rs) · [Allocator probe](probe.rs)
+The isolated teardown test extracts the candidate's actual lookup and drain methods from the authenticated patch and substitutes observable key and payload destructors. It checks lookup presence, borrowing, key-then-payload order across 99 partially built prefixes that unwind, and cleared capacity reuse under alternating sizes. The application probe separately injects 36 baseline and 56 candidate allocator refusals at recorded node and payload growths. This includes every growth in the three synthetic Projects, covering 60 node and 14 sparse-payload growths, and 18 sampled growths in the application Projects. All 92 cases reach the expected growth prefix, return the recorded `SPX-H006`, and release every tracked vector without reallocation. The allocator probe observes vector lifetimes. [Isolated drop-order test](drop_order.rs) · [Allocator probe](probe.rs)
+
+### Isolated logical reservation control
+
+A local source-linked harness used the exact baseline and patched arena growth methods with the original reservation code and HIR layouts. It started with an initialized `FactCapacity` and published two test slots after successful storage. The values below cover those local growth frontiers. The comparison runner replays the separate Project records above. [Comparison receipt](receipt.json)
+
+| Arena slots | Exact debit, before → after | Debit before the last request was refused, before → after |
+|---|---:|---:|
+| Two non-call slots | 496 → 1,208 | 256 → 936 |
+| Two call slots | 496 → 2,736 | 256 → 2,592 |
+
+Both the active builder payer and the Selected physical reservation admitted the exact debit and admitted one extra byte with a one-byte floor. One-short, zero, and exact with the reserved byte refused. A zero-byte reservation retry stayed refused. In the sparse two-call control, the second payload replacement requested 144 bytes with the first payload still present. The refused retry preserved that payload and the already acquired node capacity.
+
+Whole-producer logical budget, foreign and expired scopes, work and depth boundaries, and full Selected and historical producer qualification remain open.
 
 ### Reproduce the comparison
 

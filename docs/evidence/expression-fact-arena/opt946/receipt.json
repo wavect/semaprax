@@ -198,6 +198,13 @@
           "growth_trace_sha256": "6ffe3f42fafe280ba84eb2f23db459ca2a4866ca30dcccf77e33d83af0fa86a7",
           "physical_refusals": {
             "1": "cleanup plan for function `z` failed independent replay: physical expression-fact arena allocation refused",
+            "2": "cleanup plan for function `z` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "4": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "6": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "7": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "8": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
             "9": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
           }
         },
@@ -211,9 +218,21 @@
           "growth_trace_sha256": "64b707ed2a20a5fa168e043154e6682d696113a4421c72b24499b565e5059962",
           "physical_refusals": {
             "1": "cleanup plan for function `z` failed independent replay: physical expression-fact arena allocation refused",
+            "10": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "11": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "12": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "13": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
             "14": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "15": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
             "16": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
-            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused"
+            "2": "cleanup plan for function `z` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "4": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "6": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "7": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "8": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "9": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused"
           }
         }
       },
@@ -230,7 +249,15 @@
           "growth_trace_sha256": "1519a378c9ed6a8c8f609e01591f0415608f268e9c26ddce471332cb52d42726",
           "physical_refusals": {
             "1": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
-            "10": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+            "10": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "2": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "4": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "6": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "7": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "8": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "9": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
           }
         },
         "candidate": {
@@ -243,7 +270,15 @@
           "growth_trace_sha256": "07c22ef908f2f38744def7a1d0ad3edf3fe767cb6f23d3469695cbd619343d07",
           "physical_refusals": {
             "1": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
-            "10": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+            "10": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "2": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "4": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "6": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "7": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "8": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "9": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
           }
         }
       },
@@ -260,7 +295,16 @@
           "growth_trace_sha256": "bc45910dcd377d48b4df802907242aac08462e8b2e68eaf988f67c16ed0e9319",
           "physical_refusals": {
             "1": "cleanup plan for function `f` failed independent replay: physical expression-fact arena allocation refused",
-            "11": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+            "10": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "11": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "2": "cleanup plan for function `f` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "4": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "6": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "7": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "8": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "9": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused"
           }
         },
         "candidate": {
@@ -273,8 +317,22 @@
           "growth_trace_sha256": "37704435e0244ca9330a0c67016703d50d64a3b393b01b62a7f3fff1663edb6c",
           "physical_refusals": {
             "1": "cleanup plan for function `f` failed independent replay: physical expression-fact arena allocation refused",
+            "10": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "11": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "12": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "13": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "14": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "15": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
             "16": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "17": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
             "18": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "2": "cleanup plan for function `f` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "4": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "6": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "7": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "8": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
             "9": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused"
           }
         }
@@ -343,6 +401,43 @@
           }
         }
       }
+    },
+    "isolated_logical_growth_control": {
+      "scope": "Local source-linked Arena growth and reservation control with initialized FactCapacity and two test-published slots",
+      "payers": [
+        "ActiveBuilder",
+        "Selected"
+      ],
+      "baseline": {
+        "non_call_slots": {
+          "exact_bytes": 496,
+          "charged_before_last_refusal": 256
+        },
+        "call_slots": {
+          "exact_bytes": 496,
+          "charged_before_last_refusal": 256
+        }
+      },
+      "candidate": {
+        "non_call_slots": {
+          "exact_bytes": 1208,
+          "charged_before_last_refusal": 936
+        },
+        "call_slots": {
+          "exact_bytes": 2736,
+          "charged_before_last_refusal": 2592
+        }
+      },
+      "admitted": [
+        "exact",
+        "exact plus one with a one-byte floor"
+      ],
+      "refused": [
+        "one short",
+        "exact with a one-byte floor",
+        "zero",
+        "zero-byte authentication after refusal"
+      ]
     }
   }
 }

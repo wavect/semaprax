@@ -4,17 +4,15 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::agent_proposal::{compile_agent_proposal_schema, ProposalValue};
 
 use super::agent_definition_v1::definition;
 use super::profile;
+use super::{cargo_consumer, temp_dir::TempDir};
 
 #[path = "agent_proposal_client_execution/streaming.rs"]
 mod streaming;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const MODULE_PATH: &str = "generated-proposal-client.spx";
 const RECORD_MODULE: &str = r#"module fixture.agent.proposal_client_record;
@@ -162,29 +160,6 @@ fn main() {
 }
 "#;
 
-struct TempRoot(PathBuf);
-
-impl TempRoot {
-    fn new() -> Self {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-agent-proposal-client-{}-{serial}",
-            std::process::id()
-        ));
-        if root.exists() {
-            fs::remove_dir_all(&root).unwrap();
-        }
-        fs::create_dir(&root).unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 fn command(variable: &str, fallback: &str) -> PathBuf {
     let Some(configured) = std::env::var_os(variable) else {
         return PathBuf::from(fallback);
@@ -226,7 +201,7 @@ fn dependency_version(name: &str) -> String {
 }
 
 struct ExecutableClients {
-    root: TempRoot,
+    root: TempDir,
     node: PathBuf,
     python: PathBuf,
     rust: PathBuf,
@@ -241,7 +216,7 @@ impl ExecutableClients {
         record_rust: &str,
         variant_rust: &str,
     ) -> Self {
-        let root = TempRoot::new();
+        let root = TempDir::new("agent-proposal-client");
         let node = command("SEMAPRAX_TEST_NODE", "node");
         let python = command("SEMAPRAX_TEST_PYTHON", "python3");
         let cargo = command("SEMAPRAX_TEST_CARGO", "cargo");
@@ -277,7 +252,7 @@ impl ExecutableClients {
                 run(&tsc, args.iter().copied(), cwd)
             }
         };
-        let version = compile_typescript(&[OsStr::new("--version")], &root.0);
+        let version = compile_typescript(&[OsStr::new("--version")], root.path());
         let version_text = String::from_utf8(version.stdout).unwrap();
         let version_text = version_text.trim();
         // Accept the repository-pinned 5.8.3 and newer compatible releases (e.g.
@@ -303,7 +278,7 @@ impl ExecutableClients {
             is_at_least_required,
             "TypeScript version {version_text:?} is older than required 5.8.3"
         );
-        let version = run(&node, ["--version"], &root.0);
+        let version = run(&node, ["--version"], root.path());
         let major = String::from_utf8(version.stdout)
             .unwrap()
             .trim()
@@ -318,7 +293,7 @@ impl ExecutableClients {
             "generated clients require provisioned Node >=22"
         );
 
-        let typescript = root.0.join("typescript");
+        let typescript = root.join("typescript");
         fs::create_dir(&typescript).unwrap();
         fs::write(typescript.join("record.ts"), record_typescript).unwrap();
         fs::write(typescript.join("variant.ts"), variant_typescript).unwrap();
@@ -342,7 +317,7 @@ impl ExecutableClients {
             &typescript,
         );
 
-        let python_root = root.0.join("python");
+        let python_root = root.join("python");
         fs::create_dir(&python_root).unwrap();
         fs::write(python_root.join("record.py"), record_python).unwrap();
         fs::write(python_root.join("variant.py"), variant_python).unwrap();
@@ -359,7 +334,7 @@ impl ExecutableClients {
             &python_root,
         );
 
-        let rust_root = root.0.join("rust");
+        let rust_root = root.join("rust");
         fs::create_dir_all(rust_root.join("src")).unwrap();
         fs::write(rust_root.join("src/record.rs"), record_rust).unwrap();
         fs::write(rust_root.join("src/variant.rs"), variant_rust).unwrap();
@@ -373,17 +348,15 @@ impl ExecutableClients {
         )
         .unwrap();
         let cargo_target = rust_root.join("target");
-        let generated = Command::new(&cargo)
-            .args(["generate-lockfile", "--offline", "--manifest-path"])
-            .arg(rust_root.join("Cargo.toml"))
+        let adapted = cargo_consumer::adapt_lockfile_with_cargo(&rust_root, &cargo)
             .env("CARGO_TARGET_DIR", &cargo_target)
             .current_dir(&rust_root)
             .output()
             .unwrap();
         assert!(
-            generated.status.success(),
-            "offline Cargo lock failed: {}",
-            String::from_utf8_lossy(&generated.stderr)
+            adapted.status.success(),
+            "offline Cargo lock adaptation failed: {}",
+            String::from_utf8_lossy(&adapted.stderr)
         );
         let built = Command::new(&cargo)
             .args([
@@ -416,9 +389,9 @@ impl ExecutableClients {
     }
 
     fn outputs(&self, mode: &str) -> Vec<Vec<u8>> {
-        let typescript = self.root.0.join("typescript");
-        let python = self.root.0.join("python");
-        let rust = self.root.0.join("rust");
+        let typescript = self.root.join("typescript");
+        let python = self.root.join("python");
+        let rust = self.root.join("rust");
         let mut outputs = vec![
             run(
                 &self.node,

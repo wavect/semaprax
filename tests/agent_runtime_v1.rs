@@ -331,6 +331,10 @@ mod agent_lifecycle_v1;
 mod agent_payment_harness_v1;
 #[path = "agent_runtime_v1/agent_proposal_client_execution.rs"]
 mod agent_proposal_client_execution;
+#[path = "support/cargo_consumer.rs"]
+mod cargo_consumer;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 #[path = "agent_runtime_v1/agent_proposal_runtime_v1_compatibility.rs"]
 mod agent_proposal_runtime_v1_compatibility;
 #[path = "agent_runtime_v1/agent_proposal_schema_v1.rs"]

@@ -321,19 +321,8 @@ incremental = false
     .unwrap();
     std::fs::write(root.join("params.json"), params.to_string()).unwrap();
     std::fs::write(root.join("src/main.rs"), RUST_REQUEST_EVIDENCE).unwrap();
-    cargo_consumer::seed_lockfile(&root);
     let cargo = selected_command("SEMAPRAX_TEST_CARGO", "cargo");
-    // Adapt the compiler lock to this generated package before the locked run.
-    // generate-lockfile would discard its already selected, possibly yanked versions.
-    let locked = Command::new(&cargo)
-        .args([
-            "metadata",
-            "--format-version",
-            "1",
-            "--offline",
-            "--manifest-path",
-        ])
-        .arg(root.join("Cargo.toml"))
+    let locked = cargo_consumer::adapt_lockfile_with_cargo(&root, &cargo)
         .current_dir(&root)
         .output()
         .unwrap();

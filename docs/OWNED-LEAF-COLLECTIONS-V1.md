@@ -180,3 +180,45 @@ names and synthetic origin grant no permission.
   prompts and strong idiomatic TS baseline. Report acceptance, turns, net input,
   authored tokens, fixed harness context, conditional accepted-task cost and wall
   time separately; unavailable billed cost is null.
+
+## Accepted application source comparisons
+
+Each pair below used the same generated request and response sources, command
+glue, manifest, and acceptance oracle on both sides. Counts cover only the
+changed application modules. Bytes include whitespace and comments. Tokens
+are Semaprax source tokens from `lexer::lex`, excluding EOF. They measure
+program text independently of a model tokenizer or billing.
+
+| Change and measured modules | UTF-8 bytes before → after | Source tokens before → after | Acceptance for each side |
+| --- | ---: | ---: | --- |
+| Catalog sorts the response record by five named keys, removing the intermediate `SortItem` and second Vec rebuild (`model.spx`, `restock.spx`) | 3,765 → 3,025 | 778 → 632 | 23/23 at C11 O0 and O2 |
+| ShiftSim moves worker availability into `Worker.free_at` (`model.spx`, `schedule.spx`) | 13,355 → 14,334 | 2,441 → 2,655 | 15/15 at C11 O0 and O2 |
+| ShiftSim removes two unused full scans from the shipped `schedule.spx` | 14,845 → 13,594 | 2,734 → 2,492 | 15/15 at C11 O0 and O2 |
+
+The Catalog pair uses the two original files under
+[`catalog_sort_adoption`](../tests/project/standard_library/application_json/owned/catalog_sort_adoption)
+and the two corresponding `catalog_*_wrapper.txt` files under
+[`string_slot_adoption`](../tests/project/standard_library/application_json/owned/string_slot_adoption).
+Both use the same `catalog_order_wrapper.txt` so primitive String slot adoption
+does not contribute to the 740-byte reduction.
+
+The worker update compares the application modules from
+[`50ed748f4`](https://github.com/wavect/semaprax/commit/50ed748f49f7c6b609095bb8e5fc1fd0f04a4705)
+and [`e13c35e26`](https://github.com/wavect/semaprax/commit/e13c35e265b8be3ff300306aa066a20816ab007a).
+Both replays used the same current checked command glue to satisfy the
+borrowed-aggregate rule. Formatting the later model into canonical order
+preserved its byte and token counts. Dispatch lost a parallel Vec and its
+`run` declaration shrank by 165 bytes, but both old and new helpers remained in
+the measured modules. The 979-byte increase includes those retained helpers.
+
+The separate full-scan comparison starts at
+[`023c25954`](https://github.com/wavect/semaprax/commit/023c25954cc9e8b2793aa5ba650ac1648e2dc74b).
+The byte-identical `waiting_count` and `next_time` declarations remain in
+[the original event oracle](../tests/project/standard_library/application_json/owned/shiftsim_id_validation/original_event_helpers.txt).
+Each comparison emitted the authenticated v31 command with
+`emit_hir_c_with_stdin_stream_collection_records` and used Apple Clang 21.0.0
+on arm64 macOS. Catalog checked status and exact stdout/stderr for its 23 raw
+inputs. The frozen ShiftSim runner checked 11 valid and four invalid inputs.
+These measurements isolate the named source changes. The accepted source-398
+SEM03 trial used a separate six-slot patient representation and its reported
+whole-candidate token proxy does not isolate that representation.

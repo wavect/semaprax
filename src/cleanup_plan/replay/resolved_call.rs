@@ -305,11 +305,11 @@ pub(super) fn resolved_call_params(
                 "literal format callee lacks its dedicated operation",
             ));
         };
-        let pieces = crate::literal_format::scan(template)
+        let counts = crate::literal_format::scan_counts(template)
             .map_err(|reason| replay_error(function, reason.message()))?;
         if instance.is_some()
             || !type_arguments.is_empty()
-            || args.len() != crate::literal_format::field_count(&pieces)
+            || args.len() != counts.fields
             || args
                 .iter()
                 .any(|arg| !crate::literal_format::accepts_hir_type(&arg.ty))

@@ -59,10 +59,10 @@ pub(crate) enum Piece {
     Field,
 }
 
-/// Parse the decoded AST literal. Braces are ASCII, so byte indexing never
-/// splits a UTF-8 scalar. Adjacent text and escaped braces coalesce into one
-/// literal piece, and field order is exactly source order.
-pub(crate) fn scan(template: &str) -> Result<Vec<Piece>, ScanError> {
+/// Visit decoded text and fields from the literal in source order. Braces are
+/// ASCII, so byte indexing never splits a UTF-8 scalar. Always use the same
+/// scanner reservation whether the caller needs to materialize the pieces.
+fn scan_with(template: &str, mut emit: impl FnMut(Fragment<'_>)) -> Result<ScanCounts, ScanError> {
     if template.len() > MAX_TEMPLATE_BYTES {
         return Err(ScanError::TooLong);
     }
@@ -73,29 +73,34 @@ pub(crate) fn scan(template: &str) -> Result<Vec<Piece>, ScanError> {
     if !crate::bounded_output::reserve_active_required(scratch_bound) {
         return Err(ScanError::Capacity);
     }
-    let mut pieces = Vec::new();
-    let mut literal = String::new();
     let mut cursor = 0;
     let mut plain_start = 0;
+    let mut literal_start = 0;
     let bytes = template.as_bytes();
     let mut fields = 0;
+    let mut pieces = 0;
     while cursor < bytes.len() {
         match bytes[cursor] {
             b'{' | b'}' => {
-                literal.push_str(&template[plain_start..cursor]);
+                emit(Fragment::Text(&template[plain_start..cursor]));
                 let next = bytes.get(cursor + 1).copied();
                 match (bytes[cursor], next) {
-                    (b'{', Some(b'{')) => literal.push('{'),
-                    (b'}', Some(b'}')) => literal.push('}'),
+                    (b'{', Some(b'{')) => emit(Fragment::Text("{")),
+                    (b'}', Some(b'}')) => emit(Fragment::Text("}")),
                     (b'{', Some(b'}')) => {
                         if fields == MAX_FIELDS {
                             return Err(ScanError::TooManyFields);
                         }
-                        if !literal.is_empty() {
-                            pieces.push(Piece::Literal(std::mem::take(&mut literal)));
+                        // Any bytes since the previous field decode to one
+                        // nonempty literal, even if they are only escapes.
+                        if literal_start < cursor {
+                            emit(Fragment::FinishLiteral);
+                            pieces += 1;
                         }
-                        pieces.push(Piece::Field);
+                        pieces += 1;
+                        literal_start = cursor + 2;
                         fields += 1;
+                        emit(Fragment::Field);
                     }
                     _ => return Err(ScanError::InvalidBrace),
                 }
@@ -105,10 +110,40 @@ pub(crate) fn scan(template: &str) -> Result<Vec<Piece>, ScanError> {
             _ => cursor += 1,
         }
     }
-    literal.push_str(&template[plain_start..]);
-    if !literal.is_empty() || pieces.is_empty() {
-        pieces.push(Piece::Literal(literal));
+    emit(Fragment::Text(&template[plain_start..]));
+    if literal_start < cursor || pieces == 0 {
+        emit(Fragment::FinishLiteral);
+        pieces += 1;
     }
+    Ok(ScanCounts { fields, pieces })
+}
+
+enum Fragment<'a> {
+    Text(&'a str),
+    FinishLiteral,
+    Field,
+}
+
+pub(crate) struct ScanCounts {
+    pub(crate) fields: usize,
+    pub(crate) pieces: usize,
+}
+
+pub(crate) fn scan_counts(template: &str) -> Result<ScanCounts, ScanError> {
+    scan_with(template, |_| {})
+}
+
+/// Coalesce adjacent decoded text into one literal piece between fields.
+pub(crate) fn scan(template: &str) -> Result<Vec<Piece>, ScanError> {
+    let mut pieces = Vec::new();
+    let mut literal = String::new();
+    scan_with(template, |fragment| match fragment {
+        Fragment::Text(text) => literal.push_str(text),
+        Fragment::FinishLiteral => {
+            pieces.push(Piece::Literal(std::mem::take(&mut literal)));
+        }
+        Fragment::Field => pieces.push(Piece::Field),
+    })?;
     Ok(pieces)
 }
 
@@ -226,6 +261,49 @@ pub(crate) use funded::work::checked_moving_string_operands_funded_with_work;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bounded_output::with_limit_usage_refusal;
+
+    fn reference_scan(template: &str) -> Result<Vec<Piece>, ScanError> {
+        if template.len() > MAX_TEMPLATE_BYTES {
+            return Err(ScanError::TooLong);
+        }
+        let mut chars = template.chars();
+        let mut fields = 0;
+        let mut literal = String::new();
+        let mut pieces = Vec::new();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '{' | '}' => match chars.next() {
+                    Some(next) if next == ch => literal.push(ch),
+                    Some('}') if ch == '{' => {
+                        fields += 1;
+                        if fields > MAX_FIELDS {
+                            return Err(ScanError::TooManyFields);
+                        }
+                        if !literal.is_empty() {
+                            pieces.push(Piece::Literal(std::mem::take(&mut literal)));
+                        }
+                        pieces.push(Piece::Field);
+                    }
+                    _ => return Err(ScanError::InvalidBrace),
+                },
+                _ => literal.push(ch),
+            }
+        }
+        if !literal.is_empty() || pieces.is_empty() {
+            pieces.push(Piece::Literal(literal));
+        }
+        Ok(pieces)
+    }
+
+    fn assert_matches_reference(template: &str) {
+        let expected = reference_scan(template);
+        assert_eq!(scan(template), expected);
+        assert_eq!(
+            scan_counts(template).map(|counts| (counts.fields, counts.pieces)),
+            expected.map(|pieces| (field_count(&pieces), pieces.len())),
+        );
+    }
 
     #[test]
     fn closed_scanner_preserves_utf8_nul_and_escape_order() {
@@ -242,6 +320,84 @@ mod tests {
         assert_eq!(scan(&"a".repeat(65_537)), Err(ScanError::TooLong));
         for invalid in ["{", "}", "{0}", "{name}", "{ }", "{{}", "{}}"] {
             assert_eq!(scan(invalid), Err(ScanError::InvalidBrace), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn scanner_matches_independent_grouping_on_braces_and_byte_boundaries() {
+        fn exhaust(template: &mut String, remaining: usize) {
+            assert_matches_reference(template);
+            if remaining == 0 {
+                return;
+            }
+            for ch in ['{', '}', 'x', 'é', '\0'] {
+                template.push(ch);
+                exhaust(template, remaining - 1);
+                template.pop();
+            }
+        }
+        exhaust(&mut String::new(), 6);
+
+        let all_fields = "{}".repeat(MAX_FIELDS);
+        let max_bytes = format!("{}{{}}", "é".repeat((MAX_TEMPLATE_BYTES - 2) / 2));
+        assert_eq!(max_bytes.len(), MAX_TEMPLATE_BYTES);
+        for sample in [
+            all_fields.clone(),
+            format!("{all_fields}{{}}"),
+            format!("{all_fields}}}{{}}"),
+            format!("{all_fields}{{}}}}"),
+            max_bytes.clone(),
+            format!("{max_bytes}\0"),
+        ] {
+            assert_matches_reference(&sample);
+        }
+    }
+
+    #[test]
+    fn counting_and_materializing_preserve_the_exact_scanner_reservation() {
+        let extra_field = "{}".repeat(MAX_FIELDS + 1);
+        let overlong = format!("{{{}", "x".repeat(MAX_TEMPLATE_BYTES));
+        for template in ["", "é\0{{{}}}", "{", &extra_field, &overlong] {
+            let invoice = 2 * template.len() + (2 * MAX_FIELDS + 1) * std::mem::size_of::<Piece>();
+            for limit in [0, invoice - 1, invoice] {
+                let expected = if template.len() > MAX_TEMPLATE_BYTES {
+                    Err(ScanError::TooLong)
+                } else if limit < invoice {
+                    Err(ScanError::Capacity)
+                } else {
+                    reference_scan(template).map(|pieces| (field_count(&pieces), pieces.len()))
+                };
+                let count = with_limit_usage_refusal(limit, || {
+                    scan_counts(template).map(|counts| (counts.fields, counts.pieces))
+                });
+                let emit = with_limit_usage_refusal(limit, || {
+                    scan(template).map(|pieces| (field_count(&pieces), pieces.len()))
+                });
+                assert_eq!(count, emit);
+                assert_eq!(count.0, expected);
+                if matches!(expected, Err(ScanError::Capacity)) {
+                    let refusal = count.3.unwrap();
+                    assert!(count.1);
+                    assert_eq!(count.2, 0);
+                    assert_eq!(
+                        (
+                            refusal.requested,
+                            refusal.remaining,
+                            refusal.floor,
+                            refusal.stage
+                        ),
+                        (invoice, limit, 0, None)
+                    );
+                } else {
+                    assert!(!count.1);
+                    let used = if matches!(expected, Err(ScanError::TooLong)) {
+                        0
+                    } else {
+                        invoice
+                    };
+                    assert_eq!((count.2, count.3), (used, None));
+                }
+            }
         }
     }
 }

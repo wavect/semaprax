@@ -496,8 +496,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             return Ok(());
                         }
                     };
-                    let pieces = match crate::literal_format::scan(template) {
-                        Ok(pieces) => pieces,
+                    let fields = match crate::literal_format::scan_counts(template) {
+                        Ok(counts) => counts.fields,
                         Err(reason) => {
                             self.diagnostics.push(error(
                                 self.program,
@@ -509,7 +509,6 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             return Ok(());
                         }
                     };
-                    let fields = crate::literal_format::field_count(&pieces);
                     if args.len() - 1 != fields {
                         self.diagnostics.push(error(
                             self.program,

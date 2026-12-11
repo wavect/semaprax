@@ -72,9 +72,9 @@ impl HirValidator<'_> {
         template: &str,
         args: &[ResolvedExpr],
     ) -> Result<(), Diagnostic> {
-        let pieces =
-            crate::literal_format::scan(template).map_err(|reason| hir_error(reason.message()))?;
-        if crate::literal_format::field_count(&pieces) != args.len() {
+        let counts = crate::literal_format::scan_counts(template)
+            .map_err(|reason| hir_error(reason.message()))?;
+        if counts.fields != args.len() {
             return Err(hir_error(
                 "literal format field count does not match arguments",
             ));

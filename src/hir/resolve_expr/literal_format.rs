@@ -83,9 +83,9 @@ impl Resolver<'_, '_> {
                 expression.span,
             ));
         };
-        let pieces = crate::literal_format::scan(template)
+        let counts = crate::literal_format::scan_counts(template)
             .map_err(|reason| self.error("SPX-H006", reason.message(), expression.span))?;
-        if args.len() - 1 != crate::literal_format::field_count(&pieces) {
+        if args.len() - 1 != counts.fields {
             return Err(self.error(
                 "SPX-H006",
                 "string_format literal field count does not match arguments",

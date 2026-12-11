@@ -52,15 +52,15 @@ pub(super) fn worker_cleanup_actions(function: &ResolvedFunction) -> Result<usiz
     let mut total = 0usize;
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::LiteralFormat { template, args } = &expression.kind {
-            let pieces =
-                crate::literal_format::scan(template).map_err(|reason| error(reason.message()))?;
+            let counts = crate::literal_format::scan_counts(template)
+                .map_err(|reason| error(reason.message()))?;
             let owned = args
                 .iter()
                 .filter(|arg| arg.ty == ResolvedType::String)
                 .count();
             // One initial-accumulator guard, then a piece and a join guard.
-            let actions = pieces
-                .len()
+            let actions = counts
+                .pieces
                 .checked_mul(2)
                 .and_then(|n| n.checked_add(1))
                 .and_then(|guards| guards.checked_mul(3 + owned))

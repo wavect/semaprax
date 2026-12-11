@@ -1,0 +1,72 @@
+{
+  "recorded_commit": "af09c90183514296972b1965c454c0d02b61c3fa",
+  "before": "3205cbdbb7ee119777ff276ef78644e60b5709d3a9080e89be4946e7fcbefd77",
+  "candidate": "ccdd3a5a1b090b5a0af4a60f520e649e3c98ac47fd9b68b5e7ceb0c77817260f",
+  "generated_tables": {
+    "installed_dynamic_diagnostic_sites.rs": "aeed7da013815753758a3c157b0e701833d1725d3a81b12bf5d36a75b92125a2",
+    "installed_diagnostic_codes.rs": "3e171bf4ccb11963293ac1993b1004f13bcf91f6a450aca86db35886f7e3cd14"
+  },
+  "predecessor_receipt_sha256": "ec76be376c1d5eb1972ffaf572e1cfe77ef66a54a6e167f1d9f9f9a8b48266e2",
+  "patch_sha256": "06b1bc41454f737bfaca5451ab07e9d9d039b04745bfae4d29f25133ccf90a81",
+  "link": {
+    "mode": "link",
+    "status": 0,
+    "peak_rss_kib": 6623648,
+    "elapsed_seconds": 56.48,
+    "aborted": null
+  },
+  "binary_sha256": "39d7510f5191c6ed03f494c863c9d51bf24cb6294f1620a3bc3a64d887ddb884",
+  "selectors": [
+    {
+      "selector": "neutral_complete_caller_preserves_cached_work_every_cut_and_whole_drop",
+      "status": 0,
+      "sha256": "a86a61f28f16855548f57caaf54ea8b83b97d16b1ae50e9abe9c7c1b928ff344",
+      "passed": true
+    },
+    {
+      "selector": "neutral_old_caller_source_is_whole_and_unchanged",
+      "status": 0,
+      "sha256": "f8914d07be086f2f253318b175d84f1ff6c48b1c6afe73ec248b8f519c484cfa",
+      "passed": true
+    },
+    {
+      "selector": "neutral_exact_short_positive_floor_and_all_refusal_owners_drop",
+      "status": 0,
+      "sha256": "cc325ee093b38f1d0ab882ccab42d0ddbdf7c9a7f2a548677a34fda60c5ce4fc",
+      "passed": true
+    },
+    {
+      "selector": "neutral_many_complete_caller_preserves_all_work_cuts_cache_outputs_and_drop",
+      "status": 0,
+      "sha256": "57ad4b966a3cad8d5e7831b007fec8b4938ccf6e9ee1385f8c9976cc4d96594d",
+      "passed": true
+    },
+    {
+      "selector": "neutral_many_exact_short_and_positive_floor_keep_complete_drop",
+      "status": 0,
+      "sha256": "9663e63f7d83c2ff49c51c1014c5b177175304ebb7f25aa19e3e13e81228f0ae",
+      "passed": true
+    },
+    {
+      "selector": "neutral_flat_tail_exact_short_and_positive_floor_keep_complete_drop",
+      "status": 0,
+      "sha256": "cab707d6a06a0e11be7722f0da2471c17d6b3f75e1cffe0d094c95f6734d5a30",
+      "passed": true
+    }
+  ],
+  "scope_files": {
+    "src/lib.rs": "a7d78208b12ba19c203b2980eeaaed1284db9c5452d2434f938a2ae4a507421c",
+    "src/cleanup_plan.rs": "2e4a6dcf3200f043b3e9f4f313f30b205d69e6d83ad9fbe8bf95bc8831a573c2",
+    "src/cleanup_plan/replay.rs": "ba0d406474067e418724bd4fa9946cc3ad34e00564a9b07a71070aecf5061e26",
+    "src/diagnostic.rs": "c16ab6652edfe60b0f880f150c2c77f93d0b94e18bbcc64a10a1e71d70809ae8",
+    "src/cleanup_plan/replay/allocation.rs": "a633e8e0a45a9d96fc33298915361374d99cf8fdd41d7566b0174dff5447e800",
+    "src/cleanup_plan/replay/skeleton_work.rs": "e8d1a5b631252f6c0c3518747c3c93963fdbbfbccf61cb878ff68f5ffd1b449b",
+    "src/cleanup_plan/replay/ordinary_plan_history/scope_fixture.rs": "e4cf7945c2480059002023ea2387afbfb033d68c739c28ed7468326a61166a7c",
+    "src/cleanup_plan/replay/ordinary_plan_history.rs": "f19bc1a59e1cc8ed5108da2ffa9855ab8fbd43e590cf8d434fe42bde5c234345",
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/scope_fixture.rs": "803a426088862096a371c3f133e311af58a63c44959cdfc2afeb0d8b50ba8452",
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork.rs": "eec974093ee3193336bdfe36bde123b783f6f122f6ba0937a80fd46a8ec5278d",
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/neutral.rs": "a88a6b6c90377f66ca315d022253b9fe0149e8f29621989af044d74a124fb32e",
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/neutral/tests.rs": "c91c0d9fd7257bcb8d1526b6bc4a76f6acbabf76309225bd96cb4820160cadb2",
+    "src/cleanup_plan/replay/ordinary_plan_history/completed_fork/emission/retained.rs": "1d5d7de2aab94ffb60e96abd293222996245266ab8051b754c1c8f076a51eea0"
+  }
+}

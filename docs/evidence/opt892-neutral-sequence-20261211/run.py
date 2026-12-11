@@ -5,7 +5,10 @@ import os
 import subprocess
 import sys
 
-scope = Path(sys.argv[-1]).resolve()
+if len(sys.argv) not in {2, 3}:
+    sys.exit('usage: run.py SCOPE [RECEIPT]')
+scope = Path(sys.argv[1]).resolve()
+expected_path = (Path(sys.argv[2]) if len(sys.argv) == 3 else Path(__file__).resolve().parent / 'receipt.json')
 runners = json.loads((scope / "scope.json").read_text())["selectors"]
 environment = {**os.environ, "TMPDIR": str(scope)}
 out = scope / 'runtime'
@@ -25,7 +28,7 @@ for selector in runners:
 if not all(row['passed'] for row in receipt['selectors']):
     sys.exit(1)
 
-expected = json.loads((Path(__file__).resolve().parent / 'receipt.json').read_text())
+expected = json.loads(expected_path.read_text())
 if receipt['selectors'] != expected['selectors']:
     sys.exit('selector receipts differ from the recorded fixture results')
-print('all five selector receipts match the recorded fixture results')
+print(f"all {len(expected['selectors'])} selector receipts match the recorded fixture results")

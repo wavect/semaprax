@@ -30,6 +30,9 @@ zero and 128-byte floors, and the complete immediate source inverse.
 This verifies the neutral receiver. The original 64 MiB owning application
 criterion for #892 remains open.
 
+The [narrower multi-suffix follow-on](successor.md) measures the subsequent
+receiver change against this clean predecessor.
+
 ## Reproduce
 
 Use the recorded source revision and existing default-feature dependency

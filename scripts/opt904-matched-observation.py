@@ -71,18 +71,7 @@ def logged_process(argv, worktree, env, log, lock):
 
 
 def emitted_library_test(log, worktree, target, host):
-    candidates = []
-    finished = []
-    for message in cargo_test_image.build_messages(log):
-        if message.get("reason") == "build-finished":
-            finished.append(message.get("success"))
-        executable = cargo_test_image.test_executable(message)
-        if executable is not None and cargo_test_image.matches_target(
-                message, worktree, "semaprax", "lib", "src/lib.rs"):
-            candidates.append(executable)
-    require(cargo_test_image.successful_build(finished) and len(candidates) == 1,
-            "need one successful build and exactly one emitted ordinary library test image")
-    binary = candidates[0]
+    binary = cargo_test_image.emitted_library_test(log, worktree)
     return binary, binary_snapshot(binary, worktree, target, host)
 
 
@@ -169,7 +158,9 @@ def read_records(log, image, manifest):
             "selected test count/status mismatch")
     require(len(records) == manifest["records_per_image"], "need exactly 66 complete matched records")
     groups = {}
+    image_units = None
     for row in records:
+        validate_record(row)
         require(row["image_base"] == image["record_base"], "record image substitution")
         require(row["owning_immediate_old"] == (image["name"] == "old"), "old/current role substitution")
         for key, expected in image["record_bindings"].items():
@@ -177,43 +168,141 @@ def read_records(log, image, manifest):
         require(row["required_rust"] == manifest["rust"], "record toolchain contract mismatch")
         source = row["source"].encode()
         require(digest(source) == row["source_sha256"] and len(source) == row["source_bytes"], "authored source drift")
-        require(row["live"] == 0 and row["allocated"] == row["freed"], "owned compiler Drop incomplete")
-        require(row["paid"] <= row["limit"], "ledger exceeded selected bound")
         require(row["application_admission_proven"] is False and row["matched_old_image_required"] is True,
                 "observation cannot claim application admission or erase pending matched proof")
-        for error in row["diagnostics"]:
-            require(set(error) == {"code", "severity", "message", "path", "span", "help"}, "incomplete six-field diagnostic")
+        if image_units is None:
+            image_units = row["replacement_units"]
+        require(row["replacement_units"] == image_units, "replacement units changed within the image")
         cases = groups.setdefault(row["source_sha256"], {})
         require(row["case"] not in cases, "duplicate source/case record")
         cases[row["case"]] = row
     require(len(groups) == manifest["fixtures"], "fixture count mismatch")
+    full_roles = [0] * len(_ROLES)
     for cases in groups.values():
         require(set(cases) == {"full", "exact", "short", "zero", "floor", "hostile"}, "incomplete case model")
         full = cases["full"]
-        require(full["limit"] == 64 << 20 and full["floor"] == 0 and not full["attack"], "baseline drift")
+        require(full["limit"] == 64 << 20 and full["floor"] == 0 and not full["attack"]
+                and full["paid"] > 0, "baseline drift")
         graph = full["accepted_graph"]
         require(isinstance(graph, str), "missing full accepted semantic graph")
         require(digest(graph.encode()) == full["accepted_graph_sha256"] and len(graph.encode()) == full["accepted_graph_bytes"], "graph bytes mismatch")
         json.loads(graph)
-        require(full["frame_size"] > 0 and full["frame_align"] > 0, "unobserved complete enum layout")
-        require(full["frame_size"] % full["frame_align"] == 0, "invalid enum alignment")
+        require(full["frame_size"] > 0, "unobserved complete enum layout")
         require(full["requested_capacities"] == full["acquired_capacities"], "successful full backing incomplete")
+        for index, role in enumerate(_ROLES):
+            full_roles[index] += full[role]
         for case, row in cases.items():
             require(row["source"] == full["source"] and row["accepted_graph_sha256"] == full["accepted_graph_sha256"], "fixture graph/source changed between cases")
             require(row["accepted_graph_bytes"] == full["accepted_graph_bytes"], "graph length drift")
             require(row["attack"] == (case == "hostile"), "hostile case substitution")
+            require(case == "full" or row["accepted_graph"] is None, "non-full case carries an accepted graph")
             if case in ("full", "exact"):
                 require(not row["diagnostics"] and not row["refused"] and row["first_refusal"] is None, "accepted whole caller failed")
             elif case == "hostile":
                 require(row["diagnostics"] and not row["refused"] and row["first_refusal"] is None, "hostile six-field control failed")
             else:
                 require(row["diagnostics"] and row["refused"] and row["first_refusal"] is not None, "refusal control incomplete")
-                require(set(row["first_refusal"]) == {"requested", "remaining", "floor", "stage"}, "first receipt incomplete")
-        require(cases["exact"]["limit"] == full["paid"] and cases["exact"]["paid"] == full["paid"], "exact invoice drift")
+                require(all(error["code"] == "SPX-H006" for error in row["diagnostics"]),
+                        "reservation refusal diagnostics differ from SPX-H006")
+        require(cases["exact"]["limit"] == full["paid"] and cases["exact"]["paid"] == full["paid"]
+                and cases["exact"]["floor"] == 0, "exact invoice drift")
         require(cases["short"]["limit"] == full["paid"] - 1 and cases["short"]["floor"] == 0, "short boundary drift")
         require(cases["zero"]["limit"] == 0 and cases["zero"]["floor"] == 0, "zero boundary drift")
         require(cases["floor"]["limit"] == full["paid"] and cases["floor"]["floor"] == 1, "floor boundary drift")
+        require(cases["hostile"]["limit"] == 64 << 20 and cases["hostile"]["floor"] == 0, "hostile boundary drift")
+    require(not any(full_roles) if image["name"] == "old" else all(full_roles),
+            "replacement roles do not match the frozen image")
     return groups
+
+
+_ROLES = ("joins", "variant_views", "arm_views", "finishes")
+_COUNTS = (
+    "source_bytes", "accepted_graph_bytes", "limit", "floor", "paid", "frame_size", "frame_align",
+    "full_frame_backing", *_ROLES, "replacement_bill", "allocated", "freed", "live", "highwater",
+    "allocations", "reallocations",
+)
+_FLAGS = (
+    "owning_immediate_old", "attack", "refused", "no_clone_payload_credit",
+    "observation_overhead_is_test_only", "physical_within_paid", "matched_old_image_required",
+    "application_admission_proven", "intervening_changes_preclude_opt904_only_total_invoice_credit",
+)
+_TEXT = (
+    "image_base", "observation_source_sha256", "source_binding_sha256", "compiled_primary_source_sha256",
+    "compiled_storage_source_sha256", "required_rust", "source_sha256", "source", "case",
+    "accepted_graph_sha256", "graph_scope", "scope",
+)
+_CAPACITY_FIELDS = ("requested_capacities", "acquired_capacities")
+_RECORD_FIELDS = {
+    *_COUNTS, *_FLAGS, *_TEXT, *_CAPACITY_FIELDS, "compiler_toolchain_env", "accepted_graph",
+    "first_refusal", "diagnostics", "replacement_units",
+}
+
+
+def recorded_usize(value):
+    return type(value) is int and 0 <= value < (1 << 64)
+
+
+def validate_record(row):
+    """Check the closed fields and accounting identities emitted by both images."""
+    require(isinstance(row, dict) and set(row) == _RECORD_FIELDS, "matched record fields differ")
+    for key in _COUNTS:
+        require(recorded_usize(row[key]), f"record {key} must be an unsigned integer")
+    for key in _FLAGS:
+        require(type(row[key]) is bool, f"record {key} must be a boolean")
+    for key in _TEXT:
+        require(isinstance(row[key], str), f"record {key} must be text")
+    for key in ("compiler_toolchain_env", "accepted_graph"):
+        require(row[key] is None or isinstance(row[key], str), f"record {key} must be null or text")
+
+    require(row["live"] == 0 and row["allocated"] == row["freed"], "owned compiler Drop incomplete")
+    require(row["highwater"] <= row["allocated"] and row["reallocations"] <= row["allocations"],
+            "allocation counters are inconsistent")
+    require(row["physical_within_paid"] == (row["allocated"] <= row["paid"]),
+            "physical_within_paid differs from measured bytes")
+    require(row["paid"] <= row["limit"] and row["floor"] <= row["limit"], "ledger exceeded selected bound")
+
+    size, alignment = row["frame_size"], row["frame_align"]
+    require((size == 0 and alignment == 0)
+            or (size > 0 and alignment > 0 and (alignment & (alignment - 1)) == 0 and size % alignment == 0),
+            "invalid enum layout")
+    for key in _CAPACITY_FIELDS:
+        values = row[key]
+        require(isinstance(values, list) and len(values) <= 1024 and all(map(recorded_usize, values)),
+                f"record {key} must be a bounded unsigned capacity list")
+    requested = iter(row["requested_capacities"])
+    acquired = row["acquired_capacities"]
+    require(all(capacity in requested for capacity in acquired), "acquired capacities do not follow requests")
+    require(row["full_frame_backing"] == sum(acquired) * size, "complete frame backing invoice differs")
+    units = row["replacement_units"]
+    require(isinstance(units, list) and len(units) == len(_ROLES)
+            and all(recorded_usize(unit) and unit > 0 for unit in units), "replacement units differ")
+    require(row["replacement_bill"] == sum(row[role] * unit for role, unit in zip(_ROLES, units)),
+            "replacement invoice differs from observed roles")
+
+    first = row["first_refusal"]
+    if first is not None:
+        require(isinstance(first, dict) and set(first) == {"requested", "remaining", "floor", "stage"},
+                "first receipt incomplete")
+        for key in ("requested", "remaining", "floor"):
+            require(recorded_usize(first[key]), f"first receipt {key} must be an unsigned integer")
+        require(first["stage"] is None or isinstance(first["stage"], str), "first receipt stage must be null or text")
+        require(first["remaining"] <= row["limit"] and first["floor"] <= row["limit"],
+                "first receipt exceeds selected bound")
+
+    diagnostics = row["diagnostics"]
+    require(isinstance(diagnostics, list) and len(diagnostics) <= 8, "diagnostic list differs")
+    for error in diagnostics:
+        require(isinstance(error, dict) and set(error) == {"code", "severity", "message", "path", "span", "help"},
+                "incomplete six-field diagnostic")
+        require(isinstance(error["code"], str) and isinstance(error["message"], str)
+                and error["severity"] in ("error", "warning"), "diagnostic text or severity differs")
+        require(all(error[key] is None or isinstance(error[key], str) for key in ("path", "help")),
+                "diagnostic path and help must be null or text")
+        require(all(error[key] is None or len(error[key].encode()) <= 4096 for key in ("message", "path", "help")),
+                "diagnostic text exceeds observer capacity")
+        span = error["span"]
+        require(span is None or (isinstance(span, list) and len(span) == 4 and all(map(recorded_usize, span))),
+                "diagnostic span must be null or four unsigned coordinates")
 
 
 def compare(old, current):

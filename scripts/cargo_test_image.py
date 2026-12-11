@@ -42,6 +42,21 @@ def matches_target(message: dict, root: Path, name: str, kind: str, source: str)
             and target.get('src_path') == str(root / source))
 
 
+def emitted_library_test(log: Path, root: Path) -> Path:
+    """Select the single root SEMAPRAX library image from a successful Cargo build."""
+    candidates = []
+    finished = []
+    for message in build_messages(log):
+        if message.get('reason') == 'build-finished':
+            finished.append(message.get('success'))
+        executable = test_executable(message)
+        if executable is not None and matches_target(message, root, 'semaprax', 'lib', 'src/lib.rs'):
+            candidates.append(executable)
+    if not successful_build(finished) or len(candidates) != 1:
+        raise RuntimeError('need one successful build and exactly one emitted ordinary library test image')
+    return candidates[0]
+
+
 def _stream_digest(stream) -> str:
     digest = hashlib.sha256()
     for chunk in iter(lambda: stream.read(1024 * 1024), b''):
@@ -54,9 +69,10 @@ def file_digest(path: Path) -> str:
         return _stream_digest(stream)
 
 
-def binary_snapshot(binary: Path, root: Path, target: Path, host: str = '') -> dict:
+def binary_snapshot(binary: Path, root: Path, target: Path, host: str = '',
+                    *, profile: str = 'debug') -> dict:
     target_dir = target.resolve()
-    deps = (target / host / 'debug/deps').resolve()
+    deps = (target / host / profile / 'deps').resolve()
     if (not target_dir.is_relative_to(root.resolve()) or not deps.is_relative_to(target_dir)
             or binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK)
             or not binary.resolve().is_relative_to(deps)):

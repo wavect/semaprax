@@ -2,7 +2,6 @@
 """Run the qualified, private OPT738 paired compiler-phase harness; no cost claims."""
 from __future__ import annotations
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,12 +9,42 @@ import statistics
 import subprocess
 import tempfile
 
+from cargo_test_image import binary_snapshot, emitted_library_test, file_digest
+
 SELECTOR = "cleanup_plan::phase_measurement::generated_codec_construction_and_replay_measurement"
 PHASES = ("construction", "replay", "validation")
-def sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def command(args: list[str], root: Path) -> str:
     return subprocess.check_output(args, cwd=root, text=True).strip()
+
+
+def paired_samples(records: list[dict], warmup: int, sample_count: int) -> tuple[dict, list[dict]]:
+    headers = [item for item in records if item["record"] == "context"]
+    samples = [item for item in records if item["record"] == "sample"]
+    expected = {
+        (phase, indexed, iteration)
+        for phase in PHASES
+        for indexed in (False, True)
+        for iteration in range(warmup + sample_count)
+    }
+    actual = []
+    for item in samples:
+        indexed, iteration = item["indexed"], item["iteration"]
+        if type(indexed) is not bool or type(iteration) is not int or item["status"] != "success":
+            raise RuntimeError("invalid or failed raw paired sample")
+        if item.get("warmup") is not (iteration < warmup):
+            raise RuntimeError("warmup/sample classification differs from iteration")
+        actual.append((item["phase"], indexed, iteration))
+    if len(headers) != 1 or len(actual) != len(expected) or set(actual) != expected:
+        raise RuntimeError("missing or duplicate raw paired samples")
+    header = headers[0]
+    if (type(header.get("warmup")) is not int or type(header.get("samples")) is not int
+            or header["warmup"] != warmup or header["samples"] != sample_count):
+        raise RuntimeError("workload warmup/sample counts differ from the driver")
+    return header, samples
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
@@ -42,7 +71,7 @@ def main() -> int:
         env.pop(name, None)
     build = ["cargo", "test", "--release", "--lib", "--all-features", "--locked", "--offline", "--no-run", "--message-format=json"]
     context = {"schema": "semaprax.opt738.phase-driver.v1", "source": head,
-               "cargo_lock_sha256": sha(root / "Cargo.lock"), "rustc": command(["rustc", "-Vv"], root),
+               "cargo_lock_sha256": file_digest(root / "Cargo.lock"), "rustc": command(["rustc", "-Vv"], root),
                "cargo": command(["cargo", "-V"], root), "build_command": build,
                "private_target": str(target), "warmup": args.warmup, "samples": args.samples,
                "status": "pending"}
@@ -53,15 +82,12 @@ def main() -> int:
         result = subprocess.run(build, cwd=root, env=env, stdout=stdout, stderr=stderr)
     if result.returncode:
         context["status"] = "build_failed"; save(); return result.returncode
-    binaries = []
-    for line in (output / "build.jsonl").read_text().splitlines():
-        item = json.loads(line)
-        if item.get("reason") == "compiler-artifact" and item.get("executable") and item.get("profile", {}).get("test") and item.get("target", {}).get("name") == "semaprax":
-            binaries.append(Path(item["executable"]))
-    if len(binaries) != 1:
-        raise RuntimeError(f"expected exactly one owning library test binary, found {binaries}")
-    binary = binaries[0]
-    context["binary_sha256"] = sha(binary)
+    binary = emitted_library_test(output / "build.jsonl", root)
+    # Cargo adds a target directory component when configured with an explicit target.
+    layout = binary.relative_to(target).parts
+    host = layout[0] if len(layout) == 4 else ""
+    snapshot = binary_snapshot(binary, root, target, host, profile="release")
+    context["binary_sha256"] = snapshot["sha256"]
     context["binary"] = str(binary)
     context["run_command"] = [str(binary), SELECTOR, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
     temporary_parent = Path(tempfile.gettempdir()).resolve(strict=True)
@@ -91,27 +117,19 @@ def main() -> int:
     save()
     if result.returncode:
         return result.returncode
-    headers = [item for item in records if item["record"] == "context"]
-    samples = [item for item in records if item["record"] == "sample"]
-    expected = {
-        (phase, indexed, iteration)
-        for phase in PHASES
-        for indexed in (False, True)
-        for iteration in range(args.warmup + args.samples)
-    }
-    actual = [(item["phase"], item["indexed"], item["iteration"]) for item in samples]
-    if len(headers) != 1 or len(actual) != len(expected) or set(actual) != expected or any(item["status"] != "success" for item in samples):
-        raise RuntimeError("missing, duplicate, or failed raw paired samples")
-    if headers[0]["generated_source_sha256"] != sha(output / "actual-schema.spx") or headers[0]["app_source_sha256"] != sha(output / "actual-app.spx"):
+    header, samples = paired_samples(records, args.warmup, args.samples)
+    if (header["generated_source_sha256"] != file_digest(output / "actual-schema.spx")
+            or header["app_source_sha256"] != file_digest(output / "actual-app.spx")):
         raise RuntimeError("actual generated workload binding differs")
-    if command(["git", "rev-parse", "HEAD"], root) != head or command(["git", "status", "--porcelain"], root) or sha(binary) != context["binary_sha256"]:
+    if (command(["git", "rev-parse", "HEAD"], root) != head
+            or command(["git", "status", "--porcelain"], root)
+            or binary_snapshot(binary, root, target, host, profile="release") != snapshot):
         raise RuntimeError("source or binary drift during measurement")
     summary = []
     for phase in PHASES:
         for indexed in (False, True):
-            group = [item for item in samples if item["phase"] == phase and item["indexed"] == indexed and not item["warmup"]]
-            if len(group) != args.samples:
-                raise RuntimeError("warmup/sample classification differs")
+            group = [item for item in samples
+                     if item["phase"] == phase and item["indexed"] == indexed and item["iteration"] >= args.warmup]
             summary.append({
                 "phase": phase,
                 "indexed": indexed,

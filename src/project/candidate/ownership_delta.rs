@@ -96,12 +96,8 @@ impl ProjectCandidate {
                 unchanged += 1;
                 continue;
             }
-            let (change, comparison) = comparison(base, candidate, &mut budget)?;
-            let row = json!({"id":id,"change":change,"comparison":comparison,
-                "base":budget.copy(base.unwrap_or(&Value::Null))?,
-                "candidate":budget.copy(candidate.unwrap_or(&Value::Null))?});
-            budget.fact(&row)?;
-            functions.push(row);
+            let difference = comparison(base, candidate, &mut budget)?;
+            functions.push(changed_row(id, difference, base, candidate, &mut budget)?);
         }
         let type_ids = before
             .types
@@ -117,14 +113,10 @@ impl ProjectCandidate {
                 unchanged_types += 1;
                 continue;
             }
-            let (change, comparison) = type_comparison(base, candidate, &mut budget)?;
-            let row = json!({"id":id,"change":change,"comparison":comparison,
-                "base":budget.copy(base.unwrap_or(&Value::Null))?,
-                "candidate":budget.copy(candidate.unwrap_or(&Value::Null))?});
-            budget.fact(&row)?;
-            types.push(row);
+            let difference = type_comparison(base, candidate, &mut budget)?;
+            types.push(changed_row(id, difference, base, candidate, &mut budget)?);
         }
-        render(json!({"schema":PROJECT_CANDIDATE_OWNERSHIP_DELTA_SCHEMA,
+        let mut report = json!({"schema":PROJECT_CANDIDATE_OWNERSHIP_DELTA_SCHEMA,
             "candidate_digest":expected_candidate,
             "base_project_revision":self.base.project_revision(),"project_revision":self.revision.project_revision(),
             "base_workspace_revision":self.base.workspace_revision(),"workspace_revision":self.revision.workspace_revision(),
@@ -134,7 +126,6 @@ impl ProjectCandidate {
                 "unchanged_functions":unchanged,"affected_functions":functions.len(),
                 "base_types":before.types.len(),"candidate_types":after.types.len(),
                 "unchanged_types":unchanged_types,"affected_types":types.len()},
-            "functions":functions,"types":types,
             "selection_basis":"all_source_callable_checked_signatures_and_plans_plus_explicit_source_nominal_checked_shapes_and_type_facts",
             "evidence_class":"descriptive_checked_HIR_ownership_and_cleanup_delta",
             "plan_order":"exact_compiler_vector_order",
@@ -146,7 +137,10 @@ impl ProjectCandidate {
                 "not_ownership_safety_promotion","not_test_coverage_or_execution","not_new_backend_admission",
                 "not_inferred_return_ownership","no_plan_sorting_repair_or_normalization",
                 "type_layout_keys_are_compiler_facts_not_ABI_compatibility","no_external_callable_plans",
-                "no_source_or_publication_authority","not_allocator_or_RSS_accounting"]}))
+                "no_source_or_publication_authority","not_allocator_or_RSS_accounting"]});
+        report["functions"] = Value::Array(functions);
+        report["types"] = Value::Array(types);
+        render(report)
     }
 
     pub fn verify_ownership_delta(&self, expected_candidate: &str, bytes: &[u8]) -> Result<String> {
@@ -173,6 +167,27 @@ impl ProjectCandidate {
             "delta_digest":wire::digest(REPORT_DOMAIN,bytes),"execution":false,"source_authority":false}),
         )
     }
+}
+
+fn changed_row(
+    id: &str,
+    (change, comparison): (&str, Value),
+    base: Option<&Value>,
+    candidate: Option<&Value>,
+    budget: &mut Budget,
+) -> Result<Value> {
+    let row = Value::Object(serde_json::Map::from_iter([
+        ("id".into(), Value::from(id)),
+        ("change".into(), Value::from(change)),
+        ("comparison".into(), comparison),
+        ("base".into(), budget.copy(base.unwrap_or(&Value::Null))?),
+        (
+            "candidate".into(),
+            budget.copy(candidate.unwrap_or(&Value::Null))?,
+        ),
+    ]));
+    budget.fact(&row)?;
+    Ok(row)
 }
 
 fn inventory(revision: &ProjectRevision, budget: &mut Budget) -> Result<Inventory> {

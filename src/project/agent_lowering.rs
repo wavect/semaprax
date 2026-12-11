@@ -195,28 +195,31 @@ fn source_agent_declarations<'a>(programs: &[&'a Program]) -> Result<Vec<SourceA
         ));
     }
 
-    let mut occupied_ids = BTreeSet::new();
-    for program in programs {
-        collect_existing_program_ids(program, &mut occupied_ids);
+    if count == 0 {
+        return Ok(Vec::new());
     }
-    let mut agent_ids = BTreeSet::new();
+    // Only an Agent ID can collide here. Remove names already occupied by
+    // other declarations, then consume each remaining name in source order.
+    let mut available: BTreeSet<_> = programs
+        .iter()
+        .flat_map(|program| program.agents.iter().map(|agent| agent.stable_id.as_str()))
+        .collect();
+    for program in programs {
+        visit_existing_program_ids(program, |id| {
+            available.remove(id);
+        });
+    }
     let mut declarations = Vec::with_capacity(count);
     for program in programs {
         for declaration in &program.agents {
             declaration
                 .validate_execution_metadata(*program)
                 .map_err(invariant)?;
-            if occupied_ids.contains(&declaration.stable_id) {
+            if !available.remove(declaration.stable_id.as_str()) {
                 return Err(invariant(
                     "source Agent declaration identity collides with an existing declaration",
                 ));
             }
-            if !agent_ids.insert(declaration.stable_id.clone()) {
-                return Err(invariant(
-                    "source Project Agent declaration identities must be globally unique",
-                ));
-            }
-            occupied_ids.insert(declaration.stable_id.clone());
             declarations.push((*program, declaration));
         }
     }
@@ -339,99 +342,87 @@ fn resolve_source_agent(program: &Program, declaration: &AgentDeclaration) -> Re
     .bind_source_association(&program.module)
 }
 
-fn collect_existing_program_ids(program: &Program, ids: &mut BTreeSet<String>) {
+fn visit_existing_program_ids(program: &Program, mut visit: impl FnMut(&str)) {
     for module_use in &program.module_uses {
-        ids.insert(module_use.persistent_id.clone());
+        visit(&module_use.persistent_id);
     }
     for declaration in &program.types {
-        ids.insert(declaration.stable_id.clone());
+        visit(&declaration.stable_id);
         match &declaration.kind {
             TypeDeclarationKind::Resource { lifecycles } => {
                 for lifecycle in lifecycles {
                     if let Some(id) = &lifecycle.stable_id {
-                        ids.insert(id.clone());
+                        visit(id);
                     }
                 }
             }
             TypeDeclarationKind::Record { fields } => {
-                ids.extend(fields.iter().map(|field| field.stable_id.clone()));
+                for field in fields {
+                    visit(&field.stable_id);
+                }
             }
             TypeDeclarationKind::Variant { cases } => {
                 for case in cases {
-                    ids.insert(case.stable_id.clone());
-                    ids.extend(case.fields.iter().map(|field| field.stable_id.clone()));
+                    visit(&case.stable_id);
+                    for field in &case.fields {
+                        visit(&field.stable_id);
+                    }
                 }
             }
             TypeDeclarationKind::Class { fields, methods } => {
-                ids.extend(fields.iter().map(|field| field.stable_id.clone()));
-                ids.extend(methods.iter().map(|method| method.stable_id.clone()));
+                for field in fields {
+                    visit(&field.stable_id);
+                }
+                for method in methods {
+                    visit(&method.stable_id);
+                }
             }
         }
     }
     for interface in &program.interfaces {
-        ids.insert(interface.stable_id.clone());
-        ids.extend(
-            interface
-                .imports
-                .iter()
-                .map(|import| import.stable_id.clone()),
-        );
+        visit(&interface.stable_id);
+        for import in &interface.imports {
+            visit(&import.stable_id);
+        }
     }
     for protocol in &program.protocols {
-        ids.insert(protocol.stable_id.clone());
-        ids.extend(
-            protocol
-                .methods
-                .iter()
-                .map(|method| method.stable_id.clone()),
-        );
+        visit(&protocol.stable_id);
+        for method in &protocol.methods {
+            visit(&method.stable_id);
+        }
     }
-    ids.extend(
-        program
-            .implementations
-            .iter()
-            .map(|implementation| implementation.stable_id.clone()),
-    );
-    ids.extend(
-        program
-            .functions
-            .iter()
-            .map(|function| function.stable_id.clone()),
-    );
+    for implementation in &program.implementations {
+        visit(&implementation.stable_id);
+    }
+    for function in &program.functions {
+        visit(&function.stable_id);
+    }
 }
 
 fn validate_project_identity_separation(
     revision: &ProjectRevision,
     agents: &[ResolvedSourceAgent],
 ) -> Result<()> {
-    fn visit(value: &serde_json::Value, retained_ids: &mut BTreeSet<String>) {
+    fn collides(value: &serde_json::Value, agent_ids: &BTreeSet<&str>) -> bool {
         match value {
-            serde_json::Value::Object(object) => {
-                for (key, value) in object {
-                    if matches!(key.as_str(), "id" | "stable_id" | "declaration_id") {
-                        if let Some(id) = value.as_str() {
-                            retained_ids.insert(id.to_owned());
-                        }
-                    }
-                    visit(value, retained_ids);
-                }
-            }
+            serde_json::Value::Object(object) => object.iter().any(|(key, value)| {
+                (matches!(key.as_str(), "id" | "stable_id" | "declaration_id")
+                    && value.as_str().is_some_and(|id| agent_ids.contains(id)))
+                    || collides(value, agent_ids)
+            }),
             serde_json::Value::Array(values) => {
-                for value in values {
-                    visit(value, retained_ids);
-                }
+                values.iter().any(|value| collides(value, agent_ids))
             }
-            _ => {}
+            _ => false,
         }
     }
     let graph: serde_json::Value = serde_json::from_str(revision.semantic_graph())
         .map_err(|_| invariant("retained Project graph is not valid JSON"))?;
-    let mut retained_ids = BTreeSet::new();
-    visit(&graph, &mut retained_ids);
-    if agents
+    let agent_ids = agents
         .iter()
-        .any(|agent| retained_ids.contains(agent.stable_id.as_str()))
-    {
+        .map(|agent| agent.stable_id.as_str())
+        .collect::<BTreeSet<_>>();
+    if !agent_ids.is_empty() && collides(&graph, &agent_ids) {
         return Err(invariant(
             "source Agent identity collides with an existing Project declaration identity",
         ));

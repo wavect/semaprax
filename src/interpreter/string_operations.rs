@@ -34,38 +34,44 @@ impl Evaluator<'_> {
             staged.push(value);
         }
         let mut result = self.materialize_utf8_copy("")?;
-        let mut field = 0;
+        let mut fields = staged.into_iter();
         for piece in pieces {
-            let part = match piece {
-                crate::literal_format::Piece::Literal(text) => self.materialize_utf8_copy(&text)?,
-                crate::literal_format::Piece::Field => {
-                    let value = std::mem::replace(&mut staged[field], Value::Moved);
-                    field += 1;
-                    match value {
-                        Value::String(text) => text,
-                        Value::Int(number) => self.materialize_utf8_copy(&number.to_string())?,
-                        Value::Uint8(number) => self.materialize_utf8_copy(&number.to_string())?,
-                        Value::Usize(number) => self.materialize_utf8_copy(&number.to_string())?,
-                        Value::Bool(boolean) => {
-                            self.materialize_utf8_copy(if boolean { "true" } else { "false" })?
-                        }
-                        _ => return Err(Flow::Guard("ill-typed checked literal format value")),
-                    }
-                }
-            };
-            let length = result.len().checked_add(part.len()).ok_or(
-                Flow::Utf8MaterializationLimitExceeded {
-                    attempted_materializations: u64::MAX,
-                    attempted_bytes: u64::MAX,
+            let (part, materialize_part) = match piece {
+                crate::literal_format::Piece::Literal(text) => (text, true),
+                crate::literal_format::Piece::Field => match fields
+                    .next()
+                    .expect("format field count checked before staging")
+                {
+                    Value::String(text) => (text.into(), false),
+                    Value::Int(number) => (number.to_string().into(), true),
+                    Value::Uint8(number) => (number.to_string().into(), true),
+                    Value::Usize(number) => (number.to_string().into(), true),
+                    Value::Bool(boolean) => ((if boolean { "true" } else { "false" }).into(), true),
+                    _ => return Err(Flow::Guard("ill-typed checked literal format value")),
                 },
-            )?;
-            self.charge_utf8_materialization(length)?;
-            let mut joined = String::with_capacity(length);
-            joined.push_str(&result);
-            joined.push_str(&part);
-            result = joined;
+            };
+            // A staged String already owns its value. Literals and scalar
+            // conversions each have their own logical materialization.
+            if materialize_part {
+                self.charge_utf8_materialization(part.len())?;
+            }
+            self.charge_utf8_join(&result, &part)?;
+            result.reserve_exact(part.len());
+            result.push_str(&part);
         }
         Ok(Value::String(result))
+    }
+
+    fn charge_utf8_join(&mut self, left: &str, right: &str) -> Result<usize, Flow> {
+        let length =
+            left.len()
+                .checked_add(right.len())
+                .ok_or(Flow::Utf8MaterializationLimitExceeded {
+                    attempted_materializations: u64::MAX,
+                    attempted_bytes: u64::MAX,
+                })?;
+        self.charge_utf8_materialization(length)?;
+        Ok(length)
     }
 
     pub(super) fn evaluate_string_op(
@@ -196,13 +202,7 @@ impl Evaluator<'_> {
             },
             crate::string_ops::StringOp::Concat => match (values.first(), values.get(1)) {
                 (Some(Value::String(left)), Some(Value::String(right))) => {
-                    let length = left.len().checked_add(right.len()).ok_or(
-                        Flow::Utf8MaterializationLimitExceeded {
-                            attempted_materializations: u64::MAX,
-                            attempted_bytes: u64::MAX,
-                        },
-                    )?;
-                    self.charge_utf8_materialization(length)?;
+                    let length = self.charge_utf8_join(left, right)?;
                     let mut result = String::with_capacity(length);
                     result.push_str(left);
                     result.push_str(right);

@@ -2345,6 +2345,20 @@ fn emit_profile_with_scalar_exports(
     let map_types = map_collections::import_types(program, &mut types, &mut type_indexes);
     let toolkit_types = text_toolkit::import_types(program, &mut types, &mut type_indexes);
     let format_step_type = literal_format::import_type(program, &mut types, &mut type_indexes);
+    let uses_string_ordering =
+        uses_string_runtime && string_runtime::program_uses_ordering(program);
+    let string_import_count = if uses_string_runtime {
+        string_runtime::import_count_from_selection(
+            uses_string_ordering,
+            toolkit_types.len(),
+            format_step_type.is_some(),
+        )
+    } else {
+        0
+    };
+    let owned_leaf_import_count = owned_leaf_types
+        .as_ref()
+        .map_or(0, vec_owned_leaf::Imports::count);
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2395,17 +2409,9 @@ fn emit_profile_with_scalar_exports(
                     }
                     + iterator_ops::record_import_count(uses_record_iterator)
                     + if uses_box { BOX_IMPORT_COUNT } else { 0 }
-                    + if uses_string_runtime {
-                        string_runtime::import_count(program)
-                    } else {
-                        0
-                    }
+                    + string_import_count
                     + map_count
-                    + if uses_owned_leaf_vec {
-                        vec_owned_leaf::import_count(program)
-                    } else {
-                        0
-                    }
+                    + owned_leaf_import_count
                     + u32::from(partition_type.is_some())
                     + text_helper_count
                     + u32::try_from(index).unwrap_or(u32::MAX),
@@ -2470,18 +2476,10 @@ fn emit_profile_with_scalar_exports(
             }
             + iterator_ops::record_import_count(uses_record_iterator)
             + if uses_box { BOX_IMPORT_COUNT } else { 0 }
-            + if uses_string_runtime {
-                string_runtime::import_count(program)
-            } else {
-                0
-            }
+            + string_import_count
             + map_count
             + u32::from(partition_type.is_some())
-            + if uses_owned_leaf_vec {
-                vec_owned_leaf::import_count(program)
-            } else {
-                0
-            },
+            + owned_leaf_import_count,
     );
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
@@ -2553,7 +2551,7 @@ fn emit_profile_with_scalar_exports(
             unary_checked,
             string_from_char.expect("String runtime from-char type"),
             string_text_binary.expect("String runtime text comparison type"),
-            string_runtime::program_uses_ordering(program),
+            uses_string_ordering,
         );
         for (operation, ty) in &toolkit_types {
             function_import(
@@ -2590,23 +2588,19 @@ fn emit_profile_with_scalar_exports(
             }
             + iterator_ops::record_import_count(uses_record_iterator)
             + if uses_box { BOX_IMPORT_COUNT } else { 0 };
-        string_runtime::insert_function_indexes(
-            &mut function_indexes,
-            base,
-            string_runtime::program_uses_ordering(program),
-        );
+        string_runtime::insert_function_indexes(&mut function_indexes, base, uses_string_ordering);
         for (offset, (operation, _)) in toolkit_types.iter().enumerate() {
             function_indexes.insert(
                 FunctionExecutionId::Monomorphic(DeclarationId::new(operation.id())),
                 base + string_runtime::IMPORT_COUNT
-                    + u32::from(string_runtime::program_uses_ordering(program))
+                    + u32::from(uses_string_ordering)
                     + offset as u32,
             );
         }
         literal_format::insert_index(
             &mut function_indexes,
             base,
-            program,
+            uses_string_ordering,
             toolkit_types.len(),
             format_step_type,
         );
@@ -2638,11 +2632,7 @@ fn emit_profile_with_scalar_exports(
             }
             + iterator_ops::record_import_count(uses_record_iterator)
             + if uses_box { BOX_IMPORT_COUNT } else { 0 }
-            + if uses_string_runtime {
-                string_runtime::import_count(program)
-            } else {
-                0
-            };
+            + string_import_count;
         map_collections::emit_imports(&mut imports, types);
         map_collections::insert_indexes(&mut function_indexes, base);
     }
@@ -2821,22 +2811,10 @@ fn emit_profile_with_scalar_exports(
             value.checked_add(iterator_ops::record_import_count(uses_record_iterator))
         })
         .and_then(|value| value.checked_add(if uses_box { BOX_IMPORT_COUNT } else { 0 }))
-        .and_then(|value| {
-            value.checked_add(if uses_string_runtime {
-                string_runtime::import_count(program)
-            } else {
-                0
-            })
-        })
+        .and_then(|value| value.checked_add(string_import_count))
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
-        .and_then(|value| {
-            value.checked_add(if uses_owned_leaf_vec {
-                vec_owned_leaf::import_count(program)
-            } else {
-                0
-            })
-        })
+        .and_then(|value| value.checked_add(owned_leaf_import_count))
         .ok_or_else(|| error("aggregate wrapper import count overflows u32"))?
         .checked_add(text_helper_count)
         .ok_or_else(|| error("text helper count overflows u32"))?

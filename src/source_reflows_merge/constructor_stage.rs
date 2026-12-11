@@ -1002,9 +1002,6 @@ fn report947_row(source: &str) -> Option<Report947Row> {
 fn report947_read(path: &std::path::Path, length: usize, sha: &str) -> String {
     report947_reader::read(path, length, sha, REPORT947_CAP).unwrap()
 }
-fn report947_check(source: &str, compiled: &str, prior: &str) {
-    report947_check_using(source, compiled, prior, &mut report947_read);
-}
 fn report947_check_using(
     source: &str,
     compiled: &str,
@@ -1059,27 +1056,51 @@ fn report947_restore(
     assert_eq!(restored, prior, "ENTIRE fixed76ad custody owner");
     restored
 }
+fn report947_checkpoint(source: &str, compiled: &str) -> Option<String> {
+    let expected = match source {
+        "src/project/build.rs" => "b8059724421fb616cd19256fc3e99f6994ba066a59ef03564ca81eae72eddc35",
+        "src/project/mod.rs" => "a06b82a45a0e566c7e4cb2dc0c4cfd08112b5c28a2b0719a9102ee60776fb088",
+        "src/workspace_graph.rs" => "0480c7daf6ec44e25f637158d4c213c7bc9d8ac8e39bf64e67b44abdc03db070",
+        _ => return None,
+    };
+    let authored = super::main_e177_final_inputs::declared_history_inputs::expected_value(
+        source, expected, compiled,
+    )
+    .expect("authenticate the complete authored offset checkpoint");
+    Some(authored)
+}
+
+fn report947_check_checkpoint(
+    checkpoint: &str,
+    read: &mut impl FnMut(&std::path::Path, usize, &str) -> String,
+) {
+    let digest = report947_sha(checkpoint);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("e")
+        .join(&digest);
+    assert_eq!(
+        read(&path, checkpoint.len(), &digest),
+        checkpoint,
+        "complete authored offset checkpoint"
+    );
+}
+
 pub(super) fn report947_compiled(source: &str, supplied: &'static str) -> &'static str {
-    let Some((compiled, prior, edits)) = report947_row(source) else {
+    let Some((compiled, prior, _)) = report947_row(source) else {
         return supplied;
     };
     assert_eq!(supplied, compiled, "trusted current compiled acquisition");
-    report947_check(source, compiled, prior);
-    assert_eq!(report947_restore(source, compiled, prior, edits), prior);
-    report947_check(source, compiled, prior);
+    report947_run(source, supplied, |_| ());
     prior
 }
 fn report947_physical(source: &str) -> String {
-    let Some((compiled, prior, edits)) = report947_row(source) else {
+    let Some((compiled, _, _)) = report947_row(source) else {
         return std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source),
         )
         .unwrap();
     };
-    report947_check(source, compiled, prior);
-    let restored = report947_restore(source, compiled, prior, edits);
-    report947_check(source, compiled, prior);
-    restored
+    report947_run(source, compiled, str::to_owned)
 }
 pub(super) fn report947_run<T>(
     source: &str,
@@ -1102,9 +1123,17 @@ fn report947_run_using<T>(
         "actual supplied current owner, before selecting history"
     );
     report947_check_using(source, compiled, prior, read);
-    let restored = report947_restore(source, compiled, prior, edits);
+    let checkpoint = report947_checkpoint(source, compiled);
+    if let Some(checkpoint) = &checkpoint {
+        report947_check_checkpoint(checkpoint, read);
+    }
+    let authored = checkpoint.as_deref().unwrap_or(compiled);
+    let restored = report947_restore(source, authored, prior, edits);
     let result = operation(&restored);
     report947_check_using(source, compiled, prior, read);
+    if let Some(checkpoint) = &checkpoint {
+        report947_check_checkpoint(checkpoint, read);
+    }
     result
 }
 
@@ -1121,17 +1150,32 @@ fn report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_ea
         "src/cli_driver.rs",
         "src/source_reflows_merge.rs",
         "src/source_reflows_merge/constructor_stage.rs",
+        "src/project/build.rs",
+        "src/project/mod.rs",
+        "src/workspace_graph.rs",
     ] {
         let (compiled, prior, _) = report947_row(source).unwrap();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let previous = root.join("e").join(report947_sha(prior));
+        let authored = report947_checkpoint(source, compiled);
+        let authored_path = authored
+            .as_ref()
+            .map(|value| root.join("e").join(report947_sha(value)));
         let read = |path: &std::path::Path, _: usize, _: &str| {
             if path == previous {
                 prior.to_owned()
+            } else if authored_path.as_deref() == Some(path) {
+                authored.as_ref().unwrap().clone()
             } else {
                 compiled.to_owned()
             }
         };
+        let channels = 3 + usize::from(authored.is_some());
+        if let Some(authored) = &authored {
+            assert_ne!(authored, compiled);
+            assert_eq!(report947_compiled(source, compiled), prior);
+            assert_eq!(report947_physical(source), prior);
+        }
         let mut calls = 0;
         let actual = report947_run_using(source, compiled, str::to_owned, &mut |path, len, sha| {
             calls += 1;
@@ -1139,8 +1183,9 @@ fn report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_ea
         });
         assert_eq!(actual, prior);
         assert_eq!(
-            calls, 6,
-            "all three channels before AND after complete old operation"
+            calls,
+            2 * channels,
+            "every physical channel before and after the complete old operation"
         );
         for forged in [
             format!("{compiled}\n"),
@@ -1155,14 +1200,18 @@ fn report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_ea
             )))
             .is_err());
         }
-        for corrupt_at in 0..6 {
+        for corrupt_at in 0..2 * channels {
             for truncate in [false, true] {
                 let mut index = 0;
+                let mut operations = 0;
                 assert!(
                     catch_unwind(AssertUnwindSafe(|| report947_run_using(
                         source,
                         compiled,
-                        str::to_owned,
+                        |restored| {
+                            operations += 1;
+                            restored.to_owned()
+                        },
                         &mut |path, len, sha| {
                             let mut bytes = read(path, len, sha);
                             if index == corrupt_at {
@@ -1177,7 +1226,12 @@ fn report947_current_ingress_preserves_whole_targets_and_refuses_all_channels_ea
                         }
                     )))
                     .is_err(),
-                    "physical/current archive/prior archive drift at frontier {corrupt_at}"
+                    "physical/current archive/prior archive/checkpoint drift at frontier {corrupt_at}"
+                );
+                assert_eq!(
+                    operations,
+                    usize::from(corrupt_at >= channels),
+                    "early drift blocks the old operation and late drift blocks its result"
                 );
             }
         }

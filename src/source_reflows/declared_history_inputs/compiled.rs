@@ -1,6 +1,10 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "src/wasm/aggregate/vec_owned_leaf.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_owned_leaf.rs")),
+        "tests/support/record_copy_field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/record_copy_field_update.rs")),
+        "src/project/build.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/project/build.rs")),
+        "src/project/mod.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/project/mod.rs")),
         "src/hir/ids.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/ids.rs")),
         "tests/native_string_settlement_v1/contents.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/native_string_settlement_v1/contents.rs")),
         "tests/native/string_settlement/codec_allocation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/native/string_settlement/codec_allocation.rs")),
@@ -662,6 +666,9 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("src/project/build.rs", "b8059724421fb616cd19256fc3e99f6994ba066a59ef03564ca81eae72eddc35") => Some((45, 252)),
+        ("src/project/mod.rs", "a06b82a45a0e566c7e4cb2dc0c4cfd08112b5c28a2b0719a9102ee60776fb088") => Some((45, 253)),
+        ("src/workspace_graph.rs", "0480c7daf6ec44e25f637158d4c213c7bc9d8ac8e39bf64e67b44abdc03db070") => Some((45, 254)),
         ("src/hir/ids.rs", "d120d95fdd465df30b0a47f5b6556d6c6cd4604893dd0c2ba9030dd24b107e1d") => Some((45, 250)),
         ("src/cleanup_plan/replay/sequence_prefix/shipping_tests.rs", "d40e58b2b49d26942b7b30841bcd939c34e792fa0a10061dc326c7e72ac2e62c") => Some((44, 39)),
         ("src/cleanup_plan/replay/paid_type_facts/inventory_nested/tests.rs", "e1ba007fc640da3aeec1e0aa812ae5441737d66d6f1164d80105c07e86e4effc") => Some((44, 40)),

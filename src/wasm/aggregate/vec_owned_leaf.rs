@@ -111,15 +111,14 @@ pub(super) struct Imports {
     update: Option<u32>,
 }
 
-pub(super) fn import_count(program: &ResolvedProgram) -> u32 {
-    (if super::super::vec_ops::program_uses_owned_leaf_vec(program) {
-        IMPORT_COUNT
-    } else {
-        0
-    }) + u32::from(super::vec_field::uses(program))
-        + u32::from(binds_record_keys(program))
-        + u32::from(crate::vec_ops::field_unique::uses(program))
-        + u32::from(crate::vec_ops::field_update::uses(program))
+impl Imports {
+    pub(super) fn count(&self) -> u32 {
+        u32::from(self.legacy.is_some()) * IMPORT_COUNT
+            + u32::from(self.field.is_some())
+            + u32::from(self.keys.is_some())
+            + u32::from(self.unique.is_some())
+            + u32::from(self.update.is_some())
+    }
 }
 
 pub(super) fn import_types(

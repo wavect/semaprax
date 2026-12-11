@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         134653,
-        "f1a959a314879a53eb26f208e6f29186194ecb1917b028f4060aa1c798e766c8",
+        "ab4d281c8b0ffb584e6d938af9f5741ce3884cd1655f67ef46db481ac0d06e9d",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",
@@ -174,8 +174,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-17.json"
         )),
-        677611,
-        "c0945a6fbeae61ff35a836ae3222222944c1dcec4b5e5bd78be6a078b07f81f6",
+        680443,
+        "fb1441b58375afd4bc0db368f595274aa4955b6216604aa808071e260a9bc1c1",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-18.json",
@@ -426,8 +426,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-45.json"
         )),
-        2050054,
-        "c783ac26494935d59ce95302127a1bba08d21676fa6df2cbcdc9963a5dfd9a99",
+        2073721,
+        "c8804cb9d9d20677f2e18b2a38db7f82f39245350b0de7eb8b345be96a7d4ab2",
     ),
 ];
 static CACHE: [OnceLock<serde_json::Value>; 46] = [const { OnceLock::new() }; 46];
@@ -448,6 +448,9 @@ pub(crate) fn records(part: usize) -> &'static serde_json::Value {
 }
 pub(crate) fn slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source,expected) {
+("src/wasm/aggregate.rs", "6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47") => Some((45,255)),
+("src/wasm/aggregate/vec_owned_leaf.rs", "30824f71b023aedcfde7f1f4d24a6d3bd087615396d21cb0ea3b282b789dca43") => Some((45,256)),
+("tests/support/record_copy_field_update.rs", "f75fbeea437603377600976330b36f8b578550265e828578f2eae22b5f59d517") => Some((45,257)),
 ("tests/native_string_settlement_v1/contents.rs", "50932c018d529892b2c2df287c338323a01c7e68c29f8c4c464a3dbee9d074c6") => Some((45,251)),
 ("tests/native/string_settlement/codec_allocation.rs", "82b7368428178f592d1de52dd17b175b75b5dfd7ca1543dca9bacbdcb5dc7200") => Some((45,249)),
 ("src/loop_calls/byte_writer/resolved/funded.rs", "e6eab15f9b6228435190df01b8b8a088427473e0c35d905873406f385861bf1d") => Some((45,247)),

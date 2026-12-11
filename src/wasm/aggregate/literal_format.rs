@@ -28,16 +28,14 @@ pub(super) fn emit_import(output: &mut Vec<u8>, ty: Option<u32>) {
 pub(super) fn insert_index(
     indexes: &mut HashMap<FunctionExecutionId, u32>,
     base: u32,
-    program: &ResolvedProgram,
+    uses_ordering: bool,
     toolkit_count: usize,
     ty: Option<u32>,
 ) {
     if ty.is_some() {
         indexes.insert(
             FunctionExecutionId::Monomorphic(DeclarationId::new(string_runtime::FORMAT_STEP_ID)),
-            base + string_runtime::IMPORT_COUNT
-                + u32::from(string_runtime::program_uses_ordering(program))
-                + toolkit_count as u32,
+            base + string_runtime::IMPORT_COUNT + u32::from(uses_ordering) + toolkit_count as u32,
         );
     }
 }

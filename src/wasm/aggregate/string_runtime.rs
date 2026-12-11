@@ -29,10 +29,19 @@ pub(super) fn program_uses_format(program: &ResolvedProgram) -> bool {
 }
 
 pub(super) fn import_count(program: &ResolvedProgram) -> u32 {
-    IMPORT_COUNT
-        + u32::from(program_uses_ordering(program))
-        + text_toolkit::selected(program).len() as u32
-        + u32::from(program_uses_format(program))
+    import_count_from_selection(
+        program_uses_ordering(program),
+        text_toolkit::selected(program).len(),
+        program_uses_format(program),
+    )
+}
+
+pub(super) fn import_count_from_selection(
+    uses_ordering: bool,
+    toolkit_count: usize,
+    uses_format: bool,
+) -> u32 {
+    IMPORT_COUNT + u32::from(uses_ordering) + toolkit_count as u32 + u32::from(uses_format)
 }
 
 pub(super) fn program_uses_ordering(program: &ResolvedProgram) -> bool {

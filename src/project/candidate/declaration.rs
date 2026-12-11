@@ -100,8 +100,8 @@ pub(super) fn apply(
     let requires = array(declaration, "requires")?
         .iter()
         .map(|predicate| {
-            let nominal_scope =
-                intent::parameter_nominal_scope(revision, program, &params, predicate)?;
+            let predicate = intent::ExpressionRequest::from(predicate);
+            let nominal_scope = predicate.parameter_scope(Some(revision), program, &params)?;
             intent::construct_expression_with_scope(
                 revision,
                 program,
@@ -111,22 +111,17 @@ pub(super) fn apply(
             )
         })
         .collect::<Result<Vec<_>>>()?;
-    let body_scope =
-        intent::parameter_nominal_scope(revision, program, &params, &declaration["body"])?;
-    let body = intent::construct_expression_with_scope(
-        revision,
-        program,
-        &scope,
-        body_scope,
-        &declaration["body"],
-    )?;
+    let body = intent::ExpressionRequest::from(&declaration["body"]);
+    let body_scope = body.parameter_scope(Some(revision), program, &params)?;
+    let body =
+        intent::construct_expression_with_scope(revision, program, &scope, body_scope, body)?;
     scope.insert("result".to_owned());
     let ensures = array(declaration, "ensures")?
         .iter()
         .map(|predicate| {
-            let mut nominal_scope =
-                intent::parameter_nominal_scope(revision, program, &params, predicate)?;
-            if intent::uses_field_places(predicate) {
+            let predicate = intent::ExpressionRequest::from(predicate);
+            let mut nominal_scope = predicate.parameter_scope(Some(revision), program, &params)?;
+            if predicate.uses_field_places {
                 intent::insert_nominal_type(
                     revision,
                     program,

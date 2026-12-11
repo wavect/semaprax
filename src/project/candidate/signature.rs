@@ -36,7 +36,7 @@ const MAX_PARAMETERS: usize = 4096;
 const MAX_OWNER_VIEW_REPLACEMENTS: usize = 8;
 
 #[derive(Clone)]
-enum Argument {
+enum Argument<'a> {
     Existing(usize),
     /// A fresh borrowed parameter derived from one authenticated original
     /// borrowed-view parameter. The caller reuses the already staged view;
@@ -48,8 +48,8 @@ enum Argument {
     BorrowedOwner(usize, owner_view::Kind),
     Literal(Expr),
     Computed {
-        template: Value,
-        type_request: Value,
+        template: super::ExpressionRequest<'a>,
+        type_request: &'a Value,
     },
 }
 
@@ -83,10 +83,10 @@ pub(super) fn apply(
     // Template variables name provider parameters, even while lowering the
     // template against an importing caller's available declaration bindings.
     let original_nominal_scope = match revision {
-        Some(revision) => {
-            super::parameter_nominal_scope(revision, &programs[owner], &original_params, intent)?
+        Some(revision) if super::field_place::requested(intent) => {
+            super::parameter_nominal_scope(revision, &programs[owner], &original_params)?
         }
-        None => BTreeMap::new(),
+        _ => BTreeMap::new(),
     };
     if original_params.len() > MAX_PARAMETERS {
         return Err(capacity(
@@ -272,7 +272,8 @@ pub(super) fn apply(
             };
             if is_computed {
                 computed::charge(&mut template_nodes, computed::nominal_type_nodes(&ty))?;
-                let template = member(mapping, "argument_expression")?;
+                let template =
+                    super::ExpressionRequest::from(member(mapping, "argument_expression")?);
                 // Preflight even when no source call instantiates this default.
                 // Only instantiated callers receive ordinary semantic checks.
                 computed::prepare(
@@ -285,8 +286,8 @@ pub(super) fn apply(
                     &mut template_nodes,
                 )?;
                 arguments.push(Argument::Computed {
-                    template: template.clone(),
-                    type_request: type_request.clone(),
+                    template,
+                    type_request,
                 });
             } else {
                 let argument = member(mapping, "argument")?;
@@ -441,7 +442,7 @@ pub(super) fn apply(
                             caller,
                             &original_params,
                             &original_nominal_scope,
-                            template,
+                            *template,
                             &mut occupied,
                             &mut template_nodes,
                         )?;

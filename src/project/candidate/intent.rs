@@ -213,30 +213,16 @@ fn apply_inner(
                 .iter()
                 .map(|p| p.name.as_str())
                 .collect::<BTreeSet<_>>();
-            let mut constructor = Constructor {
-                bindings: &bindings,
-                params: &params,
-                nodes: 0,
-                next_projection: 0,
-                arm_bindings: BTreeSet::new(),
-                reserved_bindings: BTreeSet::new(),
-                generated_bindings: BTreeSet::new(),
-                builtin_identities: None,
-                nominal_scope: match revision {
-                    Some(revision) => field_place::parameter_nominal_scope(
-                        revision,
-                        &programs[owner],
-                        &function.params,
-                        member(intent, "body")?,
-                    )?,
-                    None => BTreeMap::new(),
-                },
-                field_enabled: field_place::requested(member(intent, "body")?),
-                field_work: 0,
+            let body = ExpressionRequest::from(member(intent, "body")?);
+            let nominal_scope =
+                body.parameter_scope(revision, &programs[owner], &function.params)?;
+            let body = body.construct(
                 revision,
-                program: &programs[owner],
-            };
-            let body = constructor.expression(member(intent, "body")?, 0)?;
+                &programs[owner],
+                &bindings,
+                &params,
+                nominal_scope,
+            )?;
             programs[owner].functions[function_index].body = body;
         }
         "add_contract" => {
@@ -261,16 +247,10 @@ fn apply_inner(
             if phase == "ensures" {
                 places.insert("result".to_owned());
             }
-            let mut nominal_scope = match revision {
-                Some(revision) => parameter_nominal_scope(
-                    revision,
-                    &programs[owner],
-                    &function.params,
-                    member(intent, "predicate")?,
-                )?,
-                None => BTreeMap::new(),
-            };
-            if phase == "ensures" && field_place::requested(member(intent, "predicate")?) {
+            let predicate = ExpressionRequest::from(member(intent, "predicate")?);
+            let mut nominal_scope =
+                predicate.parameter_scope(revision, &programs[owner], &function.params)?;
+            if phase == "ensures" && predicate.uses_field_places {
                 if let Some(revision) = revision {
                     field_place::insert_ast_type(
                         revision,
@@ -286,7 +266,7 @@ fn apply_inner(
                 &programs[owner],
                 &places,
                 nominal_scope,
-                member(intent, "predicate")?,
+                predicate,
             )?;
             let function = &mut programs[owner].functions[function_index];
             // Append exactly one predicate. Never alter, delete, reorder or
@@ -306,19 +286,74 @@ fn apply_inner(
     })
 }
 
-pub(super) fn uses_field_places(value: &Value) -> bool {
-    field_place::requested(value)
+/// The field-place decision belongs to this exact expression. A signature's
+/// provider-wide scope can cover several templates with different decisions.
+#[derive(Clone, Copy)]
+pub(super) struct ExpressionRequest<'a> {
+    value: &'a Value,
+    pub(super) uses_field_places: bool,
+}
+
+impl<'a> From<&'a Value> for ExpressionRequest<'a> {
+    fn from(value: &'a Value) -> Self {
+        Self {
+            value,
+            uses_field_places: field_place::requested(value),
+        }
+    }
+}
+
+impl ExpressionRequest<'_> {
+    pub(super) fn parameter_scope(
+        self,
+        revision: Option<&crate::project::ProjectRevision>,
+        program: &Program,
+        parameters: &[crate::ast::Param],
+    ) -> Result<NominalScope> {
+        match revision {
+            Some(revision) if self.uses_field_places => {
+                parameter_nominal_scope(revision, program, parameters)
+            }
+            _ => Ok(NominalScope::new()),
+        }
+    }
+
+    fn construct(
+        self,
+        revision: Option<&crate::project::ProjectRevision>,
+        program: &Program,
+        bindings: &BTreeMap<String, String>,
+        params: &BTreeSet<&str>,
+        nominal_scope: NominalScope,
+    ) -> Result<Expr> {
+        Constructor {
+            bindings,
+            params,
+            nodes: 0,
+            next_projection: 0,
+            arm_bindings: BTreeSet::new(),
+            reserved_bindings: BTreeSet::new(),
+            generated_bindings: BTreeSet::new(),
+            builtin_identities: None,
+            nominal_scope,
+            field_enabled: self.uses_field_places,
+            field_work: 0,
+            revision,
+            program,
+        }
+        .expression(self.value, 0)
+    }
 }
 
 /// Construct an expression from a caller-authenticated lexical scope. This
 /// helper grants no admission: complete source replay owns all type, effect,
 /// ownership, contract and target checks.
-pub(super) fn construct_expression_with_scope(
+pub(super) fn construct_expression_with_scope<'a>(
     revision: &crate::project::ProjectRevision,
     program: &Program,
     scope_names: &BTreeSet<String>,
     nominal_scope: NominalScope,
-    value: &Value,
+    value: impl Into<ExpressionRequest<'a>>,
 ) -> Result<Expr> {
     construct_expression_inner(Some(revision), program, scope_names, nominal_scope, value)
 }
@@ -333,34 +368,21 @@ pub(super) fn insert_nominal_type(
     field_place::insert_ast_type(revision, program, scope, name, ty)
 }
 
-fn construct_expression_inner(
+fn construct_expression_inner<'a>(
     revision: Option<&crate::project::ProjectRevision>,
     program: &Program,
     scope_names: &BTreeSet<String>,
     nominal_scope: NominalScope,
-    value: &Value,
+    value: impl Into<ExpressionRequest<'a>>,
 ) -> Result<Expr> {
     let bindings = call_bindings(program)?;
     let params = scope_names
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    Constructor {
-        bindings: &bindings,
-        params: &params,
-        nodes: 0,
-        next_projection: 0,
-        arm_bindings: BTreeSet::new(),
-        reserved_bindings: BTreeSet::new(),
-        generated_bindings: BTreeSet::new(),
-        builtin_identities: None,
-        nominal_scope,
-        field_enabled: field_place::requested(value),
-        field_work: 0,
-        revision,
-        program,
-    }
-    .expression(value, 0)
+    value
+        .into()
+        .construct(revision, program, &bindings, &params, nominal_scope)
 }
 
 pub(super) fn call_bindings(program: &Program) -> Result<BTreeMap<String, String>> {

@@ -231,7 +231,7 @@ pub(super) fn prepare(
     program: &Program,
     original: &[Param],
     nominal_scope: &super::super::NominalScope,
-    template: &Value,
+    template: super::super::ExpressionRequest<'_>,
     occupied: &mut BTreeSet<String>,
     total_nodes: &mut usize,
 ) -> Result<(Expr, usize)> {

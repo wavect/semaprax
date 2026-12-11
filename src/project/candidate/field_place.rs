@@ -32,12 +32,8 @@ pub(in crate::project::candidate) fn parameter_nominal_scope(
     revision: &ProjectRevision,
     program: &Program,
     parameters: &[Param],
-    request: &Value,
 ) -> Result<NominalScope> {
     let mut scope = BTreeMap::new();
-    if !requested(request) {
-        return Ok(scope);
-    }
     let mut work = 0;
     for parameter in parameters {
         if let Some(ty) = ast_type(revision, program, &parameter.ty, &mut work, 0)? {

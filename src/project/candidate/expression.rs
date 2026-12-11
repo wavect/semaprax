@@ -324,7 +324,8 @@ fn apply_region(
         .ok_or_else(|| invalid("expression has no unique authenticated authored AST origin"))?;
     let path = joined.path.clone();
     let scope = fact.scope.keys().map(|name| (*name).to_owned()).collect();
-    let nominal_scope = if intent::uses_field_places(&request["replacement"]) {
+    let replacement = intent::ExpressionRequest::from(&request["replacement"]);
+    let nominal_scope = if replacement.uses_field_places {
         fact.scope
             .values()
             .map(|binding| {
@@ -342,7 +343,7 @@ fn apply_region(
         &programs[owner],
         &scope,
         nominal_scope,
-        &request["replacement"],
+        replacement,
     )?;
     let slot = region_at_mut(
         &mut programs[owner].functions[function_index],

@@ -7,12 +7,14 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNNER = runpy.run_path(str(ROOT / 'scripts/ci-opt-batch.py'))
+with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+    RUNNER = runpy.run_path(str(ROOT / 'scripts/ci-opt-batch.py'))
 GLOBALS = RUNNER['main'].__globals__
 
 
@@ -134,6 +136,19 @@ class FocusedBatch(unittest.TestCase):
             outside = root / 'old-executable'; outside.write_bytes(b'old'); outside.chmod(0o755)
             with self.assertRaises(RuntimeError):
                 RUNNER['binary_snapshot'](outside, root, target)
+
+    def test_target_triple_image_uses_its_own_cargo_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / 'target/private'
+            host = 'x86_64-unknown-linux-gnu'
+            binary, _ = self.artifact(root, target / host, 'lib')
+            snapshot = RUNNER['cargo_test_image'].binary_snapshot(binary, root, target, host)
+            self.assertEqual(snapshot['path'], str(binary.relative_to(root)))
+            self.assertEqual(snapshot['mtime_ns'], binary.stat().st_mtime_ns)
+            self.assertEqual(snapshot['sha256'], RUNNER['sha'](binary))
+            with self.assertRaises(RuntimeError):
+                RUNNER['binary_snapshot'](binary, root, target)
 
     def test_historical_happy_command_group_is_preserved_and_failure_stays_failure(self):
         calls = []

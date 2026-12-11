@@ -13,6 +13,8 @@ import stat
 import subprocess
 import tempfile
 
+import cargo_test_image
+from cargo_test_image import binary_snapshot, file_digest
 
 PACKAGE = Path(__file__).resolve().with_suffix("")
 SCHEMA = "semaprax.opt904-paired-observation-runner.v1"
@@ -26,14 +28,6 @@ def require(condition, message):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def file_digest(path):
-    value = hashlib.sha256()
-    with path.open("rb") as stream:
-        while chunk := stream.read(65536):
-            value.update(chunk)
-    return value.hexdigest()
 
 
 def available_memory():
@@ -74,23 +68,6 @@ def logged_process(argv, worktree, env, log, lock):
             "host_memory_log": memory_log.name, "host_memory_log_sha256": file_digest(memory_log),
             "host_memory_samples": samples, "minimum_sampled_host_available_memory_bytes": minimum,
             "host_memory_sample_interval_seconds": 5}
-
-
-def binary_snapshot(binary, worktree, target, host):
-    resolved = binary.resolve(strict=True)
-    require(not binary.is_symlink() and binary.is_file() and os.access(binary, os.X_OK)
-            and target.resolve().is_relative_to(worktree.resolve())
-            and resolved.is_relative_to((target / host / "debug" / "deps").resolve()),
-            "unexpected library test executable identity")
-    before = binary.stat()
-    sha256 = file_digest(binary)
-    after = binary.stat()
-    identity = lambda value: (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns)
-    require(before.st_size > 0 and identity(before) == identity(after),
-            "test executable changed during authentication")
-    return {"path": str(binary.relative_to(worktree)), "bytes": after.st_size,
-            "sha256": sha256, "device": after.st_dev, "inode": after.st_ino,
-            "mtime_ns": after.st_mtime_ns}
 
 
 def emitted_library_test(log, worktree, target, host):
@@ -278,7 +255,8 @@ def main():
     created = []
     session = None
     result = {"schema": SCHEMA, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "runner_sha256": digest(Path(__file__).read_bytes()), "manifest_sha256": digest(manifest_bytes),
+              "runner_sha256": file_digest(Path(__file__)), "manifest_sha256": digest(manifest_bytes),
+              "cargo_test_image_sha256": file_digest(Path(cargo_test_image.__file__)),
               "host": platform.platform(), "host_lock": "/tmp/semaprax-heavy-job.lock",
               "available_physical_pages_bytes_before_jobs": available_memory(),
               "dependency_fetch_opted_in": args.fetch_dependencies,

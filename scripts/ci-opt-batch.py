@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +11,9 @@ import signal
 import subprocess
 import sys
 import time
+
+import cargo_test_image
+from cargo_test_image import file_digest as sha
 
 ROOT = Path(__file__).resolve().parents[1]
 SELECTIONS = {
@@ -43,14 +45,6 @@ SUMMARY = re.compile(
     r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; '
     r'(\d+) measured; (\d+) filtered out'
 )
-
-
-def sha(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def text(args: list[str]) -> str:
@@ -114,21 +108,10 @@ def settle(process: subprocess.Popen) -> None:
 
 
 def binary_snapshot(binary: Path, root: Path, target: Path) -> dict:
-    """Authenticate only a Cargo-emitted artifact from this private target."""
-    resolved = binary.resolve()
-    if (binary.is_symlink() or not binary.is_file()
-            or not target.resolve().is_relative_to(root.resolve())
-            or not resolved.is_relative_to((target / 'debug/deps').resolve())
-            or not os.access(binary, os.X_OK)):
-        raise RuntimeError('unexpected test executable identity')
-    before = binary.stat()
-    digest = sha(binary)
-    after = binary.stat()
-    identity = lambda stat: (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
-    if before.st_size <= 0 or identity(before) != identity(after):
-        raise RuntimeError('test executable changed during authentication')
-    return {'path': str(binary.relative_to(root)), 'bytes': after.st_size,
-            'sha256': digest, 'device': after.st_dev, 'inode': after.st_ino}
+    snapshot = cargo_test_image.binary_snapshot(binary, root, target)
+    # Keep the original hosted batch receipt fields.
+    del snapshot['mtime_ns']
+    return snapshot
 
 
 def verify_binary(snapshot: dict, root: Path, target: Path) -> None:
@@ -352,6 +335,7 @@ def main() -> int:
         receipt.update(state(expected))
         receipt['profile_environment'] = {**PROFILE, 'CARGO_TARGET_DIR': str(TARGET)}
         receipt['runner_sha256'] = sha(Path(__file__))
+        receipt['cargo_test_image_sha256'] = sha(Path(cargo_test_image.__file__))
         receipt['selection'] = {'profile': options.selection, 'path': str(selection.relative_to(ROOT)),
                                 'expected_filters': expected_filters, 'expected_tests': expected_tests}
         receipt['selection_sha256'] = sha(selection)

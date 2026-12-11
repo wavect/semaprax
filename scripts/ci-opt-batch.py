@@ -125,44 +125,28 @@ def build_images(log: Path, command: dict, images: tuple[str, ...],
     artifacts: dict[str, list[Path]] = {image: [] for image in images}
     finished = []
     production_errors = []
-    with log.open() as stream:
-        for line in stream:
-            try:
-                message = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(message, dict):
-                continue
-            if message.get('reason') == 'build-finished':
-                finished.append(message.get('success'))
-            executable = message.get('executable')
-            cargo_target = message.get('target', {})
-            # A lib-test error may be cfg(test)-only. An integration/bin-only
-            # invocation, however, compiles this exact library as a dependency.
-            # Preserve its real diagnostics rather than rebuilding the same
-            # failed dependency for every remaining owning image.
-            if ('lib' not in images and command.get('exit_code') not in (None, 0)
-                    and not command.get('timed_out')
-                    and message.get('reason') == 'compiler-message'
-                    and message.get('manifest_path') == str(root / 'Cargo.toml')
-                    and cargo_target.get('name') == 'semaprax'
-                    and cargo_target.get('kind') == ['lib']
-                    and cargo_target.get('src_path') == str(root / 'src/lib.rs')
-                    and message.get('message', {}).get('level') == 'error'):
-                production_errors.append(message['message'])
-            if (message.get('reason') != 'compiler-artifact' or not executable
-                    or not message.get('profile', {}).get('test')
-                    or message.get('manifest_path') != str(root / 'Cargo.toml')):
-                continue
-            for image in images:
-                name, kind, source = ('semaprax', ['lib'], 'src/lib.rs') if image == 'lib' else (
-                    ('semaprax', ['bin'], 'src/main.rs') if image == 'cli' else
-                    (image, ['test'], f'tests/{image}.rs'))
-                if (cargo_target.get('name') == name and cargo_target.get('kind') == kind
-                        and cargo_target.get('src_path') == str(root / source)):
-                    artifacts[image].append(Path(executable))
+    for message in cargo_test_image.build_messages(log):
+        if message.get('reason') == 'build-finished':
+            finished.append(message.get('success'))
+        # A lib-test error may be cfg(test)-only. An integration/bin-only
+        # invocation, however, compiles this exact library as a dependency.
+        diagnostic = message.get('message')
+        if ('lib' not in images and command.get('exit_code') not in (None, 0)
+                and not command.get('timed_out') and message.get('reason') == 'compiler-message'
+                and cargo_test_image.matches_target(message, root, 'semaprax', 'lib', 'src/lib.rs')
+                and isinstance(diagnostic, dict) and diagnostic.get('level') == 'error'):
+            production_errors.append(diagnostic)
+        executable = cargo_test_image.test_executable(message)
+        if executable is None:
+            continue
+        for image in images:
+            name, kind, source = ('semaprax', 'lib', 'src/lib.rs') if image == 'lib' else (
+                ('semaprax', 'bin', 'src/main.rs') if image == 'cli' else
+                (image, 'test', f'tests/{image}.rs'))
+            if cargo_test_image.matches_target(message, root, name, kind, source):
+                artifacts[image].append(executable)
     successful = (command.get('exit_code') == 0 and not command.get('timed_out')
-                  and finished == [True])
+                  and cargo_test_image.successful_build(finished))
     results = {}
     for image in images:
         item = {'status': 'unavailable', 'build': command['label'],

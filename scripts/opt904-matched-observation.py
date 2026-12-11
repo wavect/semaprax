@@ -73,24 +73,14 @@ def logged_process(argv, worktree, env, log, lock):
 def emitted_library_test(log, worktree, target, host):
     candidates = []
     finished = []
-    with log.open(encoding="utf-8") as stream:
-        for line in stream:
-            try:
-                message = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(message, dict):
-                continue
-            if message.get("reason") == "build-finished":
-                finished.append(message.get("success"))
-            artifact = message.get("target", {})
-            if (message.get("reason") == "compiler-artifact" and message.get("executable")
-                    and message.get("profile", {}).get("test")
-                    and message.get("manifest_path") == str(worktree / "Cargo.toml")
-                    and artifact.get("name") == "semaprax" and artifact.get("kind") == ["lib"]
-                    and artifact.get("src_path") == str(worktree / "src/lib.rs")):
-                candidates.append(Path(message["executable"]))
-    require(finished == [True] and len(candidates) == 1,
+    for message in cargo_test_image.build_messages(log):
+        if message.get("reason") == "build-finished":
+            finished.append(message.get("success"))
+        executable = cargo_test_image.test_executable(message)
+        if executable is not None and cargo_test_image.matches_target(
+                message, worktree, "semaprax", "lib", "src/lib.rs"):
+            candidates.append(executable)
+    require(cargo_test_image.successful_build(finished) and len(candidates) == 1,
             "need one successful build and exactly one emitted ordinary library test image")
     binary = candidates[0]
     return binary, binary_snapshot(binary, worktree, target, host)

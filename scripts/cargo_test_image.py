@@ -1,7 +1,45 @@
 """Identify a Cargo test executable inside a checkout-private target directory."""
+from __future__ import annotations
+
 import hashlib
+import json
 import os
 from pathlib import Path
+
+
+def build_messages(log: Path):
+    """Yield Cargo JSON objects, skipping ordinary compiler output."""
+    with log.open('rb') as stream:
+        for line in stream:
+            if not line.lstrip().startswith(b'{'):
+                continue
+            try:
+                message = json.loads(line.decode('utf-8'))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(message, dict):
+                yield message
+
+
+def successful_build(events: list) -> bool:
+    # Python otherwise treats the JSON numbers 1 and 1.0 as true.
+    return len(events) == 1 and events[0] is True
+
+
+def test_executable(message: dict) -> Path | None:
+    path = message.get('executable')
+    profile = message.get('profile')
+    if (message.get('reason') == 'compiler-artifact' and isinstance(profile, dict)
+            and profile.get('test') is True and isinstance(path, str) and path):
+        return Path(path)
+    return None
+
+
+def matches_target(message: dict, root: Path, name: str, kind: str, source: str) -> bool:
+    target = message.get('target')
+    return (message.get('manifest_path') == str(root / 'Cargo.toml') and isinstance(target, dict)
+            and target.get('name') == name and target.get('kind') == [kind]
+            and target.get('src_path') == str(root / source))
 
 
 def _stream_digest(stream) -> str:

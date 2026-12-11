@@ -114,6 +114,12 @@ class FocusedBatch(unittest.TestCase):
             _, message = self.artifact(root, target, 'lib')
             finished = {'reason': 'build-finished', 'success': True}
             self.assertEqual(self.build_record(root, target, [message, finished])['status'], 'available')
+            for other in (1, 1.0, "true", "false", None):
+                with self.subTest(non_boolean=other):
+                    wrong_test = {**message, 'profile': {'test': other}}
+                    wrong_finish = {**finished, 'success': other}
+                    self.assertEqual(self.build_record(root, target, [wrong_test, finished])['status'], 'unavailable')
+                    self.assertEqual(self.build_record(root, target, [message, wrong_finish])['status'], 'unavailable')
             for messages in ([finished], [message, message, finished], [message],
                              [message, finished, finished]):
                 self.assertEqual(self.build_record(root, target, messages)['status'], 'unavailable')

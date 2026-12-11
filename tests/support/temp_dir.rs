@@ -24,6 +24,11 @@ impl TempDir {
 
 /// Reserve a fresh directory for callers that manage cleanup themselves.
 pub fn reserve_in(parent: &Path, label: &str) -> PathBuf {
+    // External tools receive these paths as arguments. Windows canonicalization
+    // adds a verbatim prefix even for an ordinary drive path.
+    #[cfg(windows)]
+    let parent = std::path::absolute(parent).expect("resolve test fixture parent");
+    #[cfg(not(windows))]
     let parent = parent.canonicalize().expect("resolve test fixture parent");
     loop {
         let serial = NEXT.fetch_add(1, Ordering::Relaxed);

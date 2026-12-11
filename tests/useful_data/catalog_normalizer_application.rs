@@ -9,10 +9,14 @@ use std::sync::OnceLock;
 use semaprax::{
     codegen, format,
     interpreter::{
-        evaluate_resolved_owned_data, OwnedDataEvaluationOutcome, OwnedDataValue, MAX_STEPS_LIMIT,
+        MAX_STEPS_LIMIT, OwnedDataEvaluationOutcome, OwnedDataValue, evaluate_resolved_owned_data,
     },
     parse, project,
 };
+
+#[path = "../support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 
 const MAX_REQUEST_BYTES: usize = 65_536;
 const MAX_RECORDS: usize = 256;
@@ -51,35 +55,15 @@ struct PublishedCase {
     enriched: bool,
 }
 
-struct ScratchRoot(PathBuf);
+struct ScratchRoot(TempDir);
 
 impl ScratchRoot {
     fn new() -> Self {
-        #[cfg(windows)]
-        let base = std::env::temp_dir();
-        #[cfg(not(windows))]
-        let base = std::env::temp_dir().canonicalize().unwrap();
-        let root = base.join(format!(
-            "semaprax-catalog-normalizer-batch-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Self(root)
+        Self(TempDir::new("catalog-normalizer-batch"))
     }
 
     fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for ScratchRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.path()
     }
 }
 
@@ -337,6 +321,99 @@ fn every_published_input_matches_the_frozen_oracle_byte_for_byte() {
     let _ = published_cases();
 }
 
+fn assert_maximal_response_source(source: &str) {
+    use semaprax::ast::{Expr, ExprKind, Function, Type};
+
+    let program = parse(source, "app.spx").expect("parse catalog-normalizer source");
+    let function = |suffix: &str| {
+        let id = format!("catalog_normalizer.app.{suffix}");
+        program
+            .functions
+            .iter()
+            .find(|f| f.stable_id == id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+    };
+    // The public AST visitor gives call spans. Parse only the selected calls
+    // to check their arguments independently of the surrounding statements.
+    let calls = |caller: &Function, callee: &str| {
+        let mut calls = Vec::new();
+        caller.body.visit_calls(&mut |name, span| {
+            if name == callee {
+                let snippet = format!(
+                    "module response_probe; fn probe() -> usize {{ {} }}",
+                    &source[span.start..span.end]
+                );
+                let mut probe =
+                    parse(&snippet, "response-call.spx").expect("parse the visited call");
+                let ExprKind::Block { tail, .. } = probe.functions.pop().unwrap().body.kind else {
+                    panic!("expected a probe body");
+                };
+                let ExprKind::Call { args, .. } = tail.kind else {
+                    panic!("expected a call to {callee}");
+                };
+                calls.push(args);
+            }
+        });
+        calls
+    };
+
+    let capacity = ExprKind::Usize(OUTPUT_CAPACITY as u64);
+    let declared = function("output-capacity");
+    assert_eq!(declared.return_type, Type::Usize);
+    let ExprKind::Block { tail, .. } = &declared.body.kind else {
+        panic!("expected a capacity body");
+    };
+    assert_eq!(tail.kind, capacity);
+
+    let validated = function("validated-success-response");
+    let mut allocation_owners = Vec::new();
+    for owner in &program.functions {
+        for args in calls(owner, "bytes_zeroed") {
+            if matches!(args.as_slice(), [Expr { kind, .. }] if kind == &capacity) {
+                allocation_owners.push(owner.name.as_str());
+            }
+        }
+    }
+    assert_eq!(allocation_owners, [validated.name.as_str()]);
+
+    let shared = function("shared-success-response");
+    for (caller, callee, mode) in [
+        (
+            function("normalize"),
+            validated,
+            Some(ExprKind::Bool(false)),
+        ),
+        (
+            function("normalize-enriched"),
+            function("enriched-success-response"),
+            None,
+        ),
+        (
+            function("enriched-success-response"),
+            shared,
+            Some(ExprKind::Bool(true)),
+        ),
+        (
+            shared,
+            validated,
+            Some(ExprKind::Var(shared.params[1].name.clone())),
+        ),
+    ] {
+        let matches = calls(caller, &callee.name);
+        let [args] = matches.as_slice() else {
+            panic!("expected one call from {} to {}", caller.name, callee.name);
+        };
+        if let Some(mode) = mode {
+            assert_eq!(
+                args.get(1).map(|arg| &arg.kind),
+                Some(&mode),
+                "{} response mode",
+                caller.name
+            );
+        }
+    }
+}
+
 #[test]
 fn maximal_valid_outputs_fit_the_source_bound_exactly() {
     assert_eq!(OUTPUT_CAPACITY, 69_710);
@@ -346,11 +423,7 @@ fn maximal_valid_outputs_fit_the_source_bound_exactly() {
         "the +1 rejection boundary must not wrap"
     );
     let source = std::fs::read_to_string(fixture().join("src/app.spx")).unwrap();
-    assert!(source.contains("fn output_capacity() -> usize\n{\n    69710usize\n}"));
-    assert_eq!(source.matches("bytes_zeroed(69710usize)").count(), 1);
-    assert!(source.contains("fn shared_success_response("));
-    assert!(source.contains("shared_success_response(body, false)"));
-    assert!(source.contains("shared_success_response(body, true)"));
+    assert_maximal_response_source(&source);
 
     let body = maximal_output_body();
     let plain = run_oracle_with(&body, false);

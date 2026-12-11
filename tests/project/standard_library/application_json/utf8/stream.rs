@@ -1,25 +1,8 @@
 //! Authenticated v30 stream composition; raw grammar and normalized schema stay separate.
 use super::*;
-use std::io::Write as _;
-use std::process::Stdio;
 
 const PERMITS: &str =
     "permit {process.args.read,process.stderr.write,process.stdin.read,process.stdout.write}\n";
-
-fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut writer = child.stdin.take().unwrap();
-    let input = input.to_vec();
-    let write = std::thread::spawn(move || writer.write_all(&input).unwrap());
-    let output = child.wait_with_output().unwrap();
-    write.join().unwrap();
-    output
-}
 
 #[test]
 fn utf8_stream_owned_request_preserves_empty_first_array_unicode_and_unbounded_whitespace() {

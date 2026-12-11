@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         134653,
-        "d0aeeacdba95170fc7fcb5ae7e50c303446522a7feafe970c49bbe4d36f3844a",
+        "c88a3c05fbef6161f83c98cde343b3a408a19e47d53afa8e66e5eaeef1f95c59",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",

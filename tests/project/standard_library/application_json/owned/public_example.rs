@@ -1,7 +1,6 @@
 //! The committed v30 example bootstraps through the public CLI and ordinary files.
+pub(super) use super::super::execute;
 use super::*;
-use std::io::Write as _;
-use std::process::Stdio;
 
 const EXPECTED: &[u8] = br#"{"locations":["NORTH","SOUTH"],"stock":[{"sku":"CRATE-1","quantity":7,"available":false},{"sku":"CRATE-2","quantity":4,"available":true}]}"#;
 
@@ -43,21 +42,6 @@ pub(super) fn compile_native(
         String::from_utf8_lossy(&output.stderr)
     );
     binary
-}
-
-pub(super) fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let input = input.to_vec();
-    let writer = std::thread::spawn(move || stdin.write_all(&input).unwrap());
-    let output = child.wait_with_output().unwrap();
-    writer.join().unwrap();
-    output
 }
 
 // Retain the original bytes independently of the repaired committed examples.

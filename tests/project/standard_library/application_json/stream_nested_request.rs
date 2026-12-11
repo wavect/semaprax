@@ -1,7 +1,5 @@
 //! V32 transport evidence is native; unchanged direct decoding owns all-backend parity.
 use super::*;
-use std::io::Write as _;
-use std::process::Stdio;
 
 const EXAMPLE: &str = "examples/stream-nested-order-json-project";
 const READ: &str =
@@ -143,21 +141,6 @@ fn compile(c: &str, root: &std::path::Path, label: &str, optimization: &str) -> 
         String::from_utf8_lossy(&output.stderr)
     );
     binary
-}
-
-fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let input = input.to_vec();
-    let writer = std::thread::spawn(move || stdin.write_all(&input).unwrap());
-    let output = child.wait_with_output().unwrap();
-    writer.join().unwrap();
-    output
 }
 
 fn assert_output(output: &std::process::Output, status: i32, stdout: &[u8], stderr: &[u8]) {

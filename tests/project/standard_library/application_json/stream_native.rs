@@ -1,8 +1,5 @@
 //! Real streamed request input; all raw chunk splits preserve the same result.
 
-use std::io::Write as _;
-use std::process::{Command, Stdio};
-
 use super::*;
 
 #[path = "stream_native/boundary.rs"]
@@ -60,23 +57,6 @@ let line=string_format("{}\n",text);let view=string_as_str(line);let output=str_
 }
 @id("consumer.main") fn main()->i64{0}
 "#
-}
-
-fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // Concurrent drain prevents a maximal encoded request from deadlocking a
-    // pipe while the parent is still writing the streamed input.
-    let mut writer = child.stdin.take().unwrap();
-    let input = input.to_vec();
-    let thread = std::thread::spawn(move || writer.write_all(&input).unwrap());
-    let output = child.wait_with_output().unwrap();
-    thread.join().unwrap();
-    output
 }
 
 fn escaped(value: &str) -> String {

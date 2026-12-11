@@ -1,8 +1,5 @@
 //! Genuine v29 process composition; the codec still admits one bounded JSON value.
 
-use std::io::Write as _;
-use std::process::{Command, Stdio};
-
 use super::*;
 
 const PERMITS: &str = "permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }\n";
@@ -44,17 +41,6 @@ fn command_source() -> String {
 }
 @id("consumer.main") fn main()->i64{0}
 "#
-}
-
-fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
-    child.wait_with_output().unwrap()
 }
 
 #[test]

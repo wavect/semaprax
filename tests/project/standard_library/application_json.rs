@@ -34,6 +34,25 @@ mod utf8;
 #[path = "application_json/views.rs"]
 mod views;
 
+fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
+    use std::{io::Write, process::Stdio};
+
+    let mut child = Command::new(binary)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    // Drain both outputs while writing, including when either pipe fills first.
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(input));
+        let output = child.wait_with_output().unwrap();
+        writer.join().unwrap().unwrap();
+        output
+    })
+}
+
 const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
 
 [package]

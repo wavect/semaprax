@@ -81,72 +81,156 @@ pub(crate) fn stream_record_signature_admitted(
             || crate::stdin_stream_ops::resolved_forward_signature(f))
 }
 
+/// The record-bearing native profiles share one command boundary. Their helper
+/// signatures, admitted nominal layouts and predecessor refusals are versioned.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RecordStreamProfile {
+    CopyRecords,
+    OwnedData,
+    CollectionRecords,
+    NestedOutcomes,
+}
+
+impl RecordStreamProfile {
+    fn label(self) -> &'static str {
+        match self {
+            Self::CopyRecords => "stream record",
+            Self::OwnedData => "owned-data",
+            Self::CollectionRecords => "collection-record",
+            Self::NestedOutcomes => "nested-outcome",
+        }
+    }
+
+    fn helper_admitted(self, program: &ResolvedProgram, function: &ResolvedFunction) -> bool {
+        match self {
+            Self::CopyRecords => stream_record_signature_admitted(program, function),
+            Self::OwnedData => super::stream_owned_signature_admitted(program, function),
+            Self::CollectionRecords => {
+                super::stream_collection_record_signature_admitted(program, function)
+            }
+            Self::NestedOutcomes => {
+                super::stream_nested_outcome_signature_admitted(program, function)
+            }
+        }
+    }
+
+    fn nominal_admitted(self, index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+        use super::super::{
+            collection_outcome, copy_record_collection, owned_collection_record,
+            owned_leaf_collection,
+        };
+        if matches!(self, Self::CollectionRecords | Self::NestedOutcomes)
+            && owned_collection_record::admitted(ty, index)
+        {
+            return true;
+        }
+        if copy_record_collection::admitted(index, ty) || codec_mode(index, ty).is_some() {
+            return true;
+        }
+        if self == Self::CopyRecords {
+            return false;
+        }
+        owned_leaf_collection::layout(index, ty).is_some()
+            || collection_outcome::owned_admitted(index, ty)
+            || (self == Self::NestedOutcomes
+                && (collection_outcome::nested::admitted(index, ty)
+                    || collection_outcome::nested::copy_record_helper_admitted(index, ty)
+                    || collection_outcome::nested::record_payload_admitted(index, ty)))
+    }
+
+    pub(super) fn validate(
+        self,
+        program: &ResolvedProgram,
+        command: Option<&DeclarationId>,
+    ) -> Result<(), Diagnostic> {
+        validate(program)?;
+        if self != Self::NestedOutcomes
+            && super::super::collection_outcome::nested::program_requires_profile(program)
+        {
+            return Err(link_error(
+                "owning nested outcomes require the nested-outcome successor profile",
+            ));
+        }
+        if self == Self::OwnedData
+            && super::super::owned_collection_record::program_requires_profile(program)
+        {
+            return Err(link_error(
+                "nested collection records require the collection-record successor profile",
+            ));
+        }
+        if !program.interfaces.is_empty()
+            || !program.function_templates.is_empty()
+            || !program.function_instances.is_empty()
+        {
+            let boundary = if self == Self::CopyRecords {
+                "transport"
+            } else {
+                "command"
+            };
+            return Err(link_error(format!(
+                "{} {boundary} requires a monomorphic interface-free closure",
+                self.label()
+            )));
+        }
+        if command.is_some_and(|id| !program.functions.iter().any(|f| &f.id == id)) {
+            return Err(link_error(format!("{} command is absent", self.label())));
+        }
+        for f in &program.functions {
+            if self == Self::CopyRecords
+                && super::stream_owned::function_requires_owned_profile(program, f)
+            {
+                return Err(link_error(
+                    "owned-leaf vector operations require the owned-data command profile",
+                ));
+            }
+            let signature = if f.id == program.entrypoint || command == Some(&f.id) {
+                f.params.is_empty() && f.return_type == ResolvedType::I64
+            } else {
+                self.helper_admitted(program, f)
+            };
+            if !signature
+                || program
+                    .declarations
+                    .declaration(&f.id)
+                    .is_none_or(|d| d.identity_origin != IdentityOrigin::Explicit)
+                || (command.is_none() && !f.effects.is_empty())
+                || !f.effects.iter().all(|effect| {
+                    matches!(
+                        effect.as_str(),
+                        crate::command_io_ops::ARGS_READ_EFFECT
+                            | crate::command_io_ops::STDIN_READ_EFFECT
+                            | crate::command_io_ops::STDERR_WRITE_EFFECT
+                            | crate::host_io_ops::STDOUT_WRITE_EFFECT
+                    )
+                })
+            {
+                return Err(link_error(format!(
+                    "{} helper requires an explicit admitted signature/effect closure",
+                    self.label()
+                )));
+            }
+            for declaration in super::super::authored_nominal_declarations(f) {
+                let ty = ResolvedType::Nominal {
+                    declaration,
+                    arguments: Vec::new(),
+                };
+                if !self.nominal_admitted(&program.declarations, &ty) {
+                    return Err(link_error(format!(
+                        "{} closure contains an unsupported authored nominal declaration",
+                        self.label()
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn validate_stream_record_program(
     program: &ResolvedProgram,
     command: Option<&DeclarationId>,
 ) -> Result<(), Diagnostic> {
-    validate(program)?;
-    if super::super::collection_outcome::nested::program_requires_profile(program) {
-        return Err(link_error(
-            "owning nested outcomes require the nested-outcome successor profile",
-        ));
-    }
-    if !program.interfaces.is_empty()
-        || !program.function_templates.is_empty()
-        || !program.function_instances.is_empty()
-    {
-        return Err(link_error(
-            "stream record transport requires a monomorphic interface-free closure",
-        ));
-    }
-    if command.is_some_and(|id| !program.functions.iter().any(|f| &f.id == id)) {
-        return Err(link_error("stream record command is absent"));
-    }
-    for f in &program.functions {
-        if super::stream_owned::function_requires_owned_profile(program, f) {
-            return Err(link_error(
-                "owned-leaf vector operations require the owned-data command profile",
-            ));
-        }
-        let root = f.id == program.entrypoint || command == Some(&f.id);
-        if (if root {
-            !f.params.is_empty() || f.return_type != ResolvedType::I64
-        } else {
-            !stream_record_signature_admitted(program, f)
-        }) || program
-            .declarations
-            .declaration(&f.id)
-            .is_none_or(|d| d.identity_origin != IdentityOrigin::Explicit)
-            || (command.is_none() && !f.effects.is_empty())
-            || !f.effects.iter().all(|effect| {
-                matches!(
-                    effect.as_str(),
-                    crate::command_io_ops::ARGS_READ_EFFECT
-                        | crate::command_io_ops::STDIN_READ_EFFECT
-                        | crate::command_io_ops::STDERR_WRITE_EFFECT
-                        | crate::host_io_ops::STDOUT_WRITE_EFFECT
-                )
-            })
-        {
-            return Err(link_error(
-                "stream record helper requires an explicit admitted signature/effect closure",
-            ));
-        }
-        for declaration in super::super::authored_nominal_declarations(f) {
-            let ty = ResolvedType::Nominal {
-                declaration,
-                arguments: Vec::new(),
-            };
-            if !super::super::copy_record_collection::admitted(&program.declarations, &ty)
-                && codec_mode(&program.declarations, &ty).is_none()
-            {
-                return Err(link_error(
-                    "stream record closure contains an unsupported authored nominal declaration",
-                ));
-            }
-        }
-    }
-    Ok(())
+    RecordStreamProfile::CopyRecords.validate(program, command)
 }
 
 #[cfg(test)]

@@ -1,5 +1,7 @@
 #[path = "../support/cargo_consumer.rs"]
 mod cargo_consumer;
+#[path = "../support/surface_consumer.rs"]
+mod surface_consumer;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -237,43 +239,21 @@ fn default_feature_external_consumer_cannot_import_native_host_or_v3_internals()
         "codegen::PrivateNativeCallableV3IosTarget",
     ];
     let fixture = Fixture::create("default-surface");
-    let bins = fixture.path("src/bin");
-    fs::create_dir_all(&bins).unwrap();
-    let manifest = fixture.path("Cargo.toml");
-    let package_root = serde_json::to_string(env!("CARGO_MANIFEST_DIR")).unwrap();
-    fs::write(
-        &manifest,
-        format!(
-            r#"[package]
-name = "semaprax-default-surface-check"
-version = "0.0.0"
-edition = "2021"
-
-[workspace]
-
-[dependencies]
-semaprax = {{ path = {package_root}, default-features = false }}
-"#,
-        ),
-    )
-    .unwrap();
-
-    let mut probes = Vec::new();
-    let write_import = |name: &str, path: &str| {
-        let source =
-            format!("#[allow(unused_imports)]\nuse semaprax::{path} as _;\nfn main() {{}}\n");
-        fs::write(bins.join(format!("{name}.rs")), source).unwrap();
-    };
-    write_import("public_import", "codegen::preflight_native_callable_bundle");
-    for (index, path) in private_paths.iter().enumerate() {
-        let name = format!("private_import_{index}");
-        write_import(&name, path);
-        probes.push((name, path));
-    }
-
-    let checked = cargo_consumer::check(&fixture.root)
+    let probes: Vec<_> = private_paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| (format!("private_import_{index}"), *path))
+        .collect();
+    let sources = std::iter::once(("public_import", "codegen::preflight_native_callable_bundle"))
+        .chain(probes.iter().map(|(name, path)| (name.as_str(), *path)))
+        .map(|(name, path)| {
+            (
+                format!("src/bin/{name}.rs"),
+                format!("#[allow(unused_imports)]\nuse semaprax::{path} as _;\nfn main() {{}}\n"),
+            )
+        });
+    let checked = surface_consumer::check(&fixture.root, "semaprax-default-surface-check", sources)
         .args(["--bins", "--keep-going", "--message-format=json"])
-        .env("CARGO_TARGET_DIR", fixture.path("consumer-target"))
         .output()
         .unwrap();
     assert!(!checked.status.success(), "all private imports compiled");

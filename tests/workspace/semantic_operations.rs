@@ -1,5 +1,7 @@
 #[path = "../support/cargo_consumer.rs"]
 mod cargo_consumer;
+#[path = "../support/surface_consumer.rs"]
+mod surface_consumer;
 
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -513,27 +515,7 @@ fn external_consumer_cannot_construct_format_clone_or_reach_private_operations_a
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir(&root).unwrap();
-    let manifest_root = env!("CARGO_MANIFEST_DIR").replace('\\', "\\\\");
-    std::fs::write(
-        root.join("Cargo.toml"),
-        format!(
-            r#"[package]
-name = "semaprax-operations-external-surface"
-version = "0.0.0"
-edition = "2021"
-
-[workspace]
-
-[dependencies]
-semaprax = {{ path = "{manifest_root}", default-features = false }}
-"#
-        ),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("src")).unwrap();
-    std::fs::write(
-        root.join("src/main.rs"),
-        r#"use semaprax::semantic_workspace_operations::{apply_with_hook, derive_with_hook, parse_proposal, OperationsDerivePoint, OperationsEvidencePoint, SemanticWorkspaceOperationsDerivation, SemanticWorkspaceOperationsEvidenceArtifacts};
+    let source = r#"use semaprax::semantic_workspace_operations::{apply_with_hook, derive_with_hook, parse_proposal, OperationsDerivePoint, OperationsEvidencePoint, SemanticWorkspaceOperationsDerivation, SemanticWorkspaceOperationsEvidenceArtifacts};
 
 fn require_clone<T: Clone>() {}
 fn require_debug<T: std::fmt::Debug>() {}
@@ -556,13 +538,14 @@ fn main() {
     let _ = std::mem::size_of::<OperationsDerivePoint>();
     let _ = std::mem::size_of::<OperationsEvidencePoint>();
 }
-"#,
+"#;
+    let checked = surface_consumer::check(
+        &root,
+        "semaprax-operations-external-surface",
+        [("src/main.rs", source)],
     )
+    .output()
     .unwrap();
-    let checked = cargo_consumer::check(&root)
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .output()
-        .unwrap();
     assert!(!checked.status.success());
     let stderr = String::from_utf8_lossy(&checked.stderr);
     assert!(stderr.contains("derive_with_hook"));

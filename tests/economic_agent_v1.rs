@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "support/cargo_consumer.rs"]
 mod cargo_consumer;
+#[path = "support/surface_consumer.rs"]
+mod surface_consumer;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
@@ -602,18 +604,18 @@ fn public_surface_traits_and_closed_status_domains_are_exhaustive() {
 #[test]
 fn external_consumer_surface_is_opaque_and_has_no_cli_or_ambient_authority() {
     let root = temp_dir::TempDir::new("economic-surface");
-    fs::create_dir(root.join("src")).unwrap();
-    let manifest_root = env!("CARGO_MANIFEST_DIR").replace('\\', "\\\\");
-    fs::write(root.join("Cargo.toml"), format!("[package]\nname=\"economic-surface-lock\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nsemaprax={{path=\"{manifest_root}\",default-features=false}}\n")).unwrap();
-    fs::write(root.join("src/main.rs"), r#"use semaprax::economic_agent::{EconomicAgent,EconomicRun,EconomicDocumentSink,EconomicBytesSink,EconomicRollingReservation,parse_policy,replay_bundle,Policy,Intent};
+    let source = r#"use semaprax::economic_agent::{EconomicAgent,EconomicRun,EconomicDocumentSink,EconomicBytesSink,EconomicRollingReservation,parse_policy,replay_bundle,Policy,Intent};
 fn clone<T: Clone>() {} fn debug<T: std::fmt::Debug>() {}
 fn reject<H: semaprax::economic_agent::EconomicAgentHost>() { clone::<EconomicAgent<H>>(); debug::<EconomicAgent<H>>(); }
 fn main() { clone::<EconomicRun>(); debug::<EconomicRun>(); let _=EconomicDocumentSink::new(); let _=EconomicBytesSink::new(); let _=EconomicRollingReservation{wallet_id:String::new()}; let _=parse_policy; let _=replay_bundle; let _=std::mem::size_of::<Policy>(); let _=std::mem::size_of::<Intent>(); }
-"#).unwrap();
-    let checked = cargo_consumer::check(root.path())
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .output()
-        .unwrap();
+"#;
+    let checked = surface_consumer::check(
+        root.path(),
+        "economic-surface-lock",
+        [("src/main.rs", source)],
+    )
+    .output()
+    .unwrap();
     assert!(!checked.status.success());
     let stderr = String::from_utf8_lossy(&checked.stderr);
     for name in ["parse_policy", "replay_bundle", "Clone", "Debug", "private"] {

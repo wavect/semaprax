@@ -337,6 +337,8 @@ mod source_agent_lifecycle;
 mod source_agent_lowering;
 #[path = "agent_runtime_v1/stage_backend_parity.rs"]
 mod stage_backend_parity;
+#[path = "support/surface_consumer.rs"]
+mod surface_consumer;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
@@ -554,16 +556,7 @@ fn public_cumulative_builder_boundary_is_exact_and_stops_before_a_later_call() {
 #[test]
 fn external_consumer_surface_is_exact_and_opaque() {
     let root = temp_dir::TempDir::new("agent-surface");
-    fs::create_dir(root.join("src")).unwrap();
-    let manifest_root = env!("CARGO_MANIFEST_DIR").replace('\\', "\\\\");
-    fs::write(
-        root.join("Cargo.toml"),
-        format!("[package]\nname=\"agent-surface-lock\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nsemaprax={{path=\"{manifest_root}\",default-features=false}}\n"),
-    )
-    .unwrap();
-    fs::write(
-        root.join("src/main.rs"),
-        r#"use semaprax::agent_runtime::{Agent,AgentHost,AgentRun,AgentProviderSink,AgentToolResultSink,parse_profile,replay_evidence,AgentRuntimeAuthority};
+    let source = r#"use semaprax::agent_runtime::{Agent,AgentHost,AgentRun,AgentProviderSink,AgentToolResultSink,parse_profile,replay_evidence,AgentRuntimeAuthority};
 use semaprax::agent_lifecycle::Authorized;
 fn clone<T: Clone>() {}
 fn debug<T: std::fmt::Debug>() {}
@@ -581,13 +574,11 @@ fn main() {
     let _ = std::mem::size_of::<Agent<NeverHost>>();
 }
 struct NeverHost;
-"#,
-    )
-    .unwrap();
-    let checked = cargo_consumer::check(root.path())
-        .env("CARGO_TARGET_DIR", root.join("target"))
-        .output()
-        .unwrap();
+"#;
+    let checked =
+        surface_consumer::check(root.path(), "agent-surface-lock", [("src/main.rs", source)])
+            .output()
+            .unwrap();
     assert!(!checked.status.success());
     let stderr = String::from_utf8_lossy(&checked.stderr);
     for name in [

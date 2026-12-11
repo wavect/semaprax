@@ -79,7 +79,7 @@ pub use filesystem_io::{emit_c_with_filesystem_io, emit_hir_c_with_filesystem_io
 pub use filesystem_io_v2::{emit_c_with_filesystem_io_v2, emit_hir_c_with_filesystem_io_v2};
 pub use filesystem_io_v3::{emit_c_with_filesystem_io_v3, emit_hir_c_with_filesystem_io_v3};
 pub use http_io::{emit_c_with_https_io, emit_hir_c_with_https_io};
-pub(super) use literals::c_string;
+pub(super) use literals::{c_string, uncapped_c_string};
 pub(in crate::codegen) use nested_owned::emit_materialized_record_borrow_arguments;
 use nested_owned::{borrowed_aggregate_byte_paths, borrowed_aggregate_path_suffix};
 pub use network_io::{emit_c_with_network_io, emit_hir_c_with_network_io};

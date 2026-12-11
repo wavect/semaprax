@@ -1,9 +1,21 @@
 //! Deterministic C literal escaping shared by native emitters.
-use std::fmt::Write as _;
+
+use super::COutput;
 
 pub(crate) fn c_string(value: &str) -> String {
     let mut escaped = crate::bounded_output::CappedString::new();
-    for byte in value.as_bytes() {
+    write_c_string(&mut escaped, value.as_bytes());
+    escaped.into_string()
+}
+
+pub(in crate::codegen) fn uncapped_c_string(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    write_c_string(&mut escaped, value.as_bytes());
+    escaped
+}
+
+fn write_c_string(escaped: &mut impl COutput, bytes: &[u8]) {
+    for byte in bytes {
         match *byte {
             b'\\' => escaped.push_str("\\\\"),
             b'"' => escaped.push_str("\\\""),
@@ -16,5 +28,4 @@ pub(crate) fn c_string(value: &str) -> String {
             value => escaped.push(char::from(value)),
         }
     }
-    escaped.into_string()
 }

@@ -28,6 +28,7 @@ use crate::hir::{
 
 use super::native_cleanup::{NativeCleanupAdmission, NativeCleanupIndex, NativeCleanupSlot};
 use super::native_cleanup_emit::NativeCleanupBindings;
+use super::native_emit::uncapped_c_string as c_string;
 use super::native_resource::NativeResourceAbi;
 use super::native_trace;
 
@@ -1107,24 +1108,6 @@ fn require_trivial_resource(
             Err(value_error("variant type is outside the staged corpus"))
         }
     }
-}
-
-fn c_string(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for byte in value.as_bytes() {
-        match *byte {
-            b'\\' => escaped.push_str("\\\\"),
-            b'"' => escaped.push_str("\\\""),
-            b'\n' => escaped.push_str("\\n"),
-            b'\r' => escaped.push_str("\\r"),
-            b'\t' => escaped.push_str("\\t"),
-            b'?' | 0x00..=0x1f | 0x7f..=0xff => {
-                write!(escaped, "\\{byte:03o}").expect("writing to a string cannot fail");
-            }
-            value => escaped.push(char::from(value)),
-        }
-    }
-    escaped
 }
 
 fn value_error(message: impl Into<String>) -> Diagnostic {

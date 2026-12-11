@@ -32,6 +32,7 @@ use crate::semantic_trace::{
 };
 
 use super::native_cleanup::{NativeCleanupIndex, NativeCleanupLeaf};
+use super::native_emit::uncapped_c_string as c_string;
 
 /// Physical C identifiers supplied by the value/status emitter.
 ///
@@ -1397,24 +1398,6 @@ fn is_reserved_binding_identifier(value: &str) -> bool {
             .is_some_and(|byte| byte.is_ascii_uppercase())
         || (value.starts_with("spx_") && !value.starts_with("spx_bind_"))
         || value.starts_with("SPX_")
-}
-
-fn c_string(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for byte in value.as_bytes() {
-        match *byte {
-            b'\\' => escaped.push_str("\\\\"),
-            b'"' => escaped.push_str("\\\""),
-            b'\n' => escaped.push_str("\\n"),
-            b'\r' => escaped.push_str("\\r"),
-            b'\t' => escaped.push_str("\\t"),
-            b'?' | 0x00..=0x1f | 0x7f..=0xff => {
-                write!(escaped, "\\{byte:03o}").expect("writing to a string cannot fail");
-            }
-            value => escaped.push(char::from(value)),
-        }
-    }
-    escaped
 }
 
 fn cleanup_error(message: impl Into<String>) -> Diagnostic {

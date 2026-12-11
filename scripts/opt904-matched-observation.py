@@ -14,6 +14,7 @@ import tempfile
 
 import cargo_test_image
 import libtest_summary
+import source_byte_inverse
 from cargo_test_image import binary_snapshot, file_digest
 
 PACKAGE = Path(__file__).resolve().with_suffix("")
@@ -101,20 +102,33 @@ def old_source_proof(repo, worktree, image, proof):
     require(len(original) == proof["bytes"] and digest(original) == proof["sha256"], "old whole-source mismatch")
     for name in ("driver", "frame"):
         row = proof[name]
-        body = original[row["start"]:row["end"]]
+        start, end = row["start"], row["end"]
+        require(recorded_usize(start) and recorded_usize(end) and start <= end <= len(original),
+                f"old {name} has invalid byte bounds")
+        body = original[start:end]
         require(digest(body) == row["sha256"] and len(body.splitlines()) == row["lines"], f"old {name} mismatch")
     require(original[proof["frame"]["start"]:proof["frame"]["end"]].count(
         b"result: Option<(ResolvedType, OwnershipMode)>"
     ) == 5, "complete old owning frame lost a tuple")
-    binding = json.loads((worktree / proof["observer_inverse"]).read_text())
-    row = binding["rows"][proof["path"]]
+    binding = (worktree / proof["observer_inverse"]).read_bytes()
+    require(digest(binding) == image["record_bindings"]["source_binding_sha256"], "old observer binding drift")
+    row = json.loads(binding)["rows"][proof["path"]]
     current = (worktree / proof["path"]).read_bytes()
     require(len(current) == row["length"] and digest(current) == row["sha256"], "old observed source drift")
-    for edit in reversed(row["edits"]):
-        start, end = edit["start"], edit["end"]
-        require(current[start:end] == edit["current"].encode(), "old observer inverse changed bytes")
-        current = current[:start] + edit["before"].encode() + current[end:]
-    require(current == original, "observer patch changed the complete old driver")
+    require(row["before_length"] == len(original) and row["before_sha256"] == proof["sha256"],
+            "old observer predecessor drift")
+    require(isinstance(row["edits"], list), "old observer inverse requires an edit list")
+
+    def edits():
+        for edit in row["edits"]:
+            require(isinstance(edit["current"], str), "old observer inverse requires current text")
+            yield edit["start"], edit["end"], edit["before"], edit["current"]
+
+    try:
+        restored = source_byte_inverse.replay(current, edits())
+    except (source_byte_inverse.InverseError, UnicodeError) as error:
+        raise RuntimeError(f"old observer inverse refused: {error}") from error
+    require(restored == original, "observer patch changed the complete old driver")
 
 
 def prepare(repo, path, image, manifest, fetch_missing):
@@ -339,6 +353,7 @@ def main():
               "runner_sha256": file_digest(Path(__file__)), "manifest_sha256": digest(manifest_bytes),
               "cargo_test_image_sha256": file_digest(Path(cargo_test_image.__file__)),
               "libtest_summary_sha256": file_digest(Path(libtest_summary.__file__)),
+              "source_byte_inverse_sha256": file_digest(Path(source_byte_inverse.__file__)),
               "host": platform.platform(), "host_lock": "/tmp/semaprax-heavy-job.lock",
               "available_physical_pages_bytes_before_jobs": available_memory(),
               "dependency_fetch_opted_in": args.fetch_dependencies,

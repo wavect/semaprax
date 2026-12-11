@@ -46,6 +46,7 @@ both ADDITIONS constants and a `main_e177_overlay_compiled.rs` arm), then rerun.
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
+from runpy import run_path
 import argparse, base64, copy, hashlib, json, re, subprocess, sys
 
 OVERLAY_DIR = 'docs/evidence/finite-source-overlay-v2-20261018'
@@ -79,6 +80,9 @@ V20_SOURCES = (
     'src/source_reflows_merge/main_e177_overlay_fragments_v3.rs',
 )
 sha = lambda b: hashlib.sha256(b).hexdigest()
+
+# Keep the standalone CLI and file-path readers on the same inverse.
+_INVERSE = run_path(str(Path(__file__).with_name('source_byte_inverse.py')))
 
 
 def line_inverse(current_lines, previous_lines):
@@ -183,20 +187,10 @@ def v20_inverse(live, previous):
 def replay_byte_inverse(data, edits):
     if not edits:
         return data
-    restored = bytearray()
-    cursor = 0
-    for start, end, prior in edits:
-        assert type(start) is int and type(end) is int and cursor <= start <= end <= len(data)
-        assert isinstance(prior, str)
-        # Both endpoints must end valid UTF-8 prefixes of the original source.
-        retained = data[cursor:start]
-        retained.decode()
-        data[start:end].decode()
-        restored.extend(retained)
-        restored.extend(prior.encode())
-        cursor = end
-    restored.extend(data[cursor:])
-    return bytes(restored)
+    try:
+        return _INVERSE['replay'](data, ((start, end, prior, None) for start, end, prior in edits))
+    except _INVERSE['InverseError'] as error:
+        raise AssertionError(str(error)) from error
 
 
 def refresh_v20_ingress(repo):

@@ -143,3 +143,52 @@ class MatchedObservation(unittest.TestCase):
                     write_log(log, image, rows)
                     with self.assertRaisesRegex(RuntimeError, message):
                         RUNNER["read_records"](log, image, MANIFEST)
+
+
+class OldSourceProof(unittest.TestCase):
+    def test_exact_inverse_authenticates_the_whole_original_driver(self):
+        digest = RUNNER["digest"]
+        path = "validation.rs"
+        body = b"result: Option<(ResolvedType, OwnershipMode)>\n" * 5 + b"post\n"
+        observer = "// observer\n"
+        original = "pre-é\n".encode() + body
+        current = "pré\n".encode() + body + observer.encode()
+        proof = {
+            "path": path, "observer_inverse": "binding.json", "bytes": len(original), "sha256": digest(original),
+            **{name: {"start": 0, "end": len(original), "lines": len(original.splitlines()),
+                      "sha256": digest(original)} for name in ("driver", "frame")},
+        }
+        edits = [
+            {"start": 2, "end": 4, "current": "é", "before": "e-é"},
+            {"start": len(current) - len(observer.encode()), "end": len(current), "current": observer, "before": ""},
+        ]
+        base_row = {"length": len(current), "sha256": digest(current),
+                    "before_length": len(original), "before_sha256": digest(original), "edits": edits}
+        eof = {"start": len(current), "end": len(current), "current": "", "before": ""}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / path).write_bytes(current)
+
+            def bound_proof(row, *, drift=False):
+                binding = json.dumps({"rows": {path: row}}).encode()
+                (root / proof["observer_inverse"]).write_bytes(binding + (b"\n" if drift else b""))
+                image = {"base": "recorded-old", "record_bindings": {"source_binding_sha256": digest(binding)}}
+                verify = RUNNER["old_source_proof"]
+                with patch.dict(verify.__globals__, {"git": lambda *_: original}):
+                    verify(root, root, image, proof)
+
+            bound_proof({**base_row, "edits": [*edits, eof]})
+            with self.assertRaisesRegex(RuntimeError, "binding drift"):
+                bound_proof(base_row, drift=True)
+            controls = (
+                ({**base_row, "before_length": len(original) + 1}, "predecessor drift"),
+                ({**base_row, "edits": [*edits, {**eof, "start": len(current) + 1, "end": len(current) + 1}]},
+                 "invalid inverse byte range"),
+                ({**base_row, "edits": [{**eof, "start": 3, "end": 3}, edits[1]]}, "inverse refused"),
+                ({**base_row, "edits": list(reversed(edits))}, "invalid inverse byte range"),
+                ({**base_row, "edits": [{**edits[0], "current": "xx"}, edits[1]]}, "current bytes differ"),
+                ({**base_row, "edits": [{**edits[0], "before": "x"}, edits[1]]}, "changed the complete old driver"),
+            )
+            for row, message in controls:
+                with self.subTest(message=message), self.assertRaisesRegex(RuntimeError, message):
+                    bound_proof(row)

@@ -5,13 +5,16 @@
 //! projections, the closed request grammar, hostile framing/params closure,
 //! deterministic replay, notification silence, and the shutdown pivot.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::io::{Read, Write};
+use std::process::Command;
 
 use semaprax::agent_transport::{
     Session, TransportLimits, APPLICATION_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND,
     PARSE_ERROR, TRANSPORT_SCHEMA,
 };
+
+#[path = "support/piped_command.rs"]
+mod piped_command;
 
 const SOURCE: &str = "module transport.fixture;\n\n@id(\"math.add\")\nfn add(left: i64, right: i64) -> i64\n    requires left >= 0\n    ensures result == left + right\n{\n    left + right\n}\n\n@id(\"app.main\")\nfn main() -> i64\n    ensures result == 42\n{\n    add(19, 23)\n}\n";
 
@@ -38,22 +41,15 @@ impl Fixture {
     }
 
     fn drive(&self, requests: &[&str]) -> Vec<String> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .arg("serve")
-            .arg(&self.source)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        {
-            let stdin = child.stdin.as_mut().expect("piped stdin");
-            for request in requests {
-                stdin.write_all(request.as_bytes()).unwrap();
-                stdin.write_all(b"\n").unwrap();
-            }
+        let mut input = String::new();
+        for request in requests {
+            input.push_str(request);
+            input.push('\n');
         }
-        let output = child.wait_with_output().unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        command.arg("serve").arg(&self.source);
+        let (output, written) = piped_command::run(&mut command, input.as_bytes());
+        written.unwrap();
         assert!(
             output.status.success(),
             "serve exited {:?}: {}",
@@ -579,4 +575,42 @@ fn serve_at_end_of_file_is_a_clean_stop_without_shutdown() {
 #[test]
 fn transport_schema_constant_is_frozen() {
     assert_eq!(TRANSPORT_SCHEMA, "semaprax.agent-transport.v1");
+}
+
+#[test]
+fn piped_fixture_drains_output_before_the_child_reads_input() {
+    const CHILD: &str = "SEMAPRAX_TEST_AGENT_TRANSPORT_PIPE_CHILD";
+    const PIPE_PAYLOAD: usize = 512 * 1024;
+    let input = vec![0xA5; PIPE_PAYLOAD];
+    let stdout = vec![b'o'; PIPE_PAYLOAD];
+    let stderr = vec![b'e'; PIPE_PAYLOAD];
+
+    if std::env::var_os(CHILD).is_some() {
+        // Bound the failure when a broken fixture lets both peers block.
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            std::process::exit(97);
+        });
+        std::io::stdout().write_all(&stdout).unwrap();
+        std::io::stderr().write_all(&stderr).unwrap();
+        let mut received = Vec::new();
+        std::io::stdin().read_to_end(&mut received).unwrap();
+        assert_eq!(received, input);
+        std::process::exit(0);
+    }
+
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
+        .args([
+            "--exact",
+            "piped_fixture_drains_output_before_the_child_reads_input",
+            "--nocapture",
+        ])
+        .env(CHILD, "1");
+    let (output, written) = piped_command::run(&mut child, &input);
+    assert!(output.status.success(), "pipe child: {:?}", output.status);
+    written.unwrap();
+    // The test harness emits its own preamble before the child writes.
+    assert!(output.stdout.ends_with(&stdout));
+    assert_eq!(output.stderr, stderr);
 }

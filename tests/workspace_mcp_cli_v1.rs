@@ -12,6 +12,10 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+#[path = "support/piped_command.rs"]
+mod piped_command;
+
 const MAX_STDIO_LINE_BYTES: usize = 8 * 1024 * 1024 + 1;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const MAX_CATALOGUE_PAGES: usize = 64;
@@ -40,19 +44,14 @@ impl Fixture {
     fn run(&self, command: &str, policy: &Value, input: &str) -> Output {
         let policy_path = self.0.join("host.json");
         std::fs::write(&policy_path, policy.to_string()).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        let mut process = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        process
             .arg(command)
             .arg(self.0.join("semaprax.toml"))
-            .arg(policy_path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdin = child.stdin.take().unwrap();
-        let _ = stdin.write_all(input.as_bytes());
-        drop(stdin);
-        child.wait_with_output().unwrap()
+            .arg(policy_path);
+        // A rejected startup policy may close stdin before reading any requests.
+        let (output, _) = piped_command::run(&mut process, input.as_bytes());
+        output
     }
     fn sources(&self) -> Vec<Vec<u8>> {
         [

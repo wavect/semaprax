@@ -2,10 +2,12 @@
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::with_authenticated_project;
 use serde_json::{json, Value};
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "../support/piped_command.rs"]
+mod piped_command;
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Fixture(PathBuf);
@@ -31,22 +33,14 @@ impl Fixture {
     fn run(&self, policy: &Value, input: &str) -> Output {
         let path = self.0.join("host.json");
         std::fs::write(&path, policy.to_string()).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        command
             .arg("serve-workspace")
             .arg(self.0.join("semaprax.toml"))
-            .arg(path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+            .arg(path);
+        let (output, written) = piped_command::run(&mut command, input.as_bytes());
+        written.unwrap();
+        output
     }
     fn refresh_input(&self) -> String {
         let manifest = self.0.join("semaprax.toml");

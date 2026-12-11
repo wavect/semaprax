@@ -1,9 +1,12 @@
 //! Host-selected v5 CLI regressions, authored and deliberately unrun.
 use serde_json::{json, Value};
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "../support/piped_command.rs"]
+mod piped_command;
+
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Fixture(PathBuf);
 impl Fixture {
@@ -29,22 +32,11 @@ impl Fixture {
         let path = self.0.join("host.json");
         std::fs::write(&path, policy.to_string()).unwrap();
         let manifest = std::fs::canonicalize(self.0.join("semaprax.toml")).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .arg("serve-workspace")
-            .arg(manifest)
-            .arg(path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        command.arg("serve-workspace").arg(manifest).arg(path);
+        let (output, written) = piped_command::run(&mut command, input.as_bytes());
+        written.unwrap();
+        output
     }
 }
 impl Drop for Fixture {

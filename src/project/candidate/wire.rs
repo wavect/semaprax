@@ -77,9 +77,16 @@ pub(super) fn digest(domain: &[u8], bytes: &[u8]) -> String {
     format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
+fn output_limit() -> Vec<Diagnostic> {
+    capacity("candidate JSON exceeds its output limit")
+}
+
 pub(super) fn render(value: Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
-    crate::project::bounded_json::render(value, limit, true)
-        .ok_or_else(|| capacity("candidate JSON exceeds its output limit"))
+    crate::project::bounded_json::render(value, limit, true).ok_or_else(output_limit)
+}
+
+pub(super) fn rendered_len(value: &Value, limit: usize) -> Result<usize, Vec<Diagnostic>> {
+    crate::project::bounded_json::serialized_len(value, limit, true).ok_or_else(output_limit)
 }
 
 pub(super) fn target_facts(revision: &ProjectRevision) -> Result<Value, Vec<Diagnostic>> {

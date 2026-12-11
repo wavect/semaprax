@@ -178,11 +178,11 @@ pub(in crate::project::candidate) fn nominal_types(
             value["identity_origin"] = shape["identity_origin"].clone();
             value["compiler_prelude"] = shape["compiler_prelude"].clone();
         }
-        let encoded = super::super::super::wire::render(value.clone(), MAX_CATALOG_BYTES)?;
-        bytes = bytes.saturating_add(encoded.len());
-        if bytes > MAX_CATALOG_BYTES {
-            return Err(capacity("nominal type catalogue exceeds its byte bound"));
-        }
+        count_catalogue_entry(
+            &mut bytes,
+            &value,
+            "nominal type catalogue exceeds its byte bound",
+        )?;
         result.push(value);
     }
     Ok(result)

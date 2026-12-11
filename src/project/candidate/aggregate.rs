@@ -31,6 +31,19 @@ pub(in crate::project::candidate) const MAX_AGGREGATE_TYPE_ARGUMENTS: usize =
 const MAX_ITEMS: usize = 65_536;
 const MAX_CATALOG_BYTES: usize = 1024 * 1024;
 
+fn count_catalogue_entry(
+    bytes: &mut usize,
+    value: &Value,
+    limit_message: &'static str,
+) -> Result<()> {
+    let len = super::super::wire::rendered_len(value, MAX_CATALOG_BYTES)?;
+    *bytes = bytes.saturating_add(len);
+    if *bytes > MAX_CATALOG_BYTES {
+        return Err(capacity(limit_message));
+    }
+    Ok(())
+}
+
 pub(super) struct Plan {
     pub(super) type_name: String,
     pub(super) case_name: Option<String>,
@@ -215,13 +228,11 @@ pub(in crate::project::candidate) fn aggregate_projections(
                 if let Some(parameters) = owner.get("type_parameters") {
                     value["type_parameters"] = parameters.clone();
                 }
-                let encoded = super::super::wire::render(value.clone(), MAX_CATALOG_BYTES)?;
-                bytes = bytes.saturating_add(encoded.len());
-                if bytes > MAX_CATALOG_BYTES {
-                    return Err(capacity(
-                        "aggregate projection catalogue exceeds its byte bound",
-                    ));
-                }
+                count_catalogue_entry(
+                    &mut bytes,
+                    &value,
+                    "aggregate projection catalogue exceeds its byte bound",
+                )?;
                 result.push(value);
             }
         }
@@ -273,13 +284,11 @@ pub(in crate::project::candidate) fn aggregate_updates(
         value["kind"] = json!("update");
         value["base_evaluation"] = json!("once_into_typed_value_binding");
         value["field_coverage"] = json!("subset");
-        let encoded = super::super::wire::render(value.clone(), MAX_CATALOG_BYTES)?;
-        bytes = bytes.saturating_add(encoded.len());
-        if bytes > MAX_CATALOG_BYTES {
-            return Err(capacity(
-                "aggregate update catalogue exceeds its byte bound",
-            ));
-        }
+        count_catalogue_entry(
+            &mut bytes,
+            &value,
+            "aggregate update catalogue exceeds its byte bound",
+        )?;
         result.push(value);
     }
     Ok(result)
@@ -442,13 +451,11 @@ pub(in crate::project::candidate) fn aggregate_constructors(
         let visible = visible_binding(program, &subject)?
             .ok_or_else(|| grammar("aggregate catalogue binding disappeared"))?;
         let value = descriptor(revision, &subject, Some(&visible))?;
-        let encoded = super::super::wire::render(value.clone(), MAX_CATALOG_BYTES)?;
-        bytes = bytes.saturating_add(encoded.len());
-        if bytes > MAX_CATALOG_BYTES {
-            return Err(capacity(
-                "aggregate constructor catalogue exceeds its byte bound",
-            ));
-        }
+        count_catalogue_entry(
+            &mut bytes,
+            &value,
+            "aggregate constructor catalogue exceeds its byte bound",
+        )?;
         result.push(value);
     }
     Ok(result)

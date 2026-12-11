@@ -261,11 +261,7 @@ pub(in crate::project::candidate) fn aggregate_matches(
             continue;
         };
         let value = match_descriptor(revision, &subject, Some(&binding))?;
-        let encoded = super::super::super::wire::render(value.clone(), MAX_CATALOG_BYTES)?;
-        bytes = bytes.saturating_add(encoded.len());
-        if bytes > MAX_CATALOG_BYTES {
-            return Err(capacity("match catalogue exceeds its byte bound"));
-        }
+        count_catalogue_entry(&mut bytes, &value, "match catalogue exceeds its byte bound")?;
         result.push(value);
     }
     Ok(result)

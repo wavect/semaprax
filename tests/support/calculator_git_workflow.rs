@@ -2,11 +2,12 @@
 use semaprax::project::{with_authenticated_project, ProjectRevision};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 
+#[path = "piped_command.rs"]
+mod piped_command;
 #[path = "temp_dir.rs"]
 mod temp_dir;
 use temp_dir::TempDir;
@@ -160,7 +161,8 @@ impl Fixture {
             ])
             .arg(format!("--git-dir={}", self.repo.display()))
             .args(args);
-        let output = command_with_input(&mut command, input);
+        let (output, written) = piped_command::run(&mut command, input);
+        written.unwrap();
         if self.full_failure_output {
             assert!(output.status.success(), "{output:?}");
         } else {
@@ -216,25 +218,4 @@ fn git_command(git: &Path) -> Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null");
     command
-}
-
-fn command_with_input(command: &mut Command, input: &[u8]) -> Output {
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    if input.is_empty() {
-        drop(stdin);
-        return child.wait_with_output().unwrap();
-    }
-    // Drain both output pipes while writing so a full pipe cannot block input.
-    std::thread::scope(|scope| {
-        let write = scope.spawn(move || stdin.write_all(input));
-        let output = child.wait_with_output();
-        write.join().unwrap().unwrap();
-        output.unwrap()
-    })
 }

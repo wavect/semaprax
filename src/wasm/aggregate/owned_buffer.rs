@@ -97,78 +97,25 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    pub(super) fn emit_owned_buffer_set5(
+    pub(super) fn emit_owned_buffer_call(
         &mut self,
         expr: &ResolvedExpr,
-        values: &[Value],
+        callee: ByteOp,
+        default_import: u32,
+        arguments: &[Value],
     ) -> Result<Value, Diagnostic> {
         let local = self.plan.expr_scalar(expr)?;
-        for value in values {
+        for value in arguments {
             self.get_scalar(value);
         }
+        let callee = DeclarationId::compiler(CompilerDeclaration::ByteOperation(callee));
         self.output.push(0x10);
         write_u32(
             self.output,
             self.function_indexes
-                .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                    crate::byte_ops::SET5_ID,
-                )))
+                .get(&FunctionExecutionId::Monomorphic(callee))
                 .copied()
-                .unwrap_or(BYTE_SET5_IMPORT),
-        );
-        self.output.push(0x21);
-        write_u32(self.output, local);
-        Ok(Value::Scalar {
-            local,
-            ty: ResolvedType::Bytes,
-        })
-    }
-
-    pub(super) fn emit_owned_buffer_set1_or5(
-        &mut self,
-        expr: &ResolvedExpr,
-        values: &[Value],
-    ) -> Result<Value, Diagnostic> {
-        let local = self.plan.expr_scalar(expr)?;
-        for value in values {
-            self.get_scalar(value);
-        }
-        self.output.push(0x10);
-        write_u32(
-            self.output,
-            self.function_indexes
-                .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                    crate::byte_ops::SET1_OR5_ID,
-                )))
-                .copied()
-                .unwrap_or(BYTE_SET1_OR5_IMPORT),
-        );
-        self.output.push(0x21);
-        write_u32(self.output, local);
-        Ok(Value::Scalar {
-            local,
-            ty: ResolvedType::Bytes,
-        })
-    }
-
-    pub(super) fn emit_owned_buffer_set1_or6_or48(
-        &mut self,
-        expr: &ResolvedExpr,
-        values: &[Value],
-    ) -> Result<Value, Diagnostic> {
-        let local = self.plan.expr_scalar(expr)?;
-        for value in values {
-            self.get_scalar(value);
-        }
-        self.output.push(0x10);
-        write_u32(
-            self.output,
-            self.function_indexes
-                .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                    crate::byte_ops::SET1_OR6_OR48_ID,
-                )))
-                .copied()
-                .unwrap_or(BYTE_SET1_OR6_OR48_IMPORT),
+                .unwrap_or(default_import),
         );
         self.output.push(0x21);
         write_u32(self.output, local);

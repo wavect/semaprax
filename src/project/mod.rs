@@ -10,6 +10,7 @@ mod agent_contract_facts;
 pub(crate) mod agent_linked;
 mod agent_lowering;
 mod authority;
+mod bounded_json;
 mod build;
 mod candidate;
 pub use candidate::apply_protected_law_publication;

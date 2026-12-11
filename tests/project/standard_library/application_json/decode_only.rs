@@ -1,8 +1,6 @@
 //! Decode-only selectors retain the real old decoder on the same backend inputs.
 use super::*;
-use std::io::Write as _;
 use std::path::Path;
-use std::process::Stdio;
 
 type DiagnosticFields<'a> = (
     &'static str,
@@ -552,20 +550,6 @@ fn decode_only_partial_materialization_refusals_settle_owned_values_on_strict_wa
     }
 }
 
-fn stream_execute(binary: &Path, input: &[u8]) -> std::process::Output {
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut writer = child.stdin.take().unwrap();
-    let input = input.to_vec();
-    let thread = std::thread::spawn(move || writer.write_all(&input).unwrap());
-    let output = child.wait_with_output().unwrap();
-    thread.join().unwrap();
-    output
-}
 #[test]
 fn stream_decode_only_preserves_normalization_and_native_o0_o2_statuses_without_encoder() {
     for utf8 in [false, true] {
@@ -682,7 +666,7 @@ fn diagnostic(kind:borrow str,code:i64,offset:usize,field:i64)->i64 uses{{proces
                     String::from_utf8_lossy(&compile.stderr)
                 );
                 for (input, expected, diagnostic) in &cases {
-                    let output = stream_execute(&binary, input);
+                    let output = execute(&binary, input);
                     assert_eq!(output.status.code(), Some(*expected));
                     assert!(output.stdout.is_empty());
                     if let Some(diagnostic) = diagnostic {

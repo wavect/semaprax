@@ -511,13 +511,6 @@ impl SemanticWorkspaceServiceHistoryResult {
     }
 }
 
-fn render_bounded(mut value: Value, limit: usize, message: &'static str) -> Result<String> {
-    value.sort_all_objects();
-    let mut bytes = serde_json::to_vec(&value)
-        .map_err(|_| invalid("semantic workspace service history cannot be rendered"))?;
-    bytes.push(b'\n');
-    if bytes.len() > limit {
-        return Err(capacity(message));
-    }
-    String::from_utf8(bytes).map_err(|_| invalid("semantic workspace service history is not UTF-8"))
+fn render_bounded(value: Value, limit: usize, message: &'static str) -> Result<String> {
+    crate::project::bounded_json::render(value, limit, true).ok_or_else(|| capacity(message))
 }

@@ -4,7 +4,6 @@
 //! Replay rebuilds the complete bytes from a retained checked revision and compares
 //! them exactly; it never deserializes an input image into compiler state.
 
-use std::io::{self, Write};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -270,47 +269,13 @@ fn validate_digest(value: &str) -> Result<(), Vec<Diagnostic>> {
     Ok(())
 }
 
-/// Enforce the wire bound before extending the output buffer, including LF.
-struct BoundedWriter {
-    bytes: Vec<u8>,
-    max_bytes: usize,
-}
-
-impl Write for BoundedWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > self.max_bytes.saturating_sub(self.bytes.len()) {
-            return Err(io::Error::other("semantic image byte limit"));
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 pub(super) fn render(
-    mut value: Value,
+    value: Value,
     terminal_lf: bool,
     max_bytes: usize,
 ) -> Result<String, Vec<Diagnostic>> {
-    // Remain deterministic even if a downstream consumer enables serde_json's
-    // preserve_order feature through Cargo feature unification.
-    value.sort_all_objects();
-    let mut writer = BoundedWriter {
-        bytes: Vec::new(),
-        max_bytes,
-    };
-    serde_json::to_writer(&mut writer, &value)
-        .map_err(|_| limit("semantic image exceeds its byte limit"))?;
-    if terminal_lf {
-        writer
-            .write_all(b"\n")
-            .map_err(|_| limit("semantic image exceeds its byte limit"))?;
-    }
-    String::from_utf8(writer.bytes)
-        .map_err(|_| grammar("semantic image serialization is not UTF-8"))
+    super::bounded_json::render(value, max_bytes, terminal_lf)
+        .ok_or_else(|| limit("semantic image exceeds its byte limit"))
 }
 
 fn grammar(message: &'static str) -> Vec<Diagnostic> {

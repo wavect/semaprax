@@ -5,14 +5,16 @@
 //! the direct native lane. This is product wiring evidence, not a second
 //! language-command implementation.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{
     with_authenticated_project, ProjectExecutionOptions, ProjectExecutionOutcome, ProjectSnapshot,
 };
+
+#[path = "../support/piped_command.rs"]
+mod piped_command;
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
@@ -84,15 +86,9 @@ fn build(root: &Path, output: &Path) -> Output {
 }
 
 fn run(path: &Path, arguments: &[&str], stdin: &[u8]) -> Output {
-    let mut child = Command::new(path)
-        .args(arguments)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(stdin).unwrap();
-    child.wait_with_output().unwrap()
+    let (output, written) = piped_command::run(Command::new(path).args(arguments), stdin);
+    written.unwrap();
+    output
 }
 
 #[test]

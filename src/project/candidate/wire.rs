@@ -1,5 +1,4 @@
 use std::fmt::Write as _;
-use std::io::{self, Write};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -78,33 +77,9 @@ pub(super) fn digest(domain: &[u8], bytes: &[u8]) -> String {
     format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
-pub(super) fn render(mut value: Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
-    struct Sink {
-        bytes: Vec<u8>,
-        limit: usize,
-    }
-    impl Write for Sink {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
-                return Err(io::Error::other("candidate output limit"));
-            }
-            self.bytes.extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-    value.sort_all_objects();
-    let mut sink = Sink {
-        bytes: Vec::new(),
-        limit,
-    };
-    serde_json::to_writer(&mut sink, &value)
-        .map_err(|_| capacity("candidate JSON exceeds its output limit"))?;
-    sink.write_all(b"\n")
-        .map_err(|_| capacity("candidate JSON exceeds its output limit"))?;
-    String::from_utf8(sink.bytes).map_err(|_| invalid("candidate JSON is not UTF-8"))
+pub(super) fn render(value: Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
+    crate::project::bounded_json::render(value, limit, true)
+        .ok_or_else(|| capacity("candidate JSON exceeds its output limit"))
 }
 
 pub(super) fn target_facts(revision: &ProjectRevision) -> Result<Value, Vec<Diagnostic>> {

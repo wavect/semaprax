@@ -1441,17 +1441,9 @@ fn validate_digest(value: &str) -> Result<(), Vec<Diagnostic>> {
     Ok(())
 }
 
-fn render(mut value: Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
-    value.sort_all_objects();
-    let mut bytes = serde_json::to_vec(&value)
-        .map_err(|_| invalid("semantic transaction artifact could not be rendered"))?;
-    bytes.push(b'\n');
-    if bytes.len() > limit {
-        return Err(capacity(
-            "semantic transaction artifact exceeds its byte limit",
-        ));
-    }
-    String::from_utf8(bytes).map_err(|_| invalid("semantic transaction artifact is not UTF-8"))
+fn render(value: Value, limit: usize) -> Result<String, Vec<Diagnostic>> {
+    super::bounded_json::render(value, limit, true)
+        .ok_or_else(|| capacity("semantic transaction artifact exceeds its byte limit"))
 }
 
 fn digest(domain: &[u8], bytes: &[u8]) -> String {

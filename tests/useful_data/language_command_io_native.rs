@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -6,6 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use semaprax::hosted_interpreter::{execute_language_command, HostedCommandInput};
 use semaprax::interpreter::CommandEvaluationOutcome;
 use semaprax::{codegen, hir, parse, verify};
+
+#[path = "../support/piped_command.rs"]
+mod piped_command;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -188,20 +190,9 @@ fn native_o0_o2_process_adapter_round_trips_exact_binary_input() {
             String::from_utf8_lossy(&compiled.stderr)
         );
 
-        let mut child = Command::new(&executable)
-            .arg("needle")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(&[0, 1, 2, 255])
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let (output, written) =
+            piped_command::run(Command::new(&executable).arg("needle"), &[0, 1, 2, 255]);
+        written.unwrap();
         assert_eq!(output.status.code(), Some(0));
         assert_eq!(output.stdout, [0, 1, 2, 255]);
         assert_eq!(output.stderr, b"needle");

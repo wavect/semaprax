@@ -76,12 +76,13 @@ use super::{
 };
 use crate::aggregate_layout::{AggregateLayout, AggregateLayoutCache, AggregateTarget};
 use crate::ast::{BinaryOp, UnaryOp};
+use crate::byte_ops::ByteOp;
 use crate::cleanup_plan::StatusLane;
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    DeclarationId, ExpressionId, FunctionExecutionId, PlaceProjection, ResolvedExpr,
-    ResolvedExprKind, ResolvedFunction, ResolvedProgram, ResolvedStatement, ResolvedType,
-    ResolvedTypeDeclarationKind, ValueId,
+    CompilerDeclaration, DeclarationId, ExpressionId, FunctionExecutionId, PlaceProjection,
+    ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedProgram, ResolvedStatement,
+    ResolvedType, ResolvedTypeDeclarationKind, ValueId,
 };
 use crate::variant_layout::{VariantLayout, VariantLayoutCache, VariantTarget};
 
@@ -1599,17 +1600,15 @@ fn emit_byte_exports_profile(
 
     if uses_owned_buffer {
         let base = SCALAR_IMPORT_COUNT + BYTE_IMPORT_COUNT + command_import_count;
-        for (id, index) in [
-            (crate::byte_ops::ZEROED_ID, base),
-            (crate::byte_ops::SET_ID, base + 1),
-            (crate::byte_ops::SET5_ID, base + 2),
-            (crate::byte_ops::SET1_OR5_ID, base + 3),
-            (crate::byte_ops::SET1_OR6_OR48_ID, base + 4),
+        for (op, index) in [
+            (ByteOp::Zeroed, base),
+            (ByteOp::Set, base + 1),
+            (ByteOp::Set5, base + 2),
+            (ByteOp::Set1Or5, base + 3),
+            (ByteOp::Set1Or6Or48, base + 4),
         ] {
-            function_indexes.insert(
-                FunctionExecutionId::Monomorphic(DeclarationId::new(id)),
-                index,
-            );
+            let id = DeclarationId::compiler(CompilerDeclaration::ByteOperation(op));
+            function_indexes.insert(FunctionExecutionId::Monomorphic(id), index);
         }
     }
     if map_count != 0 {
@@ -6874,51 +6873,21 @@ impl Emitter<'_> {
                 "byte range must lower from authenticated ByteRange HIR",
             )),
             crate::byte_ops::ByteOp::Zeroed | crate::byte_ops::ByteOp::ZeroedBounded => {
-                let local = self.plan.expr_scalar(expr)?;
-                self.get_scalar(&values[0]);
-                self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    self.function_indexes
-                        .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                            crate::byte_ops::ZEROED_ID,
-                        )))
-                        .copied()
-                        .unwrap_or(BYTE_ZEROED_IMPORT),
-                );
-                self.output.push(0x21);
-                write_u32(self.output, local);
-                Ok(Value::Scalar {
-                    local,
-                    ty: ResolvedType::Bytes,
-                })
+                // The bounded form already evaluated and checked its second
+                // argument. Both forms call the same unary allocator.
+                self.emit_owned_buffer_call(expr, ByteOp::Zeroed, BYTE_ZEROED_IMPORT, &values[..1])
             }
             crate::byte_ops::ByteOp::Set => {
-                let local = self.plan.expr_scalar(expr)?;
-                self.get_scalar(&values[0]);
-                self.get_scalar(&values[1]);
-                self.get_scalar(&values[2]);
-                self.output.push(0x10);
-                write_u32(
-                    self.output,
-                    self.function_indexes
-                        .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                            crate::byte_ops::SET_ID,
-                        )))
-                        .copied()
-                        .unwrap_or(BYTE_SET_IMPORT),
-                );
-                self.output.push(0x21);
-                write_u32(self.output, local);
-                Ok(Value::Scalar {
-                    local,
-                    ty: ResolvedType::Bytes,
-                })
+                self.emit_owned_buffer_call(expr, op, BYTE_SET_IMPORT, &values)
             }
-            crate::byte_ops::ByteOp::Set5 => self.emit_owned_buffer_set5(expr, &values),
-            crate::byte_ops::ByteOp::Set1Or5 => self.emit_owned_buffer_set1_or5(expr, &values),
+            crate::byte_ops::ByteOp::Set5 => {
+                self.emit_owned_buffer_call(expr, op, BYTE_SET5_IMPORT, &values)
+            }
+            crate::byte_ops::ByteOp::Set1Or5 => {
+                self.emit_owned_buffer_call(expr, op, BYTE_SET1_OR5_IMPORT, &values)
+            }
             crate::byte_ops::ByteOp::Set1Or6Or48 => {
-                self.emit_owned_buffer_set1_or6_or48(expr, &values)
+                self.emit_owned_buffer_call(expr, op, BYTE_SET1_OR6_OR48_IMPORT, &values)
             }
         }
     }

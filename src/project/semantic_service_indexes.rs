@@ -592,17 +592,9 @@ fn validate_digest(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn render(mut value: Value, max_bytes: usize) -> Result<String> {
-    value.sort_all_objects();
-    let mut output = serde_json::to_string(&value)
-        .map_err(|_| invalid("semantic service index value cannot be rendered"))?;
-    output.push('\n');
-    if output.len() > max_bytes {
-        return Err(capacity(
-            "semantic service index value exceeds its byte limit",
-        ));
-    }
-    Ok(output)
+fn render(value: Value, max_bytes: usize) -> Result<String> {
+    super::bounded_json::render(value, max_bytes, true)
+        .ok_or_else(|| capacity("semantic service index value exceeds its byte limit"))
 }
 
 fn hash(domain: &[u8], bytes: &[u8]) -> String {

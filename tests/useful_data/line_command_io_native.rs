@@ -1,11 +1,13 @@
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hosted_interpreter::{execute_language_command, HostedCommandInput};
 use semaprax::interpreter::CommandEvaluationOutcome;
 use semaprax::{codegen, hir, parse, verify};
+
+#[path = "../support/piped_command.rs"]
+mod piped_command;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -135,36 +137,16 @@ fn native_o0_o2_accept_exact_output_capacity_and_discard_overflow() {
             String::from_utf8_lossy(&compiled.stderr)
         );
 
-        let mut exact = Command::new(&executable)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        exact
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(&vec![0x5a; 32_768])
-            .unwrap();
-        let exact = exact.wait_with_output().unwrap();
+        let (exact, written) =
+            piped_command::run(&mut Command::new(&executable), &vec![0x5a; 32_768]);
+        written.unwrap();
         assert_eq!(exact.status.code(), Some(0));
         assert_eq!(exact.stdout, vec![0x5a; 65_536]);
         assert!(exact.stderr.is_empty());
 
-        let mut overflow = Command::new(&executable)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        overflow
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(&vec![0x5a; 32_769])
-            .unwrap();
-        let overflow = overflow.wait_with_output().unwrap();
+        let (overflow, written) =
+            piped_command::run(&mut Command::new(&executable), &vec![0x5a; 32_769]);
+        written.unwrap();
         assert_eq!(overflow.status.code(), Some(2));
         assert!(overflow.stdout.is_empty());
         assert_eq!(overflow.stderr, b"SEMAPRAX language command failed\n");

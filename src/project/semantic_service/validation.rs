@@ -85,17 +85,9 @@ pub(super) fn parse_value(source: &str) -> Result<Value> {
         .map_err(|_| invalid("semantic workspace service retained work is not valid JSON"))
 }
 
-pub(super) fn render(mut value: Value) -> Result<String> {
-    value.sort_all_objects();
-    let mut json = serde_json::to_string(&value)
-        .map_err(|_| invalid("semantic workspace service receipt cannot be rendered"))?;
-    json.push('\n');
-    if json.len() > MAX_SEMANTIC_WORKSPACE_SERVICE_RECEIPT_BYTES {
-        return Err(capacity(
-            "semantic workspace service receipt exceeds its byte limit",
-        ));
-    }
-    Ok(json)
+pub(super) fn render(value: Value) -> Result<String> {
+    crate::project::bounded_json::render(value, MAX_SEMANTIC_WORKSPACE_SERVICE_RECEIPT_BYTES, true)
+        .ok_or_else(|| capacity("semantic workspace service receipt exceeds its byte limit"))
 }
 
 pub(super) fn hash(domain: &[u8], bytes: &[u8]) -> String {

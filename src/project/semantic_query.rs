@@ -1264,17 +1264,9 @@ fn validate_digest(value: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn render(mut value: Value, maximum: usize, terminal_lf: bool) -> Result<String> {
-    value.sort_all_objects();
-    let mut output = serde_json::to_string(&value)
-        .map_err(|_| invalid("semantic query JSON cannot be rendered"))?;
-    if terminal_lf {
-        output.push('\n');
-    }
-    if output.len() > maximum {
-        return Err(capacity("semantic query output exceeds its byte limit"));
-    }
-    Ok(output)
+pub(super) fn render(value: Value, maximum: usize, terminal_lf: bool) -> Result<String> {
+    super::bounded_json::render(value, maximum, terminal_lf)
+        .ok_or_else(|| capacity("semantic query output exceeds its byte limit"))
 }
 
 fn hash(domain: &[u8], bytes: &[u8]) -> String {

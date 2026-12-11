@@ -684,13 +684,9 @@ fn parse_cursor(value: &str, handle: &str, options: ExplorerPageOptions) -> Resu
     }
     Ok(offset)
 }
-fn render(mut value: Value, max: usize) -> Result<String> {
-    value.sort_all_objects();
-    let out = value.to_string();
-    if out.len() > max {
-        return Err(capacity("explorer response exceeds its byte bound"));
-    }
-    Ok(out)
+fn render(value: Value, max: usize) -> Result<String> {
+    super::bounded_json::render(value, max, false)
+        .ok_or_else(|| capacity("explorer response exceeds its byte bound"))
 }
 fn invalid(message: &'static str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-G326", message)]

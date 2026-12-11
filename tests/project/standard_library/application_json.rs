@@ -17,6 +17,8 @@ mod nested_request;
 mod nested_response;
 #[path = "application_json/owned.rs"]
 mod owned;
+#[path = "../../support/piped_command.rs"]
+mod piped_command;
 #[path = "application_json/plan.rs"]
 mod plan;
 #[path = "application_json/retained_receipt.rs"]
@@ -35,22 +37,9 @@ mod utf8;
 mod views;
 
 fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
-    use std::{io::Write, process::Stdio};
-
-    let mut child = Command::new(binary)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    // Drain both outputs while writing, including when either pipe fills first.
-    std::thread::scope(|scope| {
-        let writer = scope.spawn(move || stdin.write_all(input));
-        let output = child.wait_with_output().unwrap();
-        writer.join().unwrap().unwrap();
-        output
-    })
+    let (output, written) = piped_command::run(&mut Command::new(binary), input);
+    written.unwrap();
+    output
 }
 
 fn wasm_run(root: &std::path::Path, status: u32, value: i64, refusal: &str) {

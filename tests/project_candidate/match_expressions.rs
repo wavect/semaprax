@@ -1,26 +1,18 @@
 //! Exhaustive stable-ID match constructors: authored, intentionally unrun.
+use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, MatchArm, MatchMode, MatchPattern, Program, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+use std::sync::Arc;
+
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-match-constructor-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = TempDir::new("match-constructor");
+        std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -110,11 +102,6 @@ use function @id("matching.evaluate") from matching.core as evaluate;
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {

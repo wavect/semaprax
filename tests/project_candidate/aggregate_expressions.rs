@@ -1,25 +1,18 @@
 //! Stable-ID aggregate constructor regressions, authored and intentionally unrun.
+use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, FieldInitializer, Function, Program};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+use std::sync::Arc;
+
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-aggregate-expression-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = TempDir::new("aggregate-expression");
+        std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -98,7 +91,7 @@ use function @id("aggregate.evaluate") from aggregate.core as evaluate;
             let program = semaprax::parse(source, path).unwrap();
             std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
     fn candidate(&self) -> ProjectCandidate {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
@@ -123,11 +116,6 @@ use function @id("aggregate.evaluate") from aggregate.core as evaluate;
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {

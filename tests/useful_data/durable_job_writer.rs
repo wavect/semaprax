@@ -1,9 +1,8 @@
 //! Process-bound writer ownership for the generation-backed job store.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 use semaprax::durable_jobs::{
     AttemptOutcome, EnqueueOutcome, EnqueueRequest, GenerationJobStore, JobId, JobState, JobStore,
@@ -13,6 +12,9 @@ use semaprax::durable_jobs::{
 #[path = "../support/temp_dir.rs"]
 mod temp_dir;
 use temp_dir::TempDir;
+#[path = "../support/ready_child.rs"]
+mod ready_child;
+use ready_child::{signal_ready_and_wait, ReadyChild};
 
 const CHILD: &str = "SEMAPRAX_DURABLE_JOB_LOCK_CHILD";
 const ROOT: &str = "SEMAPRAX_DURABLE_JOB_LOCK_ROOT";
@@ -26,11 +28,6 @@ fn request(key: &[u8]) -> EnqueueRequest {
         retry_policy: RetryPolicy::new(3, 1, 8),
         now_tick: 0,
     }
-}
-
-fn wait_for_parent() {
-    // EOF is owned by the parent rather than a timer in the lock holder.
-    assert_eq!(std::io::stdin().read(&mut [0]).unwrap(), 0);
 }
 
 #[test]
@@ -49,12 +46,10 @@ fn writer_lock_child() {
             };
             std::fs::create_dir_all(stage.parent().unwrap()).unwrap();
             std::fs::write(stage, b"crash-left-uncommitted-stage").unwrap();
-            std::fs::write(ready, b"stage-created").unwrap();
-            wait_for_parent();
+            signal_ready_and_wait(&ready, b"stage-created");
         }
         "busy" => {
-            std::fs::write(ready, b"ready-to-probe").unwrap();
-            wait_for_parent();
+            signal_ready_and_wait(&ready, b"ready-to-probe");
             assert!(matches!(
                 GenerationJobStore::open(&root),
                 Err(JobStoreError::WriterBusy)
@@ -71,83 +66,39 @@ fn writer_lock_child() {
                 Ok(EnqueueOutcome::Created(JobId(1)))
             ));
             assert_eq!(store.claim(7, 0, 10).unwrap().0, JobId(1));
-            std::fs::write(ready, b"ready").unwrap();
-            wait_for_parent();
+            signal_ready_and_wait(&ready, b"ready");
         }
         other => panic!("unexpected child mode {other}"),
     }
 }
 
-struct TestChild(Child);
-
-impl TestChild {
-    fn spawn(root: &Path, mode: &str) -> Self {
-        let ready = root.join(format!("{mode}-ready"));
-        let mut child = Self(
-            Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "durable_job_writer::writer_lock_child",
-                    "--nocapture",
-                ])
-                .env(CHILD, mode)
-                .env(ROOT, root)
-                .env(READY, &ready)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + CHILD_TIMEOUT;
-        while !ready.is_file() {
-            if let Some(status) = child.0.try_wait().unwrap() {
-                panic!("{mode} child exited before becoming ready: {status}");
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{mode} child did not become ready"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        child
-    }
-
-    fn finish(mut self) -> ExitStatus {
-        drop(self.0.stdin.take());
-        let deadline = Instant::now() + CHILD_TIMEOUT;
-        loop {
-            if let Some(status) = self.0.try_wait().unwrap() {
-                return status;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "child did not exit after stdin EOF"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn terminate(mut self) -> ExitStatus {
-        self.0.kill().unwrap();
-        self.0.wait().unwrap()
-    }
-}
-
-impl Drop for TestChild {
-    fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
+fn spawn_child(root: &Path, mode: &str) -> ReadyChild {
+    let ready = root.join(format!("{mode}-ready"));
+    ReadyChild::spawn(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "durable_job_writer::writer_lock_child",
+                "--nocapture",
+            ])
+            .env(CHILD, mode)
+            .env(ROOT, root)
+            .env(READY, &ready),
+        &ready,
+        CHILD_TIMEOUT,
+    )
+    .unwrap()
 }
 
 #[test]
 fn child_process_writer_is_exclusive_and_releases_on_exit() {
     let root = TempDir::new("durable-job-lock");
-    let writer = TestChild::spawn(&root, "writer");
-    assert!(TestChild::spawn(&root, "busy").finish().success());
-    assert!(writer.finish().success());
+    let writer = spawn_child(&root, "writer");
+    assert!(spawn_child(&root, "busy")
+        .finish(CHILD_TIMEOUT)
+        .unwrap()
+        .success());
+    assert!(writer.finish(CHILD_TIMEOUT).unwrap().success());
 
     let mut reopened = GenerationJobStore::open(&root).unwrap();
     assert_eq!(
@@ -172,7 +123,7 @@ fn child_process_writer_is_exclusive_and_releases_on_exit() {
 fn killed_child_stage_recovers_for_generation_and_active_paths() {
     for stage in ["generation", "active"] {
         let root = TempDir::new(&format!("durable-job-crash-{stage}"));
-        let status = TestChild::spawn(&root, stage).terminate();
+        let status = spawn_child(&root, stage).terminate().unwrap();
         assert!(!status.success(), "child must be terminated");
 
         let mut recovered = GenerationJobStore::open(&root).unwrap();

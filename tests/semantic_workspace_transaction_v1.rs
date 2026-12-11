@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use semaprax::workspace;
 use sha2::{Digest, Sha256};
@@ -8,59 +8,29 @@ use sha2::{Digest, Sha256};
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 use temp_dir::TempDir;
+#[path = "support/ready_child.rs"]
+mod ready_child;
+use ready_child::{signal_ready_and_wait, ReadyChild};
 
-struct LockHolder {
-    child: Child,
-    release: PathBuf,
-}
+const LOCK_HOLDER_TIMEOUT: Duration = Duration::from_secs(10);
 
-impl LockHolder {
-    fn release(mut self) {
-        std::fs::write(&self.release, b"release").unwrap();
-        assert!(self.child.wait().unwrap().success());
-    }
-
-    fn kill(mut self) {
-        self.child.kill().unwrap();
-        let _ = self.child.wait().unwrap();
-    }
-}
-
-impl Drop for LockHolder {
-    fn drop(&mut self) {
-        let _ = std::fs::write(&self.release, b"release");
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn spawn_lock_holder(root: &Path, mode: &str, ordinal: u64) -> LockHolder {
+fn spawn_lock_holder(root: &Path, mode: &str, ordinal: u64) -> ReadyChild {
     let ready = root.join(format!("holder-{ordinal}.ready"));
-    let release = root.join(format!("holder-{ordinal}.release"));
-    let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "workspace_lock_holder_child", "--nocapture"])
-        .env("SEMAPRAX_WORKSPACE_LOCK_CHILD", "1")
-        .env(
-            "SEMAPRAX_WORKSPACE_LOCK_PATH",
-            root.join(".semaprax-workspace/LOCK"),
-        )
-        .env("SEMAPRAX_WORKSPACE_LOCK_MODE", mode)
-        .env("SEMAPRAX_WORKSPACE_LOCK_READY", &ready)
-        .env("SEMAPRAX_WORKSPACE_LOCK_RELEASE", &release)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !ready.exists() {
-        assert!(
-            Instant::now() < deadline,
-            "lock-holder child did not become ready"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    LockHolder { child, release }
+    ReadyChild::spawn(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "workspace_lock_holder_child", "--nocapture"])
+            .env("SEMAPRAX_WORKSPACE_LOCK_CHILD", "1")
+            .env(
+                "SEMAPRAX_WORKSPACE_LOCK_PATH",
+                root.join(".semaprax-workspace/LOCK"),
+            )
+            .env("SEMAPRAX_WORKSPACE_LOCK_MODE", mode)
+            .env("SEMAPRAX_WORKSPACE_LOCK_READY", &ready)
+            .stderr(Stdio::null()),
+        &ready,
+        LOCK_HOLDER_TIMEOUT,
+    )
+    .unwrap()
 }
 
 fn canonical(source: &str, path: &str) -> String {
@@ -307,7 +277,6 @@ fn workspace_lock_holder_child() {
     }
     let lock_path = PathBuf::from(std::env::var_os("SEMAPRAX_WORKSPACE_LOCK_PATH").unwrap());
     let ready = PathBuf::from(std::env::var_os("SEMAPRAX_WORKSPACE_LOCK_READY").unwrap());
-    let release = PathBuf::from(std::env::var_os("SEMAPRAX_WORKSPACE_LOCK_RELEASE").unwrap());
     let mode = std::env::var("SEMAPRAX_WORKSPACE_LOCK_MODE").unwrap();
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -316,14 +285,14 @@ fn workspace_lock_holder_child() {
         .unwrap();
     match mode.as_str() {
         "shared" => fs2::FileExt::lock_shared(&file).unwrap(),
-        "exclusive" => fs2::FileExt::lock_exclusive(&file).unwrap(),
+        "exclusive" | "stall-after-eof" => fs2::FileExt::lock_exclusive(&file).unwrap(),
         _ => panic!("unexpected child lock mode"),
     }
-    std::fs::write(ready, b"ready").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !release.exists() {
-        assert!(Instant::now() < deadline, "lock-holder release timed out");
-        std::thread::sleep(Duration::from_millis(10));
+    signal_ready_and_wait(&ready, b"ready");
+    if mode == "stall-after-eof" {
+        loop {
+            std::thread::park();
+        }
     }
     fs2::FileExt::unlock(&file).unwrap();
 }
@@ -335,8 +304,8 @@ fn permanent_lock_allows_two_real_shared_process_holders() {
     let first = spawn_lock_holder(root.path(), "shared", 1);
     let second = spawn_lock_holder(root.path(), "shared", 2);
     assert_eq!(workspace::snapshot(root.path()).unwrap().files().len(), 2);
-    second.release();
-    first.release();
+    assert!(second.finish(LOCK_HOLDER_TIMEOUT).unwrap().success());
+    assert!(first.finish(LOCK_HOLDER_TIMEOUT).unwrap().success());
 }
 
 #[test]
@@ -350,13 +319,13 @@ fn permanent_lock_reports_shared_exclusive_and_exclusive_exclusive_busy() {
         .open(root.path().join(".semaprax-workspace/LOCK"))
         .unwrap();
     assert!(fs2::FileExt::try_lock_exclusive(&contender).is_err());
-    shared.release();
+    assert!(shared.finish(LOCK_HOLDER_TIMEOUT).unwrap().success());
 
     let exclusive = spawn_lock_holder(root.path(), "exclusive", 2);
     let error = workspace::snapshot(root.path()).unwrap_err();
     assert_eq!(error[0].code, "SPX-I210");
     assert!(fs2::FileExt::try_lock_exclusive(&contender).is_err());
-    exclusive.release();
+    assert!(exclusive.finish(LOCK_HOLDER_TIMEOUT).unwrap().success());
     fs2::FileExt::try_lock_exclusive(&contender).unwrap();
     fs2::FileExt::unlock(&contender).unwrap();
 }
@@ -370,7 +339,23 @@ fn killing_real_lock_holder_releases_the_permanent_lock() {
         workspace::snapshot(root.path()).unwrap_err()[0].code,
         "SPX-I210"
     );
-    exclusive.kill();
+    assert!(!exclusive.terminate().unwrap().success());
+    assert_eq!(workspace::snapshot(root.path()).unwrap().files().len(), 2);
+}
+
+#[test]
+fn settlement_timeout_reaps_the_real_lock_holder() {
+    let (root, path_set, _, _) = fixture("timed-out-lock");
+    workspace::initialize(root.path(), &path_set).unwrap();
+    let exclusive = spawn_lock_holder(root.path(), "stall-after-eof", 1);
+    assert_eq!(
+        workspace::snapshot(root.path()).unwrap_err()[0].code,
+        "SPX-I210"
+    );
+    assert_eq!(
+        exclusive.finish(Duration::ZERO).unwrap_err().kind(),
+        std::io::ErrorKind::TimedOut
+    );
     assert_eq!(workspace::snapshot(root.path()).unwrap().files().len(), 2);
 }
 
@@ -387,7 +372,7 @@ fn apply_serializes_writers_and_releases_the_lock_after_commit() {
         "SPX-I210"
     );
     assert_eq!(std::fs::read(&active).unwrap(), old_active);
-    holder.release();
+    assert!(holder.finish(LOCK_HOLDER_TIMEOUT).unwrap().success());
 
     let revision = workspace::apply(root.path(), &patch).unwrap();
     let lock = std::fs::OpenOptions::new()

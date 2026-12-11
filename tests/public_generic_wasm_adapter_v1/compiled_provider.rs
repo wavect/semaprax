@@ -1,27 +1,18 @@
 //! Private compiled C11-reference route, not a new Semaprax export profile.
 //! This bridge checks actual Rust-rendered bytes before external compilation.
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
 
 use semaprax::public_generic_abi::carrier::{CarrierBindingV1, TargetProfile};
 use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 
-struct Workspace(PathBuf);
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use super::temp_dir::TempDir;
 
 #[test]
 #[ignore = "requires provisioned clang wasm32, wasm-ld and Node; Linux CI selects explicitly"]
 fn actual_native_renderer_executes_in_core_wasm() {
-    let directory =
-        std::env::temp_dir().join(format!("spx-compiled-reference-{}", std::process::id()));
-    fs::create_dir(&directory).expect("create private compiled-reference fixture");
-    let workspace = Workspace(directory);
+    let workspace = TempDir::new("compiled-reference");
     let binding = NativeProviderBindingV1::new(
         CarrierBindingV1::new(
             "sha256:settlement-corpus-native-descriptor-identity",
@@ -32,7 +23,7 @@ fn actual_native_renderer_executes_in_core_wasm() {
         "spx_pg_endpoint_reverse_bytes_v1",
         "semaprax-0.4.1",
     );
-    let provider = workspace.0.join("provider.c");
+    let provider = workspace.join("provider.c");
     fs::write(
         &provider,
         render_reference_provider(

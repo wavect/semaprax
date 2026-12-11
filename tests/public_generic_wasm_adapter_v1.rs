@@ -32,6 +32,8 @@ mod typescript_settlement;
 /// transport. No Semaprax generic export or generated TypeScript ABI claim.
 #[path = "public_generic_wasm_adapter_v1/compiled_provider.rs"]
 mod compiled_provider;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 /// #229: compiler-owned closed Core Wasm provider artifact, independently
 /// structural-validated and loaded by Node without fixture C or host imports.

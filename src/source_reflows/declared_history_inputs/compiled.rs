@@ -2,6 +2,7 @@
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
         "src/hir/ids.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/ids.rs")),
+        "tests/native_string_settlement_v1/contents.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/native_string_settlement_v1/contents.rs")),
         "tests/native/string_settlement/codec_allocation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/native/string_settlement/codec_allocation.rs")),
         "docs/evidence/prelude-forecast-286/exact-source-inverses.json" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/prelude-forecast-286/exact-source-inverses.json")),
         "docs/evidence/projection-audit-scope-v1/legacy-inputs.tsv" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/projection-audit-scope-v1/legacy-inputs.tsv")),

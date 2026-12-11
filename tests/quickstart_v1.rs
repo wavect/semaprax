@@ -2,6 +2,8 @@
 mod installed_journey;
 #[path = "support/project_directory_link.rs"]
 mod project_directory_link;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

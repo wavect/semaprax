@@ -20,15 +20,14 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-/// A private target directory under *this* checkout's own `target/`, never
-/// the shared `target/debug` / `target/release` that concurrent `cargo
-/// build`/`cargo test` invocations elsewhere use. See
-/// docs/DEVELOPMENT.md#verification and AGENTS.md's "Prohibited shortcuts":
-/// a `target-dir` shared with another build lets that build's fingerprints
-/// silently replace this one's, and this is exactly the kind of install-time
-/// build this repository must not let corrupt another agent's output.
-fn private_target_dir() -> PathBuf {
-    checkout().join("target/private/quickstart-installed-journey")
+use super::temp_dir::TempDir;
+
+/// Reserve a per-invocation Cargo target under this checkout's private
+/// directory, separate from concurrent builds and other install journeys.
+fn private_target_dir(checkout: &Path) -> TempDir {
+    let parent = checkout.join("target/private");
+    std::fs::create_dir_all(&parent).expect("create private cargo target parent");
+    TempDir::new_in(&parent, "quickstart-installed-target")
 }
 
 fn checkout() -> PathBuf {
@@ -53,28 +52,6 @@ fn documented_install_argv() -> Vec<String> {
         "the documented install command must start with `cargo`"
     );
     words
-}
-
-struct Scratch {
-    root: PathBuf,
-}
-
-impl Scratch {
-    fn new() -> Self {
-        let root =
-            std::env::temp_dir().join(format!("semaprax-installed-journey-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Self {
-            root: root.canonicalize().unwrap(),
-        }
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
 }
 
 fn stdout(output: &Output) -> String {
@@ -104,10 +81,9 @@ fn run_installed(binary: &Path, home: &Path, directory: &Path, arguments: &[&str
 #[ignore = "compiles the whole standalone binary with `cargo install`; run via scripts/run-installed-journey-test.sh"]
 fn clean_installed_toolchain_walks_the_documented_journey() {
     let checkout = checkout();
-    let scratch = Scratch::new();
-    let install_root = scratch.root.join("cargo-install-root");
-    let target_dir = private_target_dir();
-    let _ = std::fs::remove_dir_all(&target_dir);
+    let scratch = TempDir::new("installed-journey");
+    let install_root = scratch.join("cargo-install-root");
+    let target_dir = private_target_dir(&checkout);
 
     // --- Install into the scratch prefix with the exact documented command,
     // run from the checkout root (installing is inherently checkout-rooted;
@@ -119,14 +95,14 @@ fn clean_installed_toolchain_walks_the_documented_journey() {
         .arg("--root")
         .arg(&install_root)
         .arg("--target-dir")
-        .arg(&target_dir)
+        .arg(target_dir.path())
         .current_dir(&checkout);
     let install_output = install
         .output()
         .unwrap_or_else(|error| panic!("run `cargo install`: {error}"));
     // Reclaim the private target directory immediately; nothing downstream
     // needs the intermediate build artifacts, only the installed binary.
-    let _ = std::fs::remove_dir_all(&target_dir);
+    drop(target_dir);
     assert!(
         install_output.status.success(),
         "cargo install --locked --path . failed:\nstdout:\n{}\nstderr:\n{}",
@@ -173,8 +149,8 @@ fn clean_installed_toolchain_walks_the_documented_journey() {
 
     // --- Drive it from a working directory and HOME with no relationship to
     // this checkout. ---
-    let home = scratch.root.join("home");
-    let work = scratch.root.join("work");
+    let home = scratch.join("home");
+    let work = scratch.join("work");
     std::fs::create_dir(&home).unwrap();
     std::fs::create_dir(&work).unwrap();
     assert!(!home.starts_with(&checkout));

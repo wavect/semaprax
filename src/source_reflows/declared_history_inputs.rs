@@ -426,8 +426,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-45.json"
         )),
-        2048360,
-        "e068845f4462ef7cbe69b8e1e8c70713f2266b39415821e564da72a25024d9ee",
+        2048939,
+        "9bbbbd893b1f9199fd4ccad6bd060dd9274d5c97920bbfe2cde68520c55c11c5",
     ),
 ];
 static CACHE: [OnceLock<serde_json::Value>; 46] = [const { OnceLock::new() }; 46];
@@ -448,6 +448,7 @@ pub(crate) fn records(part: usize) -> &'static serde_json::Value {
 }
 pub(crate) fn slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source,expected) {
+("tests/native_string_settlement_v1/contents.rs", "50932c018d529892b2c2df287c338323a01c7e68c29f8c4c464a3dbee9d074c6") => Some((45,251)),
 ("tests/native/string_settlement/codec_allocation.rs", "82b7368428178f592d1de52dd17b175b75b5dfd7ca1543dca9bacbdcb5dc7200") => Some((45,249)),
 ("src/loop_calls/byte_writer/resolved/funded.rs", "e6eab15f9b6228435190df01b8b8a088427473e0c35d905873406f385861bf1d") => Some((45,247)),
 ("src/cleanup_plan/replay/paid_type_facts/inventory_tests.rs", "52550e27fa5c03c61537ee703b4bc5f830695c3a5eecff027c920b6cc518c358") => Some((45,246)),

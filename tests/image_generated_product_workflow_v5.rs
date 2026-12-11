@@ -3,29 +3,22 @@
 
 use semaprax::image_transport::{GitCommitHost, VNextPolicy, VNextSession};
 use semaprax::project::{
-    with_authenticated_project, CandidateGitAuthority, CandidateGitCommitMetadata,
-    CandidateGitObject, CandidateGitObjectKind, CandidateGitProcessAuthority,
-    CandidateGitRefUpdate, CandidateGitRepository, CandidateGitTarget, CandidateTestPolicy,
-    ProjectCandidate, ProjectRevision,
+    CandidateGitAuthority, CandidateGitCommitMetadata, CandidateGitObject, CandidateGitObjectKind,
+    CandidateGitProcessAuthority, CandidateGitRefUpdate, CandidateGitRepository,
+    CandidateGitTarget, CandidateTestPolicy, ProjectCandidate,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const BRANCH: &str = "refs/heads/review";
-const PATHS: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
+#[path = "support/calculator_git_workflow.rs"]
+mod calculator_git_workflow;
+use calculator_git_workflow::{Fixture, BRANCH};
 const REVIEW_METHODS: [&str; 13] = [
     "workspace/open",
     "image/function-reference-export",
@@ -78,166 +71,12 @@ fn selected_command(variable: &str, ordinary: &str) -> PathBuf {
     path
 }
 
-struct Fixture {
-    root: PathBuf,
-    git: PathBuf,
-    repo: PathBuf,
-    base: String,
-    revision: Arc<ProjectRevision>,
-    original: BTreeMap<String, Vec<u8>>,
-}
-impl Fixture {
-    fn new(language: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-generated-product-{language}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in PATHS {
-            fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        let admitted =
-            with_authenticated_project(&root.join("semaprax.toml"), |s| Ok(s.retain_revision()))
-                .unwrap();
-        fs::write(
-            root.join("semaprax.toml"),
-            admitted.manifest().to_canonical_toml(),
-        )
-        .unwrap();
-        for source in admitted.sources() {
-            fs::write(root.join(source.path()), source.source()).unwrap();
-        }
-        let revision =
-            with_authenticated_project(&root.join("semaprax.toml"), |s| Ok(s.retain_revision()))
-                .unwrap();
-        let original = PATHS
-            .into_iter()
-            .map(|p| (p.to_owned(), fs::read(root.join(p)).unwrap()))
-            .collect();
-        let git = selected_command("SEMAPRAX_TEST_GIT", "/usr/bin/git")
+fn generated_fixture(language: &str) -> Fixture {
+    Fixture::new(&format!("generated-product-{language}"), || {
+        selected_command("SEMAPRAX_TEST_GIT", "/usr/bin/git")
             .canonicalize()
-            .unwrap();
-        let repo = root.join("published.git");
-        let output = Command::new(&git)
-            .env_clear()
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args([
-                "-c",
-                "init.templateDir=",
-                "init",
-                "--bare",
-                "--object-format=sha256",
-            ])
-            .arg(&repo)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        fs::write(repo.join("config"), "[core]\nrepositoryformatversion = 1\nbare = true\n[extensions]\nobjectformat = sha256\n").unwrap();
-        let mut fixture = Self {
-            root,
-            git,
-            repo,
-            base: String::new(),
-            revision,
-            original,
-        };
-        let sources = fixture
-            .revision
-            .sources()
-            .iter()
-            .map(|source| {
-                (
-                    "100644",
-                    source.path().strip_prefix("src/").unwrap().to_owned(),
-                    fixture.object("blob", source.source().as_bytes()),
-                )
-            })
-            .collect();
-        let sources = fixture.tree(sources);
-        let manifest = fixture.object(
-            "blob",
-            fixture.revision.manifest().to_canonical_toml().as_bytes(),
-        );
-        let keep = fixture.object("blob", b"unrelated executable entry\n");
-        let tree = fixture.tree(vec![
-            ("40000", "src".into(), sources),
-            ("100644", "semaprax.toml".into(), manifest),
-            ("100755", "keep.sh".into(), keep),
-        ]);
-        fixture.base = fixture.object("commit", format!("tree {tree}\nauthor Host <host@example.invalid> 1 +0000\ncommitter Host <host@example.invalid> 1 +0000\n\nOriginal\n").as_bytes());
-        fixture.run(&["update-ref", BRANCH, &fixture.base], &[]);
-        fixture
-    }
-    fn manifest(&self) -> PathBuf {
-        self.root.join("semaprax.toml")
-    }
-    fn run(&self, args: &[&str], input: &[u8]) -> Vec<u8> {
-        let mut child = Command::new(&self.git)
-            .env_clear()
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args([
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.logAllRefUpdates=false",
-            ])
-            .arg(format!("--git-dir={}", self.repo.display()))
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output.stdout
-    }
-    fn object(&self, kind: &str, bytes: &[u8]) -> String {
-        String::from_utf8(self.run(&["hash-object", "-w", "--stdin", "-t", kind], bytes))
             .unwrap()
-            .trim_end()
-            .to_owned()
-    }
-    fn tree(&self, mut entries: Vec<(&str, String, String)>) -> String {
-        entries.sort_by_key(|(mode, name, _)| {
-            format!("{name}{}", if *mode == "40000" { "/" } else { "\0" })
-        });
-        let mut bytes = Vec::new();
-        for (mode, name, oid) in entries {
-            bytes.extend_from_slice(format!("{mode} {name}\0").as_bytes());
-            for i in (0..oid.len()).step_by(2) {
-                bytes.push(u8::from_str_radix(&oid[i..i + 2], 16).unwrap());
-            }
-        }
-        self.object("tree", &bytes)
-    }
-    fn head(&self) -> String {
-        String::from_utf8(self.run(&["rev-parse", BRANCH], &[]))
-            .unwrap()
-            .trim_end()
-            .to_owned()
-    }
-    fn unchanged(&self) {
-        for (path, bytes) in &self.original {
-            assert_eq!(fs::read(self.root.join(path)).unwrap(), *bytes, "{path}");
-        }
-        assert!(!self.root.join(".semaprax-workspace").exists());
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
+    })
 }
 
 struct ProfileAuthority;
@@ -844,7 +683,7 @@ static GIT_HOST: Mutex<()> = Mutex::new(());
 
 fn run_supported_workflow(language: Language) {
     let _serialized = GIT_HOST.lock().unwrap_or_else(|error| error.into_inner());
-    let fixture = Fixture::new(language.name());
+    let fixture = generated_fixture(language.name());
     let source_before = sources_digest(&fixture);
     let mut review_profile = VNextSession::open(&fixture.manifest(), policy()).unwrap();
     let review_source = client_source(&mut review_profile, language.name());

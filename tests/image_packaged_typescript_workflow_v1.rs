@@ -3,31 +3,24 @@
 
 use semaprax::image_transport::{GitCommitHost, VNextPolicy, VNextSession};
 use semaprax::project::{
-    with_authenticated_project, CandidateGitAuthority, CandidateGitCommitMetadata,
-    CandidateGitObject, CandidateGitObjectKind, CandidateGitRefUpdate, CandidateGitRepository,
-    CandidateGitTarget, CandidateTestPolicy, ProjectRevision,
+    CandidateGitAuthority, CandidateGitCommitMetadata, CandidateGitObject, CandidateGitObjectKind,
+    CandidateGitRefUpdate, CandidateGitRepository, CandidateGitTarget, CandidateTestPolicy,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::process::{Command, Output};
+
+#[path = "support/calculator_git_workflow.rs"]
+mod calculator_git_workflow;
+use calculator_git_workflow::{Fixture, BRANCH};
 
 const PACKAGE: &str = "@semaprax/agent-workflow";
 const VERSION: &str = "0.1.0";
 const TARBALL: &str = "semaprax-agent-workflow-0.1.0.tgz";
 const DEPENDENCY: &str = "file:../packed/semaprax-agent-workflow-0.1.0.tgz";
-const BRANCH: &str = "refs/heads/review";
-const PROJECT_FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
 const PACKAGE_SOURCE_FILES: [&str; 6] = [
     "README.md",
     "dist/index.d.ts",
@@ -42,7 +35,6 @@ const PACKAGE_FILES: [&str; 4] = [
     "dist/index.js",
     "package.json",
 ];
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn provisioned(name: &str) -> PathBuf {
     let path = PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("provision {name}")));
@@ -165,179 +157,6 @@ fn assert_file_bytes(left: &Path, right: &Path) {
         right.display(),
         sha256(&right_bytes)
     );
-}
-
-struct Fixture {
-    root: PathBuf,
-    git: PathBuf,
-    repository: PathBuf,
-    base: String,
-    revision: Arc<ProjectRevision>,
-    original: BTreeMap<String, Vec<u8>>,
-}
-
-impl Fixture {
-    fn new(git: PathBuf) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-packaged-workflow-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in PROJECT_FILES {
-            fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        let admitted = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        fs::write(
-            root.join("semaprax.toml"),
-            admitted.manifest().to_canonical_toml(),
-        )
-        .unwrap();
-        for source in admitted.sources() {
-            fs::write(root.join(source.path()), source.source()).unwrap();
-        }
-        let revision = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        let original = PROJECT_FILES
-            .into_iter()
-            .map(|path| (path.to_owned(), fs::read(root.join(path)).unwrap()))
-            .collect();
-        let repository = root.join("published.git");
-        let output = Command::new(&git)
-            .env_clear()
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args([
-                "-c",
-                "init.templateDir=",
-                "init",
-                "--bare",
-                "--object-format=sha256",
-            ])
-            .arg(&repository)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        fs::write(repository.join("config"), "[core]\nrepositoryformatversion = 1\nbare = true\n[extensions]\nobjectformat = sha256\n").unwrap();
-        let mut fixture = Self {
-            root,
-            git,
-            repository,
-            base: String::new(),
-            revision,
-            original,
-        };
-        let sources = fixture.tree(
-            fixture
-                .revision
-                .sources()
-                .iter()
-                .map(|source| {
-                    (
-                        "100644",
-                        source.path().strip_prefix("src/").unwrap().to_owned(),
-                        fixture.object("blob", source.source().as_bytes()),
-                    )
-                })
-                .collect(),
-        );
-        let manifest = fixture.object(
-            "blob",
-            fixture.revision.manifest().to_canonical_toml().as_bytes(),
-        );
-        let keep = fixture.object("blob", b"unrelated executable entry\n");
-        let tree = fixture.tree(vec![
-            ("40000", "src".into(), sources),
-            ("100644", "semaprax.toml".into(), manifest),
-            ("100755", "keep.sh".into(), keep),
-        ]);
-        fixture.base = fixture.object(
-            "commit",
-            format!("tree {tree}\nauthor Host <host@example.invalid> 1 +0000\ncommitter Host <host@example.invalid> 1 +0000\n\nOriginal\n").as_bytes(),
-        );
-        fixture.run_git(&["update-ref", BRANCH, &fixture.base], &[]);
-        fixture
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.root.join("semaprax.toml")
-    }
-
-    fn run_git(&self, args: &[&str], input: &[u8]) -> Vec<u8> {
-        let mut child = Command::new(&self.git)
-            .env_clear()
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args([
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.logAllRefUpdates=false",
-            ])
-            .arg(format!("--git-dir={}", self.repository.display()))
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output.stdout
-    }
-
-    fn object(&self, kind: &str, bytes: &[u8]) -> String {
-        String::from_utf8(self.run_git(&["hash-object", "-w", "--stdin", "-t", kind], bytes))
-            .unwrap()
-            .trim_end()
-            .to_owned()
-    }
-
-    fn tree(&self, mut entries: Vec<(&str, String, String)>) -> String {
-        entries.sort_by_key(|(mode, name, _)| {
-            format!("{name}{}", if *mode == "40000" { "/" } else { "\0" })
-        });
-        let mut bytes = Vec::new();
-        for (mode, name, oid) in entries {
-            bytes.extend_from_slice(format!("{mode} {name}\0").as_bytes());
-            for index in (0..oid.len()).step_by(2) {
-                bytes.push(u8::from_str_radix(&oid[index..index + 2], 16).unwrap());
-            }
-        }
-        self.object("tree", &bytes)
-    }
-
-    fn head(&self) -> String {
-        String::from_utf8(self.run_git(&["rev-parse", BRANCH], &[]))
-            .unwrap()
-            .trim_end()
-            .to_owned()
-    }
-
-    fn unchanged(&self) {
-        for (path, bytes) in &self.original {
-            assert_eq!(fs::read(self.root.join(path)).unwrap(), *bytes, "{path}");
-        }
-        assert!(!self.root.join(".semaprax-workspace").exists());
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
 }
 
 struct ProfileAuthority;
@@ -501,7 +320,7 @@ fn publish_policy(fixture: &Fixture, candidate: &str) -> Value {
         },
         "git_commit":{
             "git_executable":fixture.git,
-            "repository":fixture.repository,
+            "repository":fixture.repo,
             "reference":BRANCH,
             "base_commit":fixture.base,
             "project_prefix":"",
@@ -699,7 +518,7 @@ fn run_installed(
         policy.to_str().unwrap(),
         handoff.and_then(Path::to_str).unwrap_or("-"),
         fixture.git.to_str().unwrap(),
-        fixture.repository.to_str().unwrap(),
+        fixture.repo.to_str().unwrap(),
         BRANCH,
         inspection.to_str().unwrap(),
     ]));
@@ -718,7 +537,7 @@ fn installed_typescript_sdk_drives_review_and_separately_approved_publish() {
     let npm = provisioned("NPM_CLI");
     let tsc = provisioned("TSC_CLI");
     let git = provisioned("SEMAPRAX_TEST_GIT");
-    let fixture = Fixture::new(git);
+    let fixture = Fixture::new("packaged-workflow", || git);
     let root = fixture.root.join("package-gate");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("empty.npmrc"), b"").unwrap();
@@ -989,27 +808,27 @@ fn installed_typescript_sdk_drives_review_and_separately_approved_publish() {
     assert_eq!(receipt["reference"], BRANCH);
     assert_eq!(receipt["git_object_format"], "sha256");
     assert_eq!(
-        String::from_utf8(fixture.run_git(&["rev-parse", &format!("{BRANCH}^")], &[]))
+        String::from_utf8(fixture.run(&["rev-parse", &format!("{BRANCH}^")], &[]))
             .unwrap()
             .trim_end(),
         fixture.base
     );
     let tree_spec = format!("{BRANCH}^{{tree}}");
     assert_eq!(
-        String::from_utf8(fixture.run_git(&["rev-parse", &tree_spec], &[]))
+        String::from_utf8(fixture.run(&["rev-parse", &tree_spec], &[]))
             .unwrap()
             .trim_end(),
         receipt["tree"].as_str().unwrap()
     );
     assert_eq!(
-        fixture.run_git(&["show", &format!("{BRANCH}:semaprax.toml")], &[]),
+        fixture.run(&["show", &format!("{BRANCH}:semaprax.toml")], &[]),
         fixture.original["semaprax.toml"]
     );
     assert_eq!(
-        fixture.run_git(&["show", &format!("{BRANCH}:keep.sh")], &[]),
+        fixture.run(&["show", &format!("{BRANCH}:keep.sh")], &[]),
         b"unrelated executable entry\n"
     );
-    let keep = String::from_utf8(fixture.run_git(&["ls-tree", BRANCH, "keep.sh"], &[])).unwrap();
+    let keep = String::from_utf8(fixture.run(&["ls-tree", BRANCH, "keep.sh"], &[])).unwrap();
     assert!(keep.starts_with("100755 blob ") && keep.ends_with("\tkeep.sh\n"));
     let source_review: Value =
         serde_json::from_str(reviewed["handoff"]["sourceReview"].as_str().unwrap()).unwrap();
@@ -1018,7 +837,7 @@ fn installed_typescript_sdk_drives_review_and_separately_approved_publish() {
         let path = file["path"].as_str().unwrap();
         reviewed_paths.push(json!(path));
         assert_eq!(
-            fixture.run_git(&["show", &format!("{BRANCH}:{path}")], &[]),
+            fixture.run(&["show", &format!("{BRANCH}:{path}")], &[]),
             file["candidate_source"].as_str().unwrap().as_bytes()
         );
     }
@@ -1030,7 +849,7 @@ fn installed_typescript_sdk_drives_review_and_separately_approved_publish() {
 
     // Drop the real commit response after the fixed ref has moved. The
     // installed driver must report terminal uncertainty and forbid blind retry.
-    let loss_fixture = Fixture::new(fixture.git.clone());
+    let loss_fixture = Fixture::new("packaged-workflow", || fixture.git.clone());
     let loss_reviewed = run_installed(
         &node_path,
         &consumer,
@@ -1068,7 +887,7 @@ fn installed_typescript_sdk_drives_review_and_separately_approved_publish() {
     assert_eq!(lost["blindRetry"], false);
     assert_ne!(loss_fixture.head(), loss_fixture.base);
     assert_eq!(
-        String::from_utf8(loss_fixture.run_git(&["rev-parse", &format!("{BRANCH}^")], &[]))
+        String::from_utf8(loss_fixture.run(&["rev-parse", &format!("{BRANCH}^")], &[]))
             .unwrap()
             .trim_end(),
         loss_fixture.base

@@ -6,10 +6,9 @@ use semaprax::image_transport::{
     GitCommitHost, VNextPolicy, VNextSession, VNEXT_PROTOCOL_SCHEMA, VNEXT_RESULT_SCHEMA,
 };
 use semaprax::project::{
-    with_authenticated_project, CandidateGitAuthority, CandidateGitCommitMetadata,
-    CandidateGitObject, CandidateGitObjectKind, CandidateGitProcessAuthority,
-    CandidateGitRefUpdate, CandidateGitRepository, CandidateGitTarget, CandidateTestPolicy,
-    ProjectCandidate, ProjectRevision,
+    CandidateGitAuthority, CandidateGitCommitMetadata, CandidateGitObject, CandidateGitObjectKind,
+    CandidateGitProcessAuthority, CandidateGitRefUpdate, CandidateGitRepository,
+    CandidateGitTarget, CandidateTestPolicy, ProjectCandidate, ProjectRevision,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -17,13 +16,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::ops::{Deref, DerefMut};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[path = "support/calculator_git_workflow.rs"]
+mod calculator_git_workflow;
+use calculator_git_workflow::{Fixture, GitOptions, BRANCH};
+
 static SERIAL: AtomicU64 = AtomicU64::new(0);
-const BRANCH: &str = "refs/heads/review";
 const MAX_WORKFLOW_PROTOCOL_CALLS: u64 = 22;
 const MAX_WORKFLOW_REQUEST_BYTES: u64 = 9 * 1024;
 const MAX_WORKFLOW_RESPONSE_BYTES: u64 = 48 * 1024;
@@ -43,12 +44,6 @@ const TASK_PHASES: [&str; 12] = [
     "semantic_and_source_review",
     "concurrent_change_reconciliation",
     "separate_git_publication",
-];
-const PATHS: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
 ];
 
 struct UncertainAfterRealCas {
@@ -100,183 +95,38 @@ impl CandidateGitAuthority for UncertainAfterRealCas {
     }
 }
 
-struct Fixture {
-    root: PathBuf,
-    git: PathBuf,
-    repo: PathBuf,
-    base: String,
-    tree: String,
-    revision: Arc<ProjectRevision>,
-    original: BTreeMap<String, Vec<u8>>,
-}
-impl Fixture {
-    fn new(format: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-graph-git-workflow-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in PATHS {
-            fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        // Exercise a retained precondition and postcondition, not just an empty contract list.
-        let core = fs::read_to_string(root.join("src/core.spx")).unwrap();
-        let signature = "fn add(left: i64, right: i64) -> i64\n";
-        assert!(core.contains(signature));
-        let core = core.replace(signature, "fn add(left: i64, right: i64) -> i64\n    requires right >= 0\n    ensures result == left + right\n");
-        let core = core.replace(
+fn graph_fixture(format: &str) -> Fixture {
+    Fixture::with_project(
+        "graph-git-workflow",
+        |root| {
+            // Exercise a retained precondition and postcondition, not just an empty contract list.
+            let core = fs::read_to_string(root.join("src/core.spx")).unwrap();
+            let signature = "fn add(left: i64, right: i64) -> i64\n";
+            assert!(core.contains(signature));
+            let core = core.replace(signature, "fn add(left: i64, right: i64) -> i64\n    requires right >= 0\n    ensures result == left + right\n");
+            let core = core.replace(
             "@id(\"calculator.subtract\")",
             "@id(\"calculator.local-add\")\nfn local_add() -> i64\n{\n    add(6 / 2, 8 / 2)\n}\n\n@id(\"calculator.subtract\")",
         );
-        fs::write(
-            root.join("src/core.spx"),
-            semaprax::format::canonical(&semaprax::parse(&core, "src/core.spx").unwrap()),
-        )
-        .unwrap();
-        let admitted =
-            with_authenticated_project(&root.join("semaprax.toml"), |s| Ok(s.retain_revision()))
-                .unwrap();
-        fs::write(
-            root.join("semaprax.toml"),
-            admitted.manifest().to_canonical_toml(),
-        )
-        .unwrap();
-        for source in admitted.sources() {
-            fs::write(root.join(source.path()), source.source()).unwrap();
-        }
-        let revision =
-            with_authenticated_project(&root.join("semaprax.toml"), |s| Ok(s.retain_revision()))
-                .unwrap();
-        let original = PATHS
-            .into_iter()
-            .map(|p| (p.to_owned(), fs::read(root.join(p)).unwrap()))
-            .collect();
-        let git = PathBuf::from(
-            std::env::var_os("SEMAPRAX_TEST_GIT").unwrap_or_else(|| "/usr/bin/git".into()),
-        )
-        .canonicalize()
-        .unwrap();
-        let repo = root.join("published.git");
-        let output = Command::new(&git)
-            .env_clear()
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args([
-                "-c",
-                "init.templateDir=",
-                "init",
-                "--bare",
-                &format!("--object-format={format}"),
-            ])
-            .arg(&repo)
-            .output()
+            fs::write(
+                root.join("src/core.spx"),
+                semaprax::format::canonical(&semaprax::parse(&core, "src/core.spx").unwrap()),
+            )
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        // Keep the host-selected repository inside the minimal config grammar
-        // instead of inheriting git init's platform filesystem probes.
-        let config = match format {
-            "sha1" => "[core]\nrepositoryformatversion = 0\nbare = true\n",
-            "sha256" => "[core]\nrepositoryformatversion = 1\nbare = true\n[extensions]\nobjectformat = sha256\n",
-            _ => panic!("unsupported fixture object format"),
-        };
-        fs::write(repo.join("config"), config).unwrap();
-        let mut fixture = Self {
-            root,
-            git,
-            repo,
-            base: String::new(),
-            tree: String::new(),
-            revision,
-            original,
-        };
-        let sources = fixture
-            .revision
-            .sources()
-            .iter()
-            .map(|source| {
-                (
-                    "100644",
-                    source.path().strip_prefix("src/").unwrap().to_owned(),
-                    fixture.object("blob", source.source().as_bytes()),
-                )
-            })
-            .collect();
-        let sources = fixture.tree(sources);
-        let manifest = fixture.object(
-            "blob",
-            fixture.revision.manifest().to_canonical_toml().as_bytes(),
-        );
-        let unrelated = fixture.object("blob", b"unrelated executable entry\n");
-        fixture.tree = fixture.tree(vec![
-            ("40000", "src".into(), sources),
-            ("100644", "semaprax.toml".into(), manifest),
-            ("100755", "keep.sh".into(), unrelated),
-        ]);
-        fixture.base = fixture.object("commit", format!("tree {}\nauthor Host <host@example.invalid> 1 +0000\ncommitter Host <host@example.invalid> 1 +0000\n\nOriginal\n", fixture.tree).as_bytes());
-        fixture.run(&["update-ref", BRANCH, &fixture.base], &[]);
-        fixture
-    }
-    fn manifest(&self) -> PathBuf {
-        self.root.join("semaprax.toml")
-    }
-    // These real Git commands run only when this regression is explicitly executed.
-    fn run(&self, args: &[&str], input: &[u8]) -> Vec<u8> {
-        let mut child = Command::new(&self.git)
-            .env_clear()
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args([
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.logAllRefUpdates=false",
-            ])
-            .arg(format!("--git-dir={}", self.repo.display()))
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success(), "{output:?}");
-        output.stdout
-    }
-    fn object(&self, kind: &str, bytes: &[u8]) -> String {
-        String::from_utf8(self.run(&["hash-object", "-w", "--stdin", "-t", kind], bytes))
-            .unwrap()
-            .trim_end()
-            .to_owned()
-    }
-    fn tree(&self, mut entries: Vec<(&str, String, String)>) -> String {
-        entries.sort_by_key(|(mode, name, _)| {
-            format!("{name}{}", if *mode == "40000" { "/" } else { "\0" })
-        });
-        let mut bytes = Vec::new();
-        for (mode, name, oid) in entries {
-            bytes.extend_from_slice(format!("{mode} {name}\0").as_bytes());
-            for i in (0..oid.len()).step_by(2) {
-                bytes.push(u8::from_str_radix(&oid[i..i + 2], 16).unwrap());
-            }
-        }
-        self.object("tree", &bytes)
-    }
-    fn head(&self) -> String {
-        String::from_utf8(self.run(&["rev-parse", BRANCH], &[]))
-            .unwrap()
-            .trim_end()
-            .to_owned()
-    }
-    fn unchanged_raw_sources(&self) {
-        for (path, bytes) in &self.original {
-            assert_eq!(&fs::read(self.root.join(path)).unwrap(), bytes, "{path}");
-        }
-        assert!(!self.root.join(".semaprax-workspace").exists());
-    }
+        },
+        || GitOptions {
+            executable: PathBuf::from(
+                std::env::var_os("SEMAPRAX_TEST_GIT").unwrap_or_else(|| "/usr/bin/git".into()),
+            )
+            .canonicalize()
+            .unwrap(),
+            object_format: format,
+            full_failure_output: true,
+        },
+    )
+}
+
+impl Fixture {
     fn commit_session(&self, digest: &str) -> (VNextSession, String) {
         // Open the deadline-bound process provider only after review is finished.
         let authority =
@@ -312,12 +162,6 @@ impl Fixture {
         (session, approval)
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
 #[derive(Default)]
 struct TaskTrace {
     active_criteria: Vec<usize>,
@@ -858,7 +702,7 @@ fn review(fixture: &Fixture) -> Reviewed {
         11,
         "disjoint branch reconciled and competing signature rejected without retransferring immutable review",
     );
-    fixture.unchanged_raw_sources();
+    fixture.unchanged();
     // 7. Explicit replay; target evidence is emission/structural validation only.
     session.trace.at(&[7]);
     let validation = payload(bound(
@@ -1044,7 +888,7 @@ fn review(fixture: &Fixture) -> Reviewed {
         "candidate replay and cleanup invariants independently checked",
     );
     let trace = session.finish();
-    fixture.unchanged_raw_sources();
+    fixture.unchanged();
     Reviewed {
         digest: merged,
         capsule,
@@ -1065,7 +909,7 @@ fn restore(session: &mut RecordedSession, reviewed: &Reviewed) {
     session.trace.protocol_recovery_restores += 1;
 }
 fn published_workflow(format: &str) {
-    let fixture = Fixture::new(format);
+    let fixture = graph_fixture(format);
     let mut reviewed = review(&fixture);
     // 12. Separate host approval precedes every request in this new session.
     let (session, approval) = fixture.commit_session(&reviewed.digest);
@@ -1147,7 +991,7 @@ fn published_workflow(format: &str) {
     let status = payload(bound(&mut session, "source-commit/status", json!({})));
     assert_eq!(status["state"], "published");
     assert!(status["pending_approval"].is_null());
-    fixture.unchanged_raw_sources();
+    fixture.unchanged();
     session.trace.pass(
         12,
         "separate approval published one exact Git generation and preserved host files",
@@ -1377,7 +1221,7 @@ fn twelve_step_v5_review_to_real_sha256_git_commit() {
 
 #[test]
 fn competing_real_git_ref_consumes_approval_without_overwriting_the_other_commit() {
-    let fixture = Fixture::new("sha256");
+    let fixture = graph_fixture("sha256");
     let mut reviewed = review(&fixture);
     let (session, approval) = fixture.commit_session(&reviewed.digest);
     let mut session =
@@ -1409,13 +1253,13 @@ fn competing_real_git_ref_consumes_approval_without_overwriting_the_other_commit
         "SPX-G286",
     );
     assert_eq!(fixture.head(), competing);
-    fixture.unchanged_raw_sources();
+    fixture.unchanged();
     let _ = session.finish();
 }
 
 #[test]
 fn real_git_ref_update_with_lost_response_is_terminal_and_requires_inspection() {
-    let fixture = Fixture::new("sha256");
+    let fixture = graph_fixture("sha256");
     let mut reviewed = review(&fixture);
     let authority =
         CandidateGitProcessAuthority::open(&fixture.git, &fixture.repo, 4096, 60_000).unwrap();
@@ -1472,6 +1316,6 @@ fn real_git_ref_update_with_lost_response_is_terminal_and_requires_inspection() 
     );
     assert_eq!(fixture.head(), published);
     assert_eq!(lost.lock().unwrap().calls, 1);
-    fixture.unchanged_raw_sources();
+    fixture.unchanged();
     session.finish();
 }

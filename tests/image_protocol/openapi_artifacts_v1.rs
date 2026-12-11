@@ -1,4 +1,4 @@
-//! Project OpenAPI artifact evidence, authored and intentionally unrun.
+//! Source-bound Project OpenAPI artifact regression tests.
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ImageArtifactKind, ProjectCandidate, ProjectRevision,
@@ -6,13 +6,11 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::path::Path;
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use super::temp_dir::TempDir;
+
 const PATHS: [&str; 5] = [
     "semaprax.toml",
     "src/app.spx",
@@ -20,16 +18,12 @@ const PATHS: [&str; 5] = [
     "src/flags.spx",
     "src/tests.spx",
 ];
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-image-openapi-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = TempDir::new("image-openapi");
+        std::fs::create_dir(root.join("src")).unwrap();
+        let fixture = Self(root);
         std::fs::write(
             fixture.0.join("semaprax.toml"),
             r#"schema = "semaprax.project.v1"
@@ -90,11 +84,6 @@ use function @id("api.add") from api.core as add;
             .iter()
             .map(|path| std::fs::read(self.0.join(path)).unwrap())
             .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn image(revision: &Arc<ProjectRevision>) -> ProjectSemanticImage {
@@ -403,7 +392,7 @@ fn image_projection_rejects_stale_tampered_and_out_of_bound_requests_without_out
         );
     }
     assert_eq!(fixture.bytes(), disk);
-    let mut files = std::fs::read_dir(&fixture.0)
+    let mut files = std::fs::read_dir(fixture.0.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect::<Vec<_>>();
@@ -454,11 +443,12 @@ fn owned_project_exports_are_rejected_by_existing_openapi_signature_admission() 
 }
 
 #[test]
-#[ignore = "needs OpenAPI effect check fix"]
 fn effectful_export_is_rejected_at_existing_project_admission_before_openapi_can_build() {
     let fixture = Fixture::new();
-    // Project v1's scalar carrier is stricter than a standalone schema query:
-    // its ordinary profile admission already rejects declared effects.
+    assert_openapi_add(&fixture.revision());
+
+    // Without a retained callback grant, ScalarV1 rejects module permits at
+    // Project admission, before the Wasm export or OpenAPI checks can run.
     for path in &PATHS[1..] {
         let source = std::fs::read_to_string(fixture.0.join(path)).unwrap();
         let mut parsed = semaprax::parse(&source, *path).unwrap();
@@ -469,21 +459,113 @@ fn effectful_export_is_rejected_at_existing_project_admission_before_openapi_can
         std::fs::write(fixture.0.join(path), semaprax::format::canonical(&parsed)).unwrap();
     }
     let before = fixture.bytes();
-    let rejected = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
-        let image =
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
-        image.artifact_projection(
+    let rejected =
+        with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(())).unwrap_err();
+    assert!(
+        rejected.iter().any(|error| error.code == "SPX-G172"
+            && error.path.as_deref() == Some("src/app.spx")
+            && error.message.contains("capabilities")),
+        "{rejected:?}"
+    );
+    assert_eq!(fixture.bytes(), before);
+}
+
+fn assert_openapi_add(revision: &Arc<ProjectRevision>) {
+    let image = image(revision);
+    let bytes = image
+        .artifact_projection(
             image.image_digest(),
             ImageArtifactKind::OpenApi,
             MAX_IMAGE_ARTIFACT_BUILD_BYTES,
         )
-    })
-    .unwrap_err();
+        .unwrap();
+    let projection: Value = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(projection["kind"], "openapi");
+    let export = projection["exports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|export| export["id"] == "api.add")
+        .unwrap();
+    assert_eq!(export["operation_path"], "/api.add");
+}
+
+#[test]
+fn admitted_callback_project_openapi_rejects_only_the_effectful_form_of_the_export() {
+    let fixture = Fixture::new();
+    // Both variants take ScalarV1's Native Rust callback admission route.
+    // Only the selected export's body and its declared effects change.
+    fixture.write(
+        "src/app.spx",
+        r#"
+module api.app;
+use function @id("api.add") from api.core as add;
+permit { host.adjust }
+@id("api.main") fn main()->i64 uses { host.adjust } {add(40,2)}
+"#,
+    );
+    fixture.write(
+        "src/tests.spx",
+        r#"
+module api.tests;
+use function @id("api.add") from api.core as add;
+permit { host.adjust }
+@id("api.test") fn main()->i64 uses { host.adjust } {if add(40,2)==42 {0}else{1}}
+"#,
+    );
+    let core = r#"
+module api.core;
+permit { host.adjust }
+@id("api.host") interface CallbackHost permits { host.adjust } {
+  @id("api.host.adjust") import rust fn adjust(value:i64)->i64
+    effects { host.adjust } failure status "api.adjust.v1";
+}
+@id("api.add") fn add(left:i64, right:i64)->i64 EXPORT_BODY
+@id("api.hidden") fn hidden(value:i64)->i64 {value}
+"#;
+    fixture.write("src/core.spx", &core.replace("EXPORT_BODY", "{left+right}"));
+    let pure = fixture.revision();
+    assert!(pure
+        .entry_program()
+        .interfaces
+        .iter()
+        .flat_map(|interface| &interface.imports)
+        .any(|import| import.native_rust));
+    let selected = pure
+        .entry_program()
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "api.add")
+        .unwrap();
+    assert!(selected.effects.is_empty());
+    assert_openapi_add(&pure);
+
+    fixture.write(
+        "src/core.spx",
+        &core.replace("EXPORT_BODY", "uses {host.adjust} {adjust(left+right)}"),
+    );
+    let disk = fixture.bytes();
+    let effectful = fixture.revision();
+    let selected = effectful
+        .entry_program()
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "api.add")
+        .unwrap();
+    assert_eq!(selected.effects, ["host.adjust"]);
+    let effectful_image = image(&effectful);
+    let rejected = effectful_image
+        .artifact_projection(
+            effectful_image.image_digest(),
+            ImageArtifactKind::OpenApi,
+            MAX_IMAGE_ARTIFACT_BUILD_BYTES,
+        )
+        .unwrap_err();
     assert!(
-        rejected
-            .iter()
-            .any(|error| error.code == "SPX-W115" && error.message.contains("declares effects")),
+        rejected.iter().any(|error| error.code == "SPX-OA103"
+            && error.message.contains("`api.add`")
+            && error.message.ends_with("reason=declared_effects")),
         "{rejected:?}"
     );
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.bytes(), disk);
 }

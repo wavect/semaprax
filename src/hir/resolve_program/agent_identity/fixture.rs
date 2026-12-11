@@ -144,7 +144,7 @@ pub(in crate::hir) fn backing(len: usize) -> usize {
 }
 
 /// Independently saved pre-migration builder (legacy temporary-String ids).
-pub(in crate::hir) fn saved_original(
+pub(crate) fn saved_original(
     declaration: &AgentDeclaration,
     module: &str,
 ) -> ResolvedAgentDeclaration {

@@ -29,7 +29,7 @@ impl<E> From<Diagnostic> for AgentIdentityFailure<E> {
     }
 }
 
-pub(in crate::hir) fn resolve_agent_declaration_with<E>(
+pub(crate) fn resolve_agent_declaration_with<E>(
     declaration: &AgentDeclaration,
     module: &str,
     mut identity: impl FnMut(&str) -> Result<DeclarationId, E>,

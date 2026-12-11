@@ -276,70 +276,11 @@ pub(super) fn source_agents_match_selected_hir(
 }
 
 fn resolve_source_agent(program: &Program, declaration: &AgentDeclaration) -> ResolvedSourceAgent {
-    crate::hir::ResolvedAgentDeclaration {
-        stable_id: crate::hir::DeclarationId::new(declaration.stable_id.clone()),
-        name: declaration.name.clone(),
-        types: declaration
-            .types
-            .iter()
-            .map(|role| crate::hir::ResolvedAgentTypeRole {
-                role: match role.role {
-                    AgentTypeRole::Task => crate::hir::ResolvedAgentTypeRoleKind::Task,
-                    AgentTypeRole::State => crate::hir::ResolvedAgentTypeRoleKind::State,
-                    AgentTypeRole::Observation => {
-                        crate::hir::ResolvedAgentTypeRoleKind::Observation
-                    }
-                    AgentTypeRole::Proposal => crate::hir::ResolvedAgentTypeRoleKind::Proposal,
-                    AgentTypeRole::Outcome => crate::hir::ResolvedAgentTypeRoleKind::Outcome,
-                    AgentTypeRole::Result => crate::hir::ResolvedAgentTypeRoleKind::Result,
-                },
-                stable_id: crate::hir::DeclarationId::new(role.stable_id.clone()),
-            })
-            .collect(),
-        operations: declaration
-            .operations
-            .iter()
-            .map(|operation| crate::hir::ResolvedAgentOperationRole {
-                role: match operation.role {
-                    AgentOperationRole::Initialize => {
-                        crate::hir::ResolvedAgentOperationRoleKind::Initialize
-                    }
-                    AgentOperationRole::Observe => {
-                        crate::hir::ResolvedAgentOperationRoleKind::Observe
-                    }
-                    AgentOperationRole::Propose => {
-                        crate::hir::ResolvedAgentOperationRoleKind::Propose
-                    }
-                    AgentOperationRole::Authorize => {
-                        crate::hir::ResolvedAgentOperationRoleKind::Authorize
-                    }
-                    AgentOperationRole::Execute => {
-                        crate::hir::ResolvedAgentOperationRoleKind::Execute
-                    }
-                    AgentOperationRole::Reduce => {
-                        crate::hir::ResolvedAgentOperationRoleKind::Reduce
-                    }
-                },
-                kind: match operation.kind {
-                    AgentOperationKind::Deterministic => {
-                        crate::hir::ResolvedAgentOperationKind::Deterministic
-                    }
-                    AgentOperationKind::Model => crate::hir::ResolvedAgentOperationKind::Model,
-                    AgentOperationKind::Effect => crate::hir::ResolvedAgentOperationKind::Effect,
-                },
-                stable_id: crate::hir::DeclarationId::new(operation.stable_id.clone()),
-                embedded: operation.embedded_function_index.is_some(),
-            })
-            .collect(),
-        source_association: None,
-        runtime_v1_json: declaration.runtime_v1_json.clone(),
-        model_wait: declaration.model_wait.as_ref().map(|binding| {
-            Box::new(crate::hir::ResolvedAgentModelWaitBinding {
-                helper_id: crate::hir::DeclarationId::new(binding.helper_id.clone()),
-            })
-        }),
-    }
-    .bind_source_association(&program.module)
+    let Ok(agent) =
+        crate::hir::resolve_agent_declaration_with(declaration, &program.module, |text| {
+            Ok::<_, std::convert::Infallible>(crate::hir::DeclarationId::new(text))
+        });
+    agent
 }
 
 fn visit_existing_program_ids(program: &Program, mut visit: impl FnMut(&str)) {
@@ -557,7 +498,8 @@ mod tests {
         let program = crate::check(&source, "selected-agent.spx").unwrap();
         let resolved = crate::hir::resolve(&program).unwrap();
         let sources = source_agent_declarations(&[&program]).unwrap();
-        let expected = resolve_source_agent(&program, &program.agents[0]);
+        let expected = crate::hir::original_source_agent(&program.agents[0], &program.module);
+        assert_eq!(resolve_source_agent(&program, &program.agents[0]), expected);
         assert_eq!(resolved.agents.as_slice(), std::slice::from_ref(&expected));
         assert!(source_agents_match_selected_hir(
             &sources,

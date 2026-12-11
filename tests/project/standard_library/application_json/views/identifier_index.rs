@@ -210,19 +210,7 @@ fn generated_identifier_buckets_preserve_max_shape_collisions_and_failure_order(
         Ok(())
     })
     .unwrap();
-    let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/owned_data/owned_leaf_vec/host.js");
-    let output = Command::new("node")
-        .arg(host)
-        .arg(root.join("app.wasm"))
-        .args(["0", "729", "copy-record-codec"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    wasm_run(&root, 0, 729, "copy-record-codec");
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -274,18 +262,6 @@ fn generated_identifier_prefilter_preserves_collisions_equivalent_spelling_and_d
         Ok(())
     })
     .unwrap();
-    let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/owned_data/owned_leaf_vec/host.js");
-    let output = Command::new("node")
-        .arg(host)
-        .arg(root.join("app.wasm"))
-        .args(["0", "728", "copy-record-codec"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    wasm_run(&root, 0, 728, "copy-record-codec");
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -115,19 +115,7 @@ fn request_identifier_views_revalidate_spans_and_encode_exact_arrays_on_three_ba
         // This complete program owns private Copy-record Vec imports. The
         // public browser adapter has no such grant; use their owning strict
         // Core-Wasm host, retaining all 16 reentries and the 16-entry limit.
-        let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/owned_data/owned_leaf_vec/host.js");
-        let output = Command::new("node")
-            .arg(host)
-            .arg(root.join("app.wasm"))
-            .args(["0", "725", "copy-record-codec"])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        wasm_run(&root, 0, 725, "copy-record-codec");
         Ok(())
     })
     .unwrap();

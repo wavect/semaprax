@@ -158,24 +158,6 @@ fn install(label: &str, schema: &str, application: &str, root_id: &str) -> std::
     root
 }
 
-fn wasm_run(root: &std::path::Path, status: u32, value: i64, refusal: &str) {
-    let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/owned_data/owned_leaf_vec/host.js");
-    let output = Command::new("node")
-        .arg(host)
-        .arg(root.join("app.wasm"))
-        .arg(status.to_string())
-        .arg(value.to_string())
-        .arg(refusal)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{refusal}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
 fn qualify(root: &std::path::Path) -> (usize, usize) {
     let census = project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
         let revision = snapshot.retain_revision();

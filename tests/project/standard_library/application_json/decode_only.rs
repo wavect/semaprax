@@ -308,23 +308,6 @@ let decoded=decode(input);match own decoded{{Outcome::Decoded{{{words},{rows}}}=
 "#,array(input)));
     source
 }
-fn wasm_run(root: &Path, status: u32, value: i64, refusal: &str) {
-    let host =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/owned_data/owned_leaf_vec/host.js");
-    let output = Command::new("node")
-        .arg(host)
-        .arg(root.join("app.wasm"))
-        .arg(status.to_string())
-        .arg(value.to_string())
-        .arg(refusal)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{refusal}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 fn backend_parity(utf8: bool) {
     let mut steps = None;
     for profile in [profiles(utf8, false).0, profiles(utf8, false).1] {

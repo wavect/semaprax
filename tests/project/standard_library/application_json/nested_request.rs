@@ -156,19 +156,7 @@ fn qualify_named(root: &std::path::Path, record_id: &str) {
         Ok(())
     })
     .unwrap();
-    let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/owned_data/owned_leaf_vec/host.js");
-    let output = Command::new("node")
-        .arg(host)
-        .arg(root.join("app.wasm"))
-        .args(["0", "729", "none"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    wasm_run(root, 0, 729, "none");
 }
 
 #[test]

@@ -20,20 +20,16 @@ const SCHEMA: &str = "semaprax.interpret.internal-strings.v1";
 const DOMAIN: &[u8] = b"semaprax.interpret.internal-strings.payload.v1\0";
 const LEGACY_DOMAIN: &[u8] = b"semaprax.interpret.payload.v1\0";
 const CAP: usize = 16 * 1024 * 1024;
-const CASES: &[(&str, &str, &str)] = &[
-    ("case.content", "content", "ok|42"),
-    (
-        "case.requires",
-        "requires_failure",
-        "semaprax.contract.v1|1",
-    ),
-    ("case.ensures", "ensures_failure", "semaprax.contract.v1|2"),
-    ("case.late", "late_failure", "semaprax.arithmetic.v1|4"),
-    ("case.first", "first_failure", "semaprax.contract.v1|1"),
-    ("case.nested", "nested_failure", "semaprax.contract.v1|2"),
-    ("case.branch", "branch", "ok|42"),
-    ("case.loop", "looped", "ok|42"),
-    ("case.recover", "recover", "ok|42"),
+const CASES: &[(&str, &str)] = &[
+    ("case.content", "ok|42"),
+    ("case.requires", "semaprax.contract.v1|1"),
+    ("case.ensures", "semaprax.contract.v1|2"),
+    ("case.late", "semaprax.arithmetic.v1|4"),
+    ("case.first", "semaprax.contract.v1|1"),
+    ("case.nested", "semaprax.contract.v1|2"),
+    ("case.branch", "ok|42"),
+    ("case.loop", "ok|42"),
+    ("case.recover", "ok|42"),
 ];
 
 fn run(
@@ -72,7 +68,6 @@ fn outcome(envelope: &str) -> serde_json::Value {
 }
 
 #[test]
-#[ignore = "String variant plan liveness pending fix for owned String via bytes plan (see 8501433)"]
 fn internal_calls_match_native_o0_o2_and_raw_wasm_normalized_outcomes() {
     let ast = semaprax::check(SOURCE, "internal-strings.spx").unwrap();
     let canonical = semaprax::format::canonical(&ast);
@@ -85,7 +80,7 @@ fn internal_calls_match_native_o0_o2_and_raw_wasm_normalized_outcomes() {
     let mut fixture = Fixture::new(&canonical);
     let options = InterpreterOptions::default();
     let mut expected = String::new();
-    for (id, _, observation) in CASES {
+    for (id, observation) in CASES {
         let result = run(&fixture, id, &[], &options);
         assert_eq!(result, run(&fixture, id, &[], &options));
         internal_strings::verify_envelope_against_source(&result.envelope, &fixture.source)
@@ -111,7 +106,7 @@ fn internal_calls_match_native_o0_o2_and_raw_wasm_normalized_outcomes() {
     let generated = semaprax::codegen::emit_c(&ast).unwrap();
     assert_eq!(generated, semaprax::codegen::emit_c(&ast).unwrap());
     let mut probe = format!("{}\n{}\n{generated}\n#undef malloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[8]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,8,NULL,NULL,NULL));\n", include_str!("support/native_fixture_stdio.c"), include_str!("native_owned_utf8_settlement_v1/allocations.c"));
-    for (id, _, _) in CASES {
+    for (id, _) in CASES {
         let symbol = id
             .bytes()
             .map(|byte| format!("{byte:02x}"))
@@ -144,10 +139,13 @@ fn internal_calls_match_native_o0_o2_and_raw_wasm_normalized_outcomes() {
     let node = std::env::var_os("NODE").unwrap_or_else(|| "node".into());
     let mut command = Command::new(node);
     command.current_dir(&fixture.root).arg(script);
-    for (index, (id, name, _)) in CASES.iter().enumerate() {
-        let source = SOURCE.replace(
-            "fn main() -> i64 { content() }",
-            &format!("fn main() -> i64 {{ {name}() }}"),
+    let function = |id| ast.functions.iter().find(|f| f.stable_id == id).unwrap();
+    let main_body = function("app.main").body.span;
+    for (index, (id, _)) in CASES.iter().enumerate() {
+        let mut source = SOURCE.to_owned();
+        source.replace_range(
+            main_body.start..main_body.end,
+            &format!("{{ {}() }}", function(id).name),
         );
         let ast = semaprax::check(&source, "case-main.spx").unwrap();
         let module = semaprax::wasm::emit_module(&ast).unwrap();

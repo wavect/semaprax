@@ -12,12 +12,6 @@ use crate::ast::{FieldDeclaration, Program, Type, TypeDeclaration, TypeDeclarati
 use crate::diagnostic::Diagnostic;
 use std::fmt::Write as _;
 
-fn fields(record: &TypeDeclaration) -> &[FieldDeclaration] {
-    match &record.kind {
-        TypeDeclarationKind::Record { fields } => fields,
-        _ => unreachable!("authenticated record"),
-    }
-}
 fn key_array(name: &str) -> String {
     format!(
         "[{}]",

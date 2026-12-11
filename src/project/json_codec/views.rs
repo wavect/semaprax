@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::ast::{Program, Type, TypeDeclaration, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 
-use super::{refusal, validate_record};
+use super::{is_flat_scalar, refusal, validate_record_fields};
 
 pub(super) fn request_source(
     program: &Program,
@@ -76,16 +76,7 @@ pub(super) fn validate(record: &TypeDeclaration) -> Result<(), Vec<Diagnostic>> 
             "identifier views require exactly one String identifier and at most six scalar fields",
         ));
     }
-    let mut scalar = record.clone();
-    let TypeDeclarationKind::Record { fields } = &mut scalar.kind else {
-        unreachable!()
-    };
-    for field in fields {
-        if field.ty == Type::String {
-            field.ty = Type::Usize;
-        }
-    }
-    validate_record(&scalar)
+    validate_record_fields(record, |ty| *ty == Type::String || is_flat_scalar(ty))
 }
 
 pub(super) fn imports(program: &Program) -> String {

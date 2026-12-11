@@ -113,21 +113,14 @@ fn record<'a>(
             "nested request record closure is cyclic or exceeds depth 8",
         ));
     }
-    let mut scalar = declaration.clone();
-    let TypeDeclarationKind::Record {
-        fields: scalar_fields,
-    } = &mut scalar.kind
-    else {
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return Err(refusal(
             "nested request children must be monomorphic invariant-free records",
         ));
     };
-    for field in scalar_fields {
-        field.ty = Type::Usize;
-    }
-    super::super::validate_record(&scalar)?;
+    super::super::validate_record_fields(declaration, |_| true)?;
     let mut output = Vec::new();
-    for field in fields(declaration) {
+    for field in fields {
         census.ordinal += 1;
         let field_ordinal = census.ordinal;
         if census.ordinal > 64 {

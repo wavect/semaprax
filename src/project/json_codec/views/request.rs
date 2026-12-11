@@ -9,17 +9,7 @@ pub(super) fn source(program: &Program, root: &TypeDeclaration) -> Result<String
     else {
         return Err(refusal("request view root must be a record"));
     };
-    let mut scalar = root.clone();
-    let TypeDeclarationKind::Record {
-        fields: scalar_fields,
-    } = &mut scalar.kind
-    else {
-        unreachable!()
-    };
-    for field in scalar_fields {
-        field.ty = Type::Usize;
-    }
-    validate_record(&scalar)?;
+    validate_record_fields(root, |_| true)?;
     if root_fields.len() != 2 {
         return Err(refusal(
             "request views require exactly an identifier array and an identifier-record array",

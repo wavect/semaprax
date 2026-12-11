@@ -291,6 +291,17 @@ pub fn verify_json_codec_source_with_profile(
 }
 
 fn validate_record(record: &TypeDeclaration) -> Result<(), Vec<Diagnostic>> {
+    validate_record_fields(record, is_flat_scalar)
+}
+
+fn is_flat_scalar(ty: &Type) -> bool {
+    matches!(ty, Type::I64 | Type::U8 | Type::Usize | Type::Bool)
+}
+
+fn validate_record_fields(
+    record: &TypeDeclaration,
+    accepts_type: impl Fn(&Type) -> bool,
+) -> Result<(), Vec<Diagnostic>> {
     let TypeDeclarationKind::Record { fields } = &record.kind else {
         return Err(refusal("JSON codec root must be a record"));
     };
@@ -315,7 +326,7 @@ fn validate_record(record: &TypeDeclaration) -> Result<(), Vec<Diagnostic>> {
         if !field.explicit_id
             || !identifier(&field.name)
             || field.name.len() > 64
-            || !matches!(field.ty, Type::I64 | Type::U8 | Type::Usize | Type::Bool)
+            || !accepts_type(&field.ty)
         {
             return Err(refusal(format!(
                 "JSON codec field `{}` is outside the flat scalar v1 contract",

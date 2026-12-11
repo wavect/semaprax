@@ -1,6 +1,6 @@
 //! Two-array request views retain ordinary owner transfer and borrowed source.
 
-use super::super::{refusal, validate_record, views};
+use super::super::{refusal, validate_record_fields, views};
 use super::*;
 use views::validate;
 
@@ -15,17 +15,7 @@ pub(super) fn source(
     else {
         return Err(refusal("request view root must be a record"));
     };
-    let mut scalar = root.clone();
-    let TypeDeclarationKind::Record {
-        fields: scalar_fields,
-    } = &mut scalar.kind
-    else {
-        unreachable!()
-    };
-    for field in scalar_fields {
-        field.ty = Type::Usize;
-    }
-    validate_record(&scalar)?;
+    validate_record_fields(root, |_| true)?;
     if root_fields.len() != 2 {
         return Err(refusal(
             "UTF-8 request requires exactly a String array and a flat String-record array",

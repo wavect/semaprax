@@ -3,6 +3,63 @@ use super::*;
 use crate::cleanup_plan::replay::ordinary_receiving::{
     charge_into, prepare_into, refuse_into, reserve_into, Failure,
 };
+// Keep the work and sticky-error producers lexical at all four query sites.
+macro_rules! compare_into {
+    ($compared:ident, $budget:ident, $function:ident, $slot:ident, $candidate:expr, $prefix:expr) => {{
+        if !charge_into!(
+            $budget,
+            $function,
+            $slot,
+            10,
+            "expression-fact prefix control bookkeeping"
+        ) {
+            return false;
+        }
+        $compared.bytes.right = ($candidate).as_str().as_bytes();
+        $compared.bytes.end = $compared.bytes.left.len().min($compared.bytes.right.len());
+        $compared.bytes.common = $prefix;
+        $compared.units = match $compared
+            .bytes
+            .end
+            .checked_sub($compared.bytes.common)
+            .and_then(|n| n.checked_add(1))
+        {
+            Some(units) => units,
+            None => {
+                return refuse_into!(
+                    $budget,
+                    $function,
+                    $slot,
+                    "expression-fact prefix comparison work overflow",
+                    ""
+                );
+            }
+        };
+        if !charge_into!(
+            $budget,
+            $function,
+            $slot,
+            $compared.units,
+            "expression-fact certified suffix lookup"
+        ) {
+            return false;
+        }
+        loop {
+            if $compared.bytes.common == $compared.bytes.end {
+                $compared.order = $compared.bytes.left.len().cmp(&$compared.bytes.right.len());
+                break;
+            }
+            $compared.a = $compared.bytes.left[$compared.bytes.common];
+            $compared.b = $compared.bytes.right[$compared.bytes.common];
+            if $compared.a != $compared.b {
+                $compared.order = $compared.a.cmp(&$compared.b);
+                break;
+            }
+            $compared.bytes.common += 1;
+        }
+    }};
+}
+
 impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
     pub(in crate::cleanup_plan::replay::expression_facts) const fn into_query_bytes() -> usize {
         2 * size_of::<(
@@ -139,61 +196,6 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
         let arena = self.arena;
         let control = &mut self.control;
         let compared = &mut self.compared;
-        macro_rules! compare_into {
-            ($candidate:expr, $prefix:expr) => {{
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    10,
-                    "expression-fact prefix control bookkeeping"
-                ) {
-                    return false;
-                }
-                compared.bytes.right = ($candidate).as_str().as_bytes();
-                compared.bytes.end = compared.bytes.left.len().min(compared.bytes.right.len());
-                compared.bytes.common = $prefix;
-                compared.units = match compared
-                    .bytes
-                    .end
-                    .checked_sub(compared.bytes.common)
-                    .and_then(|n| n.checked_add(1))
-                {
-                    Some(units) => units,
-                    None => {
-                        return refuse_into!(
-                            budget,
-                            function,
-                            slot,
-                            "expression-fact prefix comparison work overflow",
-                            ""
-                        );
-                    }
-                };
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    compared.units,
-                    "expression-fact certified suffix lookup"
-                ) {
-                    return false;
-                }
-                loop {
-                    if compared.bytes.common == compared.bytes.end {
-                        compared.order = compared.bytes.left.len().cmp(&compared.bytes.right.len());
-                        break;
-                    }
-                    compared.a = compared.bytes.left[compared.bytes.common];
-                    compared.b = compared.bytes.right[compared.bytes.common];
-                    if compared.a != compared.b {
-                        compared.order = compared.a.cmp(&compared.b);
-                        break;
-                    }
-                    compared.bytes.common += 1;
-                }
-            }};
-        }
         if arena.nodes.len() >= 16 {
             if !charge_into!(
                 budget,
@@ -205,7 +207,7 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
                 return false;
             }
             let first = &arena.nodes[arena.first];
-            compare_into!(&first.key, 0);
+            compare_into!(compared, budget, function, slot, &first.key, 0);
             match compared.order {
                 Ordering::Less => return true,
                 Ordering::Equal => {
@@ -226,7 +228,7 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
                 }
                 let node = &arena.nodes[control.last];
                 if node.right == NIL {
-                    compare_into!(&node.key, 0);
+                    compare_into!(compared, budget, function, slot, &node.key, 0);
                     match compared.order {
                         Ordering::Greater => return true,
                         Ordering::Equal => {
@@ -252,7 +254,7 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
                 return false;
             }
             let node = &arena.nodes[control.at];
-            compare_into!(&node.key, prefix);
+            compare_into!(compared, budget, function, slot, &node.key, prefix);
             match compared.order {
                 Ordering::Equal => {
                     *output = Some(&node.fact);
@@ -319,61 +321,6 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
         let arena = self.arena;
         let control = &mut self.control;
         let compared = &mut self.compared;
-        macro_rules! compare_into {
-            ($candidate:expr, $prefix:expr) => {{
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    10,
-                    "expression-fact prefix control bookkeeping"
-                ) {
-                    return false;
-                }
-                compared.bytes.right = ($candidate).as_str().as_bytes();
-                compared.bytes.end = compared.bytes.left.len().min(compared.bytes.right.len());
-                compared.bytes.common = $prefix;
-                compared.units = match compared
-                    .bytes
-                    .end
-                    .checked_sub(compared.bytes.common)
-                    .and_then(|n| n.checked_add(1))
-                {
-                    Some(units) => units,
-                    None => {
-                        return refuse_into!(
-                            budget,
-                            function,
-                            slot,
-                            "expression-fact prefix comparison work overflow",
-                            ""
-                        );
-                    }
-                };
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    compared.units,
-                    "expression-fact certified suffix lookup"
-                ) {
-                    return false;
-                }
-                loop {
-                    if compared.bytes.common == compared.bytes.end {
-                        compared.order = compared.bytes.left.len().cmp(&compared.bytes.right.len());
-                        break;
-                    }
-                    compared.a = compared.bytes.left[compared.bytes.common];
-                    compared.b = compared.bytes.right[compared.bytes.common];
-                    if compared.a != compared.b {
-                        compared.order = compared.a.cmp(&compared.b);
-                        break;
-                    }
-                    compared.bytes.common += 1;
-                }
-            }};
-        }
         if arena.nodes.len() >= 16 {
             if !charge_into!(
                 budget,
@@ -385,7 +332,7 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
                 return false;
             }
             let first = &arena.nodes[arena.first];
-            compare_into!(&first.key, 0);
+            compare_into!(compared, budget, function, slot, &first.key, 0);
             match compared.order {
                 Ordering::Less => return true,
                 Ordering::Equal => {
@@ -406,7 +353,7 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
                 }
                 let node = &arena.nodes[control.last];
                 if node.right == NIL {
-                    compare_into!(&node.key, 0);
+                    compare_into!(compared, budget, function, slot, &node.key, 0);
                     match compared.order {
                         Ordering::Greater => return true,
                         Ordering::Equal => {
@@ -432,7 +379,7 @@ impl<'arena, 'hir, 'budget> Session<'arena, 'hir, 'budget> {
                 return false;
             }
             let node = &arena.nodes[control.at];
-            compare_into!(&node.key, prefix);
+            compare_into!(compared, budget, function, slot, &node.key, prefix);
             match compared.order {
                 Ordering::Equal => {
                     *output = Some(&node.fact);
@@ -568,61 +515,6 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
         let arena = self.arena;
         let control = &mut self.control;
         let compared = &mut self.compared;
-        macro_rules! compare_into {
-            ($candidate:expr, $prefix:expr) => {{
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    10,
-                    "expression-fact prefix control bookkeeping"
-                ) {
-                    return false;
-                }
-                compared.bytes.right = ($candidate).as_str().as_bytes();
-                compared.bytes.end = compared.bytes.left.len().min(compared.bytes.right.len());
-                compared.bytes.common = $prefix;
-                compared.units = match compared
-                    .bytes
-                    .end
-                    .checked_sub(compared.bytes.common)
-                    .and_then(|n| n.checked_add(1))
-                {
-                    Some(units) => units,
-                    None => {
-                        return refuse_into!(
-                            budget,
-                            function,
-                            slot,
-                            "expression-fact prefix comparison work overflow",
-                            ""
-                        );
-                    }
-                };
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    compared.units,
-                    "expression-fact certified suffix lookup"
-                ) {
-                    return false;
-                }
-                loop {
-                    if compared.bytes.common == compared.bytes.end {
-                        compared.order = compared.bytes.left.len().cmp(&compared.bytes.right.len());
-                        break;
-                    }
-                    compared.a = compared.bytes.left[compared.bytes.common];
-                    compared.b = compared.bytes.right[compared.bytes.common];
-                    if compared.a != compared.b {
-                        compared.order = compared.a.cmp(&compared.b);
-                        break;
-                    }
-                    compared.bytes.common += 1;
-                }
-            }};
-        }
         if arena.nodes.len() >= 16 {
             if !charge_into!(
                 budget,
@@ -634,7 +526,7 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
                 return false;
             }
             let first = &arena.nodes[arena.first];
-            compare_into!(&first.key, 0);
+            compare_into!(compared, budget, function, slot, &first.key, 0);
             match compared.order {
                 Ordering::Less => return true,
                 Ordering::Equal => {
@@ -665,7 +557,7 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
                         return false;
                     }
                     control.upper = control.lower.min(self.prefix);
-                    compare_into!(&node.key, control.upper);
+                    compare_into!(compared, budget, function, slot, &node.key, control.upper);
                     match compared.order {
                         Ordering::Greater => return true,
                         Ordering::Equal => {
@@ -691,7 +583,7 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
                 return false;
             }
             let node = &arena.nodes[control.at];
-            compare_into!(&node.key, prefix);
+            compare_into!(compared, budget, function, slot, &node.key, prefix);
             match compared.order {
                 Ordering::Equal => {
                     *output = Some(&node.fact);
@@ -792,61 +684,6 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
         let arena = self.arena;
         let control = &mut self.control;
         let compared = &mut self.compared;
-        macro_rules! compare_into {
-            ($candidate:expr, $prefix:expr) => {{
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    10,
-                    "expression-fact prefix control bookkeeping"
-                ) {
-                    return false;
-                }
-                compared.bytes.right = ($candidate).as_str().as_bytes();
-                compared.bytes.end = compared.bytes.left.len().min(compared.bytes.right.len());
-                compared.bytes.common = $prefix;
-                compared.units = match compared
-                    .bytes
-                    .end
-                    .checked_sub(compared.bytes.common)
-                    .and_then(|n| n.checked_add(1))
-                {
-                    Some(units) => units,
-                    None => {
-                        return refuse_into!(
-                            budget,
-                            function,
-                            slot,
-                            "expression-fact prefix comparison work overflow",
-                            ""
-                        );
-                    }
-                };
-                if !charge_into!(
-                    budget,
-                    function,
-                    slot,
-                    compared.units,
-                    "expression-fact certified suffix lookup"
-                ) {
-                    return false;
-                }
-                loop {
-                    if compared.bytes.common == compared.bytes.end {
-                        compared.order = compared.bytes.left.len().cmp(&compared.bytes.right.len());
-                        break;
-                    }
-                    compared.a = compared.bytes.left[compared.bytes.common];
-                    compared.b = compared.bytes.right[compared.bytes.common];
-                    if compared.a != compared.b {
-                        compared.order = compared.a.cmp(&compared.b);
-                        break;
-                    }
-                    compared.bytes.common += 1;
-                }
-            }};
-        }
         if arena.nodes.len() >= 16 {
             if !charge_into!(
                 budget,
@@ -858,7 +695,7 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
                 return false;
             }
             let first = &arena.nodes[arena.first];
-            compare_into!(&first.key, 0);
+            compare_into!(compared, budget, function, slot, &first.key, 0);
             match compared.order {
                 Ordering::Less => return true,
                 Ordering::Equal => {
@@ -889,7 +726,7 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
                         return false;
                     }
                     control.upper = control.lower.min(self.prefix);
-                    compare_into!(&node.key, control.upper);
+                    compare_into!(compared, budget, function, slot, &node.key, control.upper);
                     match compared.order {
                         Ordering::Greater => return true,
                         Ordering::Equal => {
@@ -915,7 +752,7 @@ impl<'arena, 'hir, 'budget> PrefixSession<'arena, 'hir, 'budget> {
                 return false;
             }
             let node = &arena.nodes[control.at];
-            compare_into!(&node.key, prefix);
+            compare_into!(compared, budget, function, slot, &node.key, prefix);
             match compared.order {
                 Ordering::Equal => {
                     *output = Some(&node.fact);

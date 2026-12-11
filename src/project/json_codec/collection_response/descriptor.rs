@@ -22,16 +22,9 @@ fn validate_row(record: &TypeDeclaration) -> Result<(), Vec<Diagnostic>> {
             "collection response Row requires one or two String fields and at most six scalar fields",
         ));
     }
-    let mut scalar = record.clone();
-    let TypeDeclarationKind::Record { fields } = &mut scalar.kind else {
-        unreachable!()
-    };
-    for field in fields {
-        if field.ty == Type::String {
-            field.ty = Type::Usize;
-        }
-    }
-    super::super::validate_record(&scalar)
+    super::super::validate_record_fields(record, |ty| {
+        *ty == Type::String || super::super::is_flat_scalar(ty)
+    })
 }
 
 pub(super) fn validate<'a>(
@@ -47,17 +40,7 @@ pub(super) fn validate<'a>(
     let TypeDeclarationKind::Record { fields: fs } = &root.kind else {
         return Err(refusal("collection response root must be a record"));
     };
-    let mut scalar = root.clone();
-    let TypeDeclarationKind::Record {
-        fields: scalar_fields,
-    } = &mut scalar.kind
-    else {
-        unreachable!()
-    };
-    for field in scalar_fields {
-        field.ty = Type::Usize;
-    }
-    super::super::validate_record(&scalar)?;
+    super::super::validate_record_fields(root, |_| true)?;
     if fs.len() != 2 {
         return Err(refusal(
             "collection response requires exactly one Row vector and one scalar metrics record",

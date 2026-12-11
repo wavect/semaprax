@@ -3197,6 +3197,7 @@ fn emit_function_profile(
         standalone_strings,
         byte_get_import: byte_get_import.unwrap_or(BYTE_GET_IMPORT),
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
+        string_owner_moves: None,
     };
     emitter.call_depth_admission()?;
     emitter.semantic_charge()?;
@@ -3414,6 +3415,7 @@ struct Emitter<'a> {
     standalone_strings: bool,
     byte_get_import: u32,
     string_condition_reads: std::collections::BTreeSet<ExpressionId>,
+    string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
 }
 
 impl Emitter<'_> {

@@ -174,8 +174,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-17.json"
         )),
-        677471,
-        "95d8bf613f4b57e97ace1b79be49df5f19d855e7ad2e828c20766f1ffb7cfe2e",
+        677611,
+        "c0945a6fbeae61ff35a836ae3222222944c1dcec4b5e5bd78be6a078b07f81f6",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-18.json",

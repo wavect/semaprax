@@ -60,12 +60,20 @@ impl super::Emitter<'_> {
     /// String Places in LiteralFormat have the same transfer behavior, exactly
     /// as independently derived by CleanupPlan construction and replay.
     pub(super) fn moves_string_owner(
-        &self,
+        &mut self,
         expression: &crate::hir::ResolvedExpr,
     ) -> Result<bool, crate::diagnostic::Diagnostic> {
-        Ok(
-            crate::literal_format::checked_moving_string_operands(self.function)?
-                .contains(&expression.id),
-        )
+        use crate::literal_format::checked_moving_string_operands;
+
+        // A live builder ledger owns every reservation and its first refusal.
+        // Cache only across lookups with no active ledger.
+        if crate::bounded_output::active_limit().is_some() {
+            return Ok(checked_moving_string_operands(self.function)?.contains(&expression.id));
+        }
+        let moves = match &mut self.string_owner_moves {
+            Some(moves) => moves,
+            empty => empty.insert(checked_moving_string_operands(self.function)?),
+        };
+        Ok(moves.contains(&expression.id))
     }
 }

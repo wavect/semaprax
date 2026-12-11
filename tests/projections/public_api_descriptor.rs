@@ -622,6 +622,8 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         concat!(
             include_str!("../../src/wasm.rs"),
             "\n",
+            include_str!("../../src/wasm/component_status.rs"),
+            "\n",
             include_str!("../../src/wasm/fused_row_host.rs"),
             "\n",
             include_str!("../../src/wasm/fused_source_package.rs"),

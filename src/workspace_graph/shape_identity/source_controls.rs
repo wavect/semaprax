@@ -80,10 +80,18 @@ fn complete_immediate_sources_and_old_clone_and_both_callers_are_exactly_preserv
             "    graph_error, prelude_binding, reserve_builder_structure, top_level_declaration,\n",
         );
     assert_eq!(rebuilt_validation, old_validation);
-    assert_eq!(
-        std::fs::read_to_string(root.join("src/workspace_graph/validation.rs")).unwrap(),
-        old_validation
-    );
+    let validation_source = "src/workspace_graph/validation.rs";
+    let validation = std::fs::read_to_string(root.join(validation_source)).unwrap();
+    let restore_validation = |supplied: &str| {
+        crate::source_reflows::original_fixture_source(
+            validation_source,
+            "fdd173857f64d3dd870c5517e32c7eaff9ceb9a29fbf3b284f6ffda23fbb7899",
+            supplied,
+        )
+    };
+    assert_eq!(restore_validation(&validation), old_validation);
+    assert!(std::panic::catch_unwind(|| restore_validation(&(validation + "\n"))).is_err());
+    assert!(std::panic::catch_unwind(|| restore_validation(&old_validation)).is_err());
     let old_root = snapshot("src/workspace_graph.rs");
     assert_eq!(
         crate::source_reflows::original_fixture_source(

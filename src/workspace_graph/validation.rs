@@ -709,7 +709,7 @@ pub(super) fn validate_stub_signatures_authored(
                 })?;
             // Keep the original reservation for the authored spelling. The stub and
             // provider comparisons only need its bytes.
-            let id = crate::bounded_output::budgeted_clone(&module_use.persistent_id);
+            let id = crate::bounded_output::borrowed_clone_view(&module_use.persistent_id);
             match module_use.kind {
                 ModuleUseKind::Function => {
                     let monomorphic_matches = caller_hir

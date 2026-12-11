@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         134653,
-        "6d7f251df29471e06a4e3bf9265109bc8eee6ae77f91d257d5da473dae371293",
+        "a384bd89aec88982512ea367b1d30e242888f90bbc35852b24b92848f1f5446a",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",
@@ -426,8 +426,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-45.json"
         )),
-        2081603,
-        "a030d9022765c022950211901da65df5ffa9d2bad9db7f1e8a87bd04babffd6b",
+        2084589,
+        "819e9b05d9a6b8a13d94dcc372e06a59acb212503d5c61fef96e0ff80eb7f6b8",
     ),
 ];
 static CACHE: [OnceLock<serde_json::Value>; 46] = [const { OnceLock::new() }; 46];
@@ -448,6 +448,7 @@ pub(crate) fn records(part: usize) -> &'static serde_json::Value {
 }
 pub(crate) fn slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source,expected) {
+("src/workspace_graph/validation.rs", "fdd173857f64d3dd870c5517e32c7eaff9ceb9a29fbf3b284f6ffda23fbb7899") => Some((45,258)),
 ("src/wasm/aggregate.rs", "6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47") => Some((45,255)),
 ("src/wasm/aggregate/vec_owned_leaf.rs", "30824f71b023aedcfde7f1f4d24a6d3bd087615396d21cb0ea3b282b789dca43") => Some((45,256)),
 ("tests/support/record_copy_field_update.rs", "f75fbeea437603377600976330b36f8b578550265e828578f2eae22b5f59d517") => Some((45,257)),

@@ -1,6 +1,7 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "src/workspace_graph/validation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/validation.rs")),
         "src/wasm/aggregate/vec_owned_leaf.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm/aggregate/vec_owned_leaf.rs")),
         "tests/support/record_copy_field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/record_copy_field_update.rs")),
         "src/project/build.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/project/build.rs")),

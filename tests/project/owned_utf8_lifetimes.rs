@@ -4,6 +4,7 @@
 //! Loop evidence retains one owner across a Copy-only loop; it does not claim
 //! direct String expressions or per-iteration allocation inside public v10 loops.
 
+use crate::native_probe::run_native_probe;
 use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
@@ -219,7 +220,6 @@ fn loop_string_admission_and_v10_scalar_helper_rejection_remain_closed() {
 }
 
 #[test]
-#[ignore = "owned Bytes field value disagrees, needs triage"]
 fn native_success_values_match_the_admitted_v10_lifetime_corpus_at_o0_and_o2() {
     // This is value evidence, NOT native failure-path heap settlement evidence.
     let program = semaprax::check(&source(), "string-native.spx").unwrap();
@@ -234,32 +234,8 @@ fn native_success_values_match_the_admitted_v10_lifetime_corpus_at_o0_and_o2() {
     };
     let mut probe = String::from("\nint main(void) { struct spx_status_entry entries[16]; struct spx_context ctx={0}; if(!spx_context_init(&ctx,91,entries,16,NULL,NULL,NULL))return 1; char *result=NULL;\n");
     for id in ["s.simple", "s.clone", "s.pressure"] {
-        probe.push_str(&format!("if({}(&ctx,&result)!=SPX_STATUS_SUCCESS)return 2; if(strcmp(result,\"done\")!=0)return 3; spx_string_drop(result); result=NULL;\n", symbol(id)));
+        probe.push_str(&format!("if({}(&ctx,&result)!=SPX_STATUS_SUCCESS)return 2; if(!result || spx_string_length_v10(result)!=4 || memcmp(result,\"done\",4)!=0)return 3; spx_string_drop(result); result=NULL;\n", symbol(id)));
     }
     probe.push_str("return 0; }\n");
-    let root = TempDir::new("owned-utf8-native");
-    fs::write(root.join("probe.c"), format!("{generated}{probe}")).unwrap();
-    let executable = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
-    for optimization in ["-O0", "-O2"] {
-        let built = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(root.join("probe.c"))
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .expect("Clang is required for V10 native value evidence");
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        assert!(Command::new(&executable).status().unwrap().success());
-    }
+    run_native_probe(&generated, &probe, "V10 native String value");
 }

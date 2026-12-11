@@ -32,6 +32,8 @@ mod concrete_generic_record_product;
 mod flat_record_product;
 #[path = "support/full_toolchain.rs"]
 mod full_toolchain;
+#[path = "support/native_probe.rs"]
+mod native_probe;
 #[path = "support/native_rust_cargo.rs"]
 mod native_rust_cargo;
 #[path = "support/owned_mixed_arity_product.rs"]

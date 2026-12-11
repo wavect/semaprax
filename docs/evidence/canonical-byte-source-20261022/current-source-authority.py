@@ -100,29 +100,41 @@ def compiled_acquisition_prefix(record):
  if value is None:return []
  edges=value if isinstance(value,list)else [value]
  return edges if all(edge['text'].lstrip().startswith('include!')for edge in edges)else None
-def literal_inventory_acquisitions(needed,registered):
- # Index each exact closed source once. Preserve the old parent/occurrence
- # order in each target's list, without repeatedly reading the whole tree.
- by_target={target:[]for target in needed};names={Path(target).name for target in needed}
- for parent,registrations in registered:
-  if not all(closed(record[0],record[1]) for record in registrations):continue
-  text=(R/parent).read_text()
-  if not any(name in text for name in names):continue
-  masked=mask(text)
-  for m in re.finditer(r'\binclude(?:_str)?!\(\s*"([^"]+)"\s*\)',text):
-   if not masked.startswith('include',m.start()):continue
-   target=str(((R/parent).parent/m[1]).resolve().relative_to(R))
-   if target not in by_target:continue
-   edge={'parent':parent,'start':len(text[:m.start()].encode()),'text':m[0],'attributes':[],'child':target}
-   for record in registrations:
-    prefix=compiled_acquisition_prefix(record)
-    if prefix is None:continue
-    folded=(record[0],record[1],record[2],edge)
-    if (not prefix or record[1]) and folded not in by_target[target]:by_target[target].append(folded)
-    if prefix:
-     expanded=(record[0],record[1],record[2],prefix+[edge])
-     if expanded not in by_target[target]:by_target[target].append(expanded)
- return by_target
+def literal_inventory_acquisitions(needed, registered):
+    # Keep parent and occurrence order while indexing literal include edges.
+    by_target = {target: [] for target in needed}
+    names = {Path(target).name for target in needed}
+    for parent, registrations in registered:
+        if not all(closed(record[0], record[1]) for record in registrations):
+            continue
+        text = (R / parent).read_text()
+        if 'include!(' not in text and 'include_str!(' not in text:
+            continue
+        if not any(name in text for name in names):
+            continue
+        masked = mask(text)
+        for match in re.finditer(r'\binclude(?:_str)?!\(\s*"([^"]+)"\s*\)', text):
+            if not masked.startswith('include', match.start()):
+                continue
+            target = str(((R / parent).parent / match[1]).resolve().relative_to(R))
+            if target not in by_target:
+                continue
+            edge = {'parent': parent, 'start': len(text[:match.start()].encode()),
+                    'text': match[0], 'attributes': [], 'child': target}
+            rows = by_target[target]
+            for record in registrations:
+                prefix = compiled_acquisition_prefix(record)
+                if prefix is None:
+                    continue
+                folded = (*record[:3], edge)
+                if (not prefix or record[1]) and folded not in rows:
+                    rows.append(folded)
+                if prefix:
+                    expanded = (*record[:3], prefix + [edge])
+                    if expanded not in rows:
+                        rows.append(expanded)
+    return by_target
+
 registered=[(parent,tuple(registrations))for parent,registrations in files.items()]
 acquisitions=literal_inventory_acquisitions(needed,registered)
 for target in sorted(needed):
@@ -239,7 +251,9 @@ def manifest(chunks):
  while pending:
   parent=pending.pop()
   if parent in walked:continue
-  walked.add(parent);text=(R/parent).read_text();masked=mask(text)
+  walked.add(parent);text=(R/parent).read_text()
+  if 'include!' not in text:continue
+  masked=mask(text)
   for use in re.finditer(r'\binclude!\s*\(',masked):
    match=re.match(r'include!\s*\(\s*"([^"]+)"\s*\)',text[use.start():]);assert match,('nonliteral compiled include requires explicit inventory',parent)
    target=str(((R/parent).parent/match[1]).resolve().relative_to(R))

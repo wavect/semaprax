@@ -100,11 +100,8 @@ mod tests {
         let normalization =
             super::super::super::views::stream_normalizer_source(&program, root).unwrap();
         assert_eq!(source, format!("{direct}{normalization}{}", wrapper(root)));
-        assert!(source.contains("fn json_OrderRequest_nested_stream_decode()->OrderRequestJsonNestedDecode uses {process.stdin.read}"));
-        assert!(source.contains("byte_range(bytes_as_slice(bytes),0usize,length),131072usize)"));
-        assert!(!wrapper(root).contains("vec_with_capacity"));
-        assert!(!wrapper(root).contains("string_concat"));
         let parsed = crate::parse(&source, "generated.spx").unwrap();
+        assert_stream_adapter(&parsed);
         let effectful: Vec<_> = parsed
             .functions
             .iter()
@@ -120,6 +117,69 @@ mod tests {
             crate::format::canonical(&crate::parse(&canonical, "roundtrip.spx").unwrap())
         );
         assert!(source.len() <= super::super::super::MAX_GENERATED_BYTES);
+    }
+
+    fn assert_stream_adapter(program: &Program) {
+        use crate::ast::{Expr, ExprKind, MatchMode, MatchPattern};
+
+        fn arguments<'a>(expr: &'a Expr, expected: &str) -> &'a [Expr] {
+            let ExprKind::Call { name, args, .. } = &expr.kind else {
+                panic!("expected a call to {expected}");
+            };
+            assert_eq!(name, expected);
+            args
+        }
+
+        let adapter = program
+            .functions
+            .iter()
+            .find(|f| f.stable_id == "orders.request.json.nested.stream-decode")
+            .unwrap();
+        assert_eq!(adapter.name, "json_OrderRequest_nested_stream_decode");
+        assert!(adapter.params.is_empty());
+        assert_eq!(
+            adapter.return_type.to_string(),
+            "OrderRequestJsonNestedDecode"
+        );
+        assert_eq!(adapter.effects, ["process.stdin.read"]);
+        adapter.body.visit_calls(&mut |name, _| {
+            assert!(!matches!(name, "vec_with_capacity" | "string_concat"));
+        });
+
+        let ExprKind::Block { tail, .. } = &adapter.body.kind else {
+            panic!("expected adapter block")
+        };
+        let ExprKind::Match {
+            mode: MatchMode::Own,
+            arms,
+            ..
+        } = &tail.kind
+        else {
+            panic!("expected owned normalizer outcome")
+        };
+        let (ready, fields) = arms
+            .iter()
+            .find_map(|arm| match &arm.pattern {
+                MatchPattern::Variant {
+                    case_name, fields, ..
+                } if case_name == "Ready" => Some((&arm.value, fields)),
+                _ => None,
+            })
+            .unwrap();
+        let binding = |name| &fields.iter().find(|f| f.name == name).unwrap().binding;
+        let [range, capacity] = arguments(ready, "json_OrderRequest_nested_decode") else {
+            panic!("expected range and input bound")
+        };
+        assert_eq!(capacity.kind, ExprKind::Usize(131_072));
+        let [slice, start, end] = arguments(range, "byte_range") else {
+            panic!("expected normalized byte range")
+        };
+        assert_eq!(start.kind, ExprKind::Usize(0));
+        assert!(matches!(&end.kind, ExprKind::Var(name) if name == binding("length")));
+        let [owner] = arguments(slice, "bytes_as_slice") else {
+            panic!("expected normalized bytes owner")
+        };
+        assert!(matches!(&owner.kind, ExprKind::Var(name) if name == binding("bytes")));
     }
 
     #[test]

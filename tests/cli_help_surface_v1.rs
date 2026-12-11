@@ -26,12 +26,21 @@ const DIAGNOSTIC_T267: &str = concat!(
     "fix: Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)\n",
 );
 
+// These topic checks cover guidance and ordering across display line wraps.
+fn language_card_prose(topic: &str) -> String {
+    let output = help_output(&["help", "language", topic]);
+    assert!(output.status.success(), "language help failed for {topic}");
+    assert!(output.stderr.is_empty());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split_ascii_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[test]
 fn cli_language_help_documents_run_string_fallback_and_json_schemas() {
-    let output = help_output(&["help", "language", "cli"]);
-    assert!(output.status.success());
-    assert!(output.stderr.is_empty());
-    let help = String::from_utf8(output.stdout).unwrap();
+    let help = language_card_prose("cli");
     for detail in [
         "Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned",
         "`string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.",
@@ -48,14 +57,11 @@ fn cli_language_help_documents_run_string_fallback_and_json_schemas() {
 
 #[test]
 fn cli_language_web_distinguishes_offline_runtime_checks_from_the_server_check() {
-    let output = help_output(&["help", "language", "web"]);
-    assert!(output.status.success());
-    assert!(output.stderr.is_empty());
-    let help = String::from_utf8(output.stdout).unwrap();
+    let help = language_card_prose("web");
     for detail in [
-        "node\n  out/server.mjs --self-test-offline",
-        "deterministic in-memory runtime\n  checks with no data directory, listener, or child",
-        "`--self-test [--data DIR]`\n  remains the real loopback-server check",
+        "node out/server.mjs --self-test-offline",
+        "deterministic in-memory runtime checks with no data directory, listener, or child",
+        "`--self-test [--data DIR]` remains the real loopback-server check",
         "full acceptance remains mandatory",
     ] {
         assert!(help.contains(detail), "missing web help detail: {detail}");
@@ -64,17 +70,14 @@ fn cli_language_web_distinguishes_offline_runtime_checks_from_the_server_check()
 
 #[test]
 fn cli_language_projects_distinguishes_the_private_stream_data_profile() {
-    let output = help_output(&["help", "language", "projects"]);
-    assert!(output.status.success());
-    assert!(output.stderr.is_empty());
-    let help = String::from_utf8(output.stdout).unwrap();
+    let help = language_card_prose("projects");
     for detail in [
-        "`stdin-stream-text` stays v25\nfor private owned-String helpers.",
+        "`stdin-stream-text` stays v25 for private owned-String helpers.",
         "`language-command-io.stream-data.v1`",
-        "V27 admits immutable `borrow Vec<T>` for\nall eight Copy scalars",
+        "V27 admits immutable `borrow Vec<T>` for all eight Copy scalars",
         "(`i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool`)",
-        "pure `main`/test closures may interpret without\nauthority",
-        "without\nauthority, stdin provider, or command adapter",
+        "pure `main`/test closures may interpret without authority",
+        "without authority, stdin provider, or command adapter",
         "v24/v25 retain closed helper boundaries",
         "Web/Wasm/npm refuse v27",
     ] {

@@ -25,23 +25,37 @@ CLASSIFICATION_SCHEMA = "semaprax.authored-source-classification.v1"
 CLASSES = {"authored_source", "generated_output", "dependency_lock", "unresolved"}
 
 
-def digest(path: Path) -> str:
+def _read_regular_file(path: Path, kind: str) -> bytes:
     if path.is_symlink() or not path.is_file():
-        raise ValueError(f"expected regular file: {path}")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+        raise ValueError(f"expected regular {kind}: {path}")
+    return path.read_bytes()
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(_read_regular_file(path, "file")).hexdigest()
 
 
 def json_digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
 
 
-def load(path: Path) -> dict[str, Any]:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"expected regular JSON: {path}")
-    value = json.loads(path.read_text())
+def _decode_object(encoded: bytes) -> dict[str, Any]:
+    value = json.loads(encoded.decode("utf-8"))
     if not isinstance(value, dict):
         raise ValueError("JSON root must be an object")
     return value
+
+
+def load(path: Path) -> dict[str, Any]:
+    return _decode_object(_read_regular_file(path, "JSON"))
+
+
+def _load_bound_json(path: Path, expected_sha256: str | None = None) -> tuple[dict[str, Any], str]:
+    encoded = _read_regular_file(path, "JSON" if expected_sha256 is None else "file")
+    sha256 = hashlib.sha256(encoded).hexdigest()
+    if expected_sha256 is not None and sha256 != expected_sha256:
+        raise ValueError("campaign results differ from immutable results hash")
+    return _decode_object(encoded), sha256
 
 
 def source_inventory(candidate: Path) -> dict[str, dict[str, Any]]:
@@ -230,7 +244,8 @@ def recount(candidate: Path, metrics: dict[str, Any], sidecar: dict[str, Any],
                                 for key, row in sorted(inventory.items())])},
         "components": totals, "files": output, "classification_origin": sidecar["origin"],
         **({"compiler_output_receipt": {"path": str(compiler_receipt[0]),
-            "sha256": compiler_receipt[1], "receipt": load(compiler_receipt[0]),
+            "sha256": compiler_receipt[1],
+            "receipt": _decode_object(compiler_provenance.read_receipt_bytes(*compiler_receipt)),
             "validator_sha256": digest(Path(compiler_provenance.__file__)),
             "recount_sha256": digest(Path(__file__))}}
            if compiler_receipt is not None else {}),
@@ -255,7 +270,7 @@ def main() -> int:
     try:
         args = parser.parse_args()
         raw_candidate, metrics_path = Path(args.candidate), Path(args.metrics)
-        metrics = load(metrics_path)
+        metrics, metrics_sha256 = _load_bound_json(metrics_path)
         if raw_candidate.is_symlink():
             raise ValueError("candidate must not be a symlink")
         proof_values = (args.campaign_results, args.campaign_results_sha256, args.trial_label)
@@ -264,9 +279,7 @@ def main() -> int:
         trusted_compiler = compiler_receipt = None
         if all(value is not None for value in proof_values):
             results_path = Path(args.campaign_results)
-            if digest(results_path) != args.campaign_results_sha256:
-                raise ValueError("campaign results differ from immutable results hash")
-            results = load(results_path)
+            results, results_sha256 = _load_bound_json(results_path, args.campaign_results_sha256)
             campaign = results.get("campaign"); trials = results.get("trials")
             if not isinstance(campaign, dict) or not isinstance(trials, list): raise ValueError("campaign results lack immutable campaign/trials")
             matched = [row for row in trials if isinstance(row, dict) and f"{row.get('arm')}-{row.get('number', 0):02d}" == args.trial_label]
@@ -285,17 +298,19 @@ def main() -> int:
                 raise ValueError("raw receipt compiler differs from campaign identity")
             if Path(matched[0].get("candidate_archive", "")).resolve(strict=True) != raw_candidate.resolve(strict=True):
                 raise ValueError("compiler proof candidate differs from retained trial")
-            receipt_document = load(Path(receipt_path))
+            receipt_document = _decode_object(
+                compiler_provenance.read_receipt_bytes(Path(receipt_path), receipt_sha),
+            )
             if receipt_document.get("raw_outputs") != receipt.get("raw_outputs"):
                 raise ValueError("raw receipt outputs differ from acceptance manifest")
             trusted_compiler = compiler; compiler_receipt = (Path(receipt_path), receipt_sha)
         elif any(value is not None for value in (args.compiler_source_sha,args.compiler_binary_sha256,args.compiler_output_receipt,args.compiler_output_receipt_sha256)):
             raise ValueError("compiler proof mode requires immutable campaign results and exact trial label")
         result = recount(raw_candidate.resolve(strict=True), metrics, load(Path(args.classification)),
-                         digest(metrics_path), trusted_compiler, compiler_receipt)
+                         metrics_sha256, trusted_compiler, compiler_receipt)
         if compiler_receipt is not None:
             result["compiler_proof_origin"] = {"results_path": str(results_path),
-                "results_sha256": args.campaign_results_sha256, "trial_label": args.trial_label}
+                "results_sha256": results_sha256, "trial_label": args.trial_label}
         output = Path(args.output)
         if output.exists() or output.is_symlink():
             raise ValueError("output must be absent")

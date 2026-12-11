@@ -5,6 +5,7 @@ import tempfile
 import sys
 import unittest
 from argparse import Namespace
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 from unittest.mock import patch
@@ -509,6 +510,33 @@ class LiveCampaignTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "receipt exceeds byte budget"):
                 proof.validate_input_snapshot(receipt, "0" * 64)
 
+    def test_large_compiler_receipt_reauthenticates_bytes_after_streaming_hash(self):
+        proof = authored_recount.compiler_provenance
+        with tempfile.TemporaryDirectory() as directory:
+            receipt = Path(directory) / "receipt.json"
+            original = b"{}\n" + b" " * (128 * 1024)
+            receipt.write_bytes(original)
+            expected = hashlib.sha256(original).hexdigest()
+            self.assertEqual(proof.read_receipt_bytes(receipt, expected), original)
+            open_file = Path.open
+
+            @contextmanager
+            def open_and_change_on_seek(path, *args, **kwargs):
+                with open_file(path, *args, **kwargs) as stream:
+                    seek = stream.seek
+
+                    def replace_bytes(offset):
+                        with open_file(receipt, "wb") as writer:
+                            writer.write(original[:-1] + b"\t")
+                        return seek(offset)
+
+                    with patch.object(stream, "seek", side_effect=replace_bytes):
+                        yield stream
+
+            with patch.object(Path, "open", open_and_change_on_seek):
+                with self.assertRaisesRegex(ValueError, "receipt differs from immutable attempt provenance"):
+                    proof.read_receipt_bytes(receipt, expected)
+
     def test_hash_bound_authored_recount_separates_generated_and_lock_files(self):
         with tempfile.TemporaryDirectory() as directory:
             candidate = Path(directory); (candidate / "src").mkdir(); (candidate / "public").mkdir()
@@ -607,15 +635,83 @@ class LiveCampaignTests(unittest.TestCase):
             results_file.write_text(json.dumps({"campaign": {"compiler_source_commit": "a" * 40, "source_binary_sha256": "b" * 64}, "trials": [{"arm": "semaprax", "number": 1, "candidate_archive": str(candidate), "final_candidate_source_metrics": metrics, "acceptance": {"report": {"compiler": {"source_sha": "a" * 40, "sha256": "b" * 64}, "compiler_output_receipt": {"path": str(receipt), "sha256": kwargs["compiler_receipt"][1], "compiler": receipt_data["compiler"], "raw_outputs": receipt_data["raw_outputs"]}}}}]}))
             results_sha = authored_recount.digest(results_file)
             base_args = ["recount", "--candidate", str(candidate), "--metrics", str(metric_file), "--classification", str(sidecar_file), "--campaign-results", str(results_file), "--trial-label", "semaprax-01"]
+
+            def invoke_recount(target):
+                with patch.object(sys, "argv", [*base_args, "--campaign-results-sha256", results_sha,
+                                                "--output", str(target)]):
+                    return authored_recount.main()
+
             output = root / "counted.json"
-            with patch.object(sys, "argv", [*base_args, "--campaign-results-sha256", results_sha, "--output", str(output)]):
-                self.assertEqual(authored_recount.main(), 0)
+            self.assertEqual(invoke_recount(output), 0)
             self.assertEqual(json.loads(output.read_text())["compiler_proof_origin"]["results_sha256"], results_sha)
             refused_output = root / "refused.json"
             for extra in ([], ["--campaign-results-sha256", "0" * 64]):
                 with patch.object(sys, "argv", [*base_args, *extra, "--output", str(refused_output)]):
                     self.assertEqual(authored_recount.main(), 2)
                 self.assertFalse(refused_output.exists())
+
+            @contextmanager
+            def replace_after_read(target, replacement):
+                previous = target.read_bytes()
+                open_file = Path.open
+                replaced = False
+
+                @contextmanager
+                def open_and_replace(path, *args, **kwargs):
+                    nonlocal replaced
+                    with open_file(path, *args, **kwargs) as stream:
+                        yield stream
+                    if path == target and not replaced:
+                        replaced = True
+                        with open_file(path, "wb") as stream:
+                            stream.write(replacement)
+
+                try:
+                    with patch.object(Path, "open", open_and_replace):
+                        yield
+                    self.assertTrue(replaced)
+                finally:
+                    target.write_bytes(previous)
+
+            changed_receipt = {**receipt_data, "raw_outputs": [
+                {**receipt_data["raw_outputs"][0], "final_path": "other.js"},
+            ]}
+            changed_receipt_bytes = json.dumps(changed_receipt).encode("utf-8")
+            with replace_after_read(receipt, changed_receipt_bytes):
+                validated = authored_recount.compiler_provenance.validate(
+                    *kwargs["compiler_receipt"], candidate, *kwargs["trusted_compiler"],
+                )
+            self.assertEqual(validated, {"app.js": by_path["app.js"]["sha256"]})
+
+            changed_results = json.loads(results_file.read_bytes())
+            changed_results["trials"][0]["number"] = 2
+            results_output = root / "bound-results.json"
+            with replace_after_read(results_file, json.dumps(changed_results).encode("utf-8")):
+                self.assertEqual(invoke_recount(results_output), 0)
+            self.assertEqual(json.loads(results_output.read_bytes())["compiler_proof_origin"]["results_sha256"], results_sha)
+
+            metrics_bytes = metric_file.read_bytes()
+            metrics_output = root / "bound-metrics.json"
+            with replace_after_read(metric_file, metrics_bytes + b"\n"):
+                self.assertEqual(invoke_recount(metrics_output), 0)
+            self.assertEqual(json.loads(metrics_output.read_bytes())["metrics_binding"]["document_sha256"],
+                             hashlib.sha256(metrics_bytes).hexdigest())
+
+            classify = authored_recount.classify
+
+            def replace_before_publication(*args, **kwargs):
+                rows = classify(*args, **kwargs)
+                receipt.write_bytes(changed_receipt_bytes)
+                return rows
+
+            receipt_bytes = receipt.read_bytes()
+            try:
+                with patch.object(authored_recount, "classify", side_effect=replace_before_publication):
+                    self.assertEqual(invoke_recount(refused_output), 2)
+                self.assertFalse(refused_output.exists())
+            finally:
+                receipt.write_bytes(receipt_bytes)
+
             original_receipt = receipt.read_text()
             # A valid trusted receipt still cannot reclassify an authored input
             # as generated, including an auxiliary input rather than argv[1].

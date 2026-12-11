@@ -195,12 +195,35 @@ def _hex(value: Any, width: int, label: str) -> str:
     if not isinstance(value,str) or len(value)!=width or any(c not in '0123456789abcdef' for c in value): raise ValueError(f"{label} has invalid hash")
     return value
 
+def read_receipt_bytes(receipt_path: Path, expected_receipt_sha256: str) -> bytes:
+    """Return the exact bytes authenticated by the immutable attempt digest."""
+    if receipt_path.is_symlink() or not receipt_path.is_file():
+        raise ValueError("compiler receipt must be a regular file")
+    chunk_bytes = 64 * 1024
+    expected = _hex(expected_receipt_sha256, 64, "expected receipt")
+    with receipt_path.open("rb") as stream:
+        encoded = stream.read(chunk_bytes + 1)
+        hasher = hashlib.sha256(encoded)
+        if len(encoded) > chunk_bytes:
+            # Keep rejecting large untrusted receipts without buffering them.
+            size = len(encoded)
+            del encoded
+            for chunk in iter(lambda: stream.read(chunk_bytes), b""):
+                hasher.update(chunk)
+                size += len(chunk)
+            if hasher.hexdigest() != expected:
+                raise ValueError("compiler receipt differs from immutable attempt provenance")
+            stream.seek(0)
+            encoded = stream.read(size + 1)
+            hasher = hashlib.sha256(encoded)
+    if hasher.hexdigest() != expected:
+        raise ValueError("compiler receipt differs from immutable attempt provenance")
+    return encoded
+
 def validate(receipt_path: Path, expected_receipt_sha256: str, candidate: Path,
              compiler_source_sha: str, compiler_binary_sha256: str) -> dict[str, str]:
     """Return final-path hashes backed by a trusted, retained raw-output receipt."""
-    if receipt_path.is_symlink() or not receipt_path.is_file(): raise ValueError("compiler receipt must be a regular file")
-    if digest(receipt_path)!=_hex(expected_receipt_sha256,64,"expected receipt"): raise ValueError("compiler receipt differs from immutable attempt provenance")
-    receipt=json.loads(receipt_path.read_text(encoding='utf-8'))
+    receipt = json.loads(read_receipt_bytes(receipt_path, expected_receipt_sha256).decode("utf-8"))
     if not isinstance(receipt,dict) or set(receipt)!={"schema","compiler","cwd","argv","input_files","raw_root","raw_outputs","repeat_outputs"} or receipt.get("schema")!=SCHEMA: raise ValueError("compiler receipt schema differs")
     if receipt.get('cwd') != '.' or not isinstance(receipt.get('argv'),list): raise ValueError('compiler receipt invocation differs')
     argv = receipt['argv']

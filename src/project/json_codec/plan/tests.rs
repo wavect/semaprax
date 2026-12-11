@@ -4,7 +4,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 thread_local! {
     static CHECKS: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
-pub(super) fn note_check(kind: usize) {
+pub(in crate::project::json_codec) fn note_check(kind: usize) {
     CHECKS.with(|slot| {
         let mut counts = slot.get();
         counts[kind] += 1;

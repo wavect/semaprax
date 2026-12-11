@@ -312,20 +312,15 @@ fn check_draft(
 ) -> Result<JsonCodecBundle, Vec<Diagnostic>> {
     // Ordinary complete Project resolution rejects cross-entry declaration and
     // import collisions; no helper names or receipt fields bypass admission.
-    #[cfg(test)]
-    tests::note_check(0);
-    let candidate =
-        crate::project::build::build_owned(revision.manifest(), draft.candidate_sources)?;
-    #[cfg(test)]
-    tests::note_check(1);
-    crate::hir::validate(&candidate.entry_program).map_err(|e| vec![e])?;
-    #[cfg(test)]
-    tests::note_check(2);
-    crate::hir::validate(&candidate.test_program).map_err(|e| vec![e])?;
+    let candidate = super::checked_codec_sources(revision, draft.candidate_sources)?;
     let mut sources = candidate
         .sources
-        .iter()
-        .map(|s| source(&s.path, &s.source))
+        .into_iter()
+        .map(|source| JsonCodecBundleSource {
+            sha256: digest(&source.source),
+            path: source.path,
+            source: source.source.into_unshared_string(),
+        })
         .collect::<Vec<_>>();
     sources.sort_by(|a, b| a.path.cmp(&b.path));
     let bundle = JsonCodecBundle {

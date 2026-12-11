@@ -4,172 +4,171 @@
 //! status arena. Cleanup-plan lowering remains gated in `codegen.rs`; adding
 //! this scaffold does not make resource-bearing programs executable.
 
-/// Append the target-independent native status runtime to generated C.
-///
-/// The emitted arena is caller-provided, invocation-local storage. Token zero
-/// is success, nonzero tokens are immutable one-based record indices, and
-/// allocation failure is reported outside the language status-token channel.
-pub(super) fn emit_status_runtime(output: &mut impl super::COutput) {
-    output.push_str(STATUS_RUNTIME_C);
+use super::COutput;
+
+#[derive(Default)]
+pub(super) struct StatusRuntimeProfile {
+    pub(super) vec_fields: bool,
+    pub(super) borrowed_str: bool,
+    pub(super) vec_authority: bool,
+    pub(super) box_authority: bool,
+    pub(super) owned_iterator: bool,
+    pub(super) immutable_list: bool,
+    pub(super) selected_final_utf8: bool,
 }
 
-#[allow(clippy::too_many_arguments)] // Independent closed runtime-profile switches.
-pub(super) fn emit_status_runtime_for_profile(
-    output: &mut impl super::COutput,
-    vec_fields: bool,
-    borrowed_str: bool,
-    vec_authority: bool,
-    box_authority: bool,
-    owned_iterator: bool,
-    immutable_list: bool,
+/// Append the caller-provided, invocation-local status arena and its selected context fields.
+pub(super) fn emit_status_runtime(output: &mut impl COutput) {
+    StatusRuntimeProfile::default().emit(output);
+}
+
+impl StatusRuntimeProfile {
+    pub(super) fn emit(&self, output: &mut impl COutput) {
+        assert!(self.vec_authority || !(self.vec_fields || self.owned_iterator));
+        let list = if self.immutable_list { LIST } else { EMPTY };
+        let boxed = if self.box_authority { BOX } else { EMPTY };
+        let vec = if self.vec_authority { VEC } else { EMPTY };
+        let borrowed = if self.borrowed_str {
+            BORROWED_STR
+        } else {
+            EMPTY
+        };
+        let final_utf8 = if self.selected_final_utf8 {
+            FINAL_UTF8
+        } else {
+            EMPTY
+        };
+
+        // Append as a unit so a bounded sink admits or refuses the whole runtime.
+        output.push_fragments(&[
+            STATUS_TYPES,
+            vec.declaration,
+            if self.vec_fields {
+                "    const void *owned_leaf_layout;\n"
+            } else {
+                ""
+            },
+            if self.owned_iterator {
+                "    uint64_t iterator_end;\n"
+            } else {
+                ""
+            },
+            if self.vec_authority { "};\n\n" } else { "" },
+            boxed.declaration,
+            list.declaration,
+            final_utf8.declaration,
+            "struct spx_context {\n",
+            final_utf8.fields,
+            CONTEXT_FIELDS,
+            list.fields,
+            boxed.fields,
+            vec.fields,
+            borrowed.fields,
+            ZERO_CHECK,
+            final_utf8.zero_check,
+            "        context->call_depth == UINT32_C(0)",
+            list.zero_check,
+            boxed.zero_check,
+            vec.zero_check,
+            borrowed.zero_check,
+            CONTEXT_INIT,
+            list.initialize,
+            boxed.initialize,
+            vec.initialize,
+            borrowed.initialize,
+            STATUS_OPERATIONS,
+        ]);
+    }
+}
+
+struct ContextExtension {
+    declaration: &'static str,
+    fields: &'static str,
+    zero_check: &'static str,
+    initialize: &'static str,
+}
+
+const EMPTY: ContextExtension = ContextExtension {
+    declaration: "",
+    fields: "",
+    zero_check: "",
+    initialize: "",
+};
+
+const VEC: ContextExtension = ContextExtension {
+    declaration: r#"#define SPX_VEC_AUTHORITY_CAPACITY UINT32_C(64)
+struct spx_vec_authority_entry {
+    void *ptr;
+    uint64_t len;
+    uint64_t capacity;
+    uint64_t generation;
+    uint32_t type_tag;
+    bool live;
+"#,
+    fields: r#"    uint64_t vec_next_generation;
+    struct spx_vec_authority_entry vec_authority[SPX_VEC_AUTHORITY_CAPACITY];
+"#,
+    zero_check: r#" &&
+        context->vec_next_generation == UINT64_C(0)"#,
+    initialize: r#"    context->vec_next_generation = UINT64_C(1);
+    memset(context->vec_authority, 0, sizeof(context->vec_authority));
+"#,
+};
+
+const BOX: ContextExtension = ContextExtension {
+    declaration: r#"#define SPX_BOX_AUTHORITY_CAPACITY UINT32_C(4096)
+struct spx_box_authority_entry {
+    uint64_t *ptr;
+    uint64_t generation;
+    uint32_t type_tag;
+    bool live;
+};
+static inline bool spx_box_authority_is_canonical_zero(
+    const struct spx_box_authority_entry entries[SPX_BOX_AUTHORITY_CAPACITY]
 ) {
-    if owned_iterator || vec_fields {
-        let mut runtime = String::new();
-        emit_status_runtime_profile(
-            &mut runtime,
-            borrowed_str,
-            vec_authority,
-            box_authority,
-            immutable_list,
-        );
-        let anchor = "    uint64_t capacity;\n    uint64_t generation;\n    uint32_t type_tag;\n    bool live;";
-        if owned_iterator {
-            assert!(vec_authority);
-            assert_eq!(runtime.matches(anchor).count(), 1);
-            runtime = runtime.replacen(anchor, &format!("{anchor}\n    uint64_t iterator_end;"), 1);
-        }
-        if vec_fields {
-            assert!(vec_authority);
-            assert_eq!(runtime.matches(anchor).count(), 1);
-            runtime = runtime.replacen(
-                anchor,
-                &format!("{anchor}\n    const void *owned_leaf_layout;"),
-                1,
-            );
-        }
-        output.push_str(&runtime);
-    } else {
-        emit_status_runtime_profile(
-            output,
-            borrowed_str,
-            vec_authority,
-            box_authority,
-            immutable_list,
-        );
+    for (uint32_t index = UINT32_C(0); index < SPX_BOX_AUTHORITY_CAPACITY; ++index) {
+        if (entries[index].ptr != NULL || entries[index].generation != UINT64_C(0)
+            || entries[index].type_tag != UINT32_C(0) || entries[index].live) return false;
     }
+    return true;
 }
 
-fn emit_status_runtime_profile(
-    output: &mut impl super::COutput,
-    borrowed_str: bool,
-    vec_authority: bool,
-    box_authority: bool,
-    immutable_list: bool,
-) {
-    let mut runtime = STATUS_RUNTIME_C.to_owned();
-    if borrowed_str {
-        runtime = runtime
-        .replacen(
-            "    uint32_t call_depth;\n};",
-            "    uint32_t call_depth;\n    uint32_t borrowed_str_depth;\n};",
-            1,
-        )
-        .replacen(
-            "        context->call_depth == UINT32_C(0);",
-            "        context->call_depth == UINT32_C(0) &&\n        context->borrowed_str_depth == UINT32_C(0);",
-            1,
-        )
-        .replacen(
-            "    context->call_depth = UINT32_C(0);\n    return true;",
-            "    context->call_depth = UINT32_C(0);\n    context->borrowed_str_depth = UINT32_C(0);\n    return true;",
-            1,
-        );
-    }
-    // A context field added after the anchors would otherwise drop the
-    // extension silently and every borrowed-view function would fail to
-    // compile against the emitted struct.
-    assert_eq!(
-        runtime.matches("borrowed_str_depth").count(),
-        if borrowed_str { 3 } else { 0 }
-    );
-    if vec_authority {
-        runtime = runtime
-            .replacen(
-                "struct spx_context {",
-                "#define SPX_VEC_AUTHORITY_CAPACITY UINT32_C(64)\nstruct spx_vec_authority_entry {\n    void *ptr;\n    uint64_t len;\n    uint64_t capacity;\n    uint64_t generation;\n    uint32_t type_tag;\n    bool live;\n};\n\nstruct spx_context {",
-                1,
-            )
-            .replacen(
-                "    uint32_t call_depth;",
-                "    uint32_t call_depth;\n    uint64_t vec_next_generation;\n    struct spx_vec_authority_entry vec_authority[SPX_VEC_AUTHORITY_CAPACITY];",
-                1,
-            )
-            .replacen(
-                "        context->call_depth == UINT32_C(0)",
-                "        context->call_depth == UINT32_C(0) &&\n        context->vec_next_generation == UINT64_C(0)",
-                1,
-            )
-            .replacen(
-                "    context->call_depth = UINT32_C(0);",
-                "    context->call_depth = UINT32_C(0);\n    context->vec_next_generation = UINT64_C(1);\n    memset(context->vec_authority, 0, sizeof(context->vec_authority));",
-                1,
-            );
-        assert_eq!(runtime.matches("vec_next_generation").count(), 3);
-        assert_eq!(runtime.matches("SPX_VEC_AUTHORITY_CAPACITY").count(), 2);
-    }
-    if box_authority {
-        runtime = runtime
-            .replacen(
-                "struct spx_context {",
-                "#define SPX_BOX_AUTHORITY_CAPACITY UINT32_C(4096)\nstruct spx_box_authority_entry {\n    uint64_t *ptr;\n    uint64_t generation;\n    uint32_t type_tag;\n    bool live;\n};\nstatic inline bool spx_box_authority_is_canonical_zero(\n    const struct spx_box_authority_entry entries[SPX_BOX_AUTHORITY_CAPACITY]\n) {\n    for (uint32_t index = UINT32_C(0); index < SPX_BOX_AUTHORITY_CAPACITY; ++index) {\n        if (entries[index].ptr != NULL || entries[index].generation != UINT64_C(0)\n            || entries[index].type_tag != UINT32_C(0) || entries[index].live) return false;\n    }\n    return true;\n}\n\nstruct spx_context {",
-                1,
-            )
-            .replacen(
-                "    uint32_t call_depth;",
-                "    uint32_t call_depth;\n    uint64_t box_next_generation;\n    struct spx_box_authority_entry box_authority[SPX_BOX_AUTHORITY_CAPACITY];",
-                1,
-            )
-            .replacen(
-                "        context->call_depth == UINT32_C(0)",
-                "        context->call_depth == UINT32_C(0) &&\n        context->box_next_generation == UINT64_C(0) &&\n        spx_box_authority_is_canonical_zero(context->box_authority)",
-                1,
-            )
-            .replacen(
-                "    context->call_depth = UINT32_C(0);",
-                "    context->call_depth = UINT32_C(0);\n    context->box_next_generation = UINT64_C(1);\n    memset(context->box_authority, 0, sizeof(context->box_authority));",
-                1,
-            );
-        assert_eq!(runtime.matches("box_next_generation").count(), 3);
-        assert_eq!(runtime.matches("SPX_BOX_AUTHORITY_CAPACITY").count(), 4);
-    }
-    if immutable_list {
-        runtime = runtime
-            .replacen(
-                "struct spx_context {",
-                "struct spx_list_node { int64_t head; uint64_t length; struct spx_list_node *tail; struct spx_list_node *allocated_next; };\n\nstruct spx_context {",
-                1,
-            )
-            .replacen(
-                "    uint32_t call_depth;",
-                "    uint32_t call_depth;\n    struct spx_list_node *list_nodes;",
-                1,
-            )
-            .replacen(
-                "        context->call_depth == UINT32_C(0)",
-                "        context->call_depth == UINT32_C(0) &&\n        context->list_nodes == NULL",
-                1,
-            )
-            .replacen(
-                "    context->call_depth = UINT32_C(0);",
-                "    context->call_depth = UINT32_C(0);\n    context->list_nodes = NULL;",
-                1,
-            );
-        assert_eq!(runtime.matches("list_nodes").count(), 3);
-    }
-    output.push_str(&runtime);
-}
+"#,
+    fields: r#"    uint64_t box_next_generation;
+    struct spx_box_authority_entry box_authority[SPX_BOX_AUTHORITY_CAPACITY];
+"#,
+    zero_check: r#" &&
+        context->box_next_generation == UINT64_C(0) &&
+        spx_box_authority_is_canonical_zero(context->box_authority)"#,
+    initialize: r#"    context->box_next_generation = UINT64_C(1);
+    memset(context->box_authority, 0, sizeof(context->box_authority));
+"#,
+};
 
-const STATUS_RUNTIME_C: &str = r#"#include <stdbool.h>
+const LIST: ContextExtension = ContextExtension {
+    declaration: "struct spx_list_node { int64_t head; uint64_t length; struct spx_list_node *tail; struct spx_list_node *allocated_next; };\n\n",
+    fields: "    struct spx_list_node *list_nodes;\n",
+    zero_check: r#" &&
+        context->list_nodes == NULL"#,
+    initialize: "    context->list_nodes = NULL;\n",
+};
+
+const BORROWED_STR: ContextExtension = ContextExtension {
+    declaration: "",
+    fields: "    uint32_t borrowed_str_depth;\n",
+    zero_check: r#" &&
+        context->borrowed_str_depth == UINT32_C(0)"#,
+    initialize: "    context->borrowed_str_depth = UINT32_C(0);\n",
+};
+
+const FINAL_UTF8: ContextExtension = ContextExtension {
+    declaration: "struct spx_final_utf8_lease;\n",
+    fields: "    struct spx_final_utf8_lease *final_utf8_lease;\n",
+    zero_check: "        context->final_utf8_lease == NULL &&\n",
+    initialize: "",
+};
+
+const STATUS_TYPES: &str = r#"#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -242,8 +241,9 @@ struct spx_import_table;
 struct spx_capability_table;
 struct spx_trace_buffer;
 
-struct spx_context {
-    uint32_t state;
+"#;
+
+const CONTEXT_FIELDS: &str = r#"    uint32_t state;
     uint64_t generation;
     uint64_t invocation_nonce;
     struct spx_status_arena status_arena;
@@ -253,7 +253,9 @@ struct spx_context {
     struct spx_trace_buffer *trace;
     uint64_t trace_generation;
     uint32_t call_depth;
-};
+"#;
+
+const ZERO_CHECK: &str = r#"};
 
 static inline bool spx_context_is_canonical_zero(
     const struct spx_context *context
@@ -267,7 +269,9 @@ static inline bool spx_context_is_canonical_zero(
         context->imports == NULL && context->capabilities == NULL &&
         context->target_state == NULL && context->trace == NULL &&
         context->trace_generation == UINT64_C(0) &&
-        context->call_depth == UINT32_C(0);
+"#;
+
+const CONTEXT_INIT: &str = r#";
 }
 
 static inline bool spx_context_init(
@@ -298,7 +302,9 @@ static inline bool spx_context_init(
     context->trace = NULL;
     context->trace_generation = UINT64_C(0);
     context->call_depth = UINT32_C(0);
-    return true;
+"#;
+
+const STATUS_OPERATIONS: &str = r#"    return true;
 }
 
 static inline bool spx_status_domain_size(

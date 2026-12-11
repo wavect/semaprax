@@ -282,32 +282,26 @@ fn emit_native_prelude_inner(
     let needs_borrowed_str = command_carriers
         || strings.command_carriers
         || program_uses_borrowed_str(program, strings.include_instances);
-    let emit_status = if strings.selected_final_utf8 {
-        super::selected_final_utf8::emit_status_runtime
-    } else {
-        native_runtime::emit_status_runtime_for_profile
-    };
-    emit_status(
-        output,
-        native_vec::owned_leaf::program_uses_field_reads(program),
-        needs_borrowed_str || owned_carrier::uses_bytes(program) || strings.provider_carriers,
-        native_vec::program_uses_vec(program) || native_iter::program_uses_iterator(program),
-        native_box::program_uses_box(program),
-        native_iter::program_uses_owned_runtime(program),
-        crate::list_ops::resolved_program_uses_list(program),
-    );
+    native_runtime::StatusRuntimeProfile {
+        vec_fields: native_vec::owned_leaf::program_uses_field_reads(program),
+        borrowed_str: needs_borrowed_str
+            || owned_carrier::uses_bytes(program)
+            || strings.provider_carriers,
+        vec_authority: native_vec::program_uses_vec(program)
+            || native_iter::program_uses_iterator(program),
+        box_authority: native_box::program_uses_box(program),
+        owned_iterator: native_iter::program_uses_owned_runtime(program),
+        immutable_list: crate::list_ops::resolved_program_uses_list(program),
+        selected_final_utf8: strings.selected_final_utf8,
+    }
+    .emit(output);
     output.push_str(&resource_abi.declarations);
     output.push_str("#include <stdio.h>\n\n");
-    if omit_public_failure {
-        let marker = "static __attribute__((unused)) int spx_public_failure(";
-        let prefix = NATIVE_SCALAR_RUNTIME_C
-            .split_once(marker)
-            .map(|(prefix, _)| prefix)
-            .expect("native public-failure marker must remain exact");
-        output.push_str(prefix);
+    output.push_str(if omit_public_failure {
+        super::native_scalar_runtime::NATIVE_SCALAR_CORE_C
     } else {
-        output.push_str(NATIVE_SCALAR_RUNTIME_C);
-    }
+        NATIVE_SCALAR_RUNTIME_C
+    });
     native_list::emit_runtime(output, program);
     if closure::enabled(program) || program_uses_u8_arithmetic(program) {
         output.push_str(NATIVE_U8_RUNTIME_C);

@@ -5,21 +5,23 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEST_BINARY: AtomicU64 = AtomicU64::new(0);
 
+fn emitted_runtime() -> String {
+    let mut runtime = String::new();
+    emit_status_runtime(&mut runtime);
+    runtime
+}
+
 #[test]
 fn emission_is_deterministic_and_self_contained() {
-    let mut first = String::new();
-    let mut second = String::new();
-    emit_status_runtime(&mut first);
-    emit_status_runtime(&mut second);
-
-    assert_eq!(first, second);
-    assert_eq!(first, STATUS_RUNTIME_C);
+    let first = emitted_runtime();
+    assert_eq!(first, emitted_runtime());
     assert!(first.starts_with("#include <stdbool.h>\n"));
     assert!(first.ends_with("}\n\n"));
 }
 
 #[test]
 fn emitted_abi_has_exact_status_identity_and_codes() {
+    let runtime = emitted_runtime();
     for marker in [
         "#define SPX_STATUS_SCHEMA_V1 \"semaprax.status.v1\"",
         "#define SPX_STATUS_SUCCESS UINT32_C(0)",
@@ -36,14 +38,15 @@ fn emitted_abi_has_exact_status_identity_and_codes() {
         "struct spx_status_entry {",
         "char domain_storage[SPX_STATUS_DOMAIN_MAX_BYTES];",
     ] {
-        assert!(STATUS_RUNTIME_C.contains(marker), "missing `{marker}`");
+        assert!(runtime.contains(marker), "missing `{marker}`");
     }
-    assert!(!STATUS_RUNTIME_C.contains("enum spx_status_class"));
-    assert!(!STATUS_RUNTIME_C.contains("enum spx_retryability"));
+    assert!(!runtime.contains("enum spx_status_class"));
+    assert!(!runtime.contains("enum spx_retryability"));
 }
 
 #[test]
 fn emitted_arena_is_context_local_and_fail_closed() {
+    let runtime = emitted_runtime();
     for marker in [
         "uint64_t invocation_nonce;",
         "struct spx_status_arena status_arena;",
@@ -62,11 +65,11 @@ fn emitted_arena_is_context_local_and_fail_closed() {
         "strcmp(domain_id, \"semaprax.contract.v1\") == 0",
         "strcmp(domain_id, \"semaprax.arithmetic.v1\") == 0",
     ] {
-        assert!(STATUS_RUNTIME_C.contains(marker), "missing `{marker}`");
+        assert!(runtime.contains(marker), "missing `{marker}`");
     }
-    assert!(!STATUS_RUNTIME_C.contains("current_context"));
-    assert!(!STATUS_RUNTIME_C.contains("malloc("));
-    assert!(!STATUS_RUNTIME_C.contains("realloc("));
+    assert!(!runtime.contains("current_context"));
+    assert!(!runtime.contains("malloc("));
+    assert!(!runtime.contains("realloc("));
 }
 
 #[test]
@@ -81,8 +84,8 @@ fn emitted_runtime_executes_the_status_arena_contract() {
         "semaprax-native-runtime-{}-{suffix}{extension}",
         std::process::id()
     ));
-    let source = format!(
-        "{STATUS_RUNTIME_C}{}",
+    let mut source = emitted_runtime();
+    source.push_str(
         r#"int main(void) {
     struct spx_status_entry first_entries[2];
     struct spx_context first = {0};

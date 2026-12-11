@@ -132,11 +132,17 @@ pub fn native_owned_data_provider_symbol(rust_method: &str) -> String {
 }
 
 pub(super) trait COutput: std::fmt::Write {
+    fn push_fragments(&mut self, parts: &[&str]);
     fn push_str(&mut self, value: &str);
     fn push(&mut self, value: char);
 }
 
 impl COutput for String {
+    fn push_fragments(&mut self, parts: &[&str]) {
+        self.reserve(parts.iter().map(|part| part.len()).sum());
+        self.extend(parts.iter().copied());
+    }
+
     fn push_str(&mut self, value: &str) {
         String::push_str(self, value);
     }
@@ -147,6 +153,10 @@ impl COutput for String {
 }
 
 impl COutput for crate::bounded_output::CappedString {
+    fn push_fragments(&mut self, parts: &[&str]) {
+        self.push_fragments(parts);
+    }
+
     fn push_str(&mut self, value: &str) {
         self.push_str(value);
     }

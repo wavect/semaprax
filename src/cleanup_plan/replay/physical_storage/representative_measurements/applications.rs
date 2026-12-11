@@ -2,16 +2,20 @@
 use crate::hir::ResolvedProgram;
 use crate::project::{self, JsonCodecPlanEntry, JsonCodecProfile};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
 use std::time::Instant;
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-struct Scratch(PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
+#[path = "../../../../../tests/support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
+
+const LABEL: &str = "replay-measure";
+const APPLICATIONS: [(&str, Option<&str>); 3] = [
+    ("catalog-scoped-record-successor", Some("catalog")),
+    ("shiftsim-typed-record-successor", Some("shiftsim")),
+    ("catalog-normalizer-project", None),
+];
+
 fn copy_directory(source: &Path, target: &Path) {
     std::fs::create_dir_all(target).unwrap();
     for entry in std::fs::read_dir(source).unwrap() {
@@ -23,6 +27,11 @@ fn copy_directory(source: &Path, target: &Path) {
         }
     }
 }
+fn copy_application(source: &Path, target: &Path) {
+    copy_directory(&source.join("src"), &target.join("src"));
+    std::fs::copy(source.join("semaprax.toml"), target.join("semaprax.toml")).unwrap();
+}
+
 fn digest(root: &Path) -> String {
     let mut paths = vec![root.join("semaprax.toml")];
     paths.extend(
@@ -98,31 +107,18 @@ pub(super) fn run(report: impl Fn(&str, &str, &ResolvedProgram)) {
         1_000_000
     );
     let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for (name, prefix) in [
-        ("catalog-scoped-record-successor", Some("catalog")),
-        ("shiftsim-typed-record-successor", Some("shiftsim")),
-        ("catalog-normalizer-project", None),
-    ] {
+    for (name, prefix) in APPLICATIONS {
         let original = repository.join("examples").join(name);
         let original_digest = digest(&original);
-        let scratch = Scratch(std::env::temp_dir().join(format!(
-            "semaprax-replay-measure-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        )));
-        copy_directory(&original.join("src"), &scratch.0.join("src"));
-        std::fs::copy(
-            original.join("semaprax.toml"),
-            scratch.0.join("semaprax.toml"),
-        )
-        .unwrap();
+        let scratch = TempDir::new(LABEL);
+        copy_application(&original, &scratch);
         let (result, preparation_wall_ns) =
             crate::workspace_graph::forecast_observation::observe(name, || {
                 let preparation = Instant::now();
-                let generated = prefix.map_or(Ok(()), |p| generate(&scratch.0, p));
+                let generated = prefix.map_or(Ok(()), |p| generate(&scratch, p));
                 let result = generated.and_then(|()| {
                     project::with_authenticated_project(
-                        &scratch.0.join("semaprax.toml"),
+                        &scratch.join("semaprax.toml"),
                         |snapshot| {
                             // Full ordinary project authentication precedes measurement.
                             crate::hir::validate(snapshot.public_api_program())
@@ -136,7 +132,7 @@ pub(super) fn run(report: impl Fn(&str, &str, &ResolvedProgram)) {
                     u64::try_from(preparation.elapsed().as_nanos()).unwrap(),
                 )
             });
-        let effective_digest = digest(&scratch.0);
+        let effective_digest = digest(&scratch);
         eprintln!(
             "{}",
             serde_json::json!({
@@ -164,4 +160,25 @@ pub(super) fn run(report: impl Fn(&str, &str, &ResolvedProgram)) {
             report(name, &effective_digest, revision.public_api_program());
         }
     }
+}
+
+#[test]
+fn occupied_application_scratch_cannot_change_the_measured_source_inventory() {
+    let parent = TempDir::new("replay-measure-parent");
+    let stale = TempDir::new_in(&parent, LABEL);
+    std::fs::create_dir(stale.join("src")).unwrap();
+    let marker = stale.join("src/stale.spx");
+    std::fs::write(&marker, b"unlisted source from another test invocation").unwrap();
+
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    for (name, _) in APPLICATIONS {
+        let original = examples.join(name);
+        let fresh = TempDir::new_in(&parent, LABEL);
+        copy_application(&original, &fresh);
+        assert_eq!(digest(&fresh), digest(&original), "{name}");
+    }
+    assert_eq!(
+        std::fs::read(marker).unwrap(),
+        b"unlisted source from another test invocation"
+    );
 }

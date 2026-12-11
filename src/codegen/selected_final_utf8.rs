@@ -6,7 +6,6 @@ use crate::{
 };
 mod adapter;
 mod certificate;
-mod runtime;
 #[cfg(test)]
 mod tests;
 
@@ -61,7 +60,7 @@ pub fn replay_native_final_utf8(
 }
 pub(super) use adapter::emit_adapter;
 pub(super) use certificate::Selection;
-pub(super) use runtime::{emit_status_runtime, STRING_RUNTIME};
+pub(super) const STRING_RUNTIME: &str = include_str!("selected_final_utf8/runtime.c");
 fn error(message: &str) -> Diagnostic {
     Diagnostic::io(
         "SPX-B104",

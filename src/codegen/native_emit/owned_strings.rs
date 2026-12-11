@@ -17,6 +17,13 @@ impl<O: super::COutput> std::fmt::Write for FunctionOutput<'_, O> {
 }
 
 impl<O: super::COutput> super::COutput for FunctionOutput<'_, O> {
+    fn push_fragments(&mut self, parts: &[&str]) {
+        match self {
+            Self::Direct(output) => output.push_fragments(parts),
+            Self::Staged(output) => output.push_fragments(parts),
+        }
+    }
+
     fn push_str(&mut self, value: &str) {
         match self {
             Self::Direct(output) => output.push_str(value),

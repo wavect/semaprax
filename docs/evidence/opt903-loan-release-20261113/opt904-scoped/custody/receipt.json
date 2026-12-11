@@ -1,0 +1,11 @@
+{
+  "selector": "hir::validation::lexical_exit::arm_context_tests::complete_context_source_inverses_reject_drift_and_keep_whole_previous_owners",
+  "status": 0,
+  "binary_sha256": "30f5e773d17d069e99330e308e6767878db2312da261f30256c5ba4f78d44ce6",
+  "source_owners_sha256": "cc96122e26647a53577039ac3477b6886510b1c37eb254fa005c67fcdc2c82f0",
+  "runtime_log_sha256": "428a5069735651636090c92d26511522a17db204d9979292a5eee992519828fc",
+  "expected_caught_panics": 1,
+  "negative_path_message": "exact authenticated lexical-join predecessor at batch ingress",
+  "build_elapsed_seconds": 0.95,
+  "build_maximum_resident_set_bytes": 479117312
+}

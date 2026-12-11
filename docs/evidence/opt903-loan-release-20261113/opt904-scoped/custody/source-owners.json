@@ -1,0 +1,132 @@
+{
+  "src/source_reflows/ci_inputs_current_epoch.rs": {
+    "source_sha256": "22ebdbd6913ea135aba16f0adfccdeaf71ddca770f0b3d4c9338ad851003f30c",
+    "regions": [
+      {
+        "first_line": 79,
+        "last_line": 151,
+        "bytes": 2416,
+        "sha256": "6a7809069087301de2f3fe6c0ddae8c3e0730c02eaf5ff2850793a107280be6f"
+      },
+      {
+        "first_line": 376,
+        "last_line": 445,
+        "bytes": 5039,
+        "sha256": "e4828473500b57f66d48b06d8c43de5d0efdd2f55767ab1e27bdf4fec03e0671"
+      }
+    ]
+  },
+  "src/source_reflows_merge/main44_custody.rs": {
+    "source_sha256": "e07cd5faf74cbcc97086b5ee048dae9ff85717dc7d7f74347b70e3a3928b1f4c",
+    "regions": [
+      {
+        "first_line": 1,
+        "last_line": 451,
+        "bytes": 44779,
+        "sha256": "90b2a390fb386a6108ce4df218968695cffa115afcd75c4e1c66bf101fdcc421"
+      },
+      {
+        "first_line": 562,
+        "last_line": 593,
+        "bytes": 934,
+        "sha256": "2d3659dead5dbe74a275112fd8ee07522039252a9b40e54869e4ed10a2786036"
+      },
+      {
+        "first_line": 594,
+        "last_line": 646,
+        "bytes": 1840,
+        "sha256": "4c717f187c6fd714c361246e2064e088f5a975f7c6f98508eb221e3d96f51ad6"
+      }
+    ]
+  },
+  "src/source_reflows_merge/main_e177_final_inputs.rs": {
+    "source_sha256": "0a8ee76744541e8b844b4971a1d16b5e0252c5953062607c8270733c59a50c7a",
+    "regions": [
+      {
+        "first_line": 2,
+        "last_line": 3,
+        "bytes": 97,
+        "sha256": "e96aa1be1d744b4b3047957283c20dcae451f0751ba0510161e956a781baa06e"
+      }
+    ]
+  },
+  "src/source_reflows/ci_inputs/successor_fronts.rs": {
+    "source_sha256": "a3df77f95f4bdb664df1739114afdc00af8014f7ab54abaaf57fc32b5310aa3e",
+    "regions": [
+      {
+        "first_line": 54,
+        "last_line": 227,
+        "bytes": 15779,
+        "sha256": "729a3c0ccd55ea30ffe6c967aedcd6109fc46e3f65bcbe2eb0c4528874247b2d"
+      }
+    ]
+  },
+  "src/source_reflows/ci_inputs.rs": {
+    "source_sha256": "86fe5adc1967fe3ac1c72536ad50b8017a266b3b30219ed4d11099f450626d80",
+    "regions": [
+      {
+        "first_line": 11,
+        "last_line": 16,
+        "bytes": 140,
+        "sha256": "9d02a8790aee9e85f38620de1228d72c977fb146b7409755090b5a0f4aff8d5b"
+      },
+      {
+        "first_line": 870,
+        "last_line": 905,
+        "bytes": 1733,
+        "sha256": "2c374fa3e4b6d01a1d524ccb4e8c32835101399cef67111242fa173f186042e8"
+      }
+    ]
+  },
+  "src/source_reflows.rs": {
+    "source_sha256": "213dfc676f3ae2fc86f5e1f71a046df26f5e7ced4cc34a4415f9021f3eb06051",
+    "regions": [
+      {
+        "first_line": 167,
+        "last_line": 169,
+        "bytes": 129,
+        "sha256": "ba239172c31da4c38d6bd65f97c1875ac35c6f8ad5cf6ad120feb0dc67f69fee"
+      }
+    ]
+  },
+  "src/hir/validation/lexical_exit/arm_context_tests.rs": {
+    "source_sha256": "5cf892f9da2f32fbf558e1b6d8303d3700775708e99daeb53a843b2d7b26e7bb",
+    "regions": [
+      {
+        "first_line": 441,
+        "last_line": 503,
+        "bytes": 2511,
+        "sha256": "c43d4799b94439b57b9e94146a74ca548b50c7f9c3306994b871f724264cd637"
+      },
+      {
+        "first_line": 436,
+        "last_line": 438,
+        "bytes": 145,
+        "sha256": "61aa54543132a7e0b8e53a326d999f6785b9db98b6722bac5d10abcb96f70347"
+      }
+    ]
+  },
+  "src/digest_hex.rs": {
+    "source_sha256": "0016f5cf891f90a4ff33f2f38835d425c2be6472dba446891443525e24d05b50",
+    "regions": [
+      {
+        "first_line": 1,
+        "last_line": 27,
+        "bytes": 998,
+        "sha256": "1127c06253e3200ea4cd66c6ae81a7dc370bd138459ff70464d6bf3680eb0b24"
+      }
+    ]
+  },
+  "src/source_reflows/declared_history_inputs.rs": {
+    "source_sha256": "1cdab0cce8c091500abb70f7f0c5feb38304e2c29f4ac92fa804a712a9be3a3e",
+    "unmodified": true
+  },
+  "src/source_reflows/declared_history_inputs/compiled.rs": {
+    "source_sha256": "ddca254f9ef16331e8f39335dcd15f16fe47d2623d044f2f866d67e30defb008",
+    "unmodified": true
+  },
+  "src/workspace_graph/identity_resolution/base/cache_billing/main7f8_reader.rs": {
+    "source_sha256": "03f4af1fc4376d6c5b84fac353f83e64a9fc3d3e51d5e09c5fb2eceeff543d1f",
+    "unmodified": true
+  }
+}

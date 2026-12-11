@@ -36,10 +36,23 @@ validators, guarded variant exhaustiveness and order, and borrowed-arm
 release and generic publication against the saved frame-reuse
 validator. [Semantic receipt](semantic/receipt.json).
 
-Fifteen of the 17 historical selectors passed across the two images.
-The two remaining custody assertions require
-`frame_reuse::source_inverse::whole_root`, the Main44 source ingress
-and the preserved #913 inputs.
+The original arm-context whole-source inverse also passed in a
+standalone image. It exercised the complete Main44 fixture methods,
+both #913 ingress adapters, the complete declared-history reader, and
+the original negative assertions. The readers authenticated physical
+current sources and archives and retained their file-identity checks.
+The hostile supplied source caused the expected caught panic.
+Preparing and linking the standalone image took 0.95 seconds and
+peaked at 479,117,312 bytes of resident memory. It reused only the
+existing `sha2`, `serde_json`, and `libc` dependencies.
+[Custody receipt](custody/receipt.json).
+
+Sixteen of 17 historical selectors passed across the three images.
+The remaining frame/dispatch inverse invokes
+`ProjectionInvocation::value_direct` for two inputs. The invocation
+loads and authenticates the complete source packet before selecting
+either input. Its overlay and archive guards remain part of that
+test's acceptance.
 
 The separate frozen matched-image runner still requires 66 records
 from each of its two historical images. Both base commits are present
@@ -72,6 +85,10 @@ python3 "$packet/replay.py" run --scratch "$scratch"
 semantic_scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-semantic-replay"
 python3 "$packet/replay.py" link --suite semantic --scratch "$semantic_scratch" --cargo-log "$cargo_log"
 python3 "$packet/replay.py" run --suite semantic --scratch "$semantic_scratch"
+
+custody_scratch="/Volumes/Extreme SSD/Semaprax/.maintenance/tmp/opt904-custody-replay"
+python3 -B "$packet/custody/replay.py" link --scratch "$custody_scratch" --cargo-log "$cargo_log"
+python3 -B "$packet/custody/replay.py" run --scratch "$custody_scratch"
 ```
 
 `prepare` and `metadata` produce the same overlay in their own fresh
@@ -94,3 +111,10 @@ The [semantic overlay](semantic/stage-edits.json) applies after the
 financed overlay and opens the complete retained recursive, owned,
 and prior frame-reuse validators. Its [additional source
 digests](semantic/bound-sources.json) bind those activation changes.
+
+The [custody inventory](custody/source-owners.json) binds whole
+original helper files and the exact complete function regions it
+compiles. Those regions sit beside the original inputs in scratch
+so their relative `include_str!` paths still read the complete
+original files. The held-file readers use the real repository root.
+The original test body gains only its standalone entry visibility.

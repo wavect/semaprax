@@ -135,13 +135,11 @@ fn reachable_types<'a>(
             .iter()
             .chain(cases.iter().flat_map(|case| &case.fields))
         {
-            let mut referenced = BTreeSet::new();
-            collect_type(&field.ty, &mut referenced);
-            for referenced_id in referenced {
-                if selected.insert(referenced_id.clone()) {
-                    pending.push_back(referenced_id);
+            visit_field_type_ids(&field.ty, |id| {
+                if selected.insert(id.clone()) {
+                    pending.push_back(id);
                 }
-            }
+            });
         }
     }
 
@@ -419,6 +417,24 @@ fn collect_type(ty: &ResolvedType, declarations: &mut BTreeSet<DeclarationId>) {
         declarations.insert(declaration.clone());
         for argument in arguments {
             collect_type(argument, declarations);
+        }
+    }
+}
+
+/// Visit dependencies in identity order so competing missing-type diagnostics
+/// remain deterministic. Only a nominal type with arguments can need sorting.
+fn visit_field_type_ids(ty: &ResolvedType, mut visit: impl FnMut(DeclarationId)) {
+    if let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    {
+        if arguments.is_empty() {
+            visit(declaration.clone());
+        } else {
+            let mut ids = BTreeSet::new();
+            collect_type(ty, &mut ids);
+            ids.into_iter().for_each(visit);
         }
     }
 }

@@ -737,6 +737,56 @@ def trial_prompt(settings: dict[str, Any], arm: str, workspace: Path, candidate:
     return prompt_for(arm, candidate, compiler, tooling)
 
 
+def acceptance_contract_failures(report: Any, arm: str, settings: dict[str, Any], exit_code: Any) -> list[str]:
+    """Bind the runner's recorded outcome to the exact TeamDesk report requirements."""
+    if not isinstance(report, dict):
+        report = {}
+    qualification = report.get("qualification")
+    if not isinstance(qualification, dict):
+        qualification = {}
+    checks = report.get("checks") if isinstance(report.get("checks"), list) else []
+    gate_prefix = "benchmarks/webapp-tokens-v2/acceptance/"
+    expected_gate = {relative.removeprefix(gate_prefix): digest
+                     for relative, digest in settings["harness_source_snapshot"]["files_sha256"].items()
+                     if relative.startswith(gate_prefix)}
+    reported_gate_rows = report.get("gate") if isinstance(report.get("gate"), list) else []
+    reported_gate = {row.get("name"): row.get("sha256") for row in reported_gate_rows
+                     if isinstance(row, dict) and isinstance(row.get("name"), str)}
+    compiler_ok = True
+    if arm == "semaprax":
+        compiler_report = report.get("compiler")
+        compiler_ok = (isinstance(compiler_report, dict)
+                       and compiler_report.get("source_sha") == settings["compiler_source_commit"]
+                       and compiler_report.get("sha256") == settings["source_binary_sha256"])
+    contract_failures = []
+    check_ids = [row.get("id") for row in checks if isinstance(row, dict)]
+    candidate_after = report.get("candidate_after") if isinstance(report.get("candidate_after"), list) else []
+    candidate_names = [row.get("name") for row in candidate_after if isinstance(row, dict)]
+    for okay, label in (
+        (type(exit_code) is int and exit_code == 0, "gate exit status"),
+        (report.get("schema") == "semaprax.teamdesk.acceptance.v1", "report schema"),
+        (report.get("arm") == arm, "arm identity"),
+        (report.get("spec_sha256") == settings["qualification"]["spec_sha256"], "SPEC identity"),
+        (reported_gate == expected_gate and len(reported_gate_rows) == len(expected_gate), "gate inventory"),
+        (qualification.get("passed") is True, "qualification status"),
+        (qualification.get("cases") == 912 and len(checks) == 912, "912-case inventory"),
+        (qualification.get("missingCases") == [], "missing cases"),
+        (qualification.get("missingGroups") == [], "missing groups"),
+        (qualification.get("failures") == [], "failed cases"),
+        (all(isinstance(row, dict) and row.get("status") == "passed" for row in checks), "case statuses"),
+        (len(check_ids) == 912 and all(isinstance(value, str) for value in check_ids)
+         and len(set(check_ids)) == 912, "case identities"),
+        (compiler_ok, "compiler identity"),
+        (isinstance(report.get("candidate_after"), list)
+         and len(candidate_names) == len(candidate_after)
+         and all(isinstance(value, str) for value in candidate_names)
+         and len(set(candidate_names)) == len(candidate_names), "candidate-after inventory"),
+    ):
+        if not okay:
+            contract_failures.append(label)
+    return contract_failures
+
+
 def check_candidate(candidate: Path, output: Path, arm: str, settings: dict[str, Any], compiler: Path) -> dict[str, Any]:
     """Run the snapshotted independent gate and admit only its exact report contract."""
     env = trial_environment(compiler if arm == "semaprax" else None)
@@ -761,45 +811,7 @@ def check_candidate(candidate: Path, output: Path, arm: str, settings: dict[str,
     report: dict[str, Any] = {}
     if report_path.is_file():
         report = json.loads(report_path.read_text())
-    qualification = report.get("qualification", {})
-    checks = report.get("checks") if isinstance(report.get("checks"), list) else []
-    gate_prefix = "benchmarks/webapp-tokens-v2/acceptance/"
-    expected_gate = {relative.removeprefix(gate_prefix): digest
-                     for relative, digest in settings["harness_source_snapshot"]["files_sha256"].items()
-                     if relative.startswith(gate_prefix)}
-    reported_gate_rows = report.get("gate") if isinstance(report.get("gate"), list) else []
-    reported_gate = {row.get("name"): row.get("sha256") for row in reported_gate_rows
-                     if isinstance(row, dict) and isinstance(row.get("name"), str)}
-    compiler_ok = True
-    if arm == "semaprax":
-        compiler_report = report.get("compiler", {})
-        compiler_ok = (compiler_report.get("source_sha") == settings["compiler_source_commit"]
-                       and compiler_report.get("sha256") == settings["source_binary_sha256"])
-    contract_failures = []
-    check_ids = [row.get("id") for row in checks if isinstance(row, dict)]
-    candidate_after = report.get("candidate_after") if isinstance(report.get("candidate_after"), list) else []
-    candidate_names = [row.get("name") for row in candidate_after if isinstance(row, dict)]
-    for okay, label in (
-        (result.returncode == 0, "gate exit status"),
-        (report.get("schema") == "semaprax.teamdesk.acceptance.v1", "report schema"),
-        (report.get("arm") == arm, "arm identity"),
-        (report.get("spec_sha256") == settings["qualification"]["spec_sha256"], "SPEC identity"),
-        (reported_gate == expected_gate and len(reported_gate_rows) == len(expected_gate), "gate inventory"),
-        (qualification.get("passed") is True, "qualification status"),
-        (qualification.get("cases") == 912 and len(checks) == 912, "912-case inventory"),
-        (qualification.get("missingCases") == [], "missing cases"),
-        (qualification.get("missingGroups") == [], "missing groups"),
-        (qualification.get("failures") == [], "failed cases"),
-        (all(isinstance(row, dict) and row.get("status") == "passed" for row in checks), "case statuses"),
-        (len(check_ids) == 912 and len(set(check_ids)) == 912
-         and all(isinstance(value, str) for value in check_ids), "case identities"),
-        (compiler_ok, "compiler identity"),
-        (isinstance(report.get("candidate_after"), list)
-         and len(candidate_names) == len(candidate_after) == len(set(candidate_names))
-         and all(isinstance(value, str) for value in candidate_names), "candidate-after inventory"),
-    ):
-        if not okay:
-            contract_failures.append(label)
+    contract_failures = acceptance_contract_failures(report, arm, settings, result.returncode)
     accepted = not contract_failures
     return {"accepted": accepted, "exit_code": result.returncode,
             "seconds": round(time.monotonic() - started, 3), "report": report,

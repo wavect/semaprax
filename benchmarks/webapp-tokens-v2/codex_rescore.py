@@ -44,13 +44,29 @@ DEPENDENCY_SCHEMA = "semaprax.rescore.dependencies.v1"
 ARCHIVE_EXCLUDED = set(campaign.ARCHIVE_EXCLUDED_DIRS)
 
 
-def load_json(path: Path) -> dict[str, Any]:
+def _read_json_bytes(path: Path) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"expected regular JSON file: {path}")
-    value = json.loads(path.read_text(encoding="utf-8"))
+    return path.read_bytes()
+
+
+def _decode_json(encoded: bytes, path: Path) -> dict[str, Any]:
+    value = json.loads(encoded.decode("utf-8"))
     if not isinstance(value, dict):
         raise ValueError(f"JSON root must be an object: {path}")
     return value
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    return _decode_json(_read_json_bytes(path), path)
+
+
+def _load_scored_report(path: Path, expected_sha256: str | None = None) -> tuple[dict[str, Any], str]:
+    encoded = _read_json_bytes(path)
+    sha256 = hashlib.sha256(encoded).hexdigest()
+    if expected_sha256 is not None and sha256 != expected_sha256:
+        raise ValueError("scored attempt report bytes differ from its recorded hash")
+    return _decode_json(encoded, path), sha256
 
 
 def rel_file_inventory(root: Path) -> dict[str, str]:
@@ -319,6 +335,14 @@ def report_is_accepted(report: dict[str, Any], arm: str, settings: dict[str, Any
                                          and compiler.get("sha256") == compiler_sha)))
 
 
+def scored_result_is_accepted(acceptance: dict[str, Any], report: dict[str, Any] | None, arm: str,
+                              settings: dict[str, Any], compiler_sha: str,
+                              required_cases: dict[str, str], required_groups: set[str]) -> bool:
+    return (report is not None
+            and not campaign.acceptance_contract_failures(report, arm, settings, acceptance.get("exit_code"))
+            and report_is_accepted(report, arm, settings, compiler_sha, required_cases, required_groups))
+
+
 def gate_inventory_shapes(gate: dict[str, Any]) -> bool:
     runner = set(campaign.ACCEPTANCE_SOURCE_FILES)
     recorded, recorded_runner, contract = (gate.get("files_sha256"), gate.get("runner_files_sha256"),
@@ -479,12 +503,13 @@ def validate_sidecar(path: Path, repo: Path) -> dict[str, Any]:
         report_path, report_hash = row.get("new_report_path"), row.get("new_report_sha256")
         report: dict[str, Any] | None = None
         if report_path is not None or report_hash is not None:
-            if not isinstance(report_path, str) or not isinstance(report_hash, str) or digest(Path(report_path)) != report_hash:
+            if not isinstance(report_path, str) or not isinstance(report_hash, str):
                 raise ValueError("scored attempt report bytes differ from its recorded hash")
-            report = load_json(Path(report_path))
+            report, _ = _load_scored_report(Path(report_path), report_hash)
             if acceptance.get("report") != report:
                 raise ValueError("scored attempt embeds a report different from its on-disk report")
-        accepted = report is not None and report_is_accepted(report, row["arm"], sidecar["settings"], compiler["sha256"], required[row["arm"]], required_groups)
+        accepted = scored_result_is_accepted(acceptance, report, row["arm"], expected_settings,
+                                             compiler["sha256"], required[row["arm"]], required_groups)
         if acceptance.get("accepted") is not accepted or (status == "accepted") is not accepted:
             raise ValueError("sidecar accepted status differs from its exact report contract")
     return sidecar
@@ -618,9 +643,13 @@ def rescore(args: argparse.Namespace) -> dict[str, Any]:
                     or entry is not None and dependency_inventory(Path(entry["bundle_path"])) != entry["inventory"])):
             raise ValueError("candidate copy or original archive changed during rescoring")
         report_path = evidence / "report.json"
-        report = load_json(report_path) if report_path.is_file() and not report_path.is_symlink() else None
-        accepted = (result.get("accepted") is True and report is not None
-                    and report_is_accepted(report, arm, settings, args.compiler_sha256, required_cases[arm], required_groups))
+        report, report_hash = (_load_scored_report(report_path)
+                               if report_path.is_file() and not report_path.is_symlink() else (None, None))
+        if report is not None and report != result.get("report"):
+            raise ValueError("scored attempt report changed after the runner was checked")
+        accepted = (result.get("accepted") is True
+                    and scored_result_is_accepted(result, report, arm, settings, args.compiler_sha256,
+                                                  required_cases[arm], required_groups))
         result["accepted"] = accepted
         result["report"] = report if report is not None else {}
         row.update({"rescore_status": "accepted" if accepted else "not_accepted",
@@ -628,7 +657,7 @@ def rescore(args: argparse.Namespace) -> dict[str, Any]:
                     "candidate_files_sha256": copied, "new_acceptance": result,
                     "new_acceptance_wall_seconds": result.get("seconds"),
                     "new_report_path": str(report_path) if report is not None else None,
-                    "new_report_sha256": digest(report_path) if report is not None else None})
+                    "new_report_sha256": report_hash})
         return row
     rescore_started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:

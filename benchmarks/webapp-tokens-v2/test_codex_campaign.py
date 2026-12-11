@@ -300,6 +300,31 @@ class WebappCampaignTests(unittest.TestCase):
         report["checks"][0]["group"] = "one" if report["checks"][0]["group"] == "two" else "two"
         self.assertFalse(rescore.report_is_accepted(report, "typescript", settings, "unused", required, groups))
 
+    def test_rescore_requires_runner_success_and_candidate_inventory_with_full_retained_report(self):
+        prefix = "benchmarks/webapp-tokens-v2/acceptance/"
+        evidence = ROOT / "docs/evidence/current-benchmark-qualification-strengthening-20261017"
+        report = rescore.load_json(evidence / "typescript-report.whole.json")
+        gate = {prefix + row["name"]: row["sha256"] for row in report["gate"]}
+        settings = {"qualification": {"spec_sha256": report["spec_sha256"]},
+                    "harness_source_snapshot": {"files_sha256": gate}}
+        required = {row["id"]: row["group"] for row in report["checks"]}
+        self.assertEqual(len(required), 912)
+        groups = set(required.values())
+
+        def accepted(exit_code, scored_report):
+            return rescore.scored_result_is_accepted(
+                {"exit_code": exit_code}, scored_report, "typescript", settings, "unused", required, groups,
+            )
+
+        self.assertTrue(accepted(0, report))
+        for failed_status in (27, -9, False, None):
+            with self.subTest(exit_code=failed_status):
+                self.assertFalse(accepted(failed_status, report))
+        for invalid_inventory in (None, [{"name": []}], [{"name": "a"}, {"name": "a"}]):
+            with self.subTest(candidate_after=invalid_inventory):
+                self.assertFalse(accepted(0, {**report, "candidate_after": invalid_inventory}))
+        self.assertFalse(accepted(0, None))
+
 
     def test_rescore_hostile_settings_candidate_and_wall_bindings(self):
         campaign_record = {"artifacts": "original", "harness_source_snapshot": {"path": "old", "files_sha256": {}},

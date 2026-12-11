@@ -1,5 +1,6 @@
 //! The existing closed codec-plan decoder shared by bundle and starter routes.
-use super::{parse_json_codec_profile, JsonCodecPlanEntry};
+use super::profile_selector::select_json_codec_plan_profile;
+use super::JsonCodecPlanEntry;
 use crate::diagnostic::Diagnostic;
 use serde::Deserialize;
 const MAX_PLAN_BYTES: u64 = 16_384;
@@ -45,15 +46,12 @@ pub fn decode_json_codec_plan(
     let plan = decode(bytes)?;
     let mut entries = Vec::new();
     for entry in plan.entries {
-        let bytes = entry.max_string_bytes.map(|n| n.to_string());
-        let items = entry.max_array_items.map(|n| n.to_string());
-        let selector = if entry.profile == "flat-scalars.v1" {
-            None
-        } else {
-            Some(entry.profile.as_str())
-        };
-        let profile = parse_json_codec_profile(selector, bytes.as_deref(), items.as_deref())
-            .ok_or_else(|| error("invalid codec member profile or bounds"))?;
+        let profile = select_json_codec_plan_profile(
+            &entry.profile,
+            entry.max_string_bytes,
+            entry.max_array_items,
+        )
+        .ok_or_else(|| error("invalid codec member profile or bounds"))?;
         entries.push(JsonCodecPlanEntry {
             source_path: entry.source,
             record_id: entry.record,

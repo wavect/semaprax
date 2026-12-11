@@ -34,7 +34,7 @@ import compiler_input_capture as compiler_capture
 import codex_help_evidence
 from codex_accounting import (
     PRICE_USD_PER_MTOK, SHORT_CONTEXT_LIMIT, _rollout_records, _usage,
-    parse_exec_jsonl, trace_usage, list_price_estimate,
+    has_single_agent_reply, parse_exec_jsonl, trace_usage, list_price_estimate,
 )
 
 # Direct file loading works for external spec_from_file_location callers and
@@ -1005,15 +1005,13 @@ def launch_calibration(repo: Path, artifacts: Path, commit: str, settings: dict[
         row["transcript_sha256"] = common.digest(transcript)
         row["rollout_trace_sha256"] = common.digest(copied) if copied else None
         row["list_price"] = list_price_estimate(trace_result.get("model_requests", []), settings.get("price_book", {}))
-        messages = [json.loads(line).get("item", {}) for line in transcript.read_text().splitlines() if line]
-        replies = [item.get("text", "").strip() for item in messages if item.get("type") == "agent_message"]
         counts = usage.get("tool_item_counts", {})
         guard = workspace_guard(workspace, settings, allow_candidate=False)
         row["workspace_integrity_before_cleanup"] = guard
         row["status"] = "ready" if (not row["timed_out"] and row["process_exit_code"] == 0
             and observed.get("reconciled") and observed.get("model_observed") == MODEL
             and observed.get("effort_observed") == EFFORT and observed.get("invalid_stream_lines") == 0
-            and replies == ["READY"] and guard["status"] == "passed"
+            and has_single_agent_reply(transcript, "READY") and guard["status"] == "passed"
             and all(kind == "agent_message" or not count for kind, count in counts.items())) else "failed"
         if row["status"] != "ready":
             row["failure"] = "calibration failed tool-free READY, telemetry, or workspace-integrity checks"

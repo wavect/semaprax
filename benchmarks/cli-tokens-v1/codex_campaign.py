@@ -31,7 +31,7 @@ import compiler_input_capture as compiler_capture
 import codex_help_evidence
 from codex_accounting import (
     PRICE_USD_PER_MTOK, SHORT_CONTEXT_LIMIT, _rollout_records, _usage,
-    parse_exec_jsonl, trace_usage, list_price_estimate,
+    has_single_agent_reply, parse_exec_jsonl, trace_usage, list_price_estimate,
 )
 import selected_file_setup
 
@@ -539,11 +539,9 @@ def launch_calibration(repo: Path, artifacts: Path, commit: str, settings: dict[
     row["telemetry_valid"] = telemetry_valid(row["observed"])
     row["rollout_trace"] = str(copied) if copied else None
     row["list_price"] = list_price_estimate(trace_result.get("model_requests", []), settings.get("price_book", {}))
-    messages = [json.loads(line).get("item", {}) for line in transcript.read_text().splitlines() if line]
-    replies = [item.get("text", "").strip() for item in messages if item.get("type") == "agent_message"]
     counts = usage.get("tool_item_counts", {})
     row["status"] = "ready" if (row["process_exit_code"] == 0 and row["telemetry_valid"]
-        and replies == ["READY"] and all(kind == "agent_message" or not count for kind, count in counts.items())) else "failed"
+        and has_single_agent_reply(transcript, "READY") and all(kind == "agent_message" or not count for kind, count in counts.items())) else "failed"
     cleanup_trial(repo, workspace, settings, row)
     return row
 

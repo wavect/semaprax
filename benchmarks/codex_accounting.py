@@ -41,6 +41,21 @@ def _jsonl_objects(path: Path) -> Iterator[dict[str, Any] | None]:
             yield event if isinstance(event, dict) else None
 
 
+def has_single_agent_reply(path: Path, expected: str) -> bool:
+    """Check the calibration reply across the complete exec stream."""
+    found = False
+    for event in _jsonl_objects(path):
+        if event is None:
+            return False
+        item = event.get("item", {})
+        if isinstance(item, dict) and item.get("type") == "agent_message":
+            text = item.get("text")
+            if found or not isinstance(text, str) or text.strip() != expected:
+                return False
+            found = True
+    return found
+
+
 def parse_exec_jsonl(path: Path) -> dict[str, Any]:
     """Read the final outer-turn total without treating tool items as turns."""
     completed: list[dict[str, int | None]] = []

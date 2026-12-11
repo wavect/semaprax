@@ -400,14 +400,10 @@ def launch_calibration(seed_repo: Path, artifacts: Path, seed_commit: str,
                                    catalog.trial_environment(semaprax_bin), stream, stderr, settings["timeout_seconds"]))
         row.update(observe(workspace, artifacts, "calibration", stream, settings.get("price_book", {})))
         observed = row["observed"]
-        events = [json.loads(line) for line in stream.read_text().splitlines() if line]
-        messages = [event.get("item") for event in events if isinstance(event, dict)]
-        replies = [item.get("text", "").strip() for item in messages
-                   if isinstance(item, dict) and item.get("type") == "agent_message"]
         tools = observed.get("tool_item_counts", {})
         row["status"] = "ready" if (not row["timed_out"] and row["process_exit_code"] == 0
             and observed.get("reconciled") and observed.get("model_observed") == MODEL
-            and observed.get("effort_observed") == EFFORT and replies == ["READY"]
+            and observed.get("effort_observed") == EFFORT and codex.has_single_agent_reply(stream, "READY")
             and observed.get("invalid_stream_lines") == 0
             and all(kind == "agent_message" or not count for kind, count in tools.items())) else "failed"
         if row["status"] == "failed":

@@ -72,6 +72,18 @@ class MetricAccountingTests(unittest.TestCase):
         self.assertEqual(observed["usage_updates_per_message"], {"message-a": 2})
         self.assertEqual(observed["provider_output_tokens"], 8)
 
+    def test_stream_counts_physical_records_and_preserves_unicode_text(self):
+        text = "one\u2028two\u0085three"
+        message = {"type": "assistant", "message": {"id": "m", "usage": {"output_tokens": 4},
+                   "content": [{"type": "text", "text": text}]}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.jsonl"
+            path.write_bytes(b'null\r\n{invalid}\r\n' + json.dumps(message, ensure_ascii=False).encode())
+            observed = common.stream_usage(path, "model-a")
+        self.assertEqual(observed["invalid_stream_lines"], 1)
+        self.assertEqual(observed["visible_output_bytes"], len((text + "\n").encode()))
+        self.assertEqual(observed["provider_output_tokens"], 4)
+
     def test_multi_model_receipt_totals_all_models_without_single_model_billing(self):
         a = {"inputTokens": 2, "cacheCreationInputTokens": 0, "cacheReadInputTokens": 3, "outputTokens": 4}
         b = {"inputTokens": 5, "cacheCreationInputTokens": 1, "cacheReadInputTokens": 2, "outputTokens": 6}

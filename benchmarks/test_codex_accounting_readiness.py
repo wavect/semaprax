@@ -162,6 +162,18 @@ class AccountingReadinessTests(unittest.TestCase):
             prerequisite.assert_not_called()
             return result
 
+    def test_calibration_reply_checks_the_whole_transcript(self):
+        ready = json.dumps({'item': {'type': 'agent_message', 'text': '  READY  '}})
+        context = json.dumps({'detail': 'left\u2028right'}, ensure_ascii=False)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'exec.jsonl'
+            for records, accepted in [([context, ready], True), ([ready, ready], False),
+                                      ([ready, '{'], False), ([ready, 'null'], False),
+                                      (['{"item": null}', ready], True), ([context], False)]:
+                with self.subTest(records=records):
+                    path.write_text('\n'.join(records), encoding='utf-8')
+                    self.assertEqual(cli.has_single_agent_reply(path, 'READY'), accepted)
+
     def test_loglens_calibration_requires_zero_invalid_stream_lines_but_not_tokenizer(self):
         with tempfile.TemporaryDirectory() as directory:
             for invalid, expected in [(0, 'ready'), (1, 'failed'), (None, 'failed')]:

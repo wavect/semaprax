@@ -400,9 +400,21 @@ def legacy_net_input_metrics(turn_usage: list[dict[str, int | None]]) -> dict[st
     }
 
 
+def _claude_events(path: Path) -> Iterable[dict[str, Any] | None]:
+    """Yield object records and mark malformed lines. Other JSON values carry no usage."""
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                yield None
+            else:
+                if isinstance(event, dict):
+                    yield event
+
+
 def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
     """Parse Claude stream JSONL, deduplicate message updates, preserve final totals."""
-    usage_by_id: dict[str, dict[str, int | None]] = {}
     raw_usage_by_id: dict[str, dict[str, int | None]] = {}
     updates: dict[str, int] = {}
     texts: dict[str, str] = {}
@@ -413,13 +425,9 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
     tool_use_without_id = 0
     result_event: dict[str, Any] | None = None
     invalid = 0
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
+    for event in _claude_events(path):
+        if event is None:
             invalid += 1
-            continue
-        if not isinstance(event, dict):
             continue
         if event.get("type") == "assistant":
             message = event.get("message")
@@ -428,27 +436,16 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
                 if isinstance(model, str):
                     message_models.add(model)
                 identity = message.get("id")
-                if isinstance(identity, str):
-                    usage_by_id.setdefault(identity, {name: None for name in USAGE_FIELDS})
-                    raw_usage_by_id.setdefault(identity, {name: None for name in (*ALL_USAGE_FIELDS, "thinking_tokens")})
+                if isinstance(identity, str) and identity not in raw_usage_by_id:
+                    raw_usage_by_id[identity] = dict.fromkeys((*ALL_USAGE_FIELDS, "thinking_tokens"))
                 usage = message.get("usage")
                 if isinstance(identity, str) and isinstance(usage, dict):
-                    parsed = _usage_values(usage)
-                    raw_previous = raw_usage_by_id.get(
-                        identity, {name: None for name in (*ALL_USAGE_FIELDS, "thinking_tokens")}
-                    )
-                    raw_usage_by_id[identity] = {
-                        name: parsed[name] if parsed[name] is not None else raw_previous[name]
-                        for name in ALL_USAGE_FIELDS
-                    }
+                    receipt = raw_usage_by_id[identity]
+                    receipt.update((name, value) for name, value in _usage_values(usage).items()
+                                   if value is not None)
                     thinking = usage.get("thinking_tokens")
-                    raw_usage_by_id[identity]["thinking_tokens"] = (
-                        thinking if isinstance(thinking, int) and not isinstance(thinking, bool) and thinking >= 0
-                        else raw_previous["thinking_tokens"]
-                    )
-                    previous = usage_by_id.get(identity, {name: None for name in USAGE_FIELDS})
-                    usage_by_id[identity] = {name: parsed[name] if parsed[name] is not None else previous[name]
-                                              for name in USAGE_FIELDS}
+                    if type(thinking) is int and thinking >= 0:
+                        receipt["thinking_tokens"] = thinking
                     updates[identity] = updates.get(identity, 0) + 1
                 message_text = ""
                 for block in message.get("content", []):
@@ -470,10 +467,12 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
             model_usage = event.get("modelUsage")
             if isinstance(model_usage, dict):
                 model_usage_models.update(str(model) for model in model_usage)
-    turns = list(usage_by_id.values())
+    # The historical per-turn totals use the four primary buckets. Preserve
+    # TTL and thinking counts separately in each complete provider receipt.
+    turns = [{name: receipt[name] for name in USAGE_FIELDS} for receipt in raw_usage_by_id.values()]
     totals = _sum_usage(turns)
     legacy_net = legacy_net_input_metrics(turns)
-    first = next(iter(usage_by_id.values()), {name: None for name in ALL_USAGE_FIELDS})
+    first = turns[0] if turns else dict.fromkeys(ALL_USAGE_FIELDS)
     provider_usage = _usage_values(result_event.get("usage")) if isinstance(result_event, dict) else None
     final = provider_usage if provider_usage and any(value is not None for value in provider_usage.values()) else None
     model_totals = None
@@ -513,7 +512,7 @@ def stream_usage(path: Path, model_preference: str) -> dict[str, Any]:
         "assistant_message_models_observed": sorted(message_models),
         "model_usage_keys_observed": sorted(model_usage_models),
         "pricing_model_identities_observed": sorted(message_models | model_usage_models),
-        "turns_with_usage": len(usage_by_id),
+        "turns_with_usage": len(turns),
         "turn_usage_by_message": [
             {"message_id": identity, "usage": values}
             for identity, values in raw_usage_by_id.items()

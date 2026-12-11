@@ -1,13 +1,12 @@
 //! Direct owned-string variant evidence across every executable backend.
 
+use crate::native_probe::run_native_probe;
+use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, format, graph, hir, interpreter, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.owned_string_variant;
@@ -81,18 +80,7 @@ fn checked() -> semaprax::ast::Program {
     program
 }
 
-fn source_file(source: &str, label: &str) -> std::path::PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-owned-string-variant-{label}-{}-{id}.spx",
-        std::process::id()
-    ));
-    fs::write(&path, source).unwrap();
-    path
-}
-
 #[test]
-#[ignore = "String variant interpreter admission pending (SPX-F102)"]
 fn direct_string_variant_round_trips_graphs_and_interprets_repeatedly() {
     let program = checked();
     let canonical = format::canonical(&program);
@@ -102,20 +90,24 @@ fn direct_string_variant_round_trips_graphs_and_interprets_repeatedly() {
     assert!(graph.contains("core.string.drop"));
     hir::validate(&hir::resolve(&program).unwrap()).unwrap();
 
-    let path = source_file(&canonical, "interpreter");
+    let fixture = TempDir::new("owned-string-variant");
+    let path = fixture.join("variant.spx");
+    fs::write(&path, canonical).unwrap();
+    let options = interpreter::InterpreterOptions::default();
+    let legacy = interpreter::interpret(&path, "app.main", &[], &options).unwrap_err();
+    assert!(legacy
+        .iter()
+        .any(|d| d.code == "SPX-F102" && d.message.contains("unsupported_callee")));
+
     for _ in 0..3 {
-        let result = interpreter::interpret(
-            &path,
-            "app.main",
-            &[],
-            &interpreter::InterpreterOptions::default(),
-        )
-        .unwrap();
+        let result =
+            interpreter::internal_strings::interpret(&path, "app.main", &[], &options).unwrap();
         assert!(result.returned);
-        assert!(result.envelope.contains("\"value\":\"16\""));
-        interpreter::verify_envelope_against_source(&result.envelope, &path).unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
+        assert_eq!(envelope["payload"]["outcome"]["value"], "16");
+        interpreter::internal_strings::verify_envelope_against_source(&result.envelope, &path)
+            .unwrap();
     }
-    fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -129,58 +121,16 @@ fn direct_string_variant_native_o0_o2_and_node_wasm_settle_each_invocation() {
     assert!(generated.contains("spx_string_drop"));
 
     let main = "spx_decl_6170702e6d61696e";
-    let probe = format!(
-        "{}\n{}\n{}\n#undef malloc\n#undef free\nint main(void) {{\n    REQUIRE(fixture_binary_stdout());\n    struct spx_status_entry entries[8];\n    struct spx_context context = {{0}};\n    REQUIRE(spx_context_init(&context, 31, entries, 8, NULL, NULL, NULL));\n    for (unsigned repeat = 0; repeat < 3; ++repeat) {{\n        int64_t result = INT64_MIN;\n        REQUIRE({main}(&context, &result) == SPX_STATUS_SUCCESS && result == INT64_C(16));\n        REQUIRE(fixture_live == 0 && fixture_allocations == fixture_frees);\n    }}\n    return 0;\n}}\n",
+    let observed = format!(
+        "{}\n{}\n{generated}",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
-        generated,
     );
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let source = std::env::temp_dir().join(format!(
-            "semaprax-owned-string-variant-{optimization}-{}-{id}.c",
-            std::process::id()
-        ));
-        let executable = std::env::temp_dir().join(format!(
-            "semaprax-owned-string-variant-{optimization}-{}-{id}{}",
-            std::process::id(),
-            std::env::consts::EXE_SUFFIX
-        ));
-        fs::write(&source, &probe).unwrap();
-        let built = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let ran = Command::new(&executable).output().unwrap();
-        let _ = fs::remove_file(&source);
-        let _ = fs::remove_file(&executable);
-        assert!(
-            ran.status.success(),
-            "{}",
-            String::from_utf8_lossy(&ran.stderr)
-        );
-    }
+    let probe = format!("#undef malloc\n#undef free\nint main(void) {{\n    REQUIRE(fixture_binary_stdout());\n    struct spx_status_entry entries[8];\n    struct spx_context context = {{0}};\n    REQUIRE(spx_context_init(&context, 31, entries, 8, NULL, NULL, NULL));\n    for (unsigned repeat = 0; repeat < 3; ++repeat) {{\n        int64_t result = INT64_MIN;\n        REQUIRE({main}(&context, &result) == SPX_STATUS_SUCCESS && result == INT64_C(16));\n        REQUIRE(fixture_live == 0 && fixture_allocations == fixture_frees);\n    }}\n    return 0;\n}}\n");
+    run_native_probe(&observed, &probe, "owned String variant");
 
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-string-variant-wasm-{}-{id}",
-        std::process::id()
-    ));
+    let fixture = TempDir::new("owned-string-variant-wasm");
+    let root = fixture.join("wasm");
     wasm::build_web(&program, &root).unwrap();
     let output = Command::new("node")
         .args([
@@ -206,7 +156,6 @@ console.log("16");
         .arg(&root)
         .output()
         .unwrap();
-    let _ = fs::remove_dir_all(&root);
     assert!(
         output.status.success(),
         "{}",

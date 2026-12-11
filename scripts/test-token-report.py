@@ -46,6 +46,31 @@ class ArithmeticTests(unittest.TestCase):
         self.assertTrue(all(result[key] is None for key in ("baseline_tokens", "actual_tokens", "delta_tokens", "delta_fraction", "delta_percentage")))
 
 
+class CompilerCaptureTests(unittest.TestCase):
+    def test_exact_stdout_limit_accepts_binary_data_and_one_more_byte_refuses(self):
+        def command(count):
+            return [sys.executable, "-c", f"import sys; sys.stdout.buffer.write(bytes([255]) * {count})"]
+
+        with mock.patch.object(report, "MAX_TEXT_BYTES", 128):
+            self.assertEqual(report.run_bounded(command(128), ROOT, 10), bytes([255]) * 128)
+            with self.assertRaisesRegex(report.ReportError, "compiler output exceeds 128 bytes"):
+                report.run_bounded(command(129), ROOT, 10)
+
+    def test_tools_keep_their_distinct_diagnostic_boundaries(self):
+        import benchmark_compact_projection as benchmark
+
+        command = [sys.executable, "-c", (
+            "import sys; sys.stdout.write('discard'); "
+            "sys.stderr.buffer.write(bytes.fromhex('f09f9a80') * 5000); sys.exit(7)"
+        )]
+        with self.assertRaises(report.ReportError) as failure:
+            report.run_bounded(command, ROOT, 10)
+        self.assertEqual(str(failure.exception), "compiler failed (7): " + "🚀" * 1024)
+        with self.assertRaises(RuntimeError) as failure:
+            benchmark.run_bounded(command, ROOT, 10)
+        self.assertEqual(str(failure.exception), "CLI failed (7): " + "🚀" * 4096)
+
+
 class BoundaryTests(unittest.TestCase):
     def test_framed_metadata_retains_unicode_and_whitespace_boundary(self):
         payload = "SEMAPRAX-MODEL-TEXT 2\nprofile 5 graph\nroot 5 é id\nsource_revision 3 rev\n".encode("utf-8")

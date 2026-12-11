@@ -17,6 +17,7 @@ import sys
 import tempfile
 from typing import Any
 
+from compiler_capture import capture, CompilerStartError, OutputLimitExceeded
 from token_measurement import SUPPORTED_ENCODINGS, TokenizerUnavailable, measure_utf8, sha256
 
 
@@ -75,28 +76,20 @@ def executable_sha256(path: pathlib.Path) -> str:
 
 
 def run_bounded(command: list[str], cwd: pathlib.Path, timeout: float) -> bytes:
-    with tempfile.TemporaryFile() as output:
-        try:
-            process = subprocess.Popen(
-                command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.PIPE
-            )
-        except OSError as error:
-            raise ReportError(f"failed to start compiler: {error}") from error
-        try:
-            _, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            process.kill()
-            process.communicate()
-            raise ReportError(f"compiler timed out after {timeout:g}s") from error
-        if process.returncode != 0:
-            detail = stderr[:MAX_STDERR_BYTES].decode("utf-8", "replace")
-            raise ReportError(f"compiler failed ({process.returncode}): {detail}")
-        output.seek(0, os.SEEK_END)
-        size = output.tell()
-        if size > MAX_TEXT_BYTES:
-            raise ReportError(f"compiler output exceeds {MAX_TEXT_BYTES} bytes")
-        output.seek(0)
-        return output.read()
+    try:
+        return capture(
+            command, cwd, timeout, max_stdout=MAX_TEXT_BYTES, max_stderr=MAX_STDERR_BYTES,
+            stdin=subprocess.DEVNULL,
+        )
+    except CompilerStartError as error:
+        raise ReportError(f"failed to start compiler: {error}") from error
+    except subprocess.TimeoutExpired as error:
+        raise ReportError(f"compiler timed out after {timeout:g}s") from error
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.decode("utf-8", "replace")
+        raise ReportError(f"compiler failed ({error.returncode}): {detail}") from error
+    except OutputLimitExceeded as error:
+        raise ReportError(f"compiler output exceeds {MAX_TEXT_BYTES} bytes") from error
 
 
 def framed_metadata(payload: bytes) -> dict[str, str]:

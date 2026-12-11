@@ -16,6 +16,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+from compiler_capture import capture, CompilerStartError, OutputLimitExceeded
 from token_measurement import sha256, tokenize_all
 
 MAX_OUTPUT = 64 * 1024 * 1024
@@ -31,26 +32,18 @@ TASK_CONTEXT_CASES = {
 }
 
 def run_bounded(command: list[str], cwd: pathlib.Path, timeout: float) -> bytes:
-    with tempfile.TemporaryFile() as output:
-        try:
-            process = subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.PIPE)
-        except OSError as error:
-            raise RuntimeError(f"failed to start CLI: {error}") from error
-        try:
-            _, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            process.kill()
-            process.communicate()
-            raise RuntimeError(f"CLI timed out after {timeout:g}s: {' '.join(command)}") from error
-        if process.returncode != 0:
-            detail = stderr.decode("utf-8", "replace")[:4096]
-            raise RuntimeError(f"CLI failed ({process.returncode}): {detail}")
-        output.seek(0, os.SEEK_END)
-        size = output.tell()
-        if size > MAX_OUTPUT:
-            raise RuntimeError(f"CLI output exceeded {MAX_OUTPUT} bytes")
-        output.seek(0)
-        return output.read()
+    try:
+        # The benchmark reports up to 4096 decoded UTF-8 characters.
+        return capture(command, cwd, timeout, max_stdout=MAX_OUTPUT, max_stderr=4 * 4096)
+    except CompilerStartError as error:
+        raise RuntimeError(f"failed to start CLI: {error}") from error
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"CLI timed out after {timeout:g}s: {' '.join(command)}") from error
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.decode("utf-8", "replace")[:4096]
+        raise RuntimeError(f"CLI failed ({error.returncode}): {detail}") from error
+    except OutputLimitExceeded as error:
+        raise RuntimeError(f"CLI output exceeded {MAX_OUTPUT} bytes") from error
 
 
 def byte_summary(data: bytes) -> dict:

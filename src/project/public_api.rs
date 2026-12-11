@@ -309,13 +309,12 @@ fn derive_public_api_descriptor_input(
     let mut exports = Vec::with_capacity(selected.len());
     let mut rust_names = BTreeSet::new();
     for stable_id in selected {
-        let id = DeclarationId::new(stable_id.clone());
-        let function = functions.get(&id).ok_or_else(|| {
+        let (id, function) = functions.get_key_value(stable_id.as_str()).ok_or_else(|| {
             api_error(format!(
                 "selected public API export `{stable_id}` is absent"
             ))
         })?;
-        let declaration = program.declarations.declaration(&id).ok_or_else(|| {
+        let declaration = program.declarations.declaration(id).ok_or_else(|| {
             api_error(format!(
                 "selected public API export `{stable_id}` lacks declaration metadata"
             ))
@@ -325,7 +324,7 @@ fn derive_public_api_descriptor_input(
                 "selected public API export `{stable_id}` requires an explicit @id"
             )));
         }
-        if id == program.entrypoint {
+        if id == &program.entrypoint {
             return Err(api_error(format!(
                 "selected public API export `{stable_id}` must not be the entry function"
             )));
@@ -370,7 +369,7 @@ fn derive_public_api_descriptor_input(
             return Err(api_error("public API Rust method identities collide"));
         }
         exports.push(PublicApiExport {
-            stable_id: id,
+            stable_id: id.clone(),
             typescript_name: stable_id.clone(),
             rust_method_name,
             parameters,
@@ -536,16 +535,16 @@ pub(super) fn selected_closure(
 ) -> Result<BTreeSet<DeclarationId>, Diagnostic> {
     let mut states = BTreeMap::<DeclarationId, u8>::new();
     let mut closure = BTreeSet::new();
-    for root in selected.iter().map(|id| DeclarationId::new(id.clone())) {
-        if !functions.contains_key(&root) {
-            return Err(api_error(format!(
-                "selected public API export `{root}` is not a monomorphic function"
-            )));
-        }
-        if states.get(&root) == Some(&2) {
+    for stable_id in selected {
+        let (root, _) = functions.get_key_value(stable_id.as_str()).ok_or_else(|| {
+            api_error(format!(
+                "selected public API export `{stable_id}` is not a monomorphic function"
+            ))
+        })?;
+        if states.get(root) == Some(&2) {
             continue;
         }
-        let mut stack = vec![(root, false)];
+        let mut stack = vec![(root.clone(), false)];
         while let Some((id, exiting)) = stack.pop() {
             if exiting {
                 states.insert(id, 2);

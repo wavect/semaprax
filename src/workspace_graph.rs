@@ -1093,7 +1093,7 @@ impl WorkspaceGraphBuild {
         }
 
         let mut available =
-            BTreeMap::<hir::DeclarationId, (&hir::ResolvedFunction, hir::IdentityOrigin)>::new();
+            BTreeMap::<&str, (&hir::ResolvedFunction, &WorkspaceDeclarationFact)>::new();
         for module in &self.hir.modules {
             for function in &module.functions {
                 let Some(fact) = self.hir.declarations.get(function.id.as_str()) else {
@@ -1112,7 +1112,7 @@ impl WorkspaceGraphBuild {
                     )]);
                 }
                 if available
-                    .insert(function.id.clone(), (function, fact.origin))
+                    .insert(function.id.as_str(), (function, fact))
                     .is_some()
                 {
                     return Err(vec![graph_error(
@@ -1126,18 +1126,12 @@ impl WorkspaceGraphBuild {
         let mut anchor = None;
         let mut pending = BTreeSet::new();
         for export in export_ids {
-            let id = hir::DeclarationId::new(export.clone());
-            let Some(linked) = available.get(&id) else {
+            let Some(&(function, fact)) = available.get(export.as_str()) else {
                 return Err(vec![graph_error(
                     "SPX-PS503",
                     "package-source root export is absent from retained HIR",
                 )]);
             };
-            let fact = self
-                .hir
-                .declarations
-                .get(linked.0.id.as_str())
-                .expect("available functions have declaration facts");
             if fact.module.as_deref() != Some(root_module)
                 || fact.origin != hir::IdentityOrigin::Explicit
             {
@@ -1147,12 +1141,12 @@ impl WorkspaceGraphBuild {
                 )]);
             }
             if anchor.is_none()
-                && linked.0.params.is_empty()
-                && linked.0.return_type == hir::ResolvedType::I64
+                && function.params.is_empty()
+                && function.return_type == hir::ResolvedType::I64
             {
-                anchor = Some(id.clone());
+                anchor = Some(&function.id);
             }
-            pending.insert(id);
+            pending.insert(&function.id);
         }
         let anchor = anchor.ok_or_else(|| {
             vec![graph_error(
@@ -1163,7 +1157,7 @@ impl WorkspaceGraphBuild {
 
         let mut retained = BTreeSet::new();
         while let Some(function_id) = pending.pop_first() {
-            let linked = available.get(&function_id).ok_or_else(|| {
+            let &(function, _) = available.get(function_id.as_str()).ok_or_else(|| {
                 vec![graph_error(
                     "SPX-G173",
                     "package-source call closure names an unauthenticated function",
@@ -1172,9 +1166,12 @@ impl WorkspaceGraphBuild {
             if !retained.insert(function_id) {
                 continue;
             }
-            for callee in resolved_function_callees(linked.0) {
-                if available.contains_key(&callee) && !retained.contains(&callee) {
-                    pending.insert(callee);
+            for callee_id in resolved_function_callees(function) {
+                let Some(&(callee, _)) = available.get(callee_id.as_str()) else {
+                    continue;
+                };
+                if !retained.contains(&callee.id) {
+                    pending.insert(&callee.id);
                 }
             }
         }
@@ -1182,10 +1179,10 @@ impl WorkspaceGraphBuild {
             .into_iter()
             .map(|id| {
                 available
-                    .get(&id)
-                    .map(|linked| hir::LinkedScalarFunction {
-                        function: (*linked.0).clone(),
-                        origin: linked.1,
+                    .get(id.as_str())
+                    .map(|&(function, fact)| hir::LinkedScalarFunction {
+                        function: function.clone(),
+                        origin: fact.origin,
                     })
                     .ok_or_else(|| {
                         vec![graph_error(
@@ -1195,7 +1192,7 @@ impl WorkspaceGraphBuild {
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        hir::link_package_scalar_workspace(root_module.to_owned(), anchor, functions)
+        hir::link_package_scalar_workspace(root_module.to_owned(), anchor.clone(), functions)
             .map_err(|error| vec![error])
     }
 

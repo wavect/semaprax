@@ -1,13 +1,12 @@
 # Catalog typed successor
 
-This is ordinary application source for the explicit
-`language-command-io.collection-record.v1` **v31 successor**. The original
-[Catalog contract](../../benchmarks/catalog-tokens-v1/SPEC.md) mandates v30;
-this example is not original-v30 qualification. Its owning test retains every
-one of the original 23 functional cases and all expected status/stdout/stderr
-bytes, plus the original item/publication ownership requirements. Neither the
-SPEC, corpus, independent oracle, TypeScript setup nor campaign seeds are changed.
-Runtime qualification is pending; there is no live trial or efficiency claim.
+This application selects the v31 `language-command-io.collection-record.v1`
+profile. At commit `9218322eb`, it passed all 23 retained Catalog cases at
+native C11 O0 and O2 under the shipping 128 MiB builder limit. The test
+checks exit status, stdout, stderr and the original ownership requirements.
+The matched 64 MiB build refused during HIR lowering. [December application receipt](../../docs/evidence/opt903-loan-release-20261113/README.md#application-owners-after-the-december-refactors)
+
+The original benchmark specifies the v30 profile. [Catalog contract](../../benchmarks/catalog-tokens-v1/SPEC.md)
 
 The request schema derives an owned UTF-8 decoder with a 16-byte per-string
 bound. Application code separately enforces nonempty ASCII identifiers, decoded

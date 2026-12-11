@@ -707,16 +707,21 @@ pub(super) fn validate_stub_signatures_authored(
                         "resolved target module is absent from the workspace HIR",
                     )]
                 })?;
-            let id = hir::DeclarationId::new(crate::bounded_output::budgeted_clone(
-                &module_use.persistent_id,
-            ));
+            // Keep the original reservation for the authored spelling. The stub and
+            // provider comparisons only need its bytes.
+            let id = crate::bounded_output::budgeted_clone(&module_use.persistent_id);
             match module_use.kind {
                 ModuleUseKind::Function => {
                     let monomorphic_matches = caller_hir
                         .functions
                         .iter()
-                        .find(|item| item.id == id)
-                        .zip(target_hir.functions.iter().find(|item| item.id == id))
+                        .find(|item| item.id.as_str() == id)
+                        .zip(
+                            target_hir
+                                .functions
+                                .iter()
+                                .find(|item| item.id.as_str() == id),
+                        )
                         .is_some_and(|(stub, authority)| {
                             stub.params == authority.params
                                 && stub.return_type == authority.return_type
@@ -725,12 +730,12 @@ pub(super) fn validate_stub_signatures_authored(
                     let vec_matches = caller_hir
                         .function_templates
                         .iter()
-                        .find(|item| item.id == id)
+                        .find(|item| item.id.as_str() == id)
                         .zip(
                             target_hir
                                 .function_templates
                                 .iter()
-                                .find(|item| item.id == id),
+                                .find(|item| item.id.as_str() == id),
                         )
                         .is_some_and(|(stub, authority)| {
                             crate::vec_ops::hir_wrapper_in_program(caller_hir, stub).is_some_and(
@@ -746,12 +751,12 @@ pub(super) fn validate_stub_signatures_authored(
                     let box_matches = caller_hir
                         .function_templates
                         .iter()
-                        .find(|item| item.id == id)
+                        .find(|item| item.id.as_str() == id)
                         .zip(
                             target_hir
                                 .function_templates
                                 .iter()
-                                .find(|item| item.id == id),
+                                .find(|item| item.id.as_str() == id),
                         )
                         .is_some_and(|(stub, authority)| {
                             crate::box_ops::hir_wrapper_in_program(caller_hir, stub).is_some_and(
@@ -775,8 +780,8 @@ pub(super) fn validate_stub_signatures_authored(
                     if !caller_hir
                         .types
                         .iter()
-                        .find(|item| item.id == id)
-                        .zip(target_hir.types.iter().find(|item| item.id == id))
+                        .find(|item| item.id.as_str() == id)
+                        .zip(target_hir.types.iter().find(|item| item.id.as_str() == id))
                         .is_some_and(|(stub, authority)| {
                             stub.type_parameters == authority.type_parameters
                                 && stub.kind == authority.kind

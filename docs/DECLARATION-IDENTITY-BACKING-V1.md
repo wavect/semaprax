@@ -492,3 +492,35 @@ unchanged. No historical source or baseline fee is inflated. Three raw inventori
 join both complete new test modules, with whole-before inverses and unchanged
 line counts. Final source custody and target-specific footprint promotion belong
 to the combined qualified batch.
+
+### Initial identities returned by source Agent compilation
+
+The public `project::compile_source_project_agents` and its single-program
+wrapper return owned Agent, type-role, operation and optional model-wait
+helper identities. Their source lowerer clones each spelling into a String
+and constructs a shared DeclarationId. Neither API accepts a reservation
+callback. The separate HIR resolver already has a paid identity callback.
+
+An arm64 macOS Rust 1.98.0 probe called the shipping public single-program
+API on these repository sources. For each returned identity it matched the
+live allocation containing its UTF-8 bytes and the preceding temporary
+String, which was freed immediately after shared backing construction.
+
+| Project fixture | Returned identities | Initial shared backing, requested bytes | Temporary spellings, requested bytes |
+| --- | ---: | ---: | ---: |
+| everyday-agent-project | 13 | 592 | 329 |
+| everyday-agent-v2-project | 13 | 624 | 368 |
+| offline-repair-model-wait-project | 13 | 560 | 316 |
+| routed-agent-project | 13 | 560 | 316 |
+
+These figures cover the first allocations for the returned IDs. The probe
+parsed each source before the observation. The production library SHA-256
+was `060bc186d6dafc5b566cb626a60a1b13b7582f6340616cbde61f603f2288cfed`.
+
+Project preparation compares its independent source reconstruction with
+the selected checked HIR Agent declarations before publishing HIR clones.
+That comparison must continue to detect source/retained disagreement. A
+funded entry for callers that require owned source results needs an explicit
+caller payer, a refusal before each initial allocation in source-field order,
+and error propagation through complete Project preparation. The public
+infallible DeclarationId constructor cannot supply that contract.

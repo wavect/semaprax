@@ -21,6 +21,8 @@
 #[allow(dead_code)]
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 #[path = "project_candidate/abi_delta.rs"]
 mod abi_delta;

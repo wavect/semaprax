@@ -1,4 +1,5 @@
-//! Contract-region hole evidence: authored and intentionally unrun.
+//! Contract-region hole context, editing and recovery regressions.
+use super::temp_dir::TempDir;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::digest_hex::LowerHex;
 use semaprax::project::{
@@ -6,35 +7,34 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "contract-holes.checked";
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-contract-holes-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+const OWNED_DATA_HEADER: &str = r#"schema = "semaprax.project.v8"
 name = "contract-holes"
 version = "1.0.0"
-profile = "owned-data-api.v1"
+profile = "owned-data-api.v1""#;
+const SCALAR_HEADER: &str = r#"schema = "semaprax.project.v1"
+name = "contract-holes""#;
+
+struct Fixture(TempDir);
+impl Fixture {
+    fn new() -> Self {
+        Self::with_manifest_header(OWNED_DATA_HEADER)
+    }
+    fn with_manifest_header(header: &str) -> Self {
+        let root = TempDir::new("contract-holes");
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("semaprax.toml"),
+            format!(
+                r#"{header}
 entry = "contract_holes.app"
 sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["contract-holes.public"]
 tests = ["contract_holes.tests"]
-"#,
+"#
+            ),
         )
         .unwrap();
         for (path, source) in [
@@ -83,11 +83,6 @@ use function @id("contract-holes.checked") from contract_holes.core as checked;
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn source(candidate: &ProjectCandidate) -> &str {
@@ -485,15 +480,14 @@ fn filled_contract_change_rebases_over_body_only_change_and_conflicts_on_contrac
     assert_eq!(fixture.bytes(), disk);
 }
 
-#[test]
-#[ignore = "SPX-G172 scalar linker vs owned-data v8 with clock.read, needs profile fix"]
-fn contract_hole_rejects_effectful_call_despite_enclosing_declared_effect() {
-    let fixture = Fixture::new();
+fn effectful_fixture(header: &str, callback: &str) -> Fixture {
+    let fixture = Fixture::with_manifest_header(header);
     // Match the existing compiler SPX-C102 fixture: a declared effect is
     // sufficient; no clock intrinsic or runtime execution is needed.
     for path in ["src/core.spx", "src/app.spx", "src/tests.spx"] {
         let mut text = std::fs::read_to_string(fixture.0.join(path)).unwrap();
         if path == "src/core.spx" {
+            text.push_str(callback);
             text.push_str("\n@id(\"contract-holes.tick\") fn tick(value:i64)->i64 uses { clock.read } {value + 1}\n");
         }
         let mut program = semaprax::parse(&text, path).unwrap();
@@ -505,8 +499,49 @@ fn contract_hole_rejects_effectful_call_despite_enclosing_declared_effect() {
         }
         std::fs::write(fixture.0.join(path), semaprax::format::canonical(&program)).unwrap();
     }
+    fixture
+}
+
+#[test]
+fn effectful_project_without_a_callback_grant_is_refused_at_admission() {
+    for header in [OWNED_DATA_HEADER, SCALAR_HEADER] {
+        let fixture = effectful_fixture(header, "");
+        let disk = fixture.bytes();
+        let errors =
+            with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(())).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.code == "SPX-G172"
+                && e.path.as_deref() == Some("src/app.spx")
+                && e.message.contains("capabilities")),
+            "{errors:?}"
+        );
+        assert_eq!(fixture.bytes(), disk);
+    }
+}
+
+#[test]
+fn contract_hole_rejects_effectful_call_despite_enclosing_declared_effect() {
+    let fixture = effectful_fixture(
+        SCALAR_HEADER,
+        r#"
+@id("contract-holes.clock") interface ClockHost permits { clock.read } {
+    @id("contract-holes.clock.read") import rust fn read(value:i64)->i64
+        effects { clock.read } failure status "contract-holes.clock.v1";
+}
+"#,
+    );
     let disk = fixture.bytes();
     let base = fixture.candidate();
+    let grant = base
+        .revision()
+        .entry_program()
+        .interfaces
+        .iter()
+        .flat_map(|interface| &interface.imports)
+        .find(|import| import.id.as_str() == "contract-holes.clock.read")
+        .unwrap();
+    assert!(grant.native_rust);
+    assert_eq!(grant.effects, ["clock.read"]);
     let draft = open(&base, "ensures", "result", "pure-contract");
     let before = draft.recovery_capsule().unwrap();
     let ctx = context(&draft, "pure-contract");
@@ -523,15 +558,21 @@ fn contract_hole_rejects_effectful_call_despite_enclosing_declared_effect() {
         .unwrap();
     assert_eq!(tick["effects"], json!(["clock.read"]));
     assert_eq!(tick["within_effect_budget"], false);
-    code(
-        draft.fill_hole(
-            draft.draft_digest(),
-            "pure-contract",
-            &json!({
-                "kind":"call", "target":"contract-holes.tick", "arguments":[place("result")]
-            }),
-        ),
-        "SPX-C102",
+    let Err(errors) = draft.fill_hole(
+        draft.draft_digest(),
+        "pure-contract",
+        &json!({"kind":"call", "target":"contract-holes.tick", "arguments":[place("result")]}),
+    ) else {
+        panic!("accepted an effectful postcondition");
+    };
+    let error = errors
+        .iter()
+        .find(|error| error.code == "SPX-C102")
+        .unwrap_or_else(|| panic!("{errors:?}"));
+    assert_eq!(error.path.as_deref(), Some("src/core.spx"));
+    assert_eq!(
+        error.message,
+        "postcondition on `checked` calls effectful function `tick` with effects {clock.read}"
     );
     assert_eq!(draft.recovery_capsule().unwrap(), before);
     code(draft.complete(draft.draft_digest()), "SPX-G232");

@@ -5,7 +5,8 @@
 //! never accept a value they have not validated, so a future charset
 //! widening cannot reopen an injection.
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::plain_sha256;
+pub(crate) use crate::digest_hex::sha256_hex;
 
 use super::OciPlan;
 
@@ -22,17 +23,8 @@ pub(crate) fn oci_layout_bytes() -> Vec<u8> {
     format!("{{\"imageLayoutVersion\":\"{OCI_LAYOUT_VERSION}\"}}\n").into_bytes()
 }
 
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        hex.push_str(&format!("{byte:02x}"));
-    }
-    hex
-}
-
 pub(crate) fn sha256_digest_fact(bytes: &[u8]) -> String {
-    format!("sha256:{}", sha256_hex(bytes))
+    format!("sha256:{:x}", plain_sha256(bytes))
 }
 
 /// The SEMAPRAX-owned config blob. This is not an OCI image config (it

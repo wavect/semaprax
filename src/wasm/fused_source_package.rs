@@ -29,7 +29,7 @@
 )]
 use super::selected_fused::{accept, Artifact};
 use crate::diagnostic::Diagnostic;
-use sha2::{Digest, Sha256};
+use crate::digest_hex::sha256_hex;
 use std::path::Path;
 
 #[cfg(test)]
@@ -62,13 +62,6 @@ pub(crate) const MAX_ACCOUNT_LIMIT: u64 = 1 << 30;
 
 fn refusal(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io("SPX-H006", message)
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 fn lowercase_sha256(text: &str) -> bool {

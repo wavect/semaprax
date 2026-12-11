@@ -38,7 +38,8 @@ pub(in crate::workspace_graph::expected_projection) fn accounted(
         | ExprKind::Float64(_)
         | ExprKind::Bool(_)
         | ExprKind::String(_)
-        | ExprKind::BorrowedUtf8Literal(_) => {
+        | ExprKind::BorrowedUtf8Literal(_)
+        | ExprKind::Var(_) => {
             proof.charge(&root);
             true
         }
@@ -60,7 +61,8 @@ pub(in crate::workspace_graph::expected_projection) fn accounted(
                 | ExprKind::Float64(_)
                 | ExprKind::Bool(_)
                 | ExprKind::String(_)
-                | ExprKind::BorrowedUtf8Literal(_) => {
+                | ExprKind::BorrowedUtf8Literal(_)
+                | ExprKind::Var(_) => {
                     proof.charge(&root);
                     proof.charge(&child);
                     true

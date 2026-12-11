@@ -369,3 +369,20 @@ fn complete_sources_old_fields_and_new_child_remain_physically_bound() {
     assert_eq!(prior["new_child"], extraction["before"]);
     assert_eq!(data["owners"][0]["source"], ROOT);
 }
+
+#[test]
+fn parameter_read_in_a_contract_and_empty_block_keeps_each_node_charge() {
+    let program = parse("module root; @id(\"f\") fn f(x:bool)->bool requires x {x}");
+    let function = &program.functions[0];
+    assert_eq!(function.requires.len(), 1);
+    for root in [&function.requires[0], &function.body] {
+        let mut walked = Proof::default();
+        assert!(call_identity::walk(root, &mut |node| {
+            walked.charge(&node);
+            true
+        }));
+        let mut closed = Proof::default();
+        assert!(accounted(root, &mut closed));
+        assert_eq!(closed.bytes, walked.bytes);
+    }
+}

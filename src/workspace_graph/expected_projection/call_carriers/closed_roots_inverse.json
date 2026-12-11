@@ -901,8 +901,8 @@
     },
     "src/workspace_graph/expected_projection/call_carriers/closed_roots_tests.rs": {
       "current": {
-        "length": 15092,
-        "sha256": "209d9b84281cca8166e117b60f738135563864910e6becf2be7dc8a330984b21"
+        "length": 15715,
+        "sha256": "db2e03a7881c13faaf5f9364a042fa2c18208393776b7296ba334ae1242ef878"
       },
       "edits": [
         {
@@ -1012,6 +1012,32 @@
           "end": 13765,
           "after": "    assert_eq!(acquired.len() as u64, data[\"new_child\"][\"length\"]);\n    assert_eq!(hash(acquired.as_bytes()), data[\"new_child\"][\"sha256\"]);\n    let mut original = acquired;\n",
           "before": "    assert_eq!(acquired, current);\n    let extraction = &data[\"boundary_extraction\"];\n    let mut original = current.to_owned();\n"
+        },
+        {
+          "start": 15092,
+          "end": 15715,
+          "after": "\n#[test]\nfn parameter_read_in_a_contract_and_empty_block_keeps_each_node_charge() {\n    let program = parse(\"module root; @id(\\\"f\\\") fn f(x:bool)->bool requires x {x}\");\n    let function = &program.functions[0];\n    assert_eq!(function.requires.len(), 1);\n    for root in [&function.requires[0], &function.body] {\n        let mut walked = Proof::default();\n        assert!(call_identity::walk(root, &mut |node| {\n            walked.charge(&node);\n            true\n        }));\n        let mut closed = Proof::default();\n        assert!(accounted(root, &mut closed));\n        assert_eq!(closed.bytes, walked.bytes);\n    }\n}\n",
+          "before": ""
+        }
+      ]
+    },
+    "src/workspace_graph/expected_projection/call_carriers/closed_roots.rs": {
+      "current": {
+        "length": 3820,
+        "sha256": "5cb90eb22ee98bc92476367407c68088cadb24717d233f45f188c34ff744161d"
+      },
+      "edits": [
+        {
+          "start": 1554,
+          "end": 1629,
+          "after": "        | ExprKind::BorrowedUtf8Literal(_)\n        | ExprKind::Var(_) => {\n",
+          "before": "        | ExprKind::BorrowedUtf8Literal(_) => {\n"
+        },
+        {
+          "start": 2373,
+          "end": 2464,
+          "after": "                | ExprKind::BorrowedUtf8Literal(_)\n                | ExprKind::Var(_) => {\n",
+          "before": "                | ExprKind::BorrowedUtf8Literal(_) => {\n"
         }
       ]
     }

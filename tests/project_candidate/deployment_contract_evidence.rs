@@ -1,62 +1,21 @@
 //! Caller-declared deployment-contract coverage evidence, authored and unrun.
 
+use crate::image_project::{ProjectFixture, CALCULATOR_FILES};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate};
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const DECLARATION_SCHEMA: &str = "semaprax.project-candidate-deployment-contract-declaration.v1";
 const EVIDENCE_SCHEMA: &str = "semaprax.project-candidate-deployment-contract-evidence.v1";
 const DOMAIN: &[u8] = b"semaprax.project-candidate-deployment-contract-declaration.v1\0";
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-deployment-contract-evidence-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-
-    fn source_bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn fixture() -> ProjectFixture {
+    ProjectFixture::from_example(
+        "deployment-contract-evidence",
+        "calculator-project",
+        &CALCULATOR_FILES,
+    )
 }
 
 fn canonical(mut value: Value) -> Vec<u8> {
@@ -115,9 +74,9 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn canonical_declaration_marks_only_deployment_configuration_partial() {
-    let fixture = Fixture::new();
-    let disk = fixture.source_bytes();
-    let candidate = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.calculator_bytes();
+    let candidate = fixture.open_candidate();
     let candidate_json = candidate.to_json().to_owned();
     let exports = json!(candidate.revision().manifest().web_exports());
     let (bytes, declaration_digest) = declaration(&candidate, exports.clone());
@@ -171,13 +130,13 @@ fn canonical_declaration_marks_only_deployment_configuration_partial() {
         .unwrap();
     assert_eq!(blind["evidence_status"], "partial");
     assert_eq!(candidate.to_json(), candidate_json);
-    assert_eq!(fixture.source_bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn declaration_digest_candidate_and_canonical_bytes_fail_closed_on_tamper() {
-    let fixture = Fixture::new();
-    let candidate = fixture.candidate();
+    let fixture = fixture();
+    let candidate = fixture.open_candidate();
     let exports = json!(candidate.revision().manifest().web_exports());
     let (bytes, declaration_digest) = declaration(&candidate, exports.clone());
 
@@ -219,8 +178,8 @@ fn declaration_digest_candidate_and_canonical_bytes_fail_closed_on_tamper() {
 
 #[test]
 fn unknown_or_repeated_export_never_becomes_declared_deployment_evidence() {
-    let fixture = Fixture::new();
-    let candidate = fixture.candidate();
+    let fixture = fixture();
+    let candidate = fixture.open_candidate();
     for exports in [
         json!(["unknown.external.export"]),
         json!([

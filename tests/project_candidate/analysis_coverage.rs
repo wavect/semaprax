@@ -1,4 +1,5 @@
 //! Candidate-bound analysis-boundary inventory.
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
     with_authenticated_project, CandidateAnalysisCoverageBoundaryInput,
     CandidateAnalysisCoverageChangeInput, ProjectCandidate, ProjectRevision, ProjectSemanticImage,
@@ -9,13 +10,7 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 enum ImportFixture {
@@ -24,36 +19,22 @@ enum ImportFixture {
     Native,
 }
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new(import: ImportFixture) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-analysis-coverage-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
-name = "candidate-analysis-coverage"
-version = "1.0.0"
-profile = "owned-data-api.v1"
-entry = "coverage.app"
-sources = ["src/app.spx", "src/core.spx", "src/generated.spx", "src/tests.spx"]
-web_exports = ["coverage.public"]
-tests = ["coverage.tests"]
-"#,
-        )
-        .unwrap();
-        let mut core =
-            "module coverage.core;\n@id(\"coverage.public\") fn public_value(value:i64)->i64 {value}\n"
-                .to_owned();
-        match import {
-            ImportFixture::None => {}
-            ImportFixture::NonNative => core.push_str(
-                r#"@id("coverage.token") resource Token {
+const FILES: [&str; 5] = [
+    "semaprax.toml",
+    "src/app.spx",
+    "src/core.spx",
+    "src/generated.spx",
+    "src/tests.spx",
+];
+
+fn fixture(import: ImportFixture) -> ProjectFixture {
+    let mut core =
+        "module coverage.core;\n@id(\"coverage.public\") fn public_value(value:i64)->i64 {value}\n"
+            .to_owned();
+    match import {
+        ImportFixture::None => {}
+        ImportFixture::NonNative => core.push_str(
+            r#"@id("coverage.token") resource Token {
     @id("coverage.token.drop") drop trivial;
 }
 @id("coverage.host") interface Host permits {} {
@@ -63,16 +44,27 @@ tests = ["coverage.tests"]
 // A source-local lookalike remains an ordinary function, not provider evidence.
 @id("coverage.provider-like") fn provider_like(value: own Token) -> i64 {0}
 "#,
-            ),
-            ImportFixture::Native => core.push_str(
-                r#"@id("coverage.host") interface Host permits {} {
+        ),
+        ImportFixture::Native => core.push_str(
+            r#"@id("coverage.host") interface Host permits {} {
     @id("coverage.host.echo") import rust fn echo(value:i64)->unit
         effects {} failure infallible;
 }
 "#,
-            ),
-        }
-        for (path, text) in [
+        ),
+    }
+    ProjectFixture::from_sources(
+        "candidate-analysis-coverage",
+        r#"schema = "semaprax.project.v8"
+name = "candidate-analysis-coverage"
+version = "1.0.0"
+profile = "owned-data-api.v1"
+entry = "coverage.app"
+sources = ["src/app.spx", "src/core.spx", "src/generated.spx", "src/tests.spx"]
+web_exports = ["coverage.public"]
+tests = ["coverage.tests"]
+"#,
+        &[
             (
                 "src/app.spx",
                 "module coverage.app;\n@id(\"coverage.main\") fn main()->i64 {0}\n",
@@ -86,37 +78,8 @@ tests = ["coverage.tests"]
                 "src/tests.spx",
                 "module coverage.tests;\n@id(\"coverage.test\") fn main()->i64 {0}\n",
             ),
-        ] {
-            let parsed = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root)
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/generated.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+        ],
+    )
 }
 
 fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
@@ -253,7 +216,7 @@ fn failed<T>(result: Result<T, Vec<semaprax::diagnostic::Diagnostic>>, code: &st
 
 #[test]
 fn coverage_change_replays_exact_base_and_final_boundaries_without_inventing_progress() {
-    let fixture = Fixture::new(ImportFixture::None);
+    let fixture = fixture(ImportFixture::None);
     let revision = fixture.revision();
     let base = open(&revision);
     let candidate = introduce(&base, "coverage.change-added", "change_added");
@@ -317,7 +280,7 @@ fn coverage_change_replays_exact_base_and_final_boundaries_without_inventing_pro
 
 #[test]
 fn exact_owning_bundles_produce_real_advance_and_regression_without_status_input() {
-    let fixture = Fixture::new(ImportFixture::None);
+    let fixture = fixture(ImportFixture::None);
     let revision = fixture.revision();
     let base = open(&revision);
     let candidate = introduce(&base, "coverage.bundle-added", "bundle_added");
@@ -379,8 +342,8 @@ fn exact_owning_bundles_produce_real_advance_and_regression_without_status_input
 
 #[test]
 fn final_candidate_report_is_the_independently_derived_image_inventory_with_exact_bindings() {
-    let fixture = Fixture::new(ImportFixture::None);
-    let disk = fixture.bytes();
+    let fixture = fixture(ImportFixture::None);
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let base = open(&revision);
     let candidate = introduce(&base, "coverage.generated-added", "generated_added");
@@ -497,13 +460,13 @@ fn final_candidate_report_is_the_independently_derived_image_inventory_with_exac
     )));
     assert_eq!(base.to_json(), base_json);
     assert_eq!(candidate.to_json(), candidate_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }
 
 #[test]
 fn declared_external_contract_stays_partial_and_local_lookalike_is_not_provider_evidence() {
-    let fixture = Fixture::new(ImportFixture::NonNative);
-    let disk = fixture.bytes();
+    let fixture = fixture(ImportFixture::NonNative);
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let candidate = introduce(&open(&revision), "coverage.local-observe", "observe_local");
     let (_, value) = report(&candidate);
@@ -539,13 +502,13 @@ fn declared_external_contract_stays_partial_and_local_lookalike_is_not_provider_
         area(&value, "external_consumers")["status"],
         "not_inspected"
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }
 
 #[test]
 fn native_import_admission_now_produces_a_candidate_without_host_evidence() {
-    let fixture = Fixture::new(ImportFixture::Native);
-    let candidate = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let fixture = fixture(ImportFixture::Native);
+    let candidate = with_authenticated_project(&fixture.manifest(), |snapshot| {
         ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
     })
     .expect("Graph v25 represents native Rust import declarations");
@@ -567,8 +530,8 @@ fn native_import_admission_now_produces_a_candidate_without_host_evidence() {
 
 #[test]
 fn sibling_and_stale_selectors_unlisted_deployment_inputs_and_reads_remain_isolated() {
-    let fixture = Fixture::new(ImportFixture::None);
-    let disk = fixture.bytes();
+    let fixture = fixture(ImportFixture::None);
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let base = open(&revision);
     let left = introduce(&base, "coverage.left", "left_generated");
@@ -605,7 +568,7 @@ fn sibling_and_stale_selectors_unlisted_deployment_inputs_and_reads_remain_isola
 
     let before = left.analysis_coverage(left.candidate_digest()).unwrap();
     std::fs::write(
-        fixture.0.join("deployment.secret"),
+        fixture.path().join("deployment.secret"),
         b"unlisted deployment input must remain outside retained evidence",
     )
     .unwrap();
@@ -619,9 +582,9 @@ fn sibling_and_stale_selectors_unlisted_deployment_inputs_and_reads_remain_isola
     assert_eq!(base.to_json(), base_json);
     assert_eq!(left.to_json(), left_json);
     assert_eq!(right.to_json(), right_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
     assert_eq!(
-        std::fs::read(fixture.0.join("deployment.secret")).unwrap(),
+        std::fs::read(fixture.path().join("deployment.secret")).unwrap(),
         b"unlisted deployment input must remain outside retained evidence"
     );
 }

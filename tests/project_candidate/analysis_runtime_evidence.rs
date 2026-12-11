@@ -1,41 +1,32 @@
 //! Candidate runtime-boundary evidence regressions, authored and deliberately unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, CandidateTestPolicy, ProjectCandidate, ProjectRevision,
-    SemanticChange, MAX_PROJECT_CANDIDATE_ANALYSIS_RUNTIME_EVIDENCE_BYTES,
+    CandidateTestPolicy, ProjectCandidate, ProjectRevision, SemanticChange,
+    MAX_PROJECT_CANDIDATE_ANALYSIS_RUNTIME_EVIDENCE_BYTES,
     PROJECT_CANDIDATE_ANALYSIS_RUNTIME_EVIDENCE_SCHEMA,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+const FILES: [&str; 4] = [
+    "semaprax.toml",
+    "src/app.spx",
+    "src/core.spx",
+    "src/tests.spx",
+];
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-analysis-runtime-evidence-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v1"
+fn fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "candidate-analysis-runtime-evidence",
+        r#"schema = "semaprax.project.v1"
 name = "candidate-analysis-runtime-evidence"
 entry = "runtime.app"
 sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["runtime.add"]
 tests = ["runtime.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/app.spx",
                 "module runtime.app; use function @id(\"runtime.add\") from runtime.core as add; @id(\"runtime.main\") fn main()->i64 {add(20,22)}",
@@ -48,37 +39,8 @@ tests = ["runtime.tests"]
                 "src/tests.spx",
                 "module runtime.tests; use function @id(\"runtime.add\") from runtime.core as add; @id(\"runtime.tests.main\") fn main()->i64 {if add(20,22)==42 {0} else {1}}",
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+        ],
+    )
 }
 
 fn candidate(revision: &Arc<ProjectRevision>, value: i64) -> ProjectCandidate {
@@ -116,8 +78,8 @@ fn failed<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 
 #[test]
 fn exact_coverage_and_test_report_change_only_the_runtime_blind_spot() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let candidate = candidate(&revision, 22);
     let candidate_json = candidate.to_json().to_owned();
@@ -239,12 +201,12 @@ fn exact_coverage_and_test_report_change_only_the_runtime_blind_spot() {
             .contains(&json!(claim)));
     }
     assert_eq!(candidate.to_json(), candidate_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }
 
 #[test]
 fn failed_reference_test_is_exact_partial_runtime_evidence_not_a_passing_gate() {
-    let fixture = Fixture::new();
+    let fixture = fixture();
     let revision = fixture.revision();
     let candidate = candidate(&revision, 0);
     let test = candidate
@@ -275,8 +237,8 @@ fn subject_mismatch_is_rejected_and_composition_is_deterministic_and_immutable()
         MAX_PROJECT_CANDIDATE_ANALYSIS_RUNTIME_EVIDENCE_BYTES,
         4 * 1024 * 1024
     );
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let left = candidate(&revision, 22);
     let right = candidate(&revision, 23);
@@ -300,5 +262,5 @@ fn subject_mismatch_is_rejected_and_composition_is_deterministic_and_immutable()
     assert_eq!(first, second);
     assert_eq!(left.to_json(), left_json);
     assert_eq!(right.to_json(), right_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }

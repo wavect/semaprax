@@ -1,22 +1,18 @@
 //! Candidate analysis evidence with one explicit package corpus.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::package_lock_v2::{self, Coordinate};
 use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions};
 use semaprax::project::{
-    with_authenticated_project, CandidatePackageConsumerReplayInput, ProjectCandidate,
-    ProjectRevision, SemanticChange, MAX_PROJECT_CANDIDATE_ANALYSIS_EVIDENCE_BYTES,
-    PROJECT_CANDIDATE_ANALYSIS_EVIDENCE_SCHEMA,
+    CandidatePackageConsumerReplayInput, ProjectCandidate, ProjectRevision, SemanticChange,
+    MAX_PROJECT_CANDIDATE_ANALYSIS_EVIDENCE_BYTES, PROJECT_CANDIDATE_ANALYSIS_EVIDENCE_SCHEMA,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::path::Path;
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const PROVIDER_PATH: &str = "src/core.spx";
 const TARGET: &str = "lib.answer";
 
@@ -24,18 +20,17 @@ fn canonical(text: &str, path: &str) -> String {
     semaprax::format::canonical(&semaprax::parse(text, path).unwrap())
 }
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-analysis-evidence-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+const FILES: [&str; 4] = [
+    "semaprax.toml",
+    "src/app.spx",
+    PROVIDER_PATH,
+    "src/tests.spx",
+];
+
+fn fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "candidate-analysis-evidence",
+        r#"schema = "semaprax.project.v8"
 name = "libmath"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -44,19 +39,16 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["lib.answer", "lib.unobserved", "lib.unused"]
 tests = ["lib.tests"]
 "#,
-        )
-        .unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        for (name, source) in [
+        &[
             (
-                "app",
+                "src/app.spx",
                 r#"module lib.app;
 use function @id("lib.answer") from libmath as answer;
 @id("lib.app-helper") fn app_helper()->i64 {answer()}
 "#,
             ),
             (
-                "core",
+                "src/core.spx",
                 r#"module libmath;
 @id("lib.answer") fn answer()->i64 {41}
 @id("lib.unobserved") fn unobserved()->i64 {7}
@@ -65,40 +57,14 @@ use function @id("lib.answer") from libmath as answer;
 "#,
             ),
             (
-                "tests",
+                "src/tests.spx",
                 r#"module lib.tests;
 use function @id("lib.answer") from libmath as answer;
 @id("lib.test") fn main()->i64 {if answer()==41 {0}else{1}}
 "#,
             ),
-        ] {
-            let path = format!("src/{name}.spx");
-            std::fs::write(root.join(&path), canonical(source, &path)).unwrap();
-        }
-        fixture
-    }
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            PROVIDER_PATH,
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+        ],
+    )
 }
 
 fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
@@ -261,14 +227,14 @@ fn failed<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 
 #[test]
 fn explicit_candidate_era_consumers_change_only_the_external_consumer_boundary_to_partial() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let base = open(&revision);
     let candidate = changed(&base, 42);
     let base_json = base.to_json().to_owned();
     let candidate_json = candidate.to_json().to_owned();
-    let corpus = Corpus::for_candidate(&fixture.0, &candidate);
+    let corpus = Corpus::for_candidate(fixture.path(), &candidate);
     let coverage: Value = serde_json::from_str(
         &candidate
             .analysis_coverage(candidate.candidate_digest())
@@ -367,16 +333,16 @@ fn explicit_candidate_era_consumers_change_only_the_external_consumer_boundary_t
     assert_eq!(replay["graph_retained"], false);
     assert_eq!(base.to_json(), base_json);
     assert_eq!(candidate.to_json(), candidate_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }
 
 #[test]
 fn import_only_zero_call_evidence_is_partial_but_never_an_absence_claim() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let candidate = changed(&open(&revision), 42);
-    let corpus = Corpus::for_candidate(&fixture.0, &candidate);
+    let corpus = Corpus::for_candidate(fixture.path(), &candidate);
     let (_, actual) = report(&candidate, &corpus, "lib.unused");
     let replay = &actual["package_consumer_replay"];
     assert_eq!(
@@ -392,16 +358,16 @@ fn import_only_zero_call_evidence_is_partial_but_never_an_absence_claim() {
         .contains(&json!(
             "absence_from_this_replay_is_not_absence_of_other_external_consumers"
         )));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }
 
 #[test]
 fn explicit_corpus_with_no_matching_import_or_call_remains_partial_and_requires_more_evidence() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let candidate = changed(&open(&revision), 42);
-    let corpus = Corpus::for_candidate(&fixture.0, &candidate);
+    let corpus = Corpus::for_candidate(fixture.path(), &candidate);
     let (_, actual) = report(&candidate, &corpus, "lib.unobserved");
     let replay = &actual["package_consumer_replay"];
     assert_eq!(
@@ -419,20 +385,20 @@ fn explicit_corpus_with_no_matching_import_or_call_remains_partial_and_requires_
         .as_array()
         .unwrap()
         .contains(&json!("authorized_installed_consumer_inventory")));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }
 
 #[test]
 fn stale_foreign_tampered_and_sibling_evidence_is_rejected_or_history_isolated() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(&FILES);
     let revision = fixture.revision();
     let base = open(&revision);
     let left = changed(&base, 42);
     let right = changed(&base, 43);
-    let base_corpus = Corpus::for_candidate(&fixture.0, &base);
-    let left_corpus = Corpus::for_candidate(&fixture.0, &left);
-    let right_corpus = Corpus::for_candidate(&fixture.0, &right);
+    let base_corpus = Corpus::for_candidate(fixture.path(), &base);
+    let left_corpus = Corpus::for_candidate(fixture.path(), &left);
+    let right_corpus = Corpus::for_candidate(fixture.path(), &right);
     failed(
         left.analysis_evidence(right.candidate_digest(), &left_corpus.input(TARGET)),
         "SPX-G224",
@@ -474,5 +440,5 @@ fn stale_foreign_tampered_and_sibling_evidence_is_rejected_or_history_isolated()
         left_report["package_consumer_replay"]["package_graph_revision"],
         right_report["package_consumer_replay"]["package_graph_revision"]
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FILES), disk);
 }

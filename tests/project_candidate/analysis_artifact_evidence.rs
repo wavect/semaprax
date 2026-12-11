@@ -1,15 +1,26 @@
 //! Candidate-bound pathless artifact evidence, authored and intentionally unrun.
+use crate::image_project::{ProjectFixture, CALCULATOR_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, ProjectCandidate, SemanticChange,
+    ImageArtifactKind, ProjectCandidate, SemanticChange,
     MAX_PROJECT_CANDIDATE_ANALYSIS_ARTIFACT_EVIDENCE_BYTES,
     PROJECT_CANDIDATE_ANALYSIS_ARTIFACT_EVIDENCE_SCHEMA,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+const FRAME_FILES: [&str; 4] = [
+    "semaprax.toml",
+    "src/app.spx",
+    "src/frame.spx",
+    "src/tests.spx",
+];
+const API_FILES: [&str; 5] = [
+    "semaprax.toml",
+    "src/app.spx",
+    "src/core.spx",
+    "src/flags.spx",
+    "src/tests.spx",
+];
 
 enum FixtureKind {
     Scalar,
@@ -18,41 +29,25 @@ enum FixtureKind {
 }
 
 struct Fixture {
-    root: PathBuf,
-    paths: Vec<&'static str>,
+    project: ProjectFixture,
+    paths: &'static [&'static str],
 }
 
 impl Fixture {
     fn new(kind: FixtureKind) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-analysis-artifact-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let paths = match kind {
-            FixtureKind::Scalar => {
-                copy_example(&root, "calculator-project", "src/core.spx");
-                vec![
-                    "semaprax.toml",
-                    "src/app.spx",
-                    "src/core.spx",
-                    "src/tests.spx",
-                ]
-            }
-            FixtureKind::Owned => {
-                copy_example(&root, "frame-payload-project", "src/frame.spx");
-                vec![
-                    "semaprax.toml",
-                    "src/app.spx",
-                    "src/frame.spx",
-                    "src/tests.spx",
-                ]
-            }
-            FixtureKind::Api => {
-                std::fs::write(
-                    root.join("semaprax.toml"),
+        let label = "candidate-analysis-artifact";
+        let (project, paths): (_, &[_]) = match kind {
+            FixtureKind::Scalar => (
+                ProjectFixture::from_example(label, "calculator-project", &CALCULATOR_FILES),
+                &CALCULATOR_FILES,
+            ),
+            FixtureKind::Owned => (
+                ProjectFixture::from_example(label, "frame-payload-project", &FRAME_FILES),
+                &FRAME_FILES,
+            ),
+            FixtureKind::Api => (
+                ProjectFixture::from_sources(
+                    label,
                     r#"schema = "semaprax.project.v1"
 name = "candidate-analysis-artifact"
 entry = "api.app"
@@ -60,80 +55,45 @@ sources = ["src/app.spx", "src/core.spx", "src/flags.spx", "src/tests.spx"]
 web_exports = ["api.add", "api.flag"]
 tests = ["api.tests"]
 "#,
-                )
-                .unwrap();
-                for (path, source) in [
-                    (
-                        "src/core.spx",
-                        r#"module api.core;
+                    &[
+                        (
+                            "src/core.spx",
+                            r#"module api.core;
 @id("api.add") fn add(left:i64,right:i64)->i64 {left+right}
 @id("api.hidden") fn hidden(value:i64)->i64 {value}
 "#,
-                    ),
-                    (
-                        "src/flags.spx",
-                        r#"module api.flags;
+                        ),
+                        (
+                            "src/flags.spx",
+                            r#"module api.flags;
 @id("api.flag") fn invert(value:bool)->bool {!value}
 "#,
-                    ),
-                    (
-                        "src/app.spx",
-                        r#"module api.app;
+                        ),
+                        (
+                            "src/app.spx",
+                            r#"module api.app;
 use function @id("api.add") from api.core as add;
 use function @id("api.flag") from api.flags as invert;
 @id("api.main") fn main()->i64 {if invert(false) {add(40,2)} else {0}}
 "#,
-                    ),
-                    (
-                        "src/tests.spx",
-                        r#"module api.tests;
+                        ),
+                        (
+                            "src/tests.spx",
+                            r#"module api.tests;
 use function @id("api.add") from api.core as add;
 @id("api.test") fn main()->i64 {if add(40,2)==42 {0}else{1}}
 "#,
-                    ),
-                ] {
-                    let parsed = semaprax::parse(source, path).unwrap();
-                    std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-                }
-                vec![
-                    "semaprax.toml",
-                    "src/app.spx",
-                    "src/core.spx",
-                    "src/flags.spx",
-                    "src/tests.spx",
-                ]
-            }
+                        ),
+                    ],
+                ),
+                &API_FILES,
+            ),
         };
-        Self { root, paths }
-    }
-
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        Self { project, paths }
     }
 
     fn bytes(&self) -> Vec<Vec<u8>> {
-        self.paths
-            .iter()
-            .map(|path| std::fs::read(self.root.join(path)).unwrap())
-            .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn copy_example(root: &Path, name: &str, module: &str) {
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("examples")
-        .join(name);
-    for path in ["semaprax.toml", "src/app.spx", module, "src/tests.spx"] {
-        std::fs::copy(sample.join(path), root.join(path)).unwrap();
+        self.project.file_bytes(self.paths)
     }
 }
 
@@ -280,7 +240,7 @@ fn failed<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 fn web_changed_and_unchanged_candidates_attach_exact_files_hashes_exports_and_sources() {
     let fixture = Fixture::new(FixtureKind::Scalar);
     let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let base = fixture.project.open_candidate();
     let unchanged = assert_exact_evidence(&base, ImageArtifactKind::Web);
     assert_eq!(
         unchanged["artifact_delta"]["comparison"]["artifact_bytes_equal"],
@@ -323,8 +283,8 @@ fn web_changed_and_unchanged_candidates_attach_exact_files_hashes_exports_and_so
 fn all_four_existing_pathless_carriers_are_explicit_selected_partial_evidence() {
     let owned = Fixture::new(FixtureKind::Owned);
     let api = Fixture::new(FixtureKind::Api);
-    let owned_candidate = owned.candidate();
-    let api_candidate = api.candidate();
+    let owned_candidate = owned.project.open_candidate();
+    let api_candidate = api.project.open_candidate();
     let npm = assert_exact_evidence(&owned_candidate, ImageArtifactKind::Npm);
     let openapi = assert_exact_evidence(&api_candidate, ImageArtifactKind::OpenApi);
     let c = assert_exact_evidence(&api_candidate, ImageArtifactKind::C);
@@ -346,7 +306,7 @@ fn all_four_existing_pathless_carriers_are_explicit_selected_partial_evidence() 
 fn exact_candidate_selection_is_deterministic_immutable_and_ignores_unlisted_deployment_files() {
     let fixture = Fixture::new(FixtureKind::Scalar);
     let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let base = fixture.project.open_candidate();
     let left = apply(
         &base,
         json!({"kind":"replace_function_body","target":"calculator.add","body":{"kind":"i64","value":7}}),
@@ -358,7 +318,7 @@ fn exact_candidate_selection_is_deterministic_immutable_and_ignores_unlisted_dep
     let left_json = left.to_json().to_owned();
     let first = report(&left, ImageArtifactKind::Web).0;
     std::fs::write(
-        fixture.root.join("deployment.json"),
+        fixture.project.path().join("deployment.json"),
         br#"{"environment":"production"}"#,
     )
     .unwrap();
@@ -385,7 +345,7 @@ fn exact_candidate_selection_is_deterministic_immutable_and_ignores_unlisted_dep
 #[test]
 fn unsupported_carrier_admission_propagates_without_empty_or_partial_fabrication() {
     let fixture = Fixture::new(FixtureKind::Owned);
-    let candidate = fixture.candidate();
+    let candidate = fixture.project.open_candidate();
     let errors = candidate
         .analysis_artifact_evidence(candidate.candidate_digest(), ImageArtifactKind::OpenApi)
         .expect_err("unsupported owned OpenAPI carrier fabricated evidence");

@@ -1,11 +1,12 @@
 //! Isolated on-disk project inputs shared by candidate and image tests.
 use super::temp_dir::TempDir;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectRevision};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-const CALCULATOR_FILES: [&str; 4] = [
+pub(crate) const CALCULATOR_FILES: [&str; 4] = [
     "semaprax.toml",
     "src/app.spx",
     "src/core.spx",
@@ -14,13 +15,36 @@ const CALCULATOR_FILES: [&str; 4] = [
 
 pub(crate) struct ProjectFixture(TempDir);
 
-#[allow(dead_code, reason = "candidate and image harnesses use different parts of the fixture")]
+#[allow(
+    dead_code,
+    reason = "candidate and image harnesses use different parts of the fixture"
+)]
 impl ProjectFixture {
     pub(crate) fn calculator() -> Self {
-        let fixture = Self::new("image-calculator");
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in CALCULATOR_FILES {
+        Self::from_example("image-calculator", "calculator-project", &CALCULATOR_FILES)
+    }
+
+    pub(crate) fn from_example(label: &str, name: &str, files: &[&str]) -> Self {
+        let fixture = Self::new(label);
+        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples")
+            .join(name);
+        for &path in files {
             fs::copy(example.join(path), fixture.path().join(path)).unwrap();
+        }
+        fixture
+    }
+
+    pub(crate) fn from_sources(label: &str, manifest: &str, sources: &[(&str, &str)]) -> Self {
+        let fixture = Self::new(label);
+        fs::write(fixture.manifest(), manifest).unwrap();
+        for &(path, source) in sources {
+            let parsed = semaprax::parse(source, path).unwrap();
+            fs::write(
+                fixture.path().join(path),
+                semaprax::format::canonical(&parsed),
+            )
+            .unwrap();
         }
         fixture
     }
@@ -46,12 +70,21 @@ impl ProjectFixture {
         .unwrap()
     }
 
+    pub(crate) fn revision(&self) -> Arc<ProjectRevision> {
+        with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
+            .unwrap()
+    }
+
     pub(crate) fn vnext_session(&self, policy: VNextPolicy) -> VNextSession {
         VNextSession::open(&self.manifest(), policy).unwrap()
     }
 
     pub(crate) fn calculator_bytes(&self) -> Vec<Vec<u8>> {
-        CALCULATOR_FILES
+        self.file_bytes(&CALCULATOR_FILES)
+    }
+
+    pub(crate) fn file_bytes(&self, paths: &[&str]) -> Vec<Vec<u8>> {
+        paths
             .iter()
             .map(|path| fs::read(self.path().join(path)).unwrap())
             .collect()

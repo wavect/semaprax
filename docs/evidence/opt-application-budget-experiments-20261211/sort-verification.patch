@@ -1,0 +1,101 @@
+diff --git a/src/workspace_graph/expected_projection/sort_keys.rs b/src/workspace_graph/expected_projection/sort_keys.rs
+index 5ce0064bd0b9e3ab5c5868d1414a1325200adba5..c2e54ecca0347e6afc7394eb594579ceab3806d9 100644
+--- a/src/workspace_graph/expected_projection/sort_keys.rs
++++ b/src/workspace_graph/expected_projection/sort_keys.rs
+@@ -40,20 +40,9 @@ pub(super) fn verify(
+             "explicit record sort source descriptor disagrees with retained HIR",
+         )]
+     };
+-    // A complete path-free census proves absence before constructing source
+-    // identities. Check HIR independently too: injected synthetic sort calls
+-    // must still reach the exact source/HIR comparison below.
+-    let mut source_sort = false;
+-    for function in &program.functions {
+-        for expression in function
+-            .requires
+-            .iter()
+-            .chain(std::iter::once(&function.body))
+-            .chain(&function.ensures)
+-        {
+-            source_sort |= contains_sort(expression);
+-        }
+-    }
++    // A retained sort requires independent source replay, including the case
++    // where HIR has an extra call. Otherwise a path-free source census can
++    // prove the whole module needs no replay.
+     let resolved_sort = resolved.functions.iter().any(|function| {
+         function
+             .requires
+@@ -69,7 +58,16 @@ pub(super) fn verify(
+             .chain(&function.ensures)
+             .any(contains_resolved_sort)
+     });
+-    if !source_sort && !resolved_sort {
++    if !resolved_sort
++        && !program.functions.iter().any(|function| {
++            function
++                .requires
++                .iter()
++                .chain(std::iter::once(&function.body))
++                .chain(&function.ensures)
++                .any(contains_sort)
++        })
++    {
+         return Ok(());
+     }
+     let mut expected = Vec::new();
+@@ -79,13 +77,15 @@ pub(super) fn verify(
+             .requires
+             .iter()
+             .enumerate()
++            .filter(|(_, expression)| contains_sort(expression))
+             .map(|(i, e)| (budgeted_format(format_args!("requires.{i}")), e))
+-            .chain(std::iter::once((String::from("body"), &function.body)))
++            .chain(contains_sort(&function.body).then(|| (String::from("body"), &function.body)))
+             .chain(
+                 function
+                     .ensures
+                     .iter()
+                     .enumerate()
++                    .filter(|(_, expression)| contains_sort(expression))
+                     .map(|(i, e)| (budgeted_format(format_args!("ensures.{i}")), e)),
+             )
+         {
+@@ -332,6 +332,37 @@ mod tests {
+             "SPX-G173"
+         );
+     }
++    #[test]
++    fn unrelated_contracts_and_body_cost_no_sort_replay_paths() {
++        let source = include_str!("../../../tests/fixtures/explicit-copy-sort-keys.spx");
++        let extra = r#"
++@id("sort.unrelated")
++fn unrelated(x:i64)->i64
++    requires x == x
++    ensures result == x
++{ x }
++"#;
++        let base = crate::check(source, "rank.spx").unwrap();
++        let extended = crate::check(&format!("{source}{extra}"), "rank.spx").unwrap();
++        let original_hir = hir::resolve(&base).unwrap();
++        let extended_hir = hir::resolve(&extended).unwrap();
++        let measure = |limit, ast, hir| {
++            crate::bounded_output::with_limit_usage_refusal(limit, || {
++                verify(ast, hir, &BTreeMap::new())
++            })
++        };
++        let (result, refused, exact, receipt) = measure(usize::MAX, &base, &original_hir);
++        result.unwrap();
++        assert!(!refused && receipt.is_none() && exact > 0);
++        for limit in [exact, exact - 1] {
++            let original = measure(limit, &base, &original_hir);
++            let mixed = measure(limit, &extended, &extended_hir);
++            assert_eq!(mixed, original);
++            assert_eq!(mixed.0.is_ok(), limit == exact);
++            assert_eq!(mixed.1, limit < exact);
++        }
++    }
++
+     #[test]
+     fn independent_source_projection_binds_literal_keys_at_exact_call_identity() {
+         let source = include_str!("../../../tests/fixtures/explicit-copy-sort-keys.spx");

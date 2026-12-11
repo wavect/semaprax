@@ -105,9 +105,12 @@ fn repeat_bundle(
     }];
     // A real second ordinary derivation; no copied digest stands in for it.
     let repeated = derive()?;
-    let second = serde_json::to_vec(&repeated)
-        .map_err(|_| refusal("cannot encode repeated codec subject"))?;
-    if first != second || bundle != repeated {
+    let mut repeated_digest = Sha256::new();
+    let matches = crate::project::bounded_json::compare_serialized(&repeated, &first, |bytes| {
+        repeated_digest.update(bytes);
+    })
+    .map_err(|_| refusal("cannot encode repeated codec subject"))?;
+    if !matches || bundle != repeated {
         return Err(refusal(
             "codec repeated derivation differs for the same retained revision",
         ));
@@ -115,8 +118,11 @@ fn repeat_bundle(
     derivations.push(JsonCodecRepeat {
         ordinal: 2,
         project_revision: bundle.authored_project_revision.clone(),
-        bundle_bytes: second.len(),
-        bundle_sha256: digest(&second),
+        bundle_bytes: first.len(),
+        bundle_sha256: format!(
+            "sha256:{:x}",
+            crate::digest_hex::LowerHex(repeated_digest.finalize())
+        ),
     });
     Ok((bundle, derivations))
 }

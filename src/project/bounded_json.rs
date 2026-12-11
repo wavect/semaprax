@@ -24,17 +24,39 @@ impl<W: Write> Write for BoundedWriter<W> {
     }
 }
 
-struct Compare<'a>(Option<&'a [u8]>);
+struct Compare<'a, F> {
+    remaining: Option<&'a [u8]>,
+    observe: F,
+}
 
-impl Write for Compare<'_> {
+impl<F: FnMut(&[u8])> Write for Compare<'_, F> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0 = self.0.and_then(|rest| rest.strip_prefix(bytes));
+        self.remaining = self.remaining.and_then(|rest| rest.strip_prefix(bytes));
+        (self.observe)(bytes);
         Ok(bytes.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// Compare compact serde bytes in their emitted order while observing the full
+/// output, even after a mismatch.
+pub(super) fn compare_serialized<T: serde::Serialize + ?Sized>(
+    value: &T,
+    expected: &[u8],
+    observe: impl FnMut(&[u8]),
+) -> io::Result<bool> {
+    let compared = Compare {
+        remaining: Some(expected),
+        observe,
+    };
+    // Coalesce small serde writes before comparison and digest work.
+    let mut output = io::BufWriter::with_capacity(expected.len().min(4096), compared);
+    serde_json::to_writer(&mut output, value)?;
+    output.flush()?;
+    Ok(output.get_ref().remaining == Some(&[]))
 }
 
 /// Count compact JSON bytes, reserving room for a final LF when requested.
@@ -72,8 +94,16 @@ pub(super) fn matches(
     limit: usize,
     terminal_lf: bool,
 ) -> Option<bool> {
-    let compared = write_canonical(value, limit, terminal_lf, Compare(Some(expected)))?;
-    Some(compared.0 == Some(&[]))
+    let compared = write_canonical(
+        value,
+        limit,
+        terminal_lf,
+        Compare {
+            remaining: Some(expected),
+            observe: |_: &[u8]| {},
+        },
+    )?;
+    Some(compared.remaining == Some(&[]))
 }
 
 fn write_canonical<W: Write>(
@@ -97,7 +127,7 @@ fn write_canonical<W: Write>(
 
 #[cfg(test)]
 mod tests {
-    use super::{matches, render, serialized_len};
+    use super::{compare_serialized, matches, render, serialized_len};
     use serde_json::json;
 
     #[test]
@@ -129,6 +159,28 @@ mod tests {
                 assert_eq!(matches(&mut value, other, exact, lf), Some(false));
                 assert_eq!(matches(&mut value, other, exact - 1, lf), None);
             }
+        }
+    }
+
+    #[test]
+    fn compact_comparison_observes_every_byte_even_after_a_mismatch() {
+        let value = json!({"order": ["é", "\n\"\\"]});
+        let wire = serde_json::to_vec(&value).unwrap();
+        let mut longer = wire.clone();
+        longer.push(b'!');
+        for (expected, matched) in [
+            (wire.as_slice(), true),
+            (&b"!"[..], false),
+            (&wire[..wire.len() - 1], false),
+            (longer.as_slice(), false),
+        ] {
+            let mut observed = Vec::new();
+            let actual = compare_serialized(&value, expected, |bytes| {
+                observed.extend_from_slice(bytes);
+            })
+            .unwrap();
+            assert_eq!(actual, matched);
+            assert_eq!(observed, wire);
         }
     }
 }

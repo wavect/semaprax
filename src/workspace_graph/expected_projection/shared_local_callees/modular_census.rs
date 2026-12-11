@@ -477,6 +477,39 @@ macro_rules! before_modular_closed_roots_body {
     }};
 }
 
+// The caller owns the initialized stack. Each root resets the active prefix
+// and every push replaces its slot, including after an earlier refusal. Inline
+// the walk so there is no new stack loan at each root.
+macro_rules! walk_name_nodes {
+    ($root:ident, $stack:ident, $callback:ident) => {{
+        $stack[0] = Some(($root, 0));
+        let mut length = 1;
+        'walk: {
+            while length != 0 {
+                let (expression, child_index) = $stack[length - 1].unwrap();
+                if child_index == 0 && !$callback(expression) {
+                    break 'walk false;
+                }
+                if let Some(child) = expression.child(child_index) {
+                    $stack[length - 1] = Some((expression, child_index + 1));
+                    if length == $stack.len() {
+                        break 'walk false;
+                    }
+                    $stack[length] = Some((child, 0));
+                    length += 1;
+                } else {
+                    length -= 1;
+                }
+            }
+            true
+        }
+    }};
+}
+
+#[allow(
+    clippy::while_let_on_iterator,
+    reason = "continue the same root iterator after the first open root"
+)]
 pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a, L: Lookup<'p>>(
     context: Context<'p, 'a>,
     imports: bool,
@@ -509,6 +542,51 @@ pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a,
         entries: [None; 128],
         len: 0,
     };
+    macro_rules! walk_names {
+        ($root:ident, $stack:ident) => {{
+            let mut record = |expression: &'p Expr| {
+                proof.charge(&expression);
+                match &expression.kind {
+                    ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {
+                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {
+                            names.insert(name, &mut proof)
+                        }
+                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {
+                            names.insert(item, &mut proof)
+                        }
+                        Statement::ForBorrow { item, index, .. } => {
+                            names.insert(item, &mut proof)
+                                && index
+                                    .as_ref()
+                                    .is_none_or(|i| names.insert(&i.name, &mut proof))
+                        }
+                        _ => true,
+                    }),
+                    ExprKind::Closure { params, .. } => params.iter().all(|p| {
+                        proof.charge(&p);
+                        names.insert(&p.name, &mut proof)
+                    }),
+                    ExprKind::Match { arms, .. } => arms
+                        .iter()
+                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),
+                    _ => true,
+                }
+            };
+            walk_name_nodes!($root, $stack, record)
+        }};
+    }
+    macro_rules! closed_root {
+        ($root:ident) => {{
+            // Pay selector actual/formal/return and bounded branch roles
+            // before forming the helper arguments.
+            proof.bytes = proof.bytes.saturating_add(
+                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,
+            );
+            crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(
+                $root, &mut proof,
+            )
+        }};
+    }
     for function in &program.functions {
         proof.charge(&function);
         if !function.type_parameters.is_empty() {
@@ -561,48 +639,25 @@ pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a,
             proof.retention_closed &= scalar;
             names.insert(&p.name, &mut proof)
         });
-        for root in call_identity::roots(function) {
-            // New selector actual/formal/return and every bounded branch role
-            // are paid before the helper arguments or predicates are formed.
-            proof.bytes = proof.bytes.saturating_add(
-                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,
-            );
-            if crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(
-                root, &mut proof,
-            ) {
+        let mut roots = call_identity::roots(function);
+        // Keep the original root order and terminal next(). An all-closed
+        // function forms no walker; its first open root owns the original full
+        // bank. The same entering frame scans each remaining open root.
+        while let Some(root) = roots.next() {
+            if closed_root!(root) {
                 continue;
             }
             proof.bytes = proof
                 .bytes
                 .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());
-            complete &= call_identity::walk(root, &mut |expression| {
-                proof.charge(&expression);
-                match &expression.kind {
-                    ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {
-                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {
-                            names.insert(name, &mut proof)
-                        }
-                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {
-                            names.insert(item, &mut proof)
-                        }
-                        Statement::ForBorrow { item, index, .. } => {
-                            names.insert(item, &mut proof)
-                                && index
-                                    .as_ref()
-                                    .is_none_or(|i| names.insert(&i.name, &mut proof))
-                        }
-                        _ => true,
-                    }),
-                    ExprKind::Closure { params, .. } => params.iter().all(|p| {
-                        proof.charge(&p);
-                        names.insert(&p.name, &mut proof)
-                    }),
-                    ExprKind::Match { arms, .. } => arms
-                        .iter()
-                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),
-                    _ => true,
+            let mut stack = [None; 129];
+            complete &= walk_names!(root, stack);
+            while let Some(root) = roots.next() {
+                if !closed_root!(root) {
+                    complete &= walk_names!(root, stack);
                 }
-            });
+            }
+            break;
         }
         proof.charge(&complete);
         if !complete {

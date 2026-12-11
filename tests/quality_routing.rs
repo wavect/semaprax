@@ -861,6 +861,11 @@ impl Repository {
         )
         .unwrap();
         git_at(&directory, &["init", "-q"]);
+        // These synthetic commits do not use the test runner's signing key.
+        git_at(
+            &directory,
+            &["config", "--local", "commit.gpgsign", "false"],
+        );
         git_at(&directory, &["add", "."]);
         git_at(
             &directory,

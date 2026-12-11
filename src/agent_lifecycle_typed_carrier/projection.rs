@@ -21,7 +21,7 @@ use crate::agent_interaction_schema::shape::{
 };
 use crate::agent_interaction_schema::DecodedInteractionValue;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{DeclarationId, ResolvedProgram};
+use crate::hir::{DeclarationId, DeclarationIndex, IdentityOrigin, ResolvedProgram};
 use crate::interpreter::retained_call::{
     RetainedField, RetainedRecord, RetainedValue, RetainedVariant,
 };
@@ -50,6 +50,19 @@ impl InteractionTypeGraph {
     pub fn derive(program: &ResolvedProgram, root_type_id: &str) -> Result<Self, Diagnostic> {
         Ok(Self(shape::derive(program, root_type_id)?))
     }
+
+    pub(crate) fn to_retained_with_program(
+        &self,
+        value: &DecodedInteractionValue,
+        program: &ResolvedProgram,
+    ) -> Result<RetainedValue, Diagnostic> {
+        project_typed(
+            &self.0,
+            value.root_type_id(),
+            value.value(),
+            Some(&program.declarations),
+        )
+    }
 }
 
 /// Projects one admitted decoded interaction value into the interpreter's
@@ -62,13 +75,28 @@ pub fn to_retained(
     graph: &InteractionTypeGraph,
     value: &DecodedInteractionValue,
 ) -> Result<RetainedValue, Diagnostic> {
-    project_typed(&graph.0, value.root_type_id(), value.value())
+    project_typed(&graph.0, value.root_type_id(), value.value(), None)
+}
+
+fn retained_id(id: &str, declarations: Option<&DeclarationIndex>) -> DeclarationId {
+    // The graph and program can be derived independently. Share only an
+    // authored identity with exactly the same bytes; the graph controls admission.
+    if let Some(declaration) = declarations
+        .and_then(|index| index.declaration_by_text(id))
+        .filter(|declaration| {
+            declaration.identity_origin == IdentityOrigin::Explicit && declaration.id.as_str() == id
+        })
+    {
+        return declaration.id.clone();
+    }
+    DeclarationId::new(id)
 }
 
 fn project_typed(
     graph: &TypeGraph,
     type_id: &str,
     value: &TypedValue,
+    declarations: Option<&DeclarationIndex>,
 ) -> Result<RetainedValue, Diagnostic> {
     let decl = graph
         .get(type_id)
@@ -76,8 +104,8 @@ fn project_typed(
     match (&decl.shape, value) {
         (TypeShape::Record { fields: rows }, TypedValue::Record { fields }) => {
             Ok(RetainedValue::Record(RetainedRecord {
-                record: DeclarationId::new(type_id),
-                fields: project_fields(graph, rows, fields)?,
+                record: retained_id(type_id, declarations),
+                fields: project_fields(graph, rows, fields, declarations)?,
             }))
         }
         (TypeShape::Variant { cases }, TypedValue::Variant { case, fields }) => {
@@ -86,9 +114,9 @@ fn project_typed(
                 .find(|row| &row.stable_id == case)
                 .ok_or_else(|| refusal("SPX-Z210", "projection.unknown_case"))?;
             Ok(RetainedValue::Variant(RetainedVariant {
-                variant: DeclarationId::new(type_id),
-                case: DeclarationId::new(case.clone()),
-                fields: project_fields(graph, &case_row.fields, fields)?,
+                variant: retained_id(type_id, declarations),
+                case: retained_id(case, declarations),
+                fields: project_fields(graph, &case_row.fields, fields, declarations)?,
             }))
         }
         _ => Err(refusal("SPX-Z210", "projection.shape_mismatch")),
@@ -99,6 +127,7 @@ fn project_fields(
     graph: &TypeGraph,
     rows: &[crate::agent_interaction_schema::shape::FieldRow],
     fields: &[DecodedField],
+    declarations: Option<&DeclarationIndex>,
 ) -> Result<Vec<RetainedField>, Diagnostic> {
     fields
         .iter()
@@ -112,12 +141,12 @@ fn project_fields(
                     project_scalar(*representation, scalar)?
                 }
                 (FieldType::Nested(nested_type_id), FieldValue::Nested(nested)) => {
-                    project_typed(graph, nested_type_id, nested)?
+                    project_typed(graph, nested_type_id, nested, declarations)?
                 }
                 _ => return Err(refusal("SPX-Z210", "projection.field_shape_mismatch")),
             };
             Ok(RetainedField {
-                field: DeclarationId::new(field.stable_id()),
+                field: retained_id(field.stable_id(), declarations),
                 value,
             })
         })

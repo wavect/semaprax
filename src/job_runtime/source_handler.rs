@@ -14,7 +14,7 @@ use sha2::{Digest as _, Sha256};
 use crate::agent_interaction_schema::{
     compile_agent_interaction_schema_from_retained_source, CompiledInteractionSchema,
 };
-use crate::agent_lifecycle_typed_carrier::{to_retained, InteractionTypeGraph};
+use crate::agent_lifecycle_typed_carrier::InteractionTypeGraph;
 use crate::diagnostic::quote_json;
 use crate::hir::{self, ResolvedProgram, ResolvedType};
 use crate::interpreter::retained_call::{
@@ -254,7 +254,10 @@ impl SourceJobHandlerBinding {
             Ok(value) => value,
             Err(_) => return HostJobOutcome::PermanentFailure,
         };
-        let retained = match to_retained(&self.payload_graph, &decoded) {
+        let retained = match self
+            .payload_graph
+            .to_retained_with_program(&decoded, &self.program)
+        {
             Ok(value) => value,
             Err(_) => return HostJobOutcome::PermanentFailure,
         };

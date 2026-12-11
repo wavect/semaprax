@@ -233,7 +233,8 @@ fn admitted_proposal(stages: &RichProposalStages, urgent: bool, weight: i64) -> 
         .proposal_binding
         .admit(decoded)
         .expect("fixture proposal is admitted");
-    super::to_retained(&stages.proposal_graph, &admitted).expect("fixture proposal projects")
+    crate::agent_lifecycle_typed_carrier::to_retained(&stages.proposal_graph, &admitted)
+        .expect("fixture proposal projects")
 }
 
 fn raw_stage(

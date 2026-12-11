@@ -419,6 +419,35 @@ fn cancellation_refuses_before_any_owned_temporary_is_created() {
 // ---------------------------------------------------------------------
 
 #[test]
+fn detached_declaration_index_preserves_the_interpreters_missing_inventory_refusal() {
+    let mut fixture = outer_fixture(OUTER_FIXTURE, "detached-index");
+    let prepared = prepare_retained_call(&fixture.program, "outer.combined").expect("prepares");
+    let (document, _) = outer_document(fixture.schema.schema().digest(), true, 1, 0, 0, 0, &[]);
+    let decoded = fixture.schema.decode(document.as_bytes()).expect("decodes");
+    let binding = StageBinding::new(LifecycleStageRole::Reduce, &fixture.schema);
+    let ledger = OwnershipLedger::new();
+    fixture.program.declarations = Default::default();
+
+    let error = stage_and_evaluate(
+        &ledger,
+        &AgentCancellation::new(),
+        &fixture.program,
+        &prepared,
+        &fixture.graph,
+        &binding,
+        decoded,
+        MAX_STEPS,
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "SPX-F103");
+    assert_eq!(
+        error.message,
+        "retained call `outer.combined` argument 0 (`value`): `outer.type` has no record field inventory"
+    );
+    assert_eq!(ledger.live(), 0);
+}
+
+#[test]
 fn wrong_nominal_type_is_refused_before_admission() {
     let path = write_temp(OUTER_FIXTURE, "wrong-nominal");
     let outer_schema = compiled_schema(&path, "outer.type");

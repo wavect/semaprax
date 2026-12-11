@@ -33,7 +33,7 @@ use crate::interpreter::retained_call::{
 };
 
 use super::binding::StageBinding;
-use super::projection::{to_retained, InteractionTypeGraph};
+use super::projection::InteractionTypeGraph;
 use super::refusal;
 
 /// A live count of owned temporaries currently staged across a boundary
@@ -112,7 +112,7 @@ pub fn stage_and_evaluate(
         return Err(refusal("SPX-Z213", "stage.cancelled"));
     }
     let admitted = binding.admit(argument)?;
-    let retained = to_retained(graph, &admitted)?;
+    let retained = graph.to_retained_with_program(&admitted, program)?;
 
     let outcome = {
         let _token = ledger.open();

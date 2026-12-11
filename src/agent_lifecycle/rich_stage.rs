@@ -111,7 +111,7 @@ use crate::agent_interaction_schema::{
     compile_agent_interaction_schema, CompiledInteractionSchema,
 };
 use crate::agent_lifecycle_typed_carrier::binding::{LifecycleStageRole, StageBinding};
-use crate::agent_lifecycle_typed_carrier::projection::{to_retained, InteractionTypeGraph};
+use crate::agent_lifecycle_typed_carrier::projection::InteractionTypeGraph;
 use crate::agent_runtime::AgentCancellation;
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
@@ -573,7 +573,9 @@ pub fn run_rich_turn_on(
         .proposal_binding
         .admit(decoded)
         .map_err(|_| refused("turn.proposal_admission"))?;
-    let proposal_value = to_retained(&stages.proposal_graph, &admitted)
+    let proposal_value = stages
+        .proposal_graph
+        .to_retained_with_program(&admitted, &stages.program)
         .map_err(|_| refused("turn.proposal_projection"))?;
 
     let authorize_args = [state.clone(), proposal_value.clone()];

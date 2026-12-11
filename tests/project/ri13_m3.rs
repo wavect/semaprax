@@ -12,9 +12,12 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
+
+const FIXTURE_DEADLINE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Eq, PartialEq)]
 enum HostError {
@@ -81,9 +84,7 @@ fn transport(error: reqwest::Error) -> HostError {
 }
 
 fn receive_request(stream: &mut TcpStream) {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    stream.set_read_timeout(Some(FIXTURE_DEADLINE)).unwrap();
     let mut bytes = [0u8; 2048];
     let mut used = 0;
     while !bytes[..used].windows(4).any(|window| window == b"\r\n\r\n") {
@@ -98,21 +99,31 @@ fn local_server(
     status: u16,
     body: &'static str,
     delay: Duration,
-) -> (String, tokio::sync::oneshot::Receiver<()>, JoinHandle<()>) {
-    local_server_bytes(status, body.as_bytes().to_vec(), delay)
+) -> (
+    String,
+    tokio::sync::oneshot::Receiver<()>,
+    JoinHandle<TcpListener>,
+) {
+    local_server_bytes(status, body.as_bytes().to_vec(), move || {
+        std::thread::sleep(delay);
+    })
 }
 
 fn local_server_bytes(
     status: u16,
     body: Vec<u8>,
-    delay: Duration,
-) -> (String, tokio::sync::oneshot::Receiver<()>, JoinHandle<()>) {
+    before_response: impl FnOnce() + Send + 'static,
+) -> (
+    String,
+    tokio::sync::oneshot::Receiver<()>,
+    JoinHandle<TcpListener>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let (received_tx, received_rx) = tokio::sync::oneshot::channel();
     let server = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + FIXTURE_DEADLINE;
         let mut socket = loop {
             match listener.accept() {
                 Ok((socket, _)) => break socket,
@@ -126,7 +137,7 @@ fn local_server_bytes(
         socket.set_nonblocking(false).unwrap();
         receive_request(&mut socket);
         let _ = received_tx.send(());
-        std::thread::sleep(delay);
+        before_response();
         let reason = if status == 200 {
             "OK"
         } else {
@@ -138,14 +149,30 @@ fn local_server_bytes(
         );
         let _ = socket.write_all(header.as_bytes());
         let _ = socket.write_all(&body);
-        std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock,
-            "local client must not retry"
-        );
+        listener
     });
     (endpoint, received_rx, server)
+}
+
+fn run_local<T>(client: impl Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    tokio::task::LocalSet::new().block_on(&runtime, client)
+}
+
+fn run_client_and_server<T>(client: impl Future<Output = T>, server: JoinHandle<TcpListener>) -> T {
+    let result = run_local(client);
+    // The local tasks and their runtime have stopped, so no client retry can
+    // still be scheduled while the test checks the server's pending queue.
+    let listener = server.join().unwrap();
+    let retry = listener.accept();
+    assert!(
+        matches!(&retry, Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+        "local client must not retry: {retry:?}"
+    );
+    result
 }
 
 fn padded_result_body() -> Vec<u8> {
@@ -170,7 +197,9 @@ fn selected_call_with_controls(
     copies: CopyLedger,
     controls: HostMutationControls,
 ) -> Result<impl Future<Output = SelectedCallOutcome>, SelectedCallError> {
-    let mut builder = reqwest::Client::builder().retry(reqwest::retry::never());
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .retry(reqwest::retry::never());
     if let Some(timeout) = timeout {
         builder = builder.timeout(timeout);
     }
@@ -226,34 +255,42 @@ fn selected_call(
 
 fn run_case(
     revision: Arc<ProjectRevision>,
-    runtime: &tokio::runtime::Runtime,
-    local: &tokio::task::LocalSet,
     status: u16,
     body: &'static str,
     delay: Duration,
     timeout: Option<Duration>,
 ) -> (Result<i64, SourceLocalFutureFailure>, Option<HostError>) {
     let (endpoint, _received, server) = local_server(status, body, delay);
-    let result = local.block_on(
-        runtime,
+    run_client_and_server(
         selected_call(revision, endpoint, timeout, CopyLedger::default()).unwrap(),
-    );
-    server.join().unwrap();
-    result
+        server,
+    )
 }
 
 struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Self {
+        static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+
         let source =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ri13-m3-local-http/project");
-        let root = std::env::temp_dir().join(format!("semaprax-ri13-m3-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let serial = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+        let timestamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+            "semaprax-ri13-m3-{}-{timestamp}-{serial}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let fixture = Self(root);
+        std::fs::create_dir(fixture.0.join("src")).unwrap();
         for file in ["semaprax.toml", "src/app.spx", "src/tests.spx"] {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
+            std::fs::copy(source.join(file), fixture.0.join(file)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        fixture
     }
 }
 
@@ -279,21 +316,14 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     .unwrap();
     assert!(module.contains("pub enum AsyncCallError<E>"));
     assert!(module.contains("pub fn register<H>"));
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let local = tokio::task::LocalSet::new();
-    let timeout = Some(Duration::from_millis(100));
+    let request_bound = Some(FIXTURE_DEADLINE);
     assert!(matches!(
         run_case(
             Arc::clone(&revision),
-            &runtime,
-            &local,
             200,
             "43",
             Duration::ZERO,
-            timeout
+            request_bound
         ),
         (Ok(84), None)
     ));
@@ -305,19 +335,18 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     let copies = CopyLedger::default();
     let (endpoint, _received, server) = local_server(200, "43", Duration::ZERO);
     assert_eq!(
-        local.block_on(
-            &runtime,
+        run_client_and_server(
             selected_call(
                 Arc::clone(&revision),
                 endpoint,
-                Some(Duration::from_millis(100)),
+                request_bound,
                 copies.clone(),
             )
             .unwrap(),
+            server,
         ),
         (Ok(84), None)
     );
-    server.join().unwrap();
     assert_eq!(
         copies.metrics(),
         CopyMetrics {
@@ -329,22 +358,20 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     // Keep the source result scalar while proving that the exact callback-owned
     // body capture continues to count a nontrivial local transfer precisely.
     let copies = CopyLedger::default();
-    let (endpoint, _received, server) =
-        local_server_bytes(200, padded_result_body(), Duration::ZERO);
+    let (endpoint, _received, server) = local_server_bytes(200, padded_result_body(), || {});
     assert_eq!(
-        local.block_on(
-            &runtime,
+        run_client_and_server(
             selected_call(
                 Arc::clone(&revision),
                 endpoint,
-                Some(Duration::from_millis(100)),
+                request_bound,
                 copies.clone(),
             )
             .unwrap(),
+            server,
         ),
         (Ok(84), None)
     );
-    server.join().unwrap();
     assert_eq!(
         copies.metrics(),
         CopyMetrics {
@@ -355,12 +382,11 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
 
     let copies = CopyLedger::default();
     assert_eq!(
-        local.block_on(
-            &runtime,
+        run_local(
             selected_call(
                 Arc::clone(&revision),
                 refused_endpoint(),
-                Some(Duration::from_millis(100)),
+                request_bound,
                 copies.clone(),
             )
             .unwrap(),
@@ -376,12 +402,11 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     // produces 83 through the checked source body, rather than the admitted
     // 84. The normal success oracle would therefore fail this real route.
     let (endpoint, _received, server) = local_server(200, "43", Duration::ZERO);
-    let wrong_return = local.block_on(
-        &runtime,
+    let wrong_return = run_client_and_server(
         selected_call_with_controls(
             Arc::clone(&revision),
             endpoint,
-            Some(Duration::from_millis(100)),
+            request_bound,
             CopyLedger::default(),
             HostMutationControls {
                 check_http_status: true,
@@ -389,8 +414,8 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
             },
         )
         .unwrap(),
+        server,
     );
-    server.join().unwrap();
     assert_eq!(wrong_return, (Ok(83), None));
     assert_ne!(
         wrong_return,
@@ -402,12 +427,11 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     // a numeric body reach the source callback. The authentic route below
     // would return the typed status failure, so this mutant is observable.
     let (endpoint, _received, server) = local_server(503, "43", Duration::ZERO);
-    let dropped_status_guard = local.block_on(
-        &runtime,
+    let dropped_status_guard = run_client_and_server(
         selected_call_with_controls(
             Arc::clone(&revision),
             endpoint,
-            Some(Duration::from_millis(100)),
+            request_bound,
             CopyLedger::default(),
             HostMutationControls {
                 check_http_status: false,
@@ -415,8 +439,8 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
             },
         )
         .unwrap(),
+        server,
     );
-    server.join().unwrap();
     assert_eq!(dropped_status_guard, (Ok(84), None));
     assert_ne!(
         dropped_status_guard,
@@ -429,12 +453,10 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     assert!(matches!(
         run_case(
             Arc::clone(&revision),
-            &runtime,
-            &local,
             503,
             "unavailable",
             Duration::ZERO,
-            timeout
+            request_bound
         ),
         (
             Err(SourceLocalFutureFailure::HandlerFailed),
@@ -444,12 +466,10 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     assert!(matches!(
         run_case(
             Arc::clone(&revision),
-            &runtime,
-            &local,
             200,
             "invalid",
             Duration::ZERO,
-            timeout
+            request_bound
         ),
         (
             Err(SourceLocalFutureFailure::HandlerFailed),
@@ -459,24 +479,20 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
     assert!(matches!(
         run_case(
             Arc::clone(&revision),
-            &runtime,
-            &local,
             200,
             "-99",
             Duration::ZERO,
-            timeout
+            request_bound
         ),
         (Err(SourceLocalFutureFailure::LanguageFailure(_)), None)
     ));
     assert!(matches!(
         run_case(
             Arc::clone(&revision),
-            &runtime,
-            &local,
             200,
             "43",
             Duration::from_millis(400),
-            timeout
+            Some(Duration::from_millis(100))
         ),
         (
             Err(SourceLocalFutureFailure::HandlerFailed),
@@ -487,8 +503,6 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
         matches!(
             run_case(
                 Arc::clone(&revision),
-                &runtime,
-                &local,
                 200,
                 "43",
                 Duration::from_millis(400),
@@ -499,7 +513,12 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
         "omitting the timeout must expose the guard mutation"
     );
 
-    let (endpoint, received, server) = local_server(200, "43", Duration::from_millis(400));
+    let (release, wait_for_release) = mpsc::channel();
+    let (endpoint, received, server) = local_server_bytes(200, b"43".to_vec(), move || {
+        wait_for_release
+            .recv_timeout(FIXTURE_DEADLINE)
+            .expect("cancelled client did not release the held HTTP response");
+    });
     let pending = selected_call(
         Arc::clone(&revision),
         endpoint,
@@ -507,13 +526,16 @@ fn saved_m3_application_runs_offline_and_refuses_timeout_and_stale_binding_mutan
         CopyLedger::default(),
     )
     .unwrap();
-    local.block_on(&runtime, async move {
-        let task = tokio::task::spawn_local(pending);
-        received.await.unwrap();
-        task.abort();
-        assert!(task.await.unwrap_err().is_cancelled());
-    });
-    server.join().unwrap();
+    run_client_and_server(
+        async move {
+            let task = tokio::task::spawn_local(pending);
+            received.await.unwrap();
+            task.abort();
+            assert!(task.await.unwrap_err().is_cancelled());
+            release.send(()).unwrap();
+        },
+        server,
+    );
 
     let source = std::fs::read_to_string(fixture.0.join("src/app.spx")).unwrap();
     let changed = source.replace("response + seed", "response - seed");

@@ -1,0 +1,57 @@
+--- a/src/workspace_graph.rs
++++ b/src/workspace_graph.rs
+@@ -93,7 +93,7 @@
+ const MAX_USES: usize = 4096;
+ const MAX_CROSS_FILE_EDGES: usize = 65_536;
+ const MAX_DEPENDENCY_DEPTH: usize = 16;
+-pub(crate) const MAX_BUILDER_BYTES: usize = 128 * 1024 * 1024;
++pub(crate) const MAX_BUILDER_BYTES: usize = 64 * 1024 * 1024;
+ const MAX_CHANGE_BUILDER_BYTES: usize = 32 * 1024 * 1024;
+ const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+ const MAX_ENTRY_MODULE_BYTES: usize = 16 * 1024 * 1024;
+--- a/src/workspace_graph/diagnostics.rs
++++ b/src/workspace_graph/diagnostics.rs
+@@ -92,8 +92,8 @@
+     // Preserve the formatter's original debit and first refusal. The fixed
+     // default-limit message needs no backing when that formatter is exhausted.
+     if field == "builder_bytes" && maximum == MAX_BUILDER_BYTES && error.message.is_empty() {
+-        const DEFAULT_MESSAGE: &str = "Workspace Semantic Graph `builder_bytes` exceeds 134217728";
+-        const { assert!(MAX_BUILDER_BYTES == 134_217_728) };
++        const DEFAULT_MESSAGE: &str = "Workspace Semantic Graph `builder_bytes` exceeds 67108864";
++        const { assert!(MAX_BUILDER_BYTES == 67_108_864) };
+         error.message = std::borrow::Cow::Borrowed(DEFAULT_MESSAGE);
+     }
+     if field != "builder_bytes" {
+--- a/src/bounded_output.rs
++++ b/src/bounded_output.rs
+@@ -246,6 +246,10 @@
+ #[track_caller]
+ fn record_refusal(budget: &Budget, length: usize) {
+     if budget.first_refusal.get().is_none() {
++        if crate::trace_opt903() {
++            eprintln!("TRACE FIRST request={} left={} floor={} cap={} stage={:?} caller={} stack={}",length,budget.remaining.get(),budget.floor.get(),budget.initial,budget.stage.get().map(|s|s.label()),std::panic::Location::caller(),std::backtrace::Backtrace::force_capture());
++        }
++
+         #[cfg(test)]
+         stage_debits::refusal(budget, length);
+         #[cfg(feature = "unstable-workflow-profiling")]
+--- a/src/workspace_graph/expected_projection/uncached_peak.rs
++++ b/src/workspace_graph/expected_projection/uncached_peak.rs
+@@ -73,6 +73,9 @@
+             .checked_sub(scratch)
+             .and_then(|bytes| bytes.checked_add(super::retained_scratch::RECEIVING))
+             .ok_or_else(|| vec![limit_error("builder_bytes", active_builder_limit())])?;
++        if crate::trace_opt903() {
++            eprintln!("TRACE MODE6 path={} full={} retained={} full_hir={} ret_hir={} scratch={} expressions={} maxfun={} funs={} receiving={} retained_ast={} full_ast={}",program.path,full_costs[index],retained_costs[index],full.retained_hir,retained.retained_hir,scratch,retained.retained_scratch.expressions,retained.retained_scratch.maximum_function,retained.retained_scratch.functions,super::retained_scratch::RECEIVING,retained.synthetic_ast,full.synthetic_ast);
++        }
+         later_scratch = later_scratch.max(
+             retained
+                 .retained_scratch
+@@ -122,6 +125,7 @@
+             active_builder_limit(),
+             1,
+         ]);
++        if crate::trace_opt903() {eprintln!("TRACE ORDER earlier={} retained={} path={} full={} add_retained={} limit={}",earlier,retained,path,full_costs[*index],retained_costs[*index],active_builder_limit());}
+         stage_sequential_refusal(path, earlier, retained, full_costs[*index], true);
+         peak = peak.max(checked_usage(
+             retained,

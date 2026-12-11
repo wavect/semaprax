@@ -1304,6 +1304,10 @@ ShiftSim15 stopped during Project admission. The elapsed time or cost
 of a complete 64 MiB application run cannot be inferred from these
 refusals.
 
+The [December 11 application ownership replay](application-ownership/README.md)
+locates the Catalog refusal in expression identity construction and measures
+the retained request and scheduler modules for the revised ShiftSim source.
+
 ### December 11 recheck of the four-module and dense-call controls
 
 The original four-module mode-six owner passed on arm64 macOS with Rust

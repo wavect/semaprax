@@ -1,0 +1,264 @@
+{
+  "revision": "81bb4733bbc3caefcb5be6873d7ef11e5085b6b5",
+  "patched_sources": {
+    "cap64": {
+      "src/bounded_output.rs": "4ed9f79605e74a128ef441646dda1d967eea02695da70a13ab1d87a65ad1cda7",
+      "src/lib.rs": "0ba569a44e6d400896cb5a4d2215b123811bc60de55fd8b46c9b346d58e006b5",
+      "src/workspace_graph.rs": "ebd1dce097bb2a33b2f70ffdb60b033b52e09bfd3a12c677fe67b2ab07261a97",
+      "src/workspace_graph/diagnostics.rs": "de08ecad1781a85cd938bbc49e1c05bcb20f47bf45d53f03c10510aeea6a8848",
+      "src/workspace_graph/expected_projection/uncached_peak.rs": "e22aff606620e4f739c83b60442cef5565083f94c3c03510deabfafb3a5e90bd"
+    },
+    "retained128": {
+      "src/lib.rs": "42ab90332aa82516af624a02a760161a00fec3e0ebaacfa967c87552dcd3c1c6",
+      "src/probe903.rs": "b7ac6d85d8e1c7f8c9c79f610ed4f6620939913bb2ba1fb6574f471cb321a7ec",
+      "src/workspace_graph.rs": "e6bc30f1275c72619dc07cb49585ed37780bbe11b13a10138a6167212f0d105f",
+      "src/workspace_graph/initial_report/build.rs": "cbce0f363b9ceede47ab379d30c3980d5e66bd6a85cbd71ecf61e50d9046754b"
+    }
+  },
+  "fixture_owners": {
+    "Cargo.lock": "c26dd7f3a0c818b88566564355666aee8771022be2495dbb2a63f0e408e1a1e6",
+    "benchmarks/catalog-tokens-v1/SPEC.md": "aa8073239954deb802bbd0278412a76fa8bb367f93d48ce91ecd09a1222893ad",
+    "benchmarks/catalog-tokens-v1/acceptance/corpus.json": "d8469e9f91d832de41084ce12c97390c682f5b4aef30df075ec3b7f24db2ed73",
+    "benchmarks/event-sim-tokens-v1/acceptance/corpus.json": "3c285999cfcf6a905e885d636ac55ba0ccb0f5999ef5b20ac3a8c17a2e023587",
+    "examples/catalog-scoped-record-successor/semaprax.toml": "c15feec1da17ac38de0ed8c5543ab351b6e12c6a4b1ce8b32e26dad0159a0622",
+    "examples/catalog-scoped-record-successor/src/app.command.spx": "3653dbb4a07a182c9f079fc29bd856f70ef3cb949452dd7f8eb812eb838db2c9",
+    "examples/catalog-scoped-record-successor/src/app.spx": "d8e8d7791e2e76ee457ced60b8e2b691de17e9287e648ec809a2e302b43f48e6",
+    "examples/catalog-scoped-record-successor/src/model.spx": "5112d457313089484e58a9b74f1c25df46e4ea326f22fa42422e5c0fdef89856",
+    "examples/catalog-scoped-record-successor/src/order.spx": "643055d1e9cf6213097d0773949c1a92d1d069b63b0784734385433d1ce48a35",
+    "examples/catalog-scoped-record-successor/src/publication.spx": "8322d9fbdc420516bc0f466c3cb64375f9047e2ab7d4a77579aaf1894963abef",
+    "examples/catalog-scoped-record-successor/src/request.spx": "63a25a4d174a7afcecebd185fdcb32f8441190a96b304b6e40d0b2f3059b0966",
+    "examples/catalog-scoped-record-successor/src/response.spx": "49ff38d942b932492e474d8d63575c2f3ae5fbcf1f585dfb92f7fd89386a8967",
+    "examples/catalog-scoped-record-successor/src/restock.spx": "211a3a1963ffe195be666b3f8024ba20b53bd45dddb5976bf8c4341b7c16fd5b",
+    "examples/catalog-scoped-record-successor/src/tests.spx": "6622607f3f766cd94c27e83911c2e39fe51a94d0acb3cfea6bb7e0ad32dfafec",
+    "examples/shiftsim-typed-record-successor/fixtures/malformed.json": "a6fb08fda1acb957b6116bd37811a1fe41a01611c0631edbf786d6889a27a55c",
+    "examples/shiftsim-typed-record-successor/fixtures/request.json": "76dd14044dc3aecabfef30f993d654335410b702ff9a16ce0676ae07d97d13a9",
+    "examples/shiftsim-typed-record-successor/semaprax.toml": "93d427d4e525d5a70386cd80ef7dc7459b6a78f1595111bcffc7a1474eb99e30",
+    "examples/shiftsim-typed-record-successor/src/app.command.spx": "a140fbc3e2eb4f20138b78228461e60b5acf2bafc4da025f87e054481921b23e",
+    "examples/shiftsim-typed-record-successor/src/app.spx": "ffb1b6fb354aee83a21146f1b752ab05c0ccfeb23e235694b97667cab4335753",
+    "examples/shiftsim-typed-record-successor/src/model.spx": "00d043435eca3cc89ee3671af004899701452df9487e9970d7333e6d72602feb",
+    "examples/shiftsim-typed-record-successor/src/order.spx": "0a30f5c7a4fe44f87f8ebc0d3ff893b34e749b0e8d44c988593f2c87b6150654",
+    "examples/shiftsim-typed-record-successor/src/request.spx": "b2788eee7b5aac909a903aea8aec5bb7ea332fd18176e592b15a0b4a1a2c83fc",
+    "examples/shiftsim-typed-record-successor/src/response.spx": "f67af57ed8cbc3bede3b2b8c94fd055aae8d651b4931918a3652dacf07b16bc1",
+    "examples/shiftsim-typed-record-successor/src/schedule.spx": "800a5e5c83cdc50df44b1a5670a245b30d16fcfabdd95c58b25bf023649d87a5",
+    "examples/shiftsim-typed-record-successor/src/tests.spx": "aa62d9b7d5d640a4e1a1c491cc68fdccb13b255d43cea1360867031b001e8425",
+    "tests/project/standard_library/application_json.rs": "28bd4745c8326e3154f72c00f672cd131fb2ccf704502fc5e3650afa17047de8",
+    "tests/project/standard_library/application_json/owned/catalog_scoped_records.rs": "ff767b5196a06943894e24c0a5cb35a74c991737bffc6170dbb469ae1e4893fc",
+    "tests/project/standard_library/application_json/owned/shiftsim_typed_records.rs": "c9bed9f942ed45be3357c747d39e9adca4f1e49154f9556dc3be2e378d3e8ce4"
+  },
+  "original_executables": {
+    "cap64": "f72bcb79a2c968ff3cbfe4e0f5ba9ad7fa591e919d656db1e0d36652ebf13d3c",
+    "retained128": "2a6d88a693f9aeec78d8dc3c02c450269bf07d6d19054b9621dff1d9e6f3d572",
+    "shipping_consumer": "ef58bbfb69514e448e20555dd2a0fa8614f072cba2cd1a77b5f2f9e7742f3904"
+  },
+  "observations": {
+    "cap64": {
+      "catalog": "OUTCOME Err([Diagnostic { code: \"SPX-G171\", severity: Error, message: \"Workspace Semantic Graph `builder_bytes` exceeds 67108864\", path: None, span: None, help: Some(\"live graph construction, not the static admission pre-charge, exceeded the budget: the pre-charge forecast 64840010 bytes for 18 module(s) and fit within 67108864, with `src/request.spx` the largest at 20875498 bytes. Reducing reachable source is the only lever; the forecast itself was not the refusing bound. resolved-core phase first sticky ledger refusal: requested 40 bytes with 8 remaining and 0 reserved floor. Authenticated internal stage: HIR expression and type lowering. These are cumulative reservation bytes, not a retained-memory forecast or process RSS; the exact inner operation is unknown.\") }])",
+      "shift": "OUTCOME Err([Diagnostic { code: \"SPX-G171\", severity: Error, message: \"Workspace Semantic Graph `builder_bytes` exceeds 67108864\", path: None, span: None, help: Some(\"the static admission pre-charge refused before the graph builder ran, in its final sequential uncached forecast: 6 earlier module(s) retain 59547011 bytes of filtered output, and resolving `src/response.spx` adds its complete 13130193-byte forecast, which exceeds the 67108864-byte budget. Each complete module forecast is charged only while that module resolves; reducing the admitted source of `src/response.spx` or the output retained by earlier modules can reduce this peak.\") }])",
+      "mode_six_visit_through_refusal": [
+        "dependencies/std.data.json.scan/0.1.0/scan.spx",
+        "src/tests.spx",
+        "src/schedule.spx",
+        "src/request.spx",
+        "dependencies/std.data.json.query/0.1.0/query.spx",
+        "src/model.spx",
+        "src/response.spx"
+      ],
+      "mode_six_modules_full_retained_scratch": {
+        "dependencies/std.data.json.digits/0.1.0/digits.spx": [
+          351679,
+          349562,
+          3404
+        ],
+        "dependencies/std.data.json.doc/0.1.0/doc.spx": [
+          4826643,
+          4827930,
+          0
+        ],
+        "dependencies/std.data.json.query/0.1.0/query.spx": [
+          4127252,
+          3949179,
+          9768
+        ],
+        "dependencies/std.data.json.scan/0.1.0/scan.spx": [
+          3901407,
+          3396310,
+          0
+        ],
+        "dependencies/std.data.json.token/0.1.0/token.spx": [
+          1430337,
+          1431624,
+          0
+        ],
+        "dependencies/std.data.json.utf8/0.1.0/utf8.spx": [
+          3155235,
+          3155930,
+          592
+        ],
+        "dependencies/std.data.json.write/0.1.0/write.spx": [
+          332631,
+          284378,
+          1924
+        ],
+        "dependencies/std.data.json/0.1.0/json.spx": [
+          1807813,
+          1809100,
+          0
+        ],
+        "dependencies/std.io/0.1.0/io.spx": [
+          147987,
+          149274,
+          0
+        ],
+        "src/app.spx": [
+          194178,
+          195317,
+          148
+        ],
+        "src/model.spx": [
+          365312,
+          211651,
+          148
+        ],
+        "src/order.spx": [
+          8876715,
+          8834226,
+          0
+        ],
+        "src/request.spx": [
+          26456984,
+          26014299,
+          148
+        ],
+        "src/response.spx": [
+          13130193,
+          13052828,
+          8732
+        ],
+        "src/schedule.spx": [
+          23875256,
+          23396323,
+          3700
+        ],
+        "src/tests.spx": [
+          3060844,
+          2579249,
+          962
+        ]
+      }
+    },
+    "retained128": {
+      "ordinary": {
+        "derive_and_verify": [
+          "ATTEMPT mode=1 prebound=110327019 limit=134217728",
+          "CONSTRUCTION src/request.spx compact=false requested=90812061 freed=86841915",
+          "CONSTRUCTION src/schedule.spx compact=false net=915950",
+          "FILTER src/request.spx compact=false requested=90822 freed=178460",
+          "FILTER src/schedule.spx compact=false requested=87237 freed=133214",
+          "ATTEMPT mode=3 prebound=110026823 limit=134217728",
+          "CONSTRUCTION src/request.spx compact=false requested=90812061 freed=86841915",
+          "CONSTRUCTION src/schedule.spx compact=false net=915950",
+          "FILTER src/request.spx compact=false requested=90822 freed=178460",
+          "FILTER src/schedule.spx compact=false requested=87237 freed=133214"
+        ],
+        "request": {
+          "intact": {
+            "net_release_bytes": 3863287,
+            "drop_observation_sha256": "61526a158e79708dc80bf2a536a1a3e583eaa31cf757291f3fc427e18d0f6918"
+          },
+          "forward": {
+            "net_release_bytes": 3863287,
+            "drop_observation_sha256": "dcff96842734db23baf0691cc302e7ffbdd2226f031aa4d6fc259266c886f8b2",
+            "function_carrier": "ROWS 22 cap=43 sizeof=960"
+          },
+          "reverse": {
+            "net_release_bytes": 3863287,
+            "drop_observation_sha256": "e242e40da46f3467aae6287e013ecb71495c6ae1fd906639d9b3869451cefa8c",
+            "function_carrier": "ROWS 22 cap=43 sizeof=960"
+          }
+        },
+        "schedule": {
+          "intact": {
+            "net_release_bytes": 857303,
+            "drop_observation_sha256": "a630c4d807684e8c98adb8f40bef0b6ae221cef1bef6c6eb8d4a8deb38257279"
+          },
+          "forward": {
+            "net_release_bytes": 857303,
+            "drop_observation_sha256": "f9011f2746dd1e4d547adeef62dfea85645e35bcf1d1ddd939f18a1907c1760b",
+            "function_carrier": "ROWS 19 cap=23 sizeof=960"
+          },
+          "reverse": {
+            "net_release_bytes": 857303,
+            "drop_observation_sha256": "6d95f75e64820db54f52860a39f951c894603acfe949fea73391ff2c72ac5db9",
+            "function_carrier": "ROWS 19 cap=23 sizeof=960"
+          }
+        }
+      },
+      "m6": {
+        "derive_and_verify": [
+          "ATTEMPT mode=6 prebound=93644986 limit=134217728",
+          "CONSTRUCTION src/schedule.spx compact=true requested=32120227 freed=31202970",
+          "FILTER src/schedule.spx compact=true requested=105828 freed=151427",
+          "CONSTRUCTION src/request.spx compact=true requested=90875249 freed=86903927",
+          "FILTER src/request.spx compact=true requested=107093 freed=203234"
+        ],
+        "request": {
+          "intact": {
+            "net_release_bytes": 3825017,
+            "drop_observation_sha256": "7ba7fe4eea5a027625ca2963c4aa4a17f64fd004734f086dc12f2027b47bafe2"
+          },
+          "forward": {
+            "net_release_bytes": 3825017,
+            "drop_observation_sha256": "75dd7032531a4a60389020a8ac2a16c43196bd0c79157fe6f9f0228d440a1289",
+            "function_carrier": "ROWS 22 cap=22 sizeof=960"
+          },
+          "reverse": {
+            "net_release_bytes": 3825017,
+            "drop_observation_sha256": "1514716bb0f44139aa2f9bfd0944e8974d976d23f568f53e949f0825f820d409",
+            "function_carrier": "ROWS 22 cap=22 sizeof=960"
+          }
+        },
+        "schedule": {
+          "intact": {
+            "net_release_bytes": 844271,
+            "drop_observation_sha256": "aa240aaaec2bc5be752aa00a63c87a84a0c32023c2aab9e2f578559289c13990"
+          },
+          "forward": {
+            "net_release_bytes": 844271,
+            "drop_observation_sha256": "8dc23952b4710161c8e32a13da5f063caf07a5a5231dd184f8ec25d222270848",
+            "function_carrier": "ROWS 19 cap=19 sizeof=960"
+          },
+          "reverse": {
+            "net_release_bytes": 844271,
+            "drop_observation_sha256": "8744dec6f3753a4da7b623113ee2cd21072b7f4861fbc0a5e7598d55c7d5318a",
+            "function_carrier": "ROWS 19 cap=19 sizeof=960"
+          }
+        }
+      }
+    },
+    "candidate_project_and_workspace": [
+      "sha256:fbc69bf33ed7587f1a4f39fbc557a80cbd7166d5adb8a26ff4e61a6b8fa6259b",
+      "sha256:45902bcd68cf60a602849eb78fc88ea311db668737fc909a9e3f36551a009c4e"
+    ]
+  },
+  "original_output_sha256": {
+    "trace-shift.log": "29113ab339006ea217f10575bdfeb75e21a18bb6c674f3e4289dea2d7f39de58",
+    "trace-catalog.log": "34e907a816aea5f18bc8accb780aee4f606067132182cc24d66e0df622bcf0b4",
+    "current-catalog.log": "26a6e9a08ea937edfa1cf61e0e3fc1ebee7ffa864e36263ddb2c923b9b7ba53a",
+    "current-shift.log": "7a836c0d428dc0168ab0b2bd2157b701ab3a02d16f3b8c3036f671031ff9550c",
+    "ship.log": "c18cf55a7abfb84c1bdd62fbb142165b05fa0383e371adcf31615f3383ebb6b8",
+    "ordinary-none-baseline.log": "09574de12ff5635975d234b8df62a9f888e198028f7070c72b65426478fd7a56",
+    "ordinary-request-forward.log": "073334f8b5e9324384c4c4c6b4dcf7fd30b3185fb80c0ba113ce99045b51cc38",
+    "ordinary-request-intact.log": "d76302b9e09d99e7a399abe27b22dfa799ef66a9c05753b2ce2abe9d329d4f90",
+    "ordinary-request-reverse.log": "a402a299b84fb48744aa725f7f742d36f4d698f16daaf98c91864402c4bcce52",
+    "ordinary-schedule-forward.log": "2366c2312fe2006e4d9d01b38a77485990f20e8bcb92e5d089beb11f86684f17",
+    "ordinary-schedule-intact.log": "db42fd3199b93bfd5df99b9b23a118e56cd8e74a8ece5def239db849b82dd6b6",
+    "ordinary-schedule-reverse.log": "9e8f6b32b9ad6d07a0d352e299fa5ea13f4d2dc1e57d9c762ec2e03daa91f593",
+    "m6-none-baseline.log": "597fdc843ff6a04a2951320647bc6a8234e7689b4092dde1ee055f8683dbfc92",
+    "m6-request-forward.log": "4546b8c9e132cc1efc249c7950a4f11f09ea26e8a08529cacabff9d2f800e85a",
+    "m6-request-intact.log": "5015621719b52df762924a5d26ae86e1b1abe8e7f469fc6ae61dd25f7ab052ca",
+    "m6-request-reverse.log": "127af4acf69e37b1412ad5944d461cfaf0864fdef5480a821f6001964e84cc68",
+    "m6-schedule-forward.log": "7449c31976b9bf5edcfeed00774ce480a6538d1c87809094cd40d93390b631f4",
+    "m6-schedule-intact.log": "8c7d88cfff15c3d691193af9e7bd62b005cfeb85ceb8cdb811cff657f82e9234",
+    "m6-schedule-reverse.log": "c8742b1bd6314b3c0ad827c7408d42a4d610c39e9cd24633db01afded65cd34c"
+  }
+}

@@ -1,0 +1,145 @@
+--- a/src/workspace_graph/initial_report/build.rs
++++ b/src/workspace_graph/initial_report/build.rs
+@@ -182,6 +182,13 @@
+             retention,
+             Some(&layouts),
+         )?;
++    let mut initial_mode = initial_mode;
++    if crate::probe903::force() {
++        assert!(frontend.is_none() && allow_uncached_peak);
++        let selected = expected_projection::uncached_peak::uncached_output_peak_prebound_with_registry(&programs,&authored,Some(&layouts))?;
++        resolve_builder_bytes=selected.0;
++        initial_mode=6;
++    }
+     if let Some(cache) = frontend.as_deref() {
+         cache.checked_retention_prebound(checked_usage(
+             checked_retention_prebound,
+@@ -206,6 +213,7 @@
+     let core = loop {
+         #[cfg(test)]
+         CORE_BUILD_ATTEMPTS.with(|attempts| attempts.set(attempts.get() + 1));
++        if crate::probe903::in_candidate() { eprintln!("ATTEMPT mode={} prebound={} limit={}",fallback_mode,resolve_builder_bytes,active_builder_limit()); }
+         let compact_layout = (fallback_mode == 6)
+             .then(|| {
+                 expected_projection::uncached_peak::uncached_output_layout_with_registry(
+--- a/src/workspace_graph.rs
++++ b/src/workspace_graph.rs
+@@ -4058,6 +4058,7 @@
+     let mut selected_static_modules = static_text::SelectedModules::default();
+     for index in 0..programs.len() {
+         let program = &programs[compact_order.map_or(index, |order| order[index])];
++        let origin_903=crate::probe903::metrics();
+         if retained_output_only {
+             staged!(
+                 UncachedSyntheticPeak,
+@@ -4186,6 +4187,7 @@
+             };
+             (resolved, static_text)
+         };
++        if crate::probe903::large(&program.path) { let delta=crate::probe903::metrics()-origin_903; eprintln!("CONSTRUCTION {} compact={} requested={} freed={}",program.path,retained_output_only,delta.0,delta.1); }
+         staged!(
+             ResolvedCallEdges,
+             verify_resolved_call_edges(program, &resolved, authored)
+@@ -4201,6 +4203,7 @@
+                     Some(&authority),
+                 )
+             )?;
++            let retention_903=crate::probe903::metrics();
+             let (module, imported_instances) = staged!(
+                 RetainedModule,
+                 retain_workspace_module(
+@@ -4214,6 +4217,8 @@
+                     authenticated_sources,
+                 )
+             )?;
++            if crate::probe903::large(&program.path) {let delta=crate::probe903::metrics()-retention_903; eprintln!("FILTER {} compact={} requested={} freed={}",program.path,retained_output_only,delta.0,delta.1);}
++            if crate::probe903::sacrifice(&program.path){crate::workspace_graph::drop_receipt903(module);}
+             staged!(
+                 ImportedVecInstances,
+                 owned_generics::merge_imported_vec_instances(
+@@ -4268,6 +4273,7 @@
+             let program = programs_by_module
+                 .get(module.as_str())
+                 .expect("every resolved module has authenticated source");
++            let retention_903=crate::probe903::metrics();
+             let (module, imported_instances) = staged!(
+                 RetainedModule,
+                 retain_workspace_module(
+@@ -4281,6 +4287,8 @@
+                     authenticated_sources,
+                 )
+             )?;
++            if crate::probe903::large(&program.path) {let delta=crate::probe903::metrics()-retention_903; eprintln!("FILTER {} compact={} requested={} freed={}",program.path,retained_output_only,delta.0,delta.1);}
++            if crate::probe903::sacrifice(&program.path){crate::workspace_graph::drop_receipt903(module);}
+             staged!(
+                 ImportedVecInstances,
+                 owned_generics::merge_imported_vec_instances(
+@@ -5661,3 +5669,42 @@
+
+ #[cfg(test)]
+ mod before_private_roots;
++
++fn drop_receipt903(module:WorkspaceResolvedModule)->!{
++ use crate::probe903::{metrics,Metrics};
++ let control=std::env::var("ORDER903").unwrap();
++ let mut receipts=[Metrics::default();23];
++ fn cut<T>(v:T,m:&mut Metrics){let before=metrics();drop(v);*m+=metrics()-before;}
++ let reverse=control=="reverse";
++ if control=="intact"{cut(module,&mut receipts[0]);}else{
++ let mut fv=match module.functions { Retained::Owned(v)=>v,_=>panic!("only uncached owned functions measured")};
++ let funs=fv.len();let slots=fv.capacity();eprintln!("ROWS {} cap={} sizeof={}",funs,slots,size_of::<hir::ResolvedFunction>());
++ let mut functions=||{
++ let mut one=|f:hir::ResolvedFunction|{
++ let from=metrics();
++ macro_rules! fields {($(($n:expr,$v:expr)),*)=>{{$(cut($v,&mut receipts[$n]);)*}};}
++ let p=f.cleanup_plan;
++ if reverse {
++ fields!((15,p.lexical_control),(14,p.exits),(13,p.regions),(12,p.edges),(11,p.blocks),(10,p.status_sources),(9,p.slots),(8,(p.entry,p.entry_state)),(7,f.loan_plan),(6,f.cleanup),(5,f.body),(4,(f.requires,f.ensures)),(3,(f.params,f.result_id,f.return_type,f.effects,f.yields)));
++ }else{
++ fields!((3,(f.params,f.result_id,f.return_type,f.effects,f.yields)),(4,(f.requires,f.ensures)),(5,f.body),(6,f.cleanup),(7,f.loan_plan),(8,(p.entry,p.entry_state)),(9,p.slots),(10,p.status_sources),(11,p.blocks),(12,p.edges),(13,p.regions),(14,p.exits),(15,p.lexical_control));
++ }
++ let delta=metrics()-from;eprintln!("FUNCTION {} {}",f.id.as_str(),delta.1-delta.0);cut((f.name,f.id),&mut receipts[2]);
++ };
++ if reverse {while let Some(f)=fv.pop(){one(f)}}else{for f in fv.drain(..){one(f)}}
++ cut(fv,&mut receipts[1]);
++ };
++ // Group explicit owner moves; keep auxiliary holders alive across function release on one arm.
++ let ancillary=(module.module,module.path,module.permits,module.agents,module.interfaces,module.session_protocol_facts);
++ let facts=(module.static_text,module.scalar_helpers,module.record_closure,module.scalar_lexical);
++ let other=(module.function_templates,module.function_instances);
++ // Split reports arrays into non-overlapping scopes by recording auxiliary metrics separately.
++ let mut aux=[Metrics::default();4];
++ if reverse {cut(facts,&mut aux[3]);cut((module.signature_types,module.types),&mut aux[2]);cut(other,&mut aux[1]);cut(ancillary,&mut aux[0]);functions();}
++ else{functions();cut(ancillary,&mut aux[0]);cut(other,&mut aux[1]);cut((module.types,module.signature_types),&mut aux[2]);cut(facts,&mut aux[3]);}
++ receipts[16..20].copy_from_slice(&aux);
++ }
++ let names=["intact","function_vec","function_names","function_signature","contracts","body","cleanup_inventory","loans","entry","slots","status","blocks","edges","regions","exits","lexical","module_metadata","templates_instances","types","static_facts"];
++ let mut net=0;for (tag,m) in names.iter().zip(receipts){eprintln!("RELEASE {} {} {}",tag,m.0,m.1);net+=m.1-m.0;}eprintln!("MODULE_NET_FREED {}",net);
++ std::process::exit(0)
++}
+--- /dev/null
++++ b/src/probe903.rs
+@@ -0,0 +1,23 @@
++#![allow(unsafe_code)]
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::sync::atomic::{AtomicUsize, AtomicBool, Ordering::Relaxed};
++static STARTED:AtomicBool=AtomicBool::new(false);
++static A:AtomicUsize=AtomicUsize::new(0);
++static D:AtomicUsize=AtomicUsize::new(0);
++struct Meter;
++#[global_allocator] static M:Meter=Meter;
++unsafe impl GlobalAlloc for Meter{
++ unsafe fn alloc(&self,l:Layout)->*mut u8 {let p=System.alloc(l); if !p.is_null()&&STARTED.load(Relaxed){A.fetch_add(l.size(),Relaxed);} p}
++ unsafe fn dealloc(&self,p:*mut u8,l:Layout){if STARTED.load(Relaxed){D.fetch_add(l.size(),Relaxed);}System.dealloc(p,l)}
++ unsafe fn realloc(&self,p:*mut u8,l:Layout,n:usize)->*mut u8 {let q=System.realloc(p,l,n);if !q.is_null()&&STARTED.load(Relaxed){A.fetch_add(n,Relaxed);D.fetch_add(l.size(),Relaxed);}q}
++}
++#[derive(Copy,Clone,Default)]pub(crate)struct Metrics(pub i64,pub i64);
++impl std::ops::Sub for Metrics{type Output=Self; fn sub(self,b:Self)->Self{Self(self.0-b.0,self.1-b.1)}}
++impl std::ops::AddAssign for Metrics{fn add_assign(&mut self,b:Self){self.0+=b.0;self.1+=b.1}}
++pub(crate)fn metrics()->Metrics{Metrics(A.load(Relaxed) as i64,D.load(Relaxed) as i64)}
++pub(crate)fn candidate(){STARTED.store(true,Relaxed);}
++pub(crate)fn in_candidate()->bool{STARTED.load(Relaxed)}
++pub(crate)fn force()->bool{in_candidate()&&std::env::var_os("FORCE6").is_some()}
++pub(crate)fn large(p:&str)->bool{in_candidate()&&matches!(p,"src/request.spx"|"src/schedule.spx")}
++pub(crate)fn sacrifice(p:&str)->bool{large(p)&&std::env::var("TARGET903").ok().as_deref()==Some(p)}
++pub(crate)fn seen(b:&crate::project::JsonCodecBundle){eprintln!("COMPLETE CANDIDATE {} {}",b.candidate_project_revision,b.candidate_workspace_revision);}

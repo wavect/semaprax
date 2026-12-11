@@ -129,9 +129,16 @@ pub(crate) fn project(source: &str, current: &str) -> String {
         } else {
             current
         };
-        let current = crate::source_reflows_merge::main_e177_final_inputs::value_direct(
-            source, sha256, current,
-        );
+        let current = if source == "tests/native/string_settlement/codec_allocation.rs" {
+            // The native fault-probe additions are outside the closed overlay.
+            // Authenticate this complete physical owner and restore its predecessor.
+            super::main_e177_final_inputs::declared_history_inputs::expected_value(
+                source, sha256, current,
+            )
+            .expect("authenticate the complete codec allocation fixture before the fault-probe additions")
+        } else {
+            crate::source_reflows_merge::main_e177_final_inputs::value_direct(source, sha256, current)
+        };
         assert_eq!(
             format!(
                 "{:x}",

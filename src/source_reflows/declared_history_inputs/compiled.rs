@@ -1,6 +1,7 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "tests/native/string_settlement/codec_allocation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/native/string_settlement/codec_allocation.rs")),
         "docs/evidence/prelude-forecast-286/exact-source-inverses.json" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/prelude-forecast-286/exact-source-inverses.json")),
         "docs/evidence/projection-audit-scope-v1/legacy-inputs.tsv" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/projection-audit-scope-v1/legacy-inputs.tsv")),
         "src/bounded_output/stage_debits.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bounded_output/stage_debits.rs")),

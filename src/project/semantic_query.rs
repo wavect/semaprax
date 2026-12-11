@@ -877,41 +877,43 @@ fn declarations_payload(
     offset: usize,
     limit: usize,
 ) -> Result<String> {
-    let result = crate::query::run_project(snapshot.generation().revision(), filters)?;
-    let legacy = crate::query::project_json(&result);
-    if legacy.len() > MAX_SEMANTIC_QUERY_RESULT_BYTES {
-        return Err(capacity(
-            "semantic declaration query source result exceeds its byte limit",
-        ));
-    }
-    let value: Value = serde_json::from_str(&legacy)
-        .map_err(|_| invalid("semantic declaration query source result is invalid"))?;
-    let matches = value["matches"]
-        .as_array()
-        .ok_or_else(|| invalid("semantic declaration query has no match inventory"))?;
-    let end = offset.saturating_add(limit).min(matches.len());
-    let page = if offset < matches.len() {
-        matches[offset..end].to_vec()
-    } else {
-        Vec::new()
+    let mut value: Value = {
+        let result = crate::query::run_project(snapshot.generation().revision(), filters)?;
+        let legacy = crate::query::project_json(&result);
+        if legacy.len() > MAX_SEMANTIC_QUERY_RESULT_BYTES {
+            return Err(capacity(
+                "semantic declaration query source result exceeds its byte limit",
+            ));
+        }
+        serde_json::from_str(&legacy)
+            .map_err(|_| invalid("semantic declaration query source result is invalid"))?
     };
-    render(
-        json!({
-            "filters": value["filters"],
-            "graph_revision": value["graph_revision"],
-            "limit": limit,
-            "matches": page,
-            "next_offset": (end < matches.len()).then_some(end),
-            "offset": offset,
-            "project": value["project"],
-            "project_revision": value["project_revision"],
-            "schema": SEMANTIC_QUERY_DECLARATIONS_SCHEMA,
-            "source_schema": crate::query::PROJECT_SCHEMA_V1,
-            "total_matches": matches.len(),
-        }),
-        MAX_SEMANTIC_QUERY_RESULT_BYTES,
-        true,
-    )
+    let matches = value
+        .get_mut("matches")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| invalid("semantic declaration query has no match inventory"))?;
+    let total = matches.len();
+    let end = offset.saturating_add(limit).min(total);
+    matches.truncate(end);
+    matches.drain(..offset.min(end));
+    let mut payload = json!({
+        "limit": limit,
+        "next_offset": (end < total).then_some(end),
+        "offset": offset,
+        "schema": SEMANTIC_QUERY_DECLARATIONS_SCHEMA,
+        "source_schema": crate::query::PROJECT_SCHEMA_V1,
+        "total_matches": total,
+    });
+    for field in [
+        "filters",
+        "graph_revision",
+        "matches",
+        "project",
+        "project_revision",
+    ] {
+        payload[field] = value[field].take();
+    }
+    render(payload, MAX_SEMANTIC_QUERY_RESULT_BYTES, true)
 }
 
 fn available_operations_payload(

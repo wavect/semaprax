@@ -11,10 +11,9 @@ use crate::filesystem_ops as ops;
 use crate::hir::{self, ResolvedProgram};
 
 use super::super::{
-    backend_error, first_backend_diagnostic, native_byte_data, reject_native_rust_for_native,
-    COutput,
+    backend_error, first_backend_diagnostic, reject_native_rust_for_native, COutput,
 };
-use super::{emit_hir_c_with_labels, NativeOutputProfile};
+use super::{emit_hir_c_with_labels, filesystem_io_runtime, NativeOutputProfile};
 
 const ADMITTED_PERMITS: [&str; 2] = [ops::READ_EFFECT, ops::WRITE_EFFECT];
 
@@ -81,47 +80,11 @@ pub fn emit_hir_c_with_filesystem_io_v2(
 }
 
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram) {
-    if !super::program_uses_byte_data(program) {
-        native_byte_data::emit_runtime(output);
-    }
-    writeln!(
-        output,
-        "#define SPX_FILESYSTEM_STATUS_DOMAIN_V2 \"{}\"\n\
-         #define SPX_FILESYSTEM_INVALID_PATH_V2 UINT32_C({})\n\
-         #define SPX_FILESYSTEM_NOT_FOUND_V2 UINT32_C({})\n\
-         #define SPX_FILESYSTEM_ALREADY_EXISTS_V2 UINT32_C({})\n\
-         #define SPX_FILESYSTEM_CAPACITY_EXCEEDED_V2 UINT32_C({})\n\
-         #define SPX_FILESYSTEM_IO_FAILURE_V2 UINT32_C({})\n\
-         #define SPX_FILESYSTEM_AUTHORITY_DENIED_V2 UINT32_C({})\n\
-         #define SPX_FILESYSTEM_INVALID_FILE_TYPE_V2 UINT32_C({})\n\
-         #define SPX_FILESYSTEM_MAX_PATH_BYTES_V2 UINT64_C({})\n\
-         #define SPX_FILESYSTEM_MAX_FILE_BYTES_V2 UINT64_C({})\n\
-         #define SPX_FILESYSTEM_MAX_TOTAL_BYTES_V2 UINT64_C({})\n\
-         #define SPX_FILESYSTEM_MAX_OPERATIONS_V2 UINT64_C({})",
-        ops::STATUS_DOMAIN,
-        ops::INVALID_PATH,
-        ops::NOT_FOUND,
-        ops::ALREADY_EXISTS,
-        ops::CAPACITY_EXCEEDED,
-        ops::IO_FAILURE,
-        ops::AUTHORITY_DENIED,
-        ops::INVALID_FILE_TYPE,
-        ops::MAX_PATH_BYTES,
-        ops::MAX_FILE_BYTES,
-        ops::MAX_TOTAL_BYTES,
-        ops::MAX_OPERATIONS,
-    )
-    .expect("writing filesystem constants cannot fail");
-    output.push_str(FILESYSTEM_RUNTIME_C);
+    filesystem_io_runtime::emit_runtime(output, program, FILESYSTEM_RUNTIME_C);
 }
 
 pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {
-    output.push_str(
-        &FILESYSTEM_RUNNER_C
-            .replace("{command_symbol}", command_symbol)
-            .replace("{{", "{")
-            .replace("}}", "}"),
-    );
+    filesystem_io_runtime::emit_runner(output, command_symbol, 2);
 }
 
 const FILESYSTEM_RUNTIME_C: &str = r#"
@@ -151,8 +114,4 @@ static __attribute__((unused)) spx_status_token spx_host_file_write_new_v2(struc
 static __attribute__((unused)) spx_status_token spx_host_file_write_atomic_v2(struct spx_context *ctx, spx_slice_u8_v1 path, uint64_t length, spx_slice_u8_v1 data, uint64_t data_length, uint64_t *out) { *out=0;spx_status_token s=spx_filesystem_charge_v2(ctx,data_length);if(s)return s;if((s=spx_filesystem_checked_path_v2(ctx,path,length,false)))return s;if(data_length>SPX_FILESYSTEM_MAX_FILE_BYTES_V2||data_length>data.len||(data_length&&data.ptr==NULL))return spx_filesystem_status_v2(ctx,4);struct spx_filesystem_command_state_v2 *state=spx_filesystem_command_state_v2(ctx);if(!state->callbacks||!state->callbacks->write_atomic)return spx_filesystem_status_v2(ctx,6);uint32_t code=state->callbacks->write_atomic(state->callbacks->context,path,length,data,data_length,out);if(code)return spx_filesystem_status_v2(ctx,code);return *out==data_length?0:spx_filesystem_status_v2(ctx,5); }
 static __attribute__((unused)) spx_status_token spx_host_file_create_dir_v2(struct spx_context *ctx, spx_slice_u8_v1 path, uint64_t length, uint64_t *out) { *out=0;spx_status_token s=spx_filesystem_charge_v2(ctx,0);if(s)return s;if((s=spx_filesystem_checked_path_v2(ctx,path,length,false)))return s;struct spx_filesystem_command_state_v2 *state=spx_filesystem_command_state_v2(ctx);if(!state->callbacks||!state->callbacks->create_dir)return spx_filesystem_status_v2(ctx,6);uint32_t code=state->callbacks->create_dir(state->callbacks->context,path,length,out);if(code)return spx_filesystem_status_v2(ctx,code);return *out==0?0:spx_filesystem_status_v2(ctx,5); }
 static __attribute__((unused)) spx_status_token spx_host_file_remove_v2(struct spx_context *ctx, spx_slice_u8_v1 path, uint64_t length, uint64_t *out) { *out=0;spx_status_token s=spx_filesystem_charge_v2(ctx,0);if(s)return s;if((s=spx_filesystem_checked_path_v2(ctx,path,length,false)))return s;struct spx_filesystem_command_state_v2 *state=spx_filesystem_command_state_v2(ctx);if(!state->callbacks||!state->callbacks->remove)return spx_filesystem_status_v2(ctx,6);uint32_t code=state->callbacks->remove(state->callbacks->context,path,length,out);if(code)return spx_filesystem_status_v2(ctx,code);return *out==0?0:spx_filesystem_status_v2(ctx,5); }
-"#;
-
-const FILESYSTEM_RUNNER_C: &str = r#"
-int spx_run_filesystem_command_v2(const struct spx_filesystem_callbacks_v2 *callbacks, struct spx_filesystem_command_result_v2 *out) {{ if (!out) return 0; memset(out,0,sizeof(*out)); struct spx_status_entry entries[1]; struct spx_filesystem_command_state_v2 state={{.callbacks=callbacks}}; struct spx_context ctx={{0}}; if(!spx_context_init(&ctx,1,entries,1,NULL,NULL,&state)){{if(callbacks&&callbacks->settle)callbacks->settle(callbacks->context);return 0;}} bool matched=false; spx_status_token status={command_symbol}(&ctx,&matched); if(callbacks&&callbacks->settle)callbacks->settle(callbacks->context);if(status){{const struct spx_normalized_status *failure=spx_status_resolve(&ctx,status);(void)spx_status_resolve_detail(&ctx,status);if(!failure||!failure->domain_id)return 0;size_t n=0;if(!spx_status_domain_size(failure->domain_id,&n)||n>sizeof(out->status_domain))return 0;memcpy(out->status_domain,failure->domain_id,n);out->status_code=failure->code;out->status_class=failure->status_class;out->status_retryability=failure->retryability;return 1;}}out->semantic_success=true;out->matched=matched;return 1; }}
 "#;

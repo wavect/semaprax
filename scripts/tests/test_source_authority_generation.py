@@ -76,8 +76,32 @@ class CompiledIncludeTests(unittest.TestCase):
         }
         values["O"].mkdir()
         ns = definitions(GENERATOR, {"closed", "manifest", "literal_inventory_acquisitions", "compiled_acquisition_prefix",
-                                     "DATA_PROJECTIONS", "data_projection_records", "projection_fragment_edge", "projection_fragment_edges"}, dict(values, Path=Path))
+                                     "DATA_PROJECTIONS", "data_projection_records", "projection_fragment_edge", "projection_fragment_edges",
+                                     "registration_key", "registration_spans"}, dict(values, Path=Path))
         return root, ns, [{"path": "src/lib.rs"}, {"path": "src/tail.rs"}]
+
+    def test_shared_registration_spans_keep_attribute_text_and_utf8_offsets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, ns, _ = self.fixture(directory)
+            parent = "src/lib.rs"
+            first_attribute = '#[path = "leaf.rs"]'
+            second_attribute = '#[cfg(test)]'
+            first = f"{first_attribute}\npub(crate) mod leaf;"
+            second = f"{second_attribute}\nmod leaf;"
+            text = f"// préfixe 🐚\n{first}\nmod enclosing {{\n{second}\n}}\n"
+            (root / parent).write_bytes(text.replace("\n", "\r\n").encode())
+            first_node = {"source_path": parent, "line": 3, "module": "leaf", "attributes": [first_attribute]}
+            second_node = {"source_path": parent, "line": 6, "module": "leaf", "attributes": [second_attribute]}
+            files = {
+                "src/leaf.rs": [("lib", [first_node], "semaprax", None)],
+                "src/other.rs": [("lib", [first_node, second_node], "semaprax", None)],
+            }
+            spans = ns["registration_spans"](files, files, {})
+            for node, source in [(first_node, first), (second_node, second)]:
+                start, actual = spans[ns["registration_key"](node)]
+                self.assertEqual(actual, source)
+                self.assertEqual(text.encode().index(source.encode()), start)
+            self.assertEqual(len(spans), 2)
 
     def test_test_data_cannot_hide_the_same_files_production_include(self):
         with tempfile.TemporaryDirectory() as directory:

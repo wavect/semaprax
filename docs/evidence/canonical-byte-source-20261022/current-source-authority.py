@@ -181,6 +181,39 @@ def projection_fragment_edges(parent,target):
  assert len(edges)==2,'legacy tail requires both exact literal data readers'
  return edges
 roots={('semaprax','lib'):'src/lib.rs',('semaprax','bin:semaprax'):'src/main.rs',('semaprax','test:hir_module_boundaries'):'tests/hir_module_boundaries.rs',('semaprax','test:workspace'):'tests/workspace.rs',('semaprax','test:wasm'):'tests/wasm.rs',('semaprax','test:project'):'tests/project.rs',('semaprax','test:cli_help_surface_v1'):'tests/cli_help_surface_v1.rs',('semaprax-toolchain','test:cli_help_surface_v1'):'crates/semaprax-toolchain/tests/cli_help_surface_v1.rs'}
+def registration_key(node):
+ return node['source_path'],node['line'],node['module'],tuple(node['attributes'])
+
+def registration_spans(paths, files, compatibility):
+ """Read each registered parent once and retain only its declaration spans."""
+ required={}
+ for path in paths:
+  for record in files[path]+compatibility.get(path,[]):
+   for node in record[1]:
+    parent,line,module,attributes=registration_key(node)
+    required.setdefault(parent,set()).add((line,module,attributes))
+
+ spans={}
+ for parent,nodes in required.items():
+  text=(R/parent).read_text()
+  masked=mask(text)
+  line_starts=[0]
+  for line_text in text.splitlines(keepends=True):
+   line_starts.append(line_starts[-1]+len(line_text))
+  ascii_text=text.isascii()
+  for line,module,attributes in nodes:
+   line_start=line_starts[min(line-1,len(line_starts)-1)]
+   pattern=re.compile(r'(?:pub(?:\([^)]*\))?\s+)?mod\s+'+re.escape(module)+r'\s*[;{]')
+   match=pattern.search(masked,line_start)
+   assert match
+   start=match.start()
+   for attribute in reversed(attributes):
+    start=text.rfind(attribute,0,start)
+    assert start>=0
+   byte_start=start if ascii_text else len(text[:start].encode())
+   spans[parent,line,module,attributes]=(byte_start,text[start:match.end()])
+ return spans
+
 def manifest(chunks):
  raw_paths={x['path']for x in chunks if 'path'in x}
  # Follow the actual registered module closure, including every production
@@ -246,22 +279,25 @@ def manifest(chunks):
     expanded=(record[0],record[1],record[2],witness['data_path']+[edge])
     if expanded not in rows:rows.append(expanded)
  closure=sorted(paths-raw_paths);classes={};source_paths=set(paths)
+ spans=registration_spans(paths,files,compatibility)
  for p in sorted(paths):
   chains=[]
   for record in files[p]+compatibility.get(p,[]):
    kind,chain=record[:2];edges=[]
    for i,node in enumerate(chain):
-    parent=node['source_path'];text=(R/parent).read_text();masked=mask(text);line_start=sum(len(x)for x in text.splitlines(True)[:node['line']-1]);m=re.search(r'(?:pub(?:\([^)]*\))?\s+)?mod\s+'+re.escape(node['module'])+r'\s*[;{]',masked[line_start:]);assert m;pos=line_start+m.start();end=line_start+m.end();start=pos
-    for attribute in reversed(node['attributes']):start=text.rfind(attribute,0,start);assert start>=0
+    parent=node['source_path'];start,text=spans[registration_key(node)]
     acquisition=record[3][0]if isinstance(record[3],list)else record[3]
     child=chain[i+1]['source_path']if i+1<len(chain)else (acquisition['parent']if acquisition is not None else p)
-    edges.append({'parent':parent,'start':len(text[:start].encode()),'text':text[start:end],'attributes':node['attributes'],'child':child});source_paths.update([parent,child])
+    edges.append({'parent':parent,'start':start,'text':text,'attributes':node['attributes'],'child':child});source_paths.update([parent,child])
    for edge in (record[3]if isinstance(record[3],list)else [record[3]])if record[3]is not None else []:
     edges.append(edge);source_paths.update([edge['parent'],edge['child']])
    root=roots[(record[2],kind)];value={'root':root,'kind':'lib'if kind=='lib'else 'bin' if kind.startswith('bin:') else 'test','package':record[2],'edges':edges};source_paths.add(root)
    if value not in chains:chains.append(value)
   is_test=all(closed(record[0],record[1])for record in files[p]);classes[p]={'role':'test-only'if is_test else'production','chains':chains}
- source_paths.add('Cargo.toml');sources={p:{'length':len((R/p).read_bytes()),'sha256':sha((R/p).read_bytes())}for p in sorted(source_paths)}
+ source_paths.add('Cargo.toml');sources={}
+ for p in sorted(source_paths):
+  raw=(R/p).read_bytes()
+  sources[p]={'length':len(raw),'sha256':sha(raw)}
  (O/('text-projection-'+sha(json.dumps(chunks,sort_keys=True).encode())[:12]+'.json')).write_text(json.dumps({'mode':'READ_ONLY_TEXT_COMPATIBILITY_NOT_COMPILATION','projections':projection_bindings},indent=2)+'\n')
  return {'schema':'semaprax.source-authority-partition.v1','parser_sha256':sha(parser.read_bytes()),'sources':sources,'classes':classes,'chunks':chunks,'closure_only':closure}
 for name,chunks in [('hir',hir_chunks),('projection',projection_chunks)]:

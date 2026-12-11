@@ -7,6 +7,7 @@ adapter, so loading one campaign cannot shadow another campaign's ``oracle``.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -17,7 +18,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 USAGE_FIELDS = (
     "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens",
@@ -74,6 +75,62 @@ def digest(path: Path) -> str:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             value.update(chunk)
     return value.hexdigest()
+
+
+def harness_source_inventory(repo: Path, relative_files: Iterable[str], *,
+                             pinned: dict[str, str] | None = None) -> dict[str, str]:
+    """Hash the harness source closure, retaining any revision-pinned file digests."""
+    root = repo.resolve(strict=True)
+    inventory = {}
+    for relative in relative_files:
+        if Path(relative).is_absolute() or ".." in Path(relative).parts:
+            raise ValueError(f"campaign harness source escapes repository: {relative}")
+        if pinned and relative in pinned:
+            inventory[relative] = pinned[relative]
+            continue
+        source = root / relative
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"campaign harness source is not a regular file: {relative}")
+        try:
+            source.resolve(strict=True).relative_to(root)
+        except ValueError as error:
+            raise ValueError(f"campaign harness source escapes repository: {relative}") from error
+        inventory[relative] = digest(source)
+    return inventory
+
+
+def snapshot_harness_sources(artifacts: Path, current: dict[str, str], expected: dict[str, str],
+                             read_source: Callable[[str], bytes], spec_path: str,
+                             frozen_spec_sha256: str) -> dict[str, Any]:
+    """Copy the planned files and recheck the complete snapshot before writing its manifest."""
+    if current != expected:
+        raise ValueError("campaign harness source changed after the immutable plan")
+    destination = artifacts / "harness-source"
+    try:
+        destination.mkdir(parents=True)
+    except FileExistsError as error:
+        raise ValueError("campaign harness source snapshot must be new") from error
+    with ExitStack() as cleanup:
+        cleanup.callback(shutil.rmtree, destination)
+        for relative, wanted in current.items():
+            contents = read_source(relative)
+            if hashlib.sha256(contents).hexdigest() != wanted:
+                raise ValueError(f"campaign harness source changed while snapshotting: {relative}")
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(contents)
+        for relative, wanted in current.items():
+            if digest(destination / relative) != wanted:
+                raise ValueError(f"campaign harness source snapshot hash differs: {relative}")
+        snapshot = {
+            "schema": "semaprax.codex-harness-source-snapshot.v1",
+            "path": "harness-source",
+            "files_sha256": current,
+            "frozen_spec": {"path": spec_path, "sha256": frozen_spec_sha256, "source": "seed_files_sha256"},
+        }
+        (destination / "manifest.json").write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n")
+        cleanup.pop_all()
+    return snapshot
 
 
 def require_compiler_binding(settings: dict[str, Any], semaprax_bin: Path) -> None:

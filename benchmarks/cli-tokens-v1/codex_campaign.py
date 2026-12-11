@@ -71,56 +71,17 @@ CALIBRATION_PROMPT = "This is a context calibration request. Reply with exactly 
 
 
 def harness_source_inventory(repo: Path = REPO, relative_files: tuple[str, ...] | None = None) -> dict[str, str]:
-    """Hash the complete local source closure used by the matched campaign."""
-    root = repo.resolve(strict=True)
-    inventory: dict[str, str] = {}
-    for relative in (HARNESS_SOURCE_FILES if relative_files is None else relative_files):
-        source = root / relative
-        if source.is_symlink() or not source.is_file():
-            raise ValueError(f"campaign harness source is not a regular file: {relative}")
-        try:
-            source.resolve(strict=True).relative_to(root)
-        except ValueError as error:
-            raise ValueError(f"campaign harness source escapes repository: {relative}") from error
-        inventory[relative] = hashlib.sha256(source.read_bytes()).hexdigest()
-    return inventory
+    files = HARNESS_SOURCE_FILES if relative_files is None else relative_files
+    return common.harness_source_inventory(repo, files)
 
 
 def snapshot_harness_sources(repo: Path, artifacts: Path, expected: dict[str, str],
                              frozen_spec_sha256: str, *, relative_files: tuple[str, ...] | None = None,
                              spec_path: str = "benchmarks/cli-tokens-v1/SPEC.md") -> dict[str, Any]:
-    """Copy only the pinned harness closure and verify every retained byte."""
-    current = harness_source_inventory(repo) if relative_files is None else harness_source_inventory(repo, relative_files)
-    if current != expected:
-        raise ValueError("campaign harness source changed after the immutable plan")
-    destination = artifacts / "harness-source"
-    if destination.exists():
-        raise ValueError("campaign harness source snapshot must be new")
-    destination.mkdir(parents=True)
-    for relative, wanted in current.items():
-        source = repo / relative
-        target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        contents = source.read_bytes()
-        if hashlib.sha256(contents).hexdigest() != wanted:
-            raise ValueError(f"campaign harness source changed while snapshotting: {relative}")
-        target.write_bytes(contents)
-    for relative, wanted in current.items():
-        copied = destination / relative
-        if hashlib.sha256(copied.read_bytes()).hexdigest() != wanted:
-            raise ValueError(f"campaign harness source snapshot hash differs: {relative}")
-    snapshot = {
-        "schema": "semaprax.codex-harness-source-snapshot.v1",
-        "path": "harness-source",
-        "files_sha256": current,
-        "frozen_spec": {
-            "path": spec_path,
-            "sha256": frozen_spec_sha256,
-            "source": "seed_files_sha256",
-        },
-    }
-    (destination / "manifest.json").write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n")
-    return snapshot
+    return common.snapshot_harness_sources(
+        artifacts, harness_source_inventory(repo, relative_files), expected,
+        lambda relative: (repo / relative).read_bytes(), spec_path, frozen_spec_sha256,
+    )
 
 
 def _sha256(value: Any, label: str) -> str:

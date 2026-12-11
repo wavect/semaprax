@@ -530,6 +530,26 @@ class WebappCampaignTests(unittest.TestCase):
             self.assertEqual(created["source_files_sha256"], hashes)
             self.assertEqual((seed / campaign.FROZEN_SPEC).read_bytes(), b"spec-v1\n")
 
+    def test_frozen_source_failure_allows_retry_and_preserves_a_completed_snapshot(self):
+        commit = campaign.resolve_commit(ROOT, "HEAD")
+        spec = campaign.FROZEN_SPEC
+        frozen = hashlib.sha256(campaign._git_file(ROOT, commit, spec)).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = Path(directory)
+            marker = artifacts / "existing-receipt"
+            marker.write_bytes(b"keep")
+            with patch.object(campaign, "HARNESS_SOURCE_FILES", (spec,)):
+                with self.assertRaisesRegex(ValueError, "changed while snapshotting"):
+                    campaign.snapshot_harness_sources(ROOT, artifacts, {spec: "wrong"}, commit, "wrong")
+                self.assertFalse((artifacts / "harness-source").exists())
+                campaign.snapshot_harness_sources(ROOT, artifacts, {spec: frozen}, commit, frozen)
+                manifest = artifacts / "harness-source/manifest.json"
+                before = manifest.read_bytes()
+                with self.assertRaisesRegex(ValueError, "snapshot must be new"):
+                    campaign.snapshot_harness_sources(ROOT, artifacts, {spec: frozen}, commit, frozen)
+                self.assertEqual(manifest.read_bytes(), before)
+            self.assertEqual(marker.read_bytes(), b"keep")
+
     def test_harness_snapshot_contains_complete_acceptance_runtime_closure(self):
         commit = campaign.resolve_commit(ROOT, "HEAD")
         seed_hashes = campaign.pinned_seed_hashes(ROOT, commit)

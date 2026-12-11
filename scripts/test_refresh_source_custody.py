@@ -201,6 +201,38 @@ class AuthorityCheckTests(unittest.TestCase):
                 self.assertEqual(repo.written, [])
                 self.assertEqual(self.snapshot(), before)
 
+    def test_rejected_compressed_page_keeps_existing_sources_and_creates_no_archives(self):
+        self.configure_overlay(23)
+        before = self.snapshot()
+        repo = CUSTODY.Repo(self.root, False)
+        data = b'new archived source'
+        archive = f'e/{digest(data)}'
+
+        def refused(staged, *args):
+            staged.write(archive, data)
+            staged.write(self.overlay_source, data)
+            self.assertEqual(staged.raw(archive), data)
+            self.assertEqual(staged.raw(self.overlay_source), data)
+            self.assertFalse(staged.write(self.overlay_source, data))
+            raise ValueError('page exceeds its cap')
+
+        with patch.object(CUSTODY, 'load_guard', return_value=self.overlay_guard):
+            with patch.object(CUSTODY, 'refresh_overlay_v21', refused):
+                with self.assertRaisesRegex(ValueError, 'page exceeds its cap'):
+                    CUSTODY.refresh_overlay(repo, 'test')
+            self.assertEqual(repo.written, [])
+            self.assertEqual(self.snapshot(), before)
+
+            def accepted(staged, *args):
+                staged.write(self.overlay_source, data)
+                staged.write(archive, data)
+                return 'checked page'
+
+            with patch.object(CUSTODY, 'refresh_overlay_v21', accepted):
+                self.assertEqual(CUSTODY.refresh_overlay(repo, 'test'), 'checked page')
+        self.assertEqual(repo.raw(archive), data)
+        self.assertEqual(repo.raw(self.overlay_source), data)
+
     def test_domains_use_the_refreshed_manifest_preview_without_writes(self):
         for name in ('hir', 'projection'):
             path = f'{CUSTODY.AUTHORITY_DIR}/{name}.json'

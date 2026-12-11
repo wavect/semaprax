@@ -43,6 +43,7 @@ overlay *addition* (new compiled child of the source-inventory carrier) is
 reported, not admitted: add it by hand as in d70e4af22 (policy/page additions,
 both ADDITIONS constants and a `main_e177_overlay_compiled.rs` arm), then rerun.
 """
+from contextlib import contextmanager
 from pathlib import Path
 import argparse, base64, copy, hashlib, json, re, subprocess, sys
 
@@ -385,21 +386,41 @@ def refresh_declared_history(repo):
 class Repo:
     def __init__(self, root, dry):
         self.root, self.dry, self.written = root, dry, []
+        self._pending = None
 
     def raw(self, path):
+        if self._pending is not None and path in self._pending:
+            return self._pending[path]
         return (self.root / path).read_bytes()
 
     def write(self, path, data):
         if isinstance(data, str):
             data = data.encode()
         target = self.root / path
-        if target.exists() and target.read_bytes() == data:
+        staged = self._pending is not None and path in self._pending
+        if (staged or target.exists()) and self.raw(path) == data:
             return False
+        if self._pending is not None:
+            self._pending[path] = data
+            return True
         self.written.append(path)
         if not self.dry:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         return True
+
+    @contextmanager
+    def stage_overlay(self):
+        """Publish the new page, archives and reader pins after validation."""
+        assert self._pending is None
+        pending = {}
+        self._pending = pending
+        try:
+            yield
+        finally:
+            self._pending = None
+        for path, data in pending.items():
+            self.write(path, data)
 
 
 def replace_once(text, old, new, what):
@@ -598,7 +619,7 @@ def overlay_row_drift(repo, rows):
         source, pin = row['source'], row['current']
         path = repo.root / source
         if path.is_file():
-            data = path.read_bytes()
+            data = repo.raw(source)
             if len(data) != pin['length'] or sha(data) != pin['sha256']:
                 yield source, data, pin
 
@@ -794,7 +815,8 @@ def refresh_overlay(repo, label, admit=()):
     if admit and not label:
         raise SystemExit('--label is required with --admit')
     if compressed:
-        return refresh_overlay_v21(repo, guard, before, policy, wire, composed, label, admit)
+        with repo.stage_overlay():
+            return refresh_overlay_v21(repo, guard, before, policy, wire, composed, label, admit)
     old_rows = before['rows']
     position = {r['source']: i for i, r in enumerate(old_rows)}
     replaced = {s: i for i, s in enumerate(policy['replacements'])}

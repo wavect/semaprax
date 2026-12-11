@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+from functools import partial
 from pathlib import Path
 import re
 import signal
@@ -55,22 +56,22 @@ def state(expected: str) -> dict[str, str]:
     return {'head': head, 'tree': tree}
 
 
-
-def memory_sample(group: int) -> dict:
+def memory_sample(group: int, proc: Path = Path('/proc')) -> dict:
     # Observation only: no process RSS ceiling or available-memory stop policy.
     available = None
-    for line in Path('/proc/meminfo').read_text().splitlines():
+    for line in (proc / 'meminfo').read_text(encoding='ascii').splitlines():
         if line.startswith('MemAvailable:'):
             available = int(line.split()[1]) * 1024
     rss = 0
     members = []
     page = os.sysconf('SC_PAGE_SIZE')
-    for entry in Path('/proc').iterdir():
+    for entry in proc.iterdir():
         if not entry.name.isdecimal():
             continue
         try:
-            raw = (entry / 'stat').read_text()
-            fields = raw[raw.rfind(')') + 2:].split()
+            raw = (entry / 'stat').read_bytes()
+            # Linux process names are arbitrary bytes and may themselves contain ')'.
+            fields = raw[raw.rfind(b')') + 2:].split()
             if int(fields[2]) == group:
                 members.append(int(entry.name))
                 rss += max(0, int(fields[21])) * page
@@ -214,6 +215,75 @@ def qualification_passed(receipt: dict, filters: int, tests: int) -> bool:
             and receipt['clippy']['passed'])
 
 
+def run_command(label: str, args: list[str], timeout: int, *, env: dict, commands: list,
+                allow_failure: bool = False, sample_memory: bool = False) -> tuple[Path, dict]:
+    log = OUT / f'{label}.log'
+    item = {'label': label, 'argv': args, 'log': log.name}
+    commands.append(item)
+    started = time.monotonic()
+    pressure_path = OUT / f'{label}.memory.jsonl'
+    pressure = pressure_path.open('w') if sample_memory else None
+    samples = 0
+    lowest_available = None
+    highest_rss = None
+    process = None
+    try:
+        print(f'Starting {label}', flush=True)
+        with log.open('wb') as stream:
+            process = subprocess.Popen(args, cwd=ROOT, env=env, stdout=stream,
+                                       stderr=subprocess.STDOUT, start_new_session=True)
+            while True:
+                if pressure is not None:
+                    try:
+                        sample = memory_sample(process.pid)
+                        sample['elapsed_seconds'] = time.monotonic() - started
+                        available = sample['mem_available_bytes']
+                        if available is not None:
+                            lowest_available = available if lowest_available is None else min(lowest_available, available)
+                        rss = sample['command_group_rss_bytes']
+                        highest_rss = rss if highest_rss is None else max(highest_rss, rss)
+                        samples += 1
+                    except (OSError, ValueError, IndexError) as error:
+                        sample = {'unix_ns': time.time_ns(), 'sampling_error': str(error)}
+                    pressure.write(json.dumps(sample) + '\n')
+                    pressure.flush()
+                remaining = timeout - (time.monotonic() - started)
+                if remaining <= 0:
+                    item['timed_out'] = True
+                    settle(process)
+                    code = process.returncode
+                    break
+                try:
+                    code = process.wait(timeout=min(1.0, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        item['exit_code'] = code
+        if (code or item.get('timed_out')) and not allow_failure:
+            raise RuntimeError(f'{label} exited {code}; timeout={item.get("timed_out", False)}; see {log.name}')
+    except OSError as error:
+        item['exit_code'] = None
+        item['spawn_error' if process is None else 'command_error'] = f'{type(error).__name__}: {error}'
+        if not allow_failure:
+            raise
+    finally:
+        if process is not None and process.returncode is None:
+            settle(process)
+        item['wall_seconds'] = time.monotonic() - started
+        item['log_sha256'] = sha(log)
+        if pressure is not None:
+            pressure.close()
+            item['memory'] = {
+                'log': pressure_path.name, 'sha256': sha(pressure_path), 'samples': samples,
+                'min_sampled_mem_available_bytes': lowest_available,
+                'max_sampled_command_group_rss_bytes': highest_rss,
+                'target_interval_seconds': 1.0,
+                'scope': 'system MemAvailable and summed member RSS (shared pages may repeat); not compiler phase or agent token usage',
+                'rss_cap_applied': False,
+            }
+    return log, item
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--selection', choices=tuple(SELECTIONS), default='historical')
@@ -240,69 +310,7 @@ def main() -> int:
     tmp.mkdir(parents=True)
     env['TMPDIR'] = str(tmp)
 
-    def run(label: str, args: list[str], timeout: int, *,
-            allow_failure: bool = False, sample_memory: bool = False) -> tuple[Path, dict]:
-        log = OUT / f'{label}.log'
-        item = {'label': label, 'argv': args, 'log': log.name}
-        receipt['commands'].append(item)
-        started = time.monotonic()
-        pressure_path = OUT / f'{label}.memory.jsonl'
-        pressure = pressure_path.open('w') if sample_memory else None
-        samples = 0
-        lowest_available = None
-        highest_rss = None
-        try:
-            print(f'Starting {label}', flush=True)
-            with log.open('wb') as stream:
-                process = subprocess.Popen(args, cwd=ROOT, env=env, stdout=stream,
-                                           stderr=subprocess.STDOUT, start_new_session=True)
-                while True:
-                    if pressure is not None:
-                        try:
-                            sample = memory_sample(process.pid)
-                            sample['elapsed_seconds'] = time.monotonic() - started
-                            available = sample['mem_available_bytes']
-                            if available is not None:
-                                lowest_available = available if lowest_available is None else min(lowest_available, available)
-                            rss = sample['command_group_rss_bytes']
-                            highest_rss = rss if highest_rss is None else max(highest_rss, rss)
-                            samples += 1
-                        except (OSError, ValueError, IndexError) as error:
-                            sample = {'unix_ns': time.time_ns(), 'sampling_error': str(error)}
-                        pressure.write(json.dumps(sample) + '\n')
-                        pressure.flush()
-                    remaining = timeout - (time.monotonic() - started)
-                    if remaining <= 0:
-                        item['timed_out'] = True
-                        settle(process)
-                        code = process.returncode
-                        break
-                    try:
-                        code = process.wait(timeout=min(1.0, remaining))
-                        break
-                    except subprocess.TimeoutExpired:
-                        continue
-            item['exit_code'] = code
-            if (code or item.get('timed_out')) and not allow_failure:
-                raise RuntimeError(f'{label} exited {code}; timeout={item.get("timed_out", False)}; see {log.name}')
-        except OSError as error:
-            item.update(exit_code=None, spawn_error=f'{type(error).__name__}: {error}')
-            if not allow_failure:
-                raise
-        finally:
-            item['wall_seconds'] = time.monotonic() - started
-            item['log_sha256'] = sha(log)
-            if pressure is not None:
-                pressure.close()
-                item['memory'] = {
-                    'log': pressure_path.name, 'sha256': sha(pressure_path), 'samples': samples,
-                    'min_sampled_mem_available_bytes': lowest_available,
-                    'max_sampled_command_group_rss_bytes': highest_rss,
-                    'target_interval_seconds': 1.0,
-                    'scope': 'system MemAvailable and summed member RSS (shared pages may repeat); not compiler phase or agent token usage',
-                    'rss_cap_applied': False,
-                }
-        return log, item
+    run = partial(run_command, env=env, commands=receipt['commands'])
 
     try:
         for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS'):

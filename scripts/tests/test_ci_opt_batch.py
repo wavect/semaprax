@@ -1,12 +1,13 @@
 """Partial-image failures collect evidence without authorizing stale binaries.
 
-All processes below are synthetic in-memory protocol peers; no compiler or
-libtest executable is started. The production main orchestration is exercised.
+The orchestration checks use synthetic Cargo and libtest peers. The cleanup
+check starts a disposable process in its own group.
 """
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,6 +20,51 @@ GLOBALS = RUNNER['main'].__globals__
 
 
 class FocusedBatch(unittest.TestCase):
+    def test_memory_sample_reads_numeric_fields_after_arbitrary_process_name_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            (proc / 'meminfo').write_text('MemAvailable: 7 kB\n')
+            for pid, group, pages in [(21, 21, 5), (22, 21, 3), (23, 23, 10)]:
+                entry = proc / str(pid)
+                entry.mkdir()
+                stat = [b'S', b'1', str(group).encode(), *([b'0'] * 18), str(pages).encode()]
+                (entry / 'stat').write_bytes(str(pid).encode() + b' (work)\xff\n) ' + b' '.join(stat))
+            (proc / '24').mkdir()  # A process disappeared before its stat could be read.
+            with patch.object(os, 'sysconf', return_value=4096, create=True):
+                sample = RUNNER['memory_sample'](21, proc)
+            self.assertEqual(sample['member_pids'], [21, 22])
+            self.assertEqual(sample['command_group_rss_bytes'], 8 * 4096)
+            self.assertEqual(sample['mem_available_bytes'], 7 * 1024)
+
+    @unittest.skipUnless(hasattr(os, 'killpg'), 'command groups require POSIX')
+    def test_recording_failure_reaps_the_started_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            children = []
+            popen = subprocess.Popen
+
+            def start(*args, **kwargs):
+                children.append(popen(*args, **kwargs))
+                return children[-1]
+
+            def interrupt(_pid):
+                raise KeyboardInterrupt
+
+            commands = []
+            try:
+                with patch.dict(GLOBALS, {'ROOT': root, 'OUT': root, 'memory_sample': interrupt}), \
+                        patch.object(subprocess, 'Popen', side_effect=start), \
+                        self.assertRaises(KeyboardInterrupt):
+                    RUNNER['run_command']('cleanup', [sys.executable, '-c', 'import time; time.sleep(60)'],
+                                          90, env=os.environ.copy(), commands=commands, sample_memory=True)
+                self.assertIsNotNone(children[0].returncode)
+                self.assertEqual(commands[0]['memory']['samples'], 0)
+            finally:
+                for child in children:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait()
+
     def test_committed_profiles_match_their_actual_filter_and_image_inventories(self):
         for profile, spec in RUNNER['SELECTIONS'].items():
             with self.subTest(profile=profile):

@@ -58,12 +58,28 @@ impl ProjectSnapshot {
         &self,
         profile: ProjectNativeTestProfile,
     ) -> Result<Vec<ProjectNativeTestRoot>, Vec<Diagnostic>> {
+        let functions = self.native_test_functions(profile)?;
+        let result_is_exit_status = !self.test_program().permits.is_empty();
+        Ok(functions
+            .enumerate()
+            .map(|(index, function)| ProjectNativeTestRoot {
+                stable_id: function.id.as_str().to_owned(),
+                name: function.name.clone(),
+                is_main: index == 0,
+                result_is_exit_status,
+            })
+            .collect())
+    }
+
+    fn native_test_functions(
+        &self,
+        profile: ProjectNativeTestProfile,
+    ) -> Result<impl Iterator<Item = &crate::hir::ResolvedFunction>, Vec<Diagnostic>> {
         require_native_test_profile(self, profile)?;
         let program = self.test_program();
         if profile == ProjectNativeTestProfile::CollectionRecordPureV1 {
             validate_collection_record_pure_test(program)?;
         }
-        let result_is_exit_status = !program.permits.is_empty();
         if program.module != self.manifest().test_module() {
             return Err(vec![Diagnostic::io(
                 "SPX-G173",
@@ -89,26 +105,12 @@ impl ProjectSnapshot {
                 "authenticated native test main has an invalid declaration shape",
             )]);
         }
-        let mut roots = vec![ProjectNativeTestRoot {
-            stable_id: main.id.as_str().to_owned(),
-            name: main.name.clone(),
-            is_main: true,
-            result_is_exit_status,
-        }];
-        roots.extend(
-            execution::cases::case_selection(
-                &self.revision,
-                program,
-                self.manifest().test_module(),
-            )
-            .map(|(stable_id, name)| ProjectNativeTestRoot {
-                stable_id: stable_id.to_owned(),
-                name: name.to_owned(),
-                is_main: false,
-                result_is_exit_status,
-            }),
+        let cases = execution::cases::case_selection(
+            &self.revision,
+            program,
+            self.manifest().test_module(),
         );
-        Ok(roots)
+        Ok(std::iter::once(main).chain(cases))
     }
 
     /// Compile one exact root returned by `native_test_roots` into a fresh
@@ -133,14 +135,16 @@ impl ProjectSnapshot {
         output: &Path,
         profile: ProjectNativeTestProfile,
     ) -> Result<(), Vec<Diagnostic>> {
-        let roots = self.native_test_roots_with_profile(profile)?;
-        if !roots.iter().any(|root| root.stable_id == stable_id) {
-            return Err(vec![Diagnostic::io(
-                "SPX-G172",
-                "native test root is not main or a named case in the manifest test module",
-            )]);
-        }
-        let mut program = self.test_program().clone();
+        let selected = self
+            .native_test_functions(profile)?
+            .find(|function| function.id.as_str() == stable_id)
+            .ok_or_else(|| {
+                vec![Diagnostic::io(
+                    "SPX-G172",
+                    "native test root is not main or a named case in the manifest test module",
+                )]
+            })?;
+        let mut program = std::borrow::Cow::Borrowed(self.test_program());
         if program
             .permits
             .iter()
@@ -151,7 +155,9 @@ impl ProjectSnapshot {
                 "native test closure requires a capability outside the exact source-command manifest grant",
             )]);
         }
-        program.entrypoint = crate::hir::DeclarationId::new(stable_id);
+        if selected.id != program.entrypoint {
+            program.to_mut().entrypoint = selected.id.clone();
+        }
         let prepared = match self.manifest().project_profile() {
             ProjectProfile::SourceCommandSelectedFileV1 if !program.permits.is_empty() => {
                 crate::codegen::emit_hir_c_with_selected_file_command(&program)

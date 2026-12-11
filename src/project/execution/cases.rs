@@ -147,8 +147,8 @@ pub(in crate::project) fn case_selection<'a>(
     snapshot: &'a ProjectRevision,
     program: &'a hir::ResolvedProgram,
     module: &'a str,
-) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
-    program.functions.iter().filter_map(move |function| {
+) -> impl Iterator<Item = &'a hir::ResolvedFunction> + 'a {
+    program.functions.iter().filter(move |function| {
         let explicit = program
             .declarations
             .declaration(&function.id)
@@ -159,12 +159,11 @@ pub(in crate::project) fn case_selection<'a>(
             .semantic
             .rename_function(function.id.as_str())
             .is_some_and(|declared| declared.module == module);
-        (function.name.starts_with(TEST_CASE_PREFIX)
+        function.name.starts_with(TEST_CASE_PREFIX)
             && function.params.is_empty()
             && function.return_type == hir::ResolvedType::I64
             && explicit
-            && declared_here)
-            .then(|| (function.id.as_str(), function.name.as_str()))
+            && declared_here
     })
 }
 
@@ -220,7 +219,8 @@ pub(super) fn run_cases(
     cancellation: Option<&AtomicBool>,
 ) -> Result<CaseRun, Vec<Diagnostic>> {
     let mut cases = Vec::new();
-    for (stable_id, name) in case_selection(snapshot, program, module) {
+    for function in case_selection(snapshot, program, module) {
+        let stable_id = function.id.as_str();
         let cancellation = match cancellation {
             Some(flag) => PreparedCancellation::Atomic(flag),
             None => PreparedCancellation::Never,
@@ -262,7 +262,7 @@ pub(super) fn run_cases(
             .map(|detail| contract_failure(snapshot, detail));
         cases.push(ProjectTestCase {
             stable_id: stable_id.to_owned(),
-            name: name.to_owned(),
+            name: function.name.clone(),
             outcome,
             steps_used: evaluated.steps_used,
             max_steps: evaluated.max_steps,

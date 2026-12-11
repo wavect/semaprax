@@ -78,16 +78,46 @@ fn assert_single_rejection(output: &[u8], message: &str, pipe: &OpenPipe) {
     assert_eq!(response["error"]["message"], message);
 }
 
-struct Fixture(PathBuf);
+struct FixtureRoot {
+    path: PathBuf,
+}
+
+impl FixtureRoot {
+    fn new() -> Self {
+        Self::create_in(&std::env::temp_dir().canonicalize().unwrap(), &SERIAL)
+    }
+
+    fn candidate(parent: &Path, serial: u64) -> PathBuf {
+        parent.join(format!(
+            "semaprax-project-transport-oversize-{}-{serial}",
+            std::process::id()
+        ))
+    }
+
+    fn create_in(parent: &Path, serial: &AtomicU64) -> Self {
+        loop {
+            let path = Self::candidate(parent, serial.fetch_add(1, Ordering::Relaxed));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self { path },
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create fixture root {}: {error}", path.display()),
+            }
+        }
+    }
+}
+
+impl Drop for FixtureRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+struct Fixture(FixtureRoot);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-transport-oversize-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = FixtureRoot::new();
+        std::fs::create_dir(root.path.join("src")).unwrap();
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
         for path in [
             "semaprax.toml",
@@ -95,13 +125,18 @@ impl Fixture {
             "src/core.spx",
             "src/tests.spx",
         ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
+            std::fs::copy(example.join(path), root.path.join(path)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
 
     fn manifest(&self) -> String {
-        self.0.join("semaprax.toml").to_str().unwrap().to_owned()
+        self.0
+            .path
+            .join("semaprax.toml")
+            .to_str()
+            .unwrap()
+            .to_owned()
     }
 
     fn inventory(&self) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -116,15 +151,30 @@ impl Fixture {
             }
         }
         let mut facts = BTreeMap::new();
-        visit(&self.0, &mut facts);
+        visit(&self.0.path, &mut facts);
         facts
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+#[test]
+fn fixture_root_skips_stale_entries_and_cleans_only_its_directory() {
+    let parent = FixtureRoot::new();
+    let stale_dir = FixtureRoot::candidate(&parent.path, 0);
+    std::fs::create_dir(&stale_dir).unwrap();
+    let marker = stale_dir.join("keep");
+    std::fs::write(&marker, b"prior directory contents").unwrap();
+    let stale_file = FixtureRoot::candidate(&parent.path, 1);
+    std::fs::write(&stale_file, b"prior file contents").unwrap();
+
+    let root = FixtureRoot::create_in(&parent.path, &AtomicU64::new(0));
+    let fresh_path = root.path.clone();
+    assert_eq!(fresh_path, FixtureRoot::candidate(&parent.path, 2));
+    assert!(fresh_path.is_dir());
+    drop(root);
+
+    assert!(!fresh_path.exists());
+    assert_eq!(std::fs::read(&marker).unwrap(), b"prior directory contents");
+    assert_eq!(std::fs::read(&stale_file).unwrap(), b"prior file contents");
 }
 
 #[test]
@@ -156,9 +206,9 @@ fn project_session_rejects_oversize_without_lf_or_eof_and_finishes_authority() {
 
 #[test]
 fn selected_law_profiles_reject_oversize_without_lf_or_eof() {
-    // The workflow requires absolute paths; `/nonexistent/...` is not absolute
-    // on Windows, so build never-created paths under the platform temp root.
-    let missing = std::env::temp_dir().join("semaprax-oversize-test-nonexistent");
+    // Both configured paths stay absent under an exclusively acquired root.
+    let root = FixtureRoot::new();
+    let missing = root.path.join("missing");
     let law_executable = missing.join("z3");
     let manifest_path = missing.join("semaprax.toml");
     let arguments = [
@@ -196,4 +246,5 @@ fn selected_law_profiles_reject_oversize_without_lf_or_eof() {
     let mut output = Vec::new();
     selected_law_mcp::serve_authenticated(&mut pipe, &mut output, &config).unwrap();
     assert_single_rejection(&output, "MCP request exceeds configured byte limit", &pipe);
+    assert!(std::fs::read_dir(&root.path).unwrap().next().is_none());
 }

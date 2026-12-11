@@ -414,15 +414,22 @@ fn installed_law_cli_runs_both_real_tools_and_refuses_unavailable_confinement() 
 #[test]
 #[ignore = "requires explicitly provisioned C compiler for hostile process controls"]
 fn installed_law_hostile_process_bounds_cancellation_and_descendant_settlement() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
     let project = Project::new("process", false);
     let source = project.root.join("hostile.c");
     std::fs::write(
         &source,
-        r#"#include <unistd.h>
+        r#"#include <fcntl.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 int main(int argc, char **argv) {
 #if MODE == 1
+int ready = open("ready", O_WRONLY | O_CREAT | O_EXCL, 0600);
+if (ready == -1) return 1;
+close(ready);
 for (;;) pause();
 #elif MODE == 2
 for (;;) write(1,"0123456789",10);
@@ -465,7 +472,7 @@ return 0;
             cancel.clone(),
         )
         .unwrap();
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let outcome = tool.version();
         match mode {
             1 => assert!(outcome.unwrap_err().message.contains("TimedOut")),
@@ -485,14 +492,19 @@ return 0;
         }
         // Descendant-held or already-closed pipes cannot keep a successful
         // version probe alive; the provider settles its owned group first.
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(10));
         cancel.cancel();
         assert!(tool.version().unwrap_err().message.contains("cancelled"));
         if mode == 1 {
+            // Give the second invocation a fresh signal path. The earlier
+            // timeout control ran the same executable in the project root.
+            let running_root = project.root.join("in-flight-cancellation");
+            std::fs::create_dir(&running_root).unwrap();
+            let ready = running_root.join("ready");
             let cancel = AgentCancellation::new();
             let running = InstalledProofTool::open(
                 &executable,
-                &project.root,
+                &running_root,
                 ToolKind::Z3,
                 "fixture",
                 HostProfile::TrustedLocal,
@@ -504,14 +516,27 @@ return 0;
                 cancel.clone(),
             )
             .unwrap();
+            let (finished, wait_for_finish) = mpsc::channel::<()>();
             let worker = std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                while !ready.try_exists().unwrap() {
+                    if wait_for_finish.recv_timeout(Duration::from_millis(5))
+                        != Err(mpsc::RecvTimeoutError::Timeout)
+                    {
+                        return false;
+                    }
+                }
                 cancel.cancel();
+                true
             });
-            let started = std::time::Instant::now();
-            assert!(running.version().unwrap_err().message.contains("Cancelled"));
-            worker.join().unwrap();
-            assert!(started.elapsed() < std::time::Duration::from_secs(4));
+            let started = Instant::now();
+            let outcome = running.version();
+            drop(finished);
+            assert!(
+                worker.join().unwrap(),
+                "proof process returned before signaling readiness: {outcome:?}"
+            );
+            assert!(outcome.unwrap_err().message.contains("Cancelled"));
+            assert!(started.elapsed() < Duration::from_secs(4));
         }
     }
 }

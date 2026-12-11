@@ -4,6 +4,8 @@
 //! pieces. Every consumer reparses it, so a cached recipe cannot become an
 //! authority separate from the canonical source expression.
 
+use std::borrow::Cow;
+
 pub(crate) const NAME: &str = "string_format";
 pub(crate) const ID: &str = "core.string.format.literal.v1";
 pub(crate) const MAX_TEMPLATE_BYTES: usize = 65_536;
@@ -54,15 +56,18 @@ impl ScanError {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Piece {
-    Literal(String),
+pub(crate) enum Piece<'a> {
+    Literal(Cow<'a, str>),
     Field,
 }
 
-/// Visit decoded text and fields from the literal in source order. Braces are
-/// ASCII, so byte indexing never splits a UTF-8 scalar. Always use the same
-/// scanner reservation whether the caller needs to materialize the pieces.
-fn scan_with(template: &str, mut emit: impl FnMut(Fragment<'_>)) -> Result<ScanCounts, ScanError> {
+/// Visit source ranges between fields. Count escaped brace pairs so emitted
+/// literals can use their exact decoded size. Braces are ASCII byte boundaries.
+/// Both counting and materializing consumers use the same scanner reservation.
+fn scan_with<'a>(
+    template: &'a str,
+    mut emit: impl FnMut(Fragment<'a>),
+) -> Result<ScanCounts, ScanError> {
     if template.len() > MAX_TEMPLATE_BYTES {
         return Err(ScanError::TooLong);
     }
@@ -74,53 +79,64 @@ fn scan_with(template: &str, mut emit: impl FnMut(Fragment<'_>)) -> Result<ScanC
         return Err(ScanError::Capacity);
     }
     let mut cursor = 0;
-    let mut plain_start = 0;
     let mut literal_start = 0;
+    let mut escapes = 0;
+    let mut first_escape = 0;
     let bytes = template.as_bytes();
     let mut fields = 0;
     let mut pieces = 0;
     while cursor < bytes.len() {
         match bytes[cursor] {
             b'{' | b'}' => {
-                emit(Fragment::Text(&template[plain_start..cursor]));
-                let next = bytes.get(cursor + 1).copied();
-                match (bytes[cursor], next) {
-                    (b'{', Some(b'{')) => emit(Fragment::Text("{")),
-                    (b'}', Some(b'}')) => emit(Fragment::Text("}")),
+                match (bytes[cursor], bytes.get(cursor + 1).copied()) {
+                    (b'{', Some(b'{')) | (b'}', Some(b'}')) => {
+                        if escapes == 0 {
+                            first_escape = cursor - literal_start;
+                        }
+                        escapes += 1;
+                    }
                     (b'{', Some(b'}')) => {
                         if fields == MAX_FIELDS {
                             return Err(ScanError::TooManyFields);
                         }
-                        // Any bytes since the previous field decode to one
-                        // nonempty literal, even if they are only escapes.
                         if literal_start < cursor {
-                            emit(Fragment::FinishLiteral);
+                            emit(Fragment::Literal {
+                                raw: &template[literal_start..cursor],
+                                escapes,
+                                first_escape,
+                            });
                             pieces += 1;
                         }
+                        emit(Fragment::Field);
+                        fields += 1;
                         pieces += 1;
                         literal_start = cursor + 2;
-                        fields += 1;
-                        emit(Fragment::Field);
+                        escapes = 0;
                     }
                     _ => return Err(ScanError::InvalidBrace),
                 }
                 cursor += 2;
-                plain_start = cursor;
             }
             _ => cursor += 1,
         }
     }
-    emit(Fragment::Text(&template[plain_start..]));
     if literal_start < cursor || pieces == 0 {
-        emit(Fragment::FinishLiteral);
+        emit(Fragment::Literal {
+            raw: &template[literal_start..],
+            escapes,
+            first_escape,
+        });
         pieces += 1;
     }
     Ok(ScanCounts { fields, pieces })
 }
 
 enum Fragment<'a> {
-    Text(&'a str),
-    FinishLiteral,
+    Literal {
+        raw: &'a str,
+        escapes: usize,
+        first_escape: usize,
+    },
     Field,
 }
 
@@ -133,21 +149,37 @@ pub(crate) fn scan_counts(template: &str) -> Result<ScanCounts, ScanError> {
     scan_with(template, |_| {})
 }
 
-/// Coalesce adjacent decoded text into one literal piece between fields.
-pub(crate) fn scan(template: &str) -> Result<Vec<Piece>, ScanError> {
+/// Borrow plain literals and decode doubled braces into one owned string.
+pub(crate) fn scan(template: &str) -> Result<Vec<Piece<'_>>, ScanError> {
     let mut pieces = Vec::new();
-    let mut literal = String::new();
-    scan_with(template, |fragment| match fragment {
-        Fragment::Text(text) => literal.push_str(text),
-        Fragment::FinishLiteral => {
-            pieces.push(Piece::Literal(std::mem::take(&mut literal)));
-        }
-        Fragment::Field => pieces.push(Piece::Field),
+    scan_with(template, |fragment| {
+        pieces.push(match fragment {
+            Fragment::Literal {
+                raw, escapes: 0, ..
+            } => Piece::Literal(Cow::Borrowed(raw)),
+            Fragment::Literal {
+                raw,
+                escapes,
+                first_escape,
+            } => {
+                let mut decoded = String::with_capacity(raw.len() - escapes);
+                decoded.push_str(&raw[..first_escape]);
+                let mut chars = raw[first_escape..].chars();
+                while let Some(ch) = chars.next() {
+                    decoded.push(ch);
+                    if matches!(ch, '{' | '}') {
+                        chars.next();
+                    }
+                }
+                Piece::Literal(Cow::Owned(decoded))
+            }
+            Fragment::Field => Piece::Field,
+        });
     })?;
     Ok(pieces)
 }
 
-pub(crate) fn field_count(pieces: &[Piece]) -> usize {
+pub(crate) fn field_count(pieces: &[Piece<'_>]) -> usize {
     pieces
         .iter()
         .filter(|piece| matches!(piece, Piece::Field))
@@ -273,7 +305,7 @@ mod tests {
     use super::*;
     use crate::bounded_output::with_limit_usage_refusal;
 
-    fn reference_scan(template: &str) -> Result<Vec<Piece>, ScanError> {
+    fn reference_scan(template: &str) -> Result<Vec<Piece<'_>>, ScanError> {
         if template.len() > MAX_TEMPLATE_BYTES {
             return Err(ScanError::TooLong);
         }
@@ -291,7 +323,7 @@ mod tests {
                             return Err(ScanError::TooManyFields);
                         }
                         if !literal.is_empty() {
-                            pieces.push(Piece::Literal(std::mem::take(&mut literal)));
+                            pieces.push(Piece::Literal(std::mem::take(&mut literal).into()));
                         }
                         pieces.push(Piece::Field);
                     }
@@ -301,7 +333,7 @@ mod tests {
             }
         }
         if !literal.is_empty() || pieces.is_empty() {
-            pieces.push(Piece::Literal(literal));
+            pieces.push(Piece::Literal(literal.into()));
         }
         Ok(pieces)
     }

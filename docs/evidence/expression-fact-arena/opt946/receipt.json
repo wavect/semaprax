@@ -100,5 +100,249 @@
         "136": "shiftsim.tests.tie_eight_workers"
       }
     }
+  },
+  "sparse_comparison": {
+    "baseline_revision": "767f3ed999b1a4685638c1df9afc19b2f4cb797c",
+    "patch_sha256": "633dbd914af1609df302acc949b561eaf9e2c13dee3ff511c614026448194299",
+    "builder_capacity_bytes": 134217728,
+    "library_sha256": {
+      "baseline": "28bc8aaceafd205a966a1c9838e352a17abcba7fb24a7746532606cc30810520",
+      "candidate": "f278b2e69446a215a7e019609980a87d05594a30f4b04516f16916df4334cecc"
+    },
+    "prototype_sources": [
+      {
+        "path": "src/cleanup_plan/replay/expression_facts/arena/invocation.rs",
+        "baseline_sha256": "4c34e531d56fb532cf1627c4a41878467e4fe307f214e94f24109dbd142e4b76",
+        "candidate_sha256": "6911ddffb40919953fa3d5e1f66d446b91f4cdb18c96537c0e46359f3d4cef82"
+      },
+      {
+        "path": "src/cleanup_plan/replay/expression_facts/arena/prefix/compact.rs",
+        "baseline_sha256": "819ee8611adafd0bb0660a321d8fdcb3fac509d68b5f09caf62d35e7d55a6a6d",
+        "candidate_sha256": "5caad7e685e94ad46502d1a16675e483faf6d5e23c9228a886d7ca771969d3bb"
+      },
+      {
+        "path": "src/cleanup_plan/replay/expression_facts/arena/prefix.rs",
+        "baseline_sha256": "43c31a2653d76d959c9c44f2013612bf763427417ae6e6ff3851465828da0185",
+        "candidate_sha256": "d30b62c4b4787bdd3e833e76f8760e98b9e3c8f3fa19d89ee99a708ea577dc62"
+      },
+      {
+        "path": "src/cleanup_plan/replay/expression_facts/arena/retained.rs",
+        "baseline_sha256": "0cb9ab507ecb8aaaa0716d9b5f0b37838814fd9d73a62206b6889db0b13c90ad",
+        "candidate_sha256": "d8bb1f8d8bd7db808e50a884a5cd3aac3a530d59fe7c0213992304d85edc788d"
+      },
+      {
+        "path": "src/cleanup_plan/replay/expression_facts/arena/retained_into.rs",
+        "baseline_sha256": "706b92531e47b02e0164e71c3432a8a87da7de98422f4903260c27ca7376b509",
+        "candidate_sha256": "09afc85e0d8e25d857320773448a432fc9fed0b617be73b2d8eeb6e0e76b2643"
+      },
+      {
+        "path": "src/cleanup_plan/replay/expression_facts/arena.rs",
+        "baseline_sha256": "7e630a44b48fa76280525253d6289a90ee45806b14e2bc69054555adcfb33071",
+        "candidate_sha256": "0d844ea329a98ec5ea0235a5237ed053704607065a6b1774b77492ed5e98b412"
+      }
+    ],
+    "synthetic_files": {
+      "call-dense/semaprax.toml": "schema = \"semaprax.project.v1\"\nname = \"calls\"\nentry = \"calls\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"calls.export\"]\ntests = [\"calls.tests\"]\n",
+      "call-dense/src/app.spx": "module calls;\n\n@id(\"z\")\nfn z() -> i64\n{\n    0\n}\n\n@id(\"f\")\nfn f(x: i64) -> i64\n{\n    x\n}\n\n@id(\"main\")\nfn main() -> i64\n{\n    f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(z()))))))))))))))))))))))))))))))))\n}\n\n@id(\"calls.export\")\nfn export() -> i64\n{\n    0\n}\n",
+      "call-dense/src/tests.spx": "module calls.tests;\n\n@id(\"calls.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+      "call-free/semaprax.toml": "schema = \"semaprax.project.v1\"\nname = \"calls\"\nentry = \"calls\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"calls.export\"]\ntests = [\"calls.tests\"]\n",
+      "call-free/src/app.spx": "module calls;\n\n@id(\"main\")\nfn main() -> i64\n{\n    1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1\n}\n\n@id(\"calls.export\")\nfn export() -> i64\n{\n    0\n}\n",
+      "call-free/src/tests.spx": "module calls.tests;\n\n@id(\"calls.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+      "calls64/semaprax.toml": "schema = \"semaprax.project.v1\"\nname = \"calls\"\nentry = \"calls\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"calls.export\"]\ntests = [\"calls.tests\"]\n",
+      "calls64/src/app.spx": "module calls;\n\n@id(\"f\")\nfn f(x: i64) -> i64\n{\n    x\n}\n\n@id(\"main\")\nfn main() -> i64\n{\n    f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0) + f(0)\n}\n\n@id(\"calls.export\")\nfn export() -> i64\n{\n    0\n}\n",
+      "calls64/src/tests.spx": "module calls.tests;\n\n@id(\"calls.tests.main\")\nfn main() -> i64\n{\n    0\n}\n"
+    },
+    "projects": {
+      "calculator-project": {
+        "project_revision": "sha256:8576caa566cb7f0d265354927c5bc7b481146f05e616f76917f340b4af26f053",
+        "semantic_graph_sha256": "95b4bb2ddae2e7ffec455c2de092e4cb0cf712ac3fb71b8416cacaa325510706",
+        "baseline": {
+          "requests": 16,
+          "requested_bytes": 20760,
+          "peak_live_bytes": 11520,
+          "outer_builder_debits": 2020340,
+          "child_ledger_debits": 13190113,
+          "cleanup_validation_inclusive_debits": 13216169,
+          "growth_trace_sha256": "c64337ef38a5c4c86414c0c5ebf666b11c2c5832e89adf334430eb2ba05e1af2",
+          "physical_refusals": {
+            "1": "cleanup plan for function `calculator.app.main` failed independent replay: physical expression-fact arena allocation refused",
+            "16": "cleanup plan for function `calculator.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+          }
+        },
+        "candidate": {
+          "requests": 23,
+          "requested_bytes": 11272,
+          "peak_live_bytes": 5952,
+          "outer_builder_debits": 2020340,
+          "child_ledger_debits": 13248169,
+          "cleanup_validation_inclusive_debits": 13274225,
+          "growth_trace_sha256": "71d24953bff2ccdf2f7b2314761482fe3fc80b6638fea0576bf9f0044dfab69d",
+          "physical_refusals": {
+            "1": "cleanup plan for function `calculator.app.main` failed independent replay: physical expression-fact arena allocation refused",
+            "22": "cleanup plan for function `calculator.tests.main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "23": "cleanup plan for function `calculator.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `calculator.app.main` failed independent replay: physical expression-fact sparse payload allocation refused"
+          }
+        }
+      },
+      "call-dense": {
+        "project_revision": "sha256:112c8ff03611b98318491d13998e527d68d69666631ab20864d75e0174c678cc",
+        "semantic_graph_sha256": "f5caf0cf445dad331166c289c8e5d2252fd38a089bacd80c080decc6ea5cbe9b",
+        "baseline": {
+          "requests": 9,
+          "requested_bytes": 15600,
+          "peak_live_bytes": 11520,
+          "outer_builder_debits": 802210,
+          "child_ledger_debits": 4391148,
+          "cleanup_validation_inclusive_debits": 4398404,
+          "growth_trace_sha256": "6ffe3f42fafe280ba84eb2f23db459ca2a4866ca30dcccf77e33d83af0fa86a7",
+          "physical_refusals": {
+            "1": "cleanup plan for function `z` failed independent replay: physical expression-fact arena allocation refused",
+            "9": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+          }
+        },
+        "candidate": {
+          "requests": 16,
+          "requested_bytes": 16424,
+          "peak_live_bytes": 10496,
+          "outer_builder_debits": 802210,
+          "child_ledger_debits": 4445308,
+          "cleanup_validation_inclusive_debits": 4452564,
+          "growth_trace_sha256": "64b707ed2a20a5fa168e043154e6682d696113a4421c72b24499b565e5059962",
+          "physical_refusals": {
+            "1": "cleanup plan for function `z` failed independent replay: physical expression-fact arena allocation refused",
+            "14": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "16": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "3": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused"
+          }
+        }
+      },
+      "call-free": {
+        "project_revision": "sha256:e08870b2ce4ffac067ba6439e6428b0be7912ce446c05bf8f257b0ea90ebcfbb",
+        "semantic_graph_sha256": "2ec4f1cab0c871afdb13816b2a26321d359319fda6201870a449c96af052ec68",
+        "baseline": {
+          "requests": 10,
+          "requested_bytes": 30960,
+          "peak_live_bytes": 23040,
+          "outer_builder_debits": 1322028,
+          "child_ledger_debits": 8294790,
+          "cleanup_validation_inclusive_debits": 8308918,
+          "growth_trace_sha256": "1519a378c9ed6a8c8f609e01591f0415608f268e9c26ddce471332cb52d42726",
+          "physical_refusals": {
+            "1": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "10": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+          }
+        },
+        "candidate": {
+          "requests": 10,
+          "requested_bytes": 14448,
+          "peak_live_bytes": 10752,
+          "outer_builder_debits": 1322028,
+          "child_ledger_debits": 8348508,
+          "cleanup_validation_inclusive_debits": 8362636,
+          "growth_trace_sha256": "07c22ef908f2f38744def7a1d0ad3edf3fe767cb6f23d3469695cbd619343d07",
+          "physical_refusals": {
+            "1": "cleanup plan for function `main` failed independent replay: physical expression-fact arena allocation refused",
+            "10": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+          }
+        }
+      },
+      "calls64": {
+        "project_revision": "sha256:e4dd580522f795869a915234435632b82a71162caa20d705abbd9d37bca5e73f",
+        "semantic_graph_sha256": "2eaf676ec1203c9089f2ef29b35262797e6e869ac4b8f20de0412fff0840c00c",
+        "baseline": {
+          "requests": 11,
+          "requested_bytes": 61680,
+          "peak_live_bytes": 46080,
+          "outer_builder_debits": 1846961,
+          "child_ledger_debits": 47400586,
+          "cleanup_validation_inclusive_debits": 47415746,
+          "growth_trace_sha256": "bc45910dcd377d48b4df802907242aac08462e8b2e68eaf988f67c16ed0e9319",
+          "physical_refusals": {
+            "1": "cleanup plan for function `f` failed independent replay: physical expression-fact arena allocation refused",
+            "11": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused"
+          }
+        },
+        "candidate": {
+          "requests": 18,
+          "requested_bytes": 37928,
+          "peak_live_bytes": 23808,
+          "outer_builder_debits": 1846961,
+          "child_ledger_debits": 47529808,
+          "cleanup_validation_inclusive_debits": 47544968,
+          "growth_trace_sha256": "37704435e0244ca9330a0c67016703d50d64a3b393b01b62a7f3fff1663edb6c",
+          "physical_refusals": {
+            "1": "cleanup plan for function `f` failed independent replay: physical expression-fact arena allocation refused",
+            "16": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "18": "cleanup plan for function `calls.tests.main` failed independent replay: physical expression-fact arena allocation refused",
+            "9": "cleanup plan for function `main` failed independent replay: physical expression-fact sparse payload allocation refused"
+          }
+        }
+      },
+      "catalog-scoped-record-successor": {
+        "project_revision": "sha256:59f773a25c160e58cfb19f7afe0b9a1093124068fb8889eefe4433f2b5cad422",
+        "semantic_graph_sha256": "ffe851eb53c4baf0f30b97efe506e89dd9ae936cde5da4dbe6e0f47074930b84",
+        "baseline": {
+          "requests": 100,
+          "requested_bytes": 330480,
+          "peak_live_bytes": 46080,
+          "outer_builder_debits": 48566853,
+          "child_ledger_debits": 135364466,
+          "cleanup_validation_inclusive_debits": 135665843,
+          "growth_trace_sha256": "a2e36e7984964634d9fca3502d14ba3bcd3913d4d4592639c2f1e4e91213e7b8",
+          "physical_refusals": {
+            "1": "cleanup plan for function `workspace.synthetic.main.std.data.json.digits` failed independent replay: physical expression-fact arena allocation refused",
+            "100": "cleanup plan for function `catalog.tests.empty_tags` failed independent replay: physical expression-fact arena allocation refused"
+          }
+        },
+        "candidate": {
+          "requests": 151,
+          "requested_bytes": 172368,
+          "peak_live_bytes": 22656,
+          "outer_builder_debits": 48566853,
+          "child_ledger_debits": 136930390,
+          "cleanup_validation_inclusive_debits": 137231767,
+          "growth_trace_sha256": "06d678f14db6982ad1acf2bc53255f7a8924f1fa30d011eb2172a062fea9f086",
+          "physical_refusals": {
+            "1": "cleanup plan for function `workspace.synthetic.main.std.data.json.digits` failed independent replay: physical expression-fact arena allocation refused",
+            "150": "cleanup plan for function `catalog.tests.empty_tags` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "151": "cleanup plan for function `catalog.tests.empty_tags` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `std.data.json.doc.at_in` failed independent replay: physical expression-fact sparse payload allocation refused"
+          }
+        }
+      },
+      "shiftsim-typed-record-successor": {
+        "project_revision": "sha256:59de9eaf9bdf3d945b2eb10c64eb4b1b4a9e1b11204c3c74b1703681c463ec0a",
+        "semantic_graph_sha256": "5b2ae5f601345664c10baa71e2c95bd35f09cc1eb632606b46441be8c628a320",
+        "baseline": {
+          "requests": 136,
+          "requested_bytes": 510360,
+          "peak_live_bytes": 99840,
+          "outer_builder_debits": 80256031,
+          "child_ledger_debits": 220374899,
+          "cleanup_validation_inclusive_debits": 220880982,
+          "growth_trace_sha256": "3e3ccbd6e987771a34c60bb78cd73bdf0278e7fd937d5280d31270c53eec2f5f",
+          "physical_refusals": {
+            "1": "cleanup plan for function `workspace.synthetic.main.std.data.json.digits` failed independent replay: physical expression-fact arena allocation refused",
+            "136": "cleanup plan for function `shiftsim.tests.tie_eight_workers` failed independent replay: physical expression-fact arena allocation refused"
+          }
+        },
+        "candidate": {
+          "requests": 196,
+          "requested_bytes": 264736,
+          "peak_live_bytes": 51344,
+          "outer_builder_debits": 80256031,
+          "child_ledger_debits": 222273655,
+          "cleanup_validation_inclusive_debits": 222779738,
+          "growth_trace_sha256": "77fbd4c8933c37d9f827901865a21ea69ad3a4048c2b6ca44cff402fdcdb7ddf",
+          "physical_refusals": {
+            "1": "cleanup plan for function `workspace.synthetic.main.std.data.json.digits` failed independent replay: physical expression-fact arena allocation refused",
+            "195": "cleanup plan for function `shiftsim.tests.tie_eight_workers` failed independent replay: physical expression-fact sparse payload allocation refused",
+            "196": "cleanup plan for function `shiftsim.tests.tie_eight_workers` failed independent replay: physical expression-fact arena allocation refused",
+            "5": "cleanup plan for function `std.data.json.doc.at_in` failed independent replay: physical expression-fact sparse payload allocation refused"
+          }
+        }
+      }
+    }
   }
 }

@@ -1,4 +1,4 @@
-//! Darwin arm64 allocator observation for an unmodified Semaprax library.
+//! Darwin arm64 allocation observer for the baseline and sparse comparison.
 //! Run with measure.py, which supplies the exact linked function ranges.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::ffi::c_void;
@@ -18,6 +18,7 @@ extern "C" fn arena_probe_anchor() -> usize {
 
 struct Settings {
     reserve: Range<usize>,
+    sparse: Option<Range<usize>>,
     invocation: Range<usize>,
     lexical: Range<usize>,
     refuse: usize,
@@ -35,12 +36,14 @@ struct Event {
     size: AtomicUsize,
     ptr: AtomicUsize,
     lexical: AtomicBool,
+    sparse: AtomicBool,
 }
 static EVENTS: [Event; 512] = [const {
     Event {
         size: AtomicUsize::new(0),
         ptr: AtomicUsize::new(0),
         lexical: AtomicBool::new(false),
+        sparse: AtomicBool::new(false),
     }
 }; 512];
 
@@ -59,7 +62,12 @@ fn record(size: usize) -> Option<usize> {
             .iter()
             .any(|&pc| range.contains(&(pc as usize)))
     };
-    if !reached(&settings.reserve) {
+    let node = reached(&settings.reserve);
+    let sparse = settings.sparse.as_ref().is_some_and(reached);
+    if node && sparse {
+        std::process::abort();
+    }
+    if !node && !sparse {
         return None;
     }
     let lexical = reached(&settings.lexical);
@@ -71,6 +79,7 @@ fn record(size: usize) -> Option<usize> {
     }
     EVENTS[index].size.store(size, Relaxed);
     EVENTS[index].lexical.store(lexical, Relaxed);
+    EVENTS[index].sparse.store(sparse, Relaxed);
     Some(index)
 }
 
@@ -134,6 +143,35 @@ unsafe impl GlobalAlloc for Observer {
 #[global_allocator]
 static ALLOC: Observer = Observer;
 
+#[cfg(opt946_compare)]
+use semaprax::workflow_profile::plan_comparison::{
+    Binding, Capture, PaidPhase, PhaseOrigin, PhasePayer,
+};
+
+#[cfg(opt946_compare)]
+fn invoice(capture: Capture) {
+    let report = capture.finish().unwrap();
+    assert!(report.paid_phases.balanced && !report.paid_phases.overflow);
+    let cleanup = report.paid_phases.row(
+        PaidPhase::CleanupValidation,
+        PhasePayer::ActiveBuilder,
+        PhaseOrigin::Shipping,
+    );
+    assert_eq!(cleanup.unknown, 0);
+    println!("cleanup {}", cleanup.known_paid);
+    let invoice = report.resolved_core;
+    assert!(invoice.complete && !invoice.invalid && !invoice.lost && !invoice.overflow);
+    assert_eq!(invoice.entered_attempts, invoice.stored_attempts);
+    for attempt in &invoice.attempts[..invoice.stored_attempts] {
+        assert_eq!(attempt.stage_sum(), Some(attempt.consumed));
+        assert_eq!(attempt.operation_sum(), Some(attempt.consumed));
+        println!(
+            "invoice {} {} {} {}",
+            attempt.ordinal, attempt.initial, attempt.consumed, attempt.nested_ledger_debits,
+        );
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let addresses: Vec<_> = args[0]
@@ -141,11 +179,13 @@ fn main() {
         .map(|s| usize::from_str_radix(s, 16).unwrap())
         .collect();
     let slide = arena_probe_anchor as *const () as usize - addresses[0];
+    assert!(matches!(addresses.len(), 7 | 9));
     let range = |i: usize| slide + addresses[i]..slide + addresses[i + 1];
     let refuse = args[2].parse().unwrap();
     SETTINGS
         .set(Settings {
             reserve: range(1),
+            sparse: (addresses.len() == 9).then(|| range(7)),
             invocation: range(3),
             lexical: range(5),
             refuse,
@@ -159,27 +199,57 @@ fn main() {
         .unwrap();
     let mut warm = [std::ptr::null_mut(); 128];
     unsafe { backtrace(warm.as_mut_ptr(), warm.len() as i32) };
+    let manifest = std::path::Path::new(&args[1]);
+    #[cfg(opt946_compare)]
+    let capture = Capture::begin(Binding::caller_labelled(&args[1], [0; 32])).unwrap();
     ACTIVE.store(true, Relaxed);
-    let outcome =
-        semaprax::project::with_authenticated_project(std::path::Path::new(&args[1]), |_| Ok(()));
+    #[cfg(not(opt946_compare))]
+    let outcome = semaprax::project::with_authenticated_project(manifest, |_| Ok(()));
+    #[cfg(opt946_compare)]
+    let outcome = semaprax::project::with_authenticated_project(manifest, |snapshot| {
+        Ok((
+            snapshot.project_revision().to_owned(),
+            semaprax::audit_capsule::sha256_digest(snapshot.semantic_graph().as_bytes()),
+        ))
+    });
     ACTIVE.store(false, Relaxed);
+    #[cfg(opt946_compare)]
+    invoice(capture);
     let count = COUNT.load(Relaxed);
     for e in &EVENTS[..count] {
-        println!(
-            "{} {}",
-            if e.lexical.load(Relaxed) {
-                "lexical"
+        let route = if e.lexical.load(Relaxed) {
+            "lexical"
+        } else {
+            "invocation"
+        };
+        let requested = e.size.load(Relaxed);
+        #[cfg(not(opt946_compare))]
+        println!("{route} {requested}");
+        #[cfg(opt946_compare)]
+        {
+            let storage = if e.sparse.load(Relaxed) {
+                "payloads"
             } else {
-                "invocation"
-            },
-            e.size.load(Relaxed)
-        );
+                "nodes"
+            };
+            println!("allocation {route} {storage} {requested}");
+        }
     }
     assert_eq!(LIVE.load(Relaxed), 0);
     assert_eq!(FREES.load(Relaxed), count - usize::from(refuse != 0));
     println!("peak {}", PEAK.load(Relaxed));
     if refuse == 0 {
-        outcome.unwrap()
+        #[cfg(not(opt946_compare))]
+        outcome.unwrap();
+        #[cfg(opt946_compare)]
+        {
+            let (revision, graph) = outcome.unwrap();
+            println!("revision {revision}");
+            println!(
+                "semantic-graph-sha256 {}",
+                graph.strip_prefix("sha256:").unwrap()
+            );
+        }
     } else {
         assert_eq!(count, refuse);
         let errors = outcome.unwrap_err();

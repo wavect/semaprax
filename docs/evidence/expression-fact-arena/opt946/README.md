@@ -32,3 +32,52 @@ python3 docs/evidence/expression-fact-arena/opt946/measure.py "$CARGO_TARGET_DIR
 ```
 
 The runner reports the supplied rlib hash, links a temporary executable beside it and verifies fixture hashes, ordered growth-trace digests, peak bytes and exact refusal outcomes. A matching measurement from a different library hash is a new observation. [Runner](measure.py) · [Allocator probe](probe.rs)
+
+## Sparse backing comparison
+
+The scratch prototype replaced the inline call payload with a private ordinal per expression and allocated the actual call payloads in a second vector. It preserved the borrowed distinction between a missing expression, a present non-call, and a present call. Reset and destruction drained keys and their payloads in insertion order, keeping both cleared allocations available for invocation reuse. [Measured prototype patch](sparse-alt.patch)
+
+All six authenticated Projects retained their exact Project revisions and semantic graph SHA-256 digests. Both builds used the existing 128 MiB builder cap, and outer builder debits matched on every Project. The allocation columns combine node and payload vectors across both replay routes. Child-ledger debits come from the production profiler and include the actual cleanup replay debits. They are reported separately from the outer builder debits to avoid counting settlement twice. [Comparison receipt](receipt.json)
+
+| Project | Allocation requests, before → after | Requested bytes, before → after | Peak live arena bytes, before → after | Child-ledger debits, before → after |
+|---|---:|---:|---:|---:|
+| Calculator | 16 → 23 | 20,760 → 11,272 | 11,520 → 5,952 | 13,190,113 → 13,248,169 |
+| Catalog | 100 → 151 | 330,480 → 172,368 | 46,080 → 22,656 | 135,364,466 → 136,930,390 |
+| ShiftSim | 136 → 196 | 510,360 → 264,736 | 99,840 → 51,344 | 220,374,899 → 222,273,655 |
+| Synthetic `calls64` Project | 11 → 18 | 61,680 → 37,928 | 46,080 → 23,808 | 47,400,586 → 47,529,808 |
+| Synthetic call-free Project | 10 → 10 | 30,960 → 14,448 | 23,040 → 10,752 | 8,294,790 → 8,348,508 |
+| Synthetic call-dense Project | 9 → 16 | 15,600 → 16,424 | 11,520 → 10,496 | 4,391,148 → 4,445,308 |
+
+The measured prototype stays out of production. Peak arena backing fell on all six fixtures, while child-ledger and inclusive cleanup validation debits rose on all six. The call-dense fixture also requested more physical arena bytes cumulatively. Synthetic Projects use byte-exact sources and manifests embedded in the receipt. The `calls64` expression is wrapped in a canonical Project with a scalar export and a test module. The call-free fixture stresses arithmetic expressions, and the call-dense fixture nests 32 calls around a zero-argument call. [Comparison receipt](receipt.json)
+
+The isolated teardown test extracts the candidate's actual lookup and drain methods from the authenticated patch and substitutes observable key and payload destructors. It checks lookup presence, borrowing, key-then-payload order across 99 partially built prefixes that unwind, and cleared capacity reuse under alternating sizes. The application probe separately injects 12 baseline and 22 candidate allocator refusals at recorded node and payload growths. All 34 cases reach the expected growth prefix, return the recorded `SPX-H006`, and release every tracked vector without reallocation. The allocator probe observes vector lifetimes. Exact and one-short logical budgets, zero/floor/sticky/foreign/expired scopes, and the full Selected and historical producer qualification remain open. [Isolated drop-order test](drop_order.rs) · [Allocator probe](probe.rs)
+
+### Reproduce the comparison
+
+The baseline sources were frozen against Git `767f3ed999b1a4685638c1df9afc19b2f4cb797c`. The candidate differs by the six sources listed in the receipt. The patch SHA-256 is `633dbd914af1609df302acc949b561eaf9e2c13dee3ff511c614026448194299`. Both measured rlibs used default features plus `unstable-workflow-profiling`, with the Darwin arm64 host, Rust, Cargo, Python and `llvm-nm` versions above. Direct rustc builds used the dev-profile Cargo invocation, shared dependency artifacts and the same generated diagnostic inventory. The Cargo commands below build comparable instrumented rlibs from the bound sources and generate each build's inventory. The runner prints each actual artifact hash alongside the measured one. A matching result on different artifact bytes is a new observation. [Comparison receipt](receipt.json)
+
+From the repository root, set `OPT946_SCRATCH` to an existing directory on the project build disk. This creates detached source directories from the Git object. The first Python command verifies all six baseline and candidate SHA-256s, applies and reverses the patch in a temporary directory, and runs the isolated test without building the compiler.
+
+```sh
+set -eu
+set -o pipefail
+evidence="$PWD/docs/evidence/expression-fact-arena/opt946"
+scratch=$(mktemp -d "${OPT946_SCRATCH:?set to an existing scratch directory}/sparse.XXXXXX")
+base=767f3ed999b1a4685638c1df9afc19b2f4cb797c
+python3 "$evidence/measure.py" --verify-sparse-patch "$scratch"
+mkdir "$scratch/baseline" "$scratch/candidate"
+git archive "$base" | tar -xf - -C "$scratch/baseline"
+git archive "$base" | tar -xf - -C "$scratch/candidate"
+(cd "$scratch/candidate" && git apply "$evidence/sparse-alt.patch")
+for variant in baseline candidate; do
+  (cd "$scratch/$variant" &&
+    CARGO_TARGET_DIR="$scratch/$variant/target" TMPDIR="$scratch" \
+      CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 \
+      cargo build --locked --offline -p semaprax --lib --features unstable-workflow-profiling)
+done
+python3 "$evidence/measure.py" --compare-sparse \
+  "$scratch/baseline/target/debug/libsemaprax.rlib" \
+  "$scratch/candidate/target/debug/libsemaprax.rlib"
+```
+
+`--compare-sparse` accepts existing rlibs and checks the exact fixture hashes, growth traces, peaks, recorded refusal prefixes, Project and graph identities, and measured reservation totals. Use `--build-root` when both supplied rlibs use dependency artifacts from a shared `debug` directory. [Comparison runner](measure.py)

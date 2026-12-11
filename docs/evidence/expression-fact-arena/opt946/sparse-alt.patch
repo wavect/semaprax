@@ -1,0 +1,990 @@
+--- a/src/cleanup_plan/replay/expression_facts/arena/invocation.rs
++++ b/src/cleanup_plan/replay/expression_facts/arena/invocation.rs
+@@ -187,7 +187,7 @@
+         // Entire reset/return/drop transport is prepaid before constructing
+         // this lease. No fallible payment, authority query or callback in Drop.
+         if let Some(Facts::Arena(mut arena)) = self.facts.take() {
+-            arena.nodes.clear();
++            arena.clear_ordered();
+             arena.root = NIL;
+             arena.first = NIL;
+             self.frames.fill(None);
+@@ -264,9 +264,8 @@
+     // Payload construction is complete. Pay every reset slot and both return
+     // moves before lease formation. A refused cleanup acquisition drops all
+     // local backing instead of returning partially cleared storage.
+-    // Node payload destruction is the SAME already-funded old Facts Drop;
+-    // clear only changes the Vec header's later deallocation boundary. The
+-    // new per-slot work is resetting the retained cursor Options to None.
++    // The arena has already paid both drains and ordered key/payload teardown.
++    // This term resets only the retained cursor Options to None.
+     let cleanup = frames
+         .len()
+         .checked_mul(size_of::<(
+@@ -311,6 +310,9 @@
+             capacity
+                 .arena_reserve_array::<Arena<'hir>>(1)
+                 .map_err(|failure| errors::Selected::capacity(function, failure))?;
++            capacity
++                .arena_reserve_array::<u8>(Arena::SPARSE_RESET_BYTES)
++                .map_err(|failure| errors::Selected::capacity(function, failure))?;
+             arena
+         }
+         None => Arena::new(&mut capacity)
+--- a/src/cleanup_plan/replay/expression_facts/arena/prefix/compact.rs
++++ b/src/cleanup_plan/replay/expression_facts/arena/prefix/compact.rs
+@@ -113,7 +113,21 @@
+         compare_into!(&first.key, 0);
+         match compared.order {
+             Ordering::Less => return Ok(None),
+-            Ordering::Equal => return Ok(Some(&first.fact)),
++            Ordering::Equal => {
++                budget.reserve_compact_bytes(
++                    function,
++                    Arena::SPARSE_LOOKUP_BYTES
++                        + 2 * std::mem::size_of::<(
++                            &mut ReplayBudget,
++                            &ResolvedFunction,
++                            usize,
++                            &str,
++                        )>()
++                        + 2 * std::mem::size_of::<Result<(), ByteFailure>>(),
++                    "expression-fact sparse payload lookup",
++                )?;
++                return Ok(Some(arena.fact_at(first)));
++            }
+             Ordering::Greater => control.lower = compared.bytes.common,
+         }
+         loop {
+@@ -123,7 +137,21 @@
+                 compare_into!(&node.key, 0);
+                 match compared.order {
+                     Ordering::Greater => return Ok(None),
+-                    Ordering::Equal => return Ok(Some(&node.fact)),
++                    Ordering::Equal => {
++                        budget.reserve_compact_bytes(
++                            function,
++                            Arena::SPARSE_LOOKUP_BYTES
++                                + 2 * std::mem::size_of::<(
++                                    &mut ReplayBudget,
++                                    &ResolvedFunction,
++                                    usize,
++                                    &str,
++                                )>()
++                                + 2 * std::mem::size_of::<Result<(), ByteFailure>>(),
++                            "expression-fact sparse payload lookup",
++                        )?;
++                        return Ok(Some(arena.fact_at(node)));
++                    }
+                     Ordering::Less => control.upper = compared.bytes.common,
+                 }
+                 break;
+@@ -141,7 +169,21 @@
+         let node = &arena.nodes[control.at];
+         compare_into!(&node.key, prefix);
+         match compared.order {
+-            Ordering::Equal => return Ok(Some(&node.fact)),
++            Ordering::Equal => {
++                budget.reserve_compact_bytes(
++                    function,
++                    Arena::SPARSE_LOOKUP_BYTES
++                        + 2 * std::mem::size_of::<(
++                            &mut ReplayBudget,
++                            &ResolvedFunction,
++                            usize,
++                            &str,
++                        )>()
++                        + 2 * std::mem::size_of::<Result<(), ByteFailure>>(),
++                    "expression-fact sparse payload lookup",
++                )?;
++                return Ok(Some(arena.fact_at(node)));
++            }
+             Ordering::Less => {
+                 control.upper = compared.bytes.common;
+                 control.at = node.left;
+--- a/src/cleanup_plan/replay/expression_facts/arena/prefix.rs
++++ b/src/cleanup_plan/replay/expression_facts/arena/prefix.rs
+@@ -105,7 +105,21 @@
+         let first = &arena.nodes[arena.first];
+         match compare(function, query, &first.key, 0, budget)? {
+             (Ordering::Less, _) => return Ok(None),
+-            (Ordering::Equal, _) => return Ok(Some(&first.fact)),
++            (Ordering::Equal, _) => {
++                budget.reserve_bytes(
++                    function,
++                    Arena::SPARSE_LOOKUP_BYTES
++                        + 2 * std::mem::size_of::<(
++                            &mut ReplayBudget,
++                            &ResolvedFunction,
++                            usize,
++                            &str,
++                        )>()
++                        + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                    "expression-fact sparse payload lookup",
++                )?;
++                return Ok(Some(arena.fact_at(first)));
++            }
+             (Ordering::Greater, common) => control.lower = common,
+         }
+         loop {
+@@ -114,7 +128,21 @@
+             if node.right == NIL {
+                 match compare(function, query, &node.key, 0, budget)? {
+                     (Ordering::Greater, _) => return Ok(None),
+-                    (Ordering::Equal, _) => return Ok(Some(&node.fact)),
++                    (Ordering::Equal, _) => {
++                        budget.reserve_bytes(
++                            function,
++                            Arena::SPARSE_LOOKUP_BYTES
++                                + 2 * std::mem::size_of::<(
++                                    &mut ReplayBudget,
++                                    &ResolvedFunction,
++                                    usize,
++                                    &str,
++                                )>()
++                                + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                            "expression-fact sparse payload lookup",
++                        )?;
++                        return Ok(Some(arena.fact_at(node)));
++                    }
+                     (Ordering::Less, common) => control.upper = common,
+                 }
+                 break;
+@@ -131,7 +159,21 @@
+         budget.charge(function, 3, "expression-fact certified node access")?;
+         let node = &arena.nodes[control.at];
+         match compare(function, query, &node.key, prefix, budget)? {
+-            (Ordering::Equal, _) => return Ok(Some(&node.fact)),
++            (Ordering::Equal, _) => {
++                budget.reserve_bytes(
++                    function,
++                    Arena::SPARSE_LOOKUP_BYTES
++                        + 2 * std::mem::size_of::<(
++                            &mut ReplayBudget,
++                            &ResolvedFunction,
++                            usize,
++                            &str,
++                        )>()
++                        + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                    "expression-fact sparse payload lookup",
++                )?;
++                return Ok(Some(arena.fact_at(node)));
++            }
+             (Ordering::Less, common) => {
+                 control.upper = common;
+                 control.at = node.left;
+@@ -261,7 +303,21 @@
+         compare_into!(&first.key, 0);
+         match compared.order {
+             Ordering::Less => return Ok(None),
+-            Ordering::Equal => return Ok(Some(&first.fact)),
++            Ordering::Equal => {
++                budget.reserve_bytes(
++                    function,
++                    Arena::SPARSE_LOOKUP_BYTES
++                        + 2 * std::mem::size_of::<(
++                            &mut ReplayBudget,
++                            &ResolvedFunction,
++                            usize,
++                            &str,
++                        )>()
++                        + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                    "expression-fact sparse payload lookup",
++                )?;
++                return Ok(Some(arena.fact_at(first)));
++            }
+             Ordering::Greater => control.lower = compared.bytes.common,
+         }
+         loop {
+@@ -271,7 +327,21 @@
+                 compare_into!(&node.key, 0);
+                 match compared.order {
+                     Ordering::Greater => return Ok(None),
+-                    Ordering::Equal => return Ok(Some(&node.fact)),
++                    Ordering::Equal => {
++                        budget.reserve_bytes(
++                            function,
++                            Arena::SPARSE_LOOKUP_BYTES
++                                + 2 * std::mem::size_of::<(
++                                    &mut ReplayBudget,
++                                    &ResolvedFunction,
++                                    usize,
++                                    &str,
++                                )>()
++                                + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                            "expression-fact sparse payload lookup",
++                        )?;
++                        return Ok(Some(arena.fact_at(node)));
++                    }
+                     Ordering::Less => control.upper = compared.bytes.common,
+                 }
+                 break;
+@@ -289,7 +359,21 @@
+         let node = &arena.nodes[control.at];
+         compare_into!(&node.key, prefix);
+         match compared.order {
+-            Ordering::Equal => return Ok(Some(&node.fact)),
++            Ordering::Equal => {
++                budget.reserve_bytes(
++                    function,
++                    Arena::SPARSE_LOOKUP_BYTES
++                        + 2 * std::mem::size_of::<(
++                            &mut ReplayBudget,
++                            &ResolvedFunction,
++                            usize,
++                            &str,
++                        )>()
++                        + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                    "expression-fact sparse payload lookup",
++                )?;
++                return Ok(Some(arena.fact_at(node)));
++            }
+             Ordering::Less => {
+                 control.upper = compared.bytes.common;
+                 control.at = node.left;
+--- a/src/cleanup_plan/replay/expression_facts/arena/retained.rs
++++ b/src/cleanup_plan/replay/expression_facts/arena/retained.rs
+@@ -55,7 +55,7 @@
+     // scalar return/receive, plus its inner Vec<Node>::len receiver pair and
+     // scalar return/receive. Node remains private to its actual owning module.
+     pub(in crate::cleanup_plan::replay::expression_facts) const fn arena_len_bytes() -> usize {
+-        2 * size_of::<&Arena<'_>>() + 2 * size_of::<&Vec<Node<'_>>>() + 4 * size_of::<usize>()
++        2 * size_of::<&Arena<'_>>() + 2 * size_of::<&Vec<Node>>() + 4 * size_of::<usize>()
+     }
+     pub(in crate::cleanup_plan::replay::expression_facts) const fn acquisition_bytes() -> usize {
+         // Full initialized/receiving owner, nested field initializers,
+@@ -221,7 +221,21 @@
+             compare_into!(&first.key, 0);
+             match compared.order {
+                 Ordering::Less => return Ok(None),
+-                Ordering::Equal => return Ok(Some(&first.fact)),
++                Ordering::Equal => {
++                    self.budget.reserve_bytes(
++                        self.function,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                usize,
++                                &str,
++                            )>()
++                            + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                        "expression-fact sparse payload lookup",
++                    )?;
++                    return Ok(Some(arena.fact_at(first)));
++                }
+                 Ordering::Greater => control.lower = compared.bytes.common,
+             }
+             loop {
+@@ -231,7 +245,21 @@
+                     compare_into!(&node.key, 0);
+                     match compared.order {
+                         Ordering::Greater => return Ok(None),
+-                        Ordering::Equal => return Ok(Some(&node.fact)),
++                        Ordering::Equal => {
++                            self.budget.reserve_bytes(
++                                self.function,
++                                Arena::SPARSE_LOOKUP_BYTES
++                                    + 2 * std::mem::size_of::<(
++                                        &mut ReplayBudget,
++                                        &ResolvedFunction,
++                                        usize,
++                                        &str,
++                                    )>()
++                                    + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                                "expression-fact sparse payload lookup",
++                            )?;
++                            return Ok(Some(arena.fact_at(node)));
++                        }
+                         Ordering::Less => control.upper = compared.bytes.common,
+                     }
+                     break;
+@@ -245,7 +273,21 @@
+             let node = &arena.nodes[control.at];
+             compare_into!(&node.key, prefix);
+             match compared.order {
+-                Ordering::Equal => return Ok(Some(&node.fact)),
++                Ordering::Equal => {
++                    self.budget.reserve_bytes(
++                        self.function,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                usize,
++                                &str,
++                            )>()
++                            + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                        "expression-fact sparse payload lookup",
++                    )?;
++                    return Ok(Some(arena.fact_at(node)));
++                }
+                 Ordering::Less => {
+                     control.upper = compared.bytes.common;
+                     control.at = node.left;
+@@ -358,7 +400,21 @@
+             compare_into!(&first.key, 0);
+             match compared.order {
+                 Ordering::Less => return Ok(None),
+-                Ordering::Equal => return Ok(Some(&first.fact)),
++                Ordering::Equal => {
++                    self.budget.reserve_bytes(
++                        self.function,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                usize,
++                                &str,
++                            )>()
++                            + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                        "expression-fact sparse payload lookup",
++                    )?;
++                    return Ok(Some(arena.fact_at(first)));
++                }
+                 Ordering::Greater => control.lower = compared.bytes.common,
+             }
+             loop {
+@@ -368,7 +424,21 @@
+                     compare_into!(&node.key, 0);
+                     match compared.order {
+                         Ordering::Greater => return Ok(None),
+-                        Ordering::Equal => return Ok(Some(&node.fact)),
++                        Ordering::Equal => {
++                            self.budget.reserve_bytes(
++                                self.function,
++                                Arena::SPARSE_LOOKUP_BYTES
++                                    + 2 * std::mem::size_of::<(
++                                        &mut ReplayBudget,
++                                        &ResolvedFunction,
++                                        usize,
++                                        &str,
++                                    )>()
++                                    + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                                "expression-fact sparse payload lookup",
++                            )?;
++                            return Ok(Some(arena.fact_at(node)));
++                        }
+                         Ordering::Less => control.upper = compared.bytes.common,
+                     }
+                     break;
+@@ -382,7 +452,21 @@
+             let node = &arena.nodes[control.at];
+             compare_into!(&node.key, prefix);
+             match compared.order {
+-                Ordering::Equal => return Ok(Some(&node.fact)),
++                Ordering::Equal => {
++                    self.budget.reserve_bytes(
++                        self.function,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                usize,
++                                &str,
++                            )>()
++                            + 2 * std::mem::size_of::<Result<(), Diagnostic>>(),
++                        "expression-fact sparse payload lookup",
++                    )?;
++                    return Ok(Some(arena.fact_at(node)));
++                }
+                 Ordering::Less => {
+                     control.upper = compared.bytes.common;
+                     control.at = node.left;
+@@ -425,7 +509,7 @@
+             + 4 * size_of::<(&mut ReplayBudget, &ResolvedFunction, usize, &str)>()
+             + 4 * size_of::<Result<(), Diagnostic>>()
+             + 2 * size_of::<Result<Self, Diagnostic>>()
+-            + 2 * size_of::<(usize, &Node<'_>, &[u8], &[u8], usize, usize, usize)>()
++            + 2 * size_of::<(usize, &Node, &[u8], &[u8], usize, usize, usize)>()
+             + 4 * size_of::<(&ExpressionId, &str, &[u8])>()
+             + 4 * size_of::<bool>();
+         budget.reserve_bytes(
+--- a/src/cleanup_plan/replay/expression_facts/arena/retained_into.rs
++++ b/src/cleanup_plan/replay/expression_facts/arena/retained_into.rs
+@@ -211,7 +211,24 @@
+             match compared.order {
+                 Ordering::Less => return true,
+                 Ordering::Equal => {
+-                    *output = Some(&first.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(first));
+                     return true;
+                 }
+                 Ordering::Greater => control.lower = compared.bytes.common,
+@@ -232,7 +249,24 @@
+                     match compared.order {
+                         Ordering::Greater => return true,
+                         Ordering::Equal => {
+-                            *output = Some(&node.fact);
++                            if !reserve_into!(
++                                budget,
++                                function,
++                                slot,
++                                Arena::SPARSE_LOOKUP_BYTES
++                                    + 2 * std::mem::size_of::<(
++                                        &mut ReplayBudget,
++                                        &ResolvedFunction,
++                                        &mut Failure<'_>,
++                                        usize,
++                                        &str
++                                    )>()
++                                    + 2 * std::mem::size_of::<bool>(),
++                                "expression-fact sparse payload lookup"
++                            ) {
++                                return false;
++                            }
++                            *output = Some(arena.fact_at(node));
+                             return true;
+                         }
+                         Ordering::Less => control.upper = compared.bytes.common,
+@@ -257,7 +291,24 @@
+             compare_into!(compared, budget, function, slot, &node.key, prefix);
+             match compared.order {
+                 Ordering::Equal => {
+-                    *output = Some(&node.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(node));
+                     return true;
+                 }
+                 Ordering::Less => {
+@@ -336,7 +387,24 @@
+             match compared.order {
+                 Ordering::Less => return true,
+                 Ordering::Equal => {
+-                    *output = Some(&first.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(first));
+                     return true;
+                 }
+                 Ordering::Greater => control.lower = compared.bytes.common,
+@@ -357,7 +425,24 @@
+                     match compared.order {
+                         Ordering::Greater => return true,
+                         Ordering::Equal => {
+-                            *output = Some(&node.fact);
++                            if !reserve_into!(
++                                budget,
++                                function,
++                                slot,
++                                Arena::SPARSE_LOOKUP_BYTES
++                                    + 2 * std::mem::size_of::<(
++                                        &mut ReplayBudget,
++                                        &ResolvedFunction,
++                                        &mut Failure<'_>,
++                                        usize,
++                                        &str
++                                    )>()
++                                    + 2 * std::mem::size_of::<bool>(),
++                                "expression-fact sparse payload lookup"
++                            ) {
++                                return false;
++                            }
++                            *output = Some(arena.fact_at(node));
+                             return true;
+                         }
+                         Ordering::Less => control.upper = compared.bytes.common,
+@@ -382,7 +467,24 @@
+             compare_into!(compared, budget, function, slot, &node.key, prefix);
+             match compared.order {
+                 Ordering::Equal => {
+-                    *output = Some(&node.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(node));
+                     return true;
+                 }
+                 Ordering::Less => {
+@@ -530,7 +632,24 @@
+             match compared.order {
+                 Ordering::Less => return true,
+                 Ordering::Equal => {
+-                    *output = Some(&first.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(first));
+                     return true;
+                 }
+                 Ordering::Greater => control.lower = compared.bytes.common,
+@@ -561,7 +680,24 @@
+                     match compared.order {
+                         Ordering::Greater => return true,
+                         Ordering::Equal => {
+-                            *output = Some(&node.fact);
++                            if !reserve_into!(
++                                budget,
++                                function,
++                                slot,
++                                Arena::SPARSE_LOOKUP_BYTES
++                                    + 2 * std::mem::size_of::<(
++                                        &mut ReplayBudget,
++                                        &ResolvedFunction,
++                                        &mut Failure<'_>,
++                                        usize,
++                                        &str
++                                    )>()
++                                    + 2 * std::mem::size_of::<bool>(),
++                                "expression-fact sparse payload lookup"
++                            ) {
++                                return false;
++                            }
++                            *output = Some(arena.fact_at(node));
+                             return true;
+                         }
+                         Ordering::Less => control.upper = compared.bytes.common,
+@@ -586,7 +722,24 @@
+             compare_into!(compared, budget, function, slot, &node.key, prefix);
+             match compared.order {
+                 Ordering::Equal => {
+-                    *output = Some(&node.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(node));
+                     return true;
+                 }
+                 Ordering::Less => {
+@@ -699,7 +852,24 @@
+             match compared.order {
+                 Ordering::Less => return true,
+                 Ordering::Equal => {
+-                    *output = Some(&first.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(first));
+                     return true;
+                 }
+                 Ordering::Greater => control.lower = compared.bytes.common,
+@@ -730,7 +900,24 @@
+                     match compared.order {
+                         Ordering::Greater => return true,
+                         Ordering::Equal => {
+-                            *output = Some(&node.fact);
++                            if !reserve_into!(
++                                budget,
++                                function,
++                                slot,
++                                Arena::SPARSE_LOOKUP_BYTES
++                                    + 2 * std::mem::size_of::<(
++                                        &mut ReplayBudget,
++                                        &ResolvedFunction,
++                                        &mut Failure<'_>,
++                                        usize,
++                                        &str
++                                    )>()
++                                    + 2 * std::mem::size_of::<bool>(),
++                                "expression-fact sparse payload lookup"
++                            ) {
++                                return false;
++                            }
++                            *output = Some(arena.fact_at(node));
+                             return true;
+                         }
+                         Ordering::Less => control.upper = compared.bytes.common,
+@@ -755,7 +942,24 @@
+             compare_into!(compared, budget, function, slot, &node.key, prefix);
+             match compared.order {
+                 Ordering::Equal => {
+-                    *output = Some(&node.fact);
++                    if !reserve_into!(
++                        budget,
++                        function,
++                        slot,
++                        Arena::SPARSE_LOOKUP_BYTES
++                            + 2 * std::mem::size_of::<(
++                                &mut ReplayBudget,
++                                &ResolvedFunction,
++                                &mut Failure<'_>,
++                                usize,
++                                &str
++                            )>()
++                            + 2 * std::mem::size_of::<bool>(),
++                        "expression-fact sparse payload lookup"
++                    ) {
++                        return false;
++                    }
++                    *output = Some(arena.fact_at(node));
+                     return true;
+                 }
+                 Ordering::Less => {
+--- a/src/cleanup_plan/replay/expression_facts/arena.rs
++++ b/src/cleanup_plan/replay/expression_facts/arena.rs
+@@ -7,9 +7,9 @@
+ pub(in crate::cleanup_plan::replay) mod invocation;
+ pub(super) mod retained;
+ const NIL: usize = usize::MAX;
+-struct Node<'hir> {
++struct Node {
+     key: ExpressionId,
+-    fact: Option<CallFact<'hir>>,
++    fact: usize,
+     left: usize,
+     right: usize,
+     parent: usize,
+@@ -17,7 +17,8 @@
+     height: u8,
+ }
+ pub(in crate::cleanup_plan::replay) struct Arena<'hir> {
+-    nodes: Vec<Node<'hir>>,
++    nodes: Vec<Node>,
++    payloads: Vec<Option<CallFact<'hir>>>,
+     shared_prefix: (usize, usize),
+     pending: std::cell::RefCell<Option<PreparedInsertion>>,
+     insertion_failed: std::cell::Cell<bool>,
+@@ -51,9 +52,14 @@
+     pub(super) fn new(
+         capacity: &mut capacity::FactCapacity<'hir, '_>,
+     ) -> Result<Self, capacity::Failure> {
++        // The drains and all their fixed loans stay prepaid even if the first
++        // insertion or later physical growth fails. Each committed slot
++        // prepays its per-item transport before publication below.
+         capacity.arena_reserve_array::<Self>(1)?;
++        capacity.arena_reserve_array::<u8>(Self::SPARSE_OWNER_BYTES + Self::SPARSE_RESET_BYTES)?;
+         Ok(Self {
+             nodes: Vec::new(),
++            payloads: Vec::new(),
+             shared_prefix: (0, 0),
+             pending: std::cell::RefCell::new(None),
+             insertion_failed: std::cell::Cell::new(false),
+@@ -61,6 +67,107 @@
+             first: NIL,
+         })
+     }
++    // Disjoint from the original node-header charge: payload Vec setup and
++    // both forward-drain controls used on ordinary reset or exceptional Drop.
++    const SPARSE_OWNER_BYTES: usize = 2 * std::mem::size_of::<Vec<Option<CallFact<'hir>>>>();
++    const SPARSE_RESET_BYTES: usize = 2 * std::mem::size_of::<std::vec::Drain<'_, Node>>()
++        + 2 * std::mem::size_of::<std::vec::Drain<'_, Option<CallFact<'hir>>>>()
++        + 2 * std::mem::size_of::<(&mut Vec<Node>, &mut Vec<Option<CallFact<'hir>>>)>()
++        + 2 * std::mem::size_of::<(&mut Arena<'hir>, std::ops::RangeFull)>()
++        + 2 * std::mem::size_of::<(&mut capacity::FactCapacity<'hir, '_>, usize)>()
++        + 2 * std::mem::size_of::<Result<(), capacity::Failure>>();
++    const SPARSE_NODE_BYTES: usize = 2 * std::mem::size_of::<Option<Node>>()
++        + 2 * std::mem::size_of::<&mut std::vec::Drain<'_, Node>>()
++        + 2 * std::mem::size_of::<ExpressionId>()
++        + 2 * std::mem::size_of::<(&mut capacity::FactCapacity<'hir, '_>, usize)>()
++        + 2 * std::mem::size_of::<Result<(), capacity::Failure>>()
++        + 2 * std::mem::size_of::<(usize, bool)>();
++    const SPARSE_PAYLOAD_BYTES: usize = 2 * std::mem::size_of::<Option<Option<CallFact<'hir>>>>()
++        + 2 * std::mem::size_of::<&mut std::vec::Drain<'_, Option<CallFact<'hir>>>>()
++        + 2 * std::mem::size_of::<(&mut Vec<Option<CallFact<'hir>>>, Option<CallFact<'hir>>)>()
++        + 4 * std::mem::size_of::<(usize, bool)>();
++    const SPARSE_GROWTH_BYTES: usize = 2 * std::mem::size_of::<Vec<Option<CallFact<'hir>>>>()
++        + 2 * std::mem::size_of::<(&mut Vec<Option<CallFact<'hir>>>, usize)>()
++        + 2 * std::mem::size_of::<Result<(), std::collections::TryReserveError>>()
++        + 2 * std::mem::size_of::<(
++            &mut Vec<Option<CallFact<'hir>>>,
++            &mut Vec<Option<CallFact<'hir>>>,
++        )>()
++        + 2 * std::mem::size_of::<(&mut capacity::FactCapacity<'hir, '_>, usize)>()
++        + 2 * std::mem::size_of::<Result<(), capacity::Failure>>()
++        + 6 * std::mem::size_of::<usize>();
++    // Existing query result/iterator items remain paid at their original
++    // boundaries. This prices the added ordinal, comparison, and Vec index.
++    const SPARSE_LOOKUP_BYTES: usize = 2 * std::mem::size_of::<(&Self, &Node)>()
++        + 2 * std::mem::size_of::<(&[Option<CallFact<'hir>>], usize)>()
++        + 2 * std::mem::size_of::<&Option<CallFact<'hir>>>()
++        + 2 * std::mem::size_of::<(usize, bool)>();
++    fn fact_at(&self, node: &Node) -> &Option<CallFact<'hir>> {
++        if node.fact == NIL {
++            // No node is missing here. The shared None is real immutable data
++            // and the return loan is tied to this arena.
++            const { &None }
++        } else {
++            &self.payloads[node.fact]
++        }
++    }
++    fn store_fact(
++        &mut self,
++        fact: Option<CallFact<'hir>>,
++        capacity: &mut capacity::FactCapacity<'hir, '_>,
++    ) -> Result<usize, capacity::Failure> {
++        capacity.arena_reserve_array::<u8>(Self::SPARSE_NODE_BYTES)?;
++        let Some(fact) = fact else { return Ok(NIL) };
++        capacity.arena_reserve_array::<u8>(Self::SPARSE_PAYLOAD_BYTES)?;
++        let ordinal = self.payloads.len();
++        if ordinal == self.payloads.capacity() {
++            capacity.arena_reserve_array::<u8>(Self::SPARSE_GROWTH_BYTES)?;
++            let required = ordinal
++                .checked_add(1)
++                .ok_or_else(|| failure("expression-fact sparse payload capacity overflow", true))?;
++            let target = super::super::physical_storage::replay_growth_capacity(
++                self.payloads.capacity(),
++                required,
++            )
++            .ok_or_else(|| failure("expression-fact sparse payload capacity overflow", true))?;
++            capacity.arena_reserve_array::<Option<CallFact<'hir>>>(target)?;
++            let mut replacement = Vec::new();
++            replacement.try_reserve_exact(target).map_err(|_| {
++                failure(
++                    "physical expression-fact sparse payload allocation refused",
++                    true,
++                )
++            })?;
++            if replacement.capacity() != target {
++                return Err(failure(
++                    "physical expression-fact sparse payload capacity differs",
++                    true,
++                ));
++            }
++            replacement.append(&mut self.payloads);
++            self.payloads = replacement;
++        }
++        // Node capacity was reserved before dispatch. The caller publishes this
++        // ordinal with a Node push before any further fallible operation.
++        self.payloads.push(Some(fact));
++        Ok(ordinal)
++    }
++    fn clear_ordered(&mut self) {
++        if self.nodes.is_empty() {
++            debug_assert!(self.payloads.is_empty());
++            return;
++        }
++        let mut payloads = self.payloads.drain(..);
++        for node in self.nodes.drain(..) {
++            drop(node.key);
++            if node.fact != NIL {
++                // Payload ordinals increase with the original preorder; next
++                // and key Drop match the old inline slot's destruction order.
++                drop(payloads.next().expect("sparse ordinal has payload"));
++            }
++        }
++        debug_assert!(payloads.next().is_none());
++    }
+     pub(super) fn len(&self) -> usize {
+         self.nodes.len()
+     }
+@@ -70,7 +177,7 @@
+         &mut self,
+         capacity: &mut capacity::FactCapacity<'hir, '_>,
+     ) -> Result<(), capacity::Failure> {
+-        capacity.arena_reserve_array::<Node<'hir>>(0)?;
++        capacity.arena_reserve_array::<Node>(0)?;
+         let required = self
+             .nodes
+             .len()
+@@ -82,7 +189,7 @@
+         let target =
+             super::super::physical_storage::replay_growth_capacity(self.nodes.capacity(), required)
+                 .ok_or_else(|| failure("expression-fact arena capacity overflow", true))?;
+-        capacity.arena_reserve_array::<Node<'hir>>(target)?;
++        capacity.arena_reserve_array::<Node>(target)?;
+         capacity.arena_work(self.nodes.len())?;
+         let mut replacement = Vec::new();
+         replacement
+@@ -146,7 +253,7 @@
+         fact: Option<CallFact<'hir>>,
+         capacity: &mut capacity::FactCapacity<'hir, '_>,
+     ) -> Result<bool, capacity::Failure> {
+-        capacity.arena_reserve_array::<Node<'hir>>(0)?;
++        capacity.arena_reserve_array::<Node>(0)?;
+         let (mut at, mut parent, mut before, mut after) = (self.root, NIL, NIL, NIL);
+         let mut side = Ordering::Equal;
+         while at != NIL {
+@@ -167,6 +274,7 @@
+         }
+         capacity.arena_work(3)?;
+         let index = self.nodes.len();
++        let fact = self.store_fact(fact, capacity)?;
+         self.nodes.push(Node {
+             key,
+             fact,
+@@ -585,7 +693,7 @@
+             return result;
+         };
+         self.insertion_failed.set(true);
+-        capacity.arena_reserve_array::<Node<'hir>>(0)?;
++        capacity.arena_reserve_array::<Node>(0)?;
+         capacity.arena_work(18)?;
+         // The live complete Arc prevents allocation-address reuse. Production
+         // passes the original key's Arc clone directly from the HIR cursor.
+@@ -611,6 +719,7 @@
+         );
+         capacity.arena_work(3)?;
+         let index = self.nodes.len();
++        let fact = self.store_fact(fact, capacity)?;
+         self.nodes.push(Node {
+             key,
+             fact,
+@@ -643,7 +752,7 @@
+         fact: Option<CallFact<'hir>>,
+         capacity: &mut capacity::FactCapacity<'hir, '_>,
+     ) -> Result<bool, capacity::Failure> {
+-        capacity.arena_reserve_array::<Node<'hir>>(0)?;
++        capacity.arena_reserve_array::<Node>(0)?;
+         capacity.arena_reserve_array::<u8>(
+             2 * std::mem::size_of::<(&Arena<'_>, &ExpressionId)>()
+                 + 2 * std::mem::size_of::<&[u8]>()
+@@ -685,6 +794,7 @@
+         }
+         capacity.arena_work(3)?;
+         let index = self.nodes.len();
++        let fact = self.store_fact(fact, capacity)?;
+         self.nodes.push(Node {
+             key,
+             fact,
+@@ -792,12 +902,24 @@
+             })?;
+             budget.charge(function, units, "expression-fact arena lookup")?;
+             match key.cmp(&self.nodes[at].key) {
+-                Ordering::Equal => return Ok(Some(&self.nodes[at].fact)),
++                Ordering::Equal => {
++                    budget.reserve_bytes(
++                        function,
++                        Self::SPARSE_LOOKUP_BYTES,
++                        "expression-fact sparse payload lookup",
++                    )?;
++                    return Ok(Some(self.fact_at(&self.nodes[at])));
++                }
+                 Ordering::Less => at = self.nodes[at].left,
+                 Ordering::Greater => at = self.nodes[at].right,
+             }
+         }
+         Ok(None)
++    }
++}
++impl Drop for Arena<'_> {
++    fn drop(&mut self) {
++        self.clear_ordered();
+     }
+ }
+ pub(in crate::cleanup_plan::replay) struct Iter<'a, 'hir> {
+@@ -812,7 +934,7 @@
+         }
+         let node = &self.arena.nodes[self.next];
+         self.next = node.next;
+-        Some((&node.key, &node.fact))
++        Some((&node.key, self.arena.fact_at(node)))
+     }
+ }
+ impl<'hir> Lookup for Arena<'hir> {
+@@ -829,6 +951,22 @@
+             budget.budget_refusal(function, "expression-fact entry work overflow", "")
+         })?;
+         budget.charge(function, units, "expression-fact arena entries")?;
++        let storage = self
++            .nodes
++            .len()
++            .checked_mul(Self::SPARSE_LOOKUP_BYTES)
++            .ok_or_else(|| {
++                budget.budget_refusal(
++                    function,
++                    "expression-fact sparse entry lookup layout overflow",
++                    "",
++                )
++            })?;
++        budget.reserve_bytes(
++            function,
++            storage,
++            "expression-fact sparse entry lookup controls",
++        )?;
+         Ok(Entries::Arena(self.entries()))
+     }
+     fn fact<'a>(

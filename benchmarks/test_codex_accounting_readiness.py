@@ -58,6 +58,30 @@ class AccountingReadinessTests(unittest.TestCase):
                 duplicate.unlink()
                 self.assertEqual(web.copy_task_rollout([thread], workspace, root / 'explicit', sessions_root=sessions), root / 'explicit')
 
+    def test_rollout_copy_authenticates_the_whole_jsonl_and_preserves_unicode(self):
+        thread = '11111111-2222-3333-4444-555555555555'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            trace = root / f'rollout-{thread}.jsonl'
+            destination = root / 'copy'
+            meta = {'type': 'session_meta', 'payload': {'id': thread, 'cwd': str(root)}}
+            text = 'left\u2028middle\u0085right'
+            record = {'content': [text, {'Email': 'private', 'keep': 12}]}
+            lines = [json.dumps(record, ensure_ascii=False), json.dumps(meta)]
+            trace.write_text('\n'.join(lines), encoding='utf-8')
+            expected = [json.dumps({'content': [text, {'keep': 12}]}, sort_keys=True),
+                        json.dumps(meta, sort_keys=True)]
+            self.assertEqual(cli.copy_task_rollout([thread], root, destination, root), destination)
+            self.assertEqual(destination.read_text(encoding='utf-8'), '\n'.join(expected) + '\n')
+            valid = '\n'.join(lines).encode()
+            for data in (valid + b'\n{invalid', valid + b'\n\xff',
+                         valid + b'\n' + json.dumps(meta).encode(),
+                         b'{"type":"session_meta","payload":null}', b'{}'):
+                with self.subTest(data=data):
+                    trace.write_bytes(data)
+                    self.assertIsNone(web.copy_task_rollout([thread], root, destination, root))
+                    self.assertEqual(destination.read_text(encoding='utf-8'), '\n'.join(expected) + '\n')
+
     def test_unset_and_empty_codex_home_keep_default_without_environment_mutation(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(Path, 'home', return_value=Path(directory)):
             for configured in (None, ''):

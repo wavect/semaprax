@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Iterable
@@ -134,6 +135,52 @@ def codex_sessions_root() -> Path:
     configured = os.environ.get("CODEX_HOME")
     home = Path(configured).expanduser() if configured else Path.home() / ".codex"
     return (home / "sessions").resolve()
+
+
+def _redact_rollout(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _redact_rollout(item) for key, item in value.items()
+                if key.lower() not in {"creator_user", "creator_user_id", "creator_account_id",
+                                      "account_id", "user_id", "email"}}
+    if isinstance(value, list):
+        return [_redact_rollout(item) for item in value]
+    return value
+
+
+def copy_task_rollout(thread_ids: list[str], workspace: Path, destination: Path,
+                      sessions_root: Path | None = None) -> Path | None:
+    """Copy the redacted rollout only after the full stream authenticates its ID and cwd."""
+    if len(thread_ids) != 1 or not re.fullmatch(r"[0-9a-f-]{36}", thread_ids[0]):
+        return None
+    thread = thread_ids[0]
+    root = sessions_root if sessions_root is not None else codex_sessions_root()
+    matches = list(root.rglob(f"*{thread}.jsonl"))
+    if len(matches) != 1:
+        return None
+
+    # A later duplicate metadata row or malformed JSON invalidates the entire copy.
+    saw_meta = False
+    with (matches[0].open(encoding="utf-8") as source,
+          tempfile.TemporaryFile(mode="w+", encoding="utf-8") as staged):
+        try:
+            for line in source:
+                record = json.loads(line)
+                if isinstance(record, dict) and record.get("type") == "session_meta":
+                    meta = record.get("payload")
+                    if (saw_meta or not isinstance(meta, dict) or meta.get("id") != thread
+                            or not isinstance(meta.get("cwd"), str)
+                            or Path(meta["cwd"]).resolve() != workspace.resolve()):
+                        return None
+                    saw_meta = True
+                staged.write(json.dumps(_redact_rollout(record), sort_keys=True) + "\n")
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return None
+        if not saw_meta:
+            return None
+        staged.seek(0)
+        with destination.open("w", encoding="utf-8") as output:
+            shutil.copyfileobj(staged, output, length=64 * 1024)
+    return destination
 
 
 def require_authored_source_tokenizer(settings: dict[str, Any]) -> None:

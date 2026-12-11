@@ -26,6 +26,7 @@ import live_campaign as legacy
 import cli_typescript_bootstrap as ts_bootstrap
 import campaign_resources as resources
 import live_campaign_common as common
+from live_campaign_common import copy_task_rollout
 import compiler_input_capture as compiler_capture
 import codex_help_evidence
 from codex_accounting import (
@@ -375,36 +376,6 @@ def plan(args: argparse.Namespace) -> dict[str, Any]:
     if getattr(args, "stable_prompt_paths", False):
         settings["stable_prompt_paths"] = True
     return settings
-
-
-def copy_task_rollout(thread_ids: list[str], workspace: Path, destination: Path,
-                      sessions_root: Path | None = None) -> Path | None:
-    """Read only the exact CLI-emitted thread, authenticated by ID and cwd."""
-    if len(thread_ids) != 1 or not re.fullmatch(r"[0-9a-f-]{36}", thread_ids[0]):
-        return None
-    root = sessions_root if sessions_root is not None else common.codex_sessions_root()
-    paths = list(root.rglob(f"*{thread_ids[0]}.jsonl"))
-    if len(paths) != 1:
-        return None
-    raw_lines = paths[0].read_text(encoding="utf-8").splitlines()
-    try:
-        records = [json.loads(raw) for raw in raw_lines]
-    except json.JSONDecodeError:
-        return None
-    metas = [r.get("payload", {}) for r in records if isinstance(r, dict) and r.get("type") == "session_meta"]
-    if len(metas) != 1 or metas[0].get("id") != thread_ids[0] or not isinstance(metas[0].get("cwd"), str):
-        return None
-    if Path(metas[0]["cwd"]).resolve() != workspace.resolve():
-        return None
-    def redact(value: Any) -> Any:
-        if isinstance(value, dict):
-            return {key: redact(item) for key, item in value.items()
-                    if key.lower() not in {"creator_user", "creator_user_id", "creator_account_id", "account_id", "user_id", "email"}}
-        if isinstance(value, list):
-            return [redact(item) for item in value]
-        return value
-    destination.write_text("\n".join(json.dumps(redact(r), sort_keys=True) for r in records) + "\n", encoding="utf-8")
-    return destination
 
 
 def _command(settings: dict[str, Any], prompt: str) -> list[str]:

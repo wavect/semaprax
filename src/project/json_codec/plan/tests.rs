@@ -1,6 +1,6 @@
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
+use crate::project::test_fixture::TempDir;
+
 thread_local! {
     static CHECKS: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
@@ -14,15 +14,9 @@ pub(in crate::project::json_codec) fn note_check(kind: usize) {
 pub(in crate::project) fn counts() -> [usize; 3] {
     CHECKS.with(|slot| slot.replace([0; 3]))
 }
-pub(in crate::project) fn fixture(
-    changed: bool,
-) -> (std::path::PathBuf, std::sync::Arc<ProjectRevision>) {
-    let root = std::env::temp_dir().join(format!(
-        "starter-candidate-895-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
+pub(in crate::project) fn fixture(changed: bool) -> (TempDir, std::sync::Arc<ProjectRevision>) {
+    let root = TempDir::new("starter-candidate-895");
+    std::fs::create_dir(root.join("src")).unwrap();
     let original = include_str!("../../../../examples/source-command-project/semaprax.toml");
     let manifest = original.replace("sources = [\"app.spx\", \"tests.spx\"]",
         "sources = [\"src/app.spx\", \"src/first.spx\", \"src/second.spx\", \"src/tests.spx\"]")
@@ -76,7 +70,7 @@ pub(in crate::project) fn entries() -> Vec<JsonCodecPlanEntry> {
 }
 #[test]
 fn private_replay_preserves_whole_bundle_bytes_and_public_independent_checks() {
-    let (root, revision) = fixture(false);
+    let (_root, revision) = fixture(false);
     let entries = entries();
     let old = before::derive_json_codec_plan(&revision, &entries).unwrap();
     before::verify_json_codec_plan(&revision, &entries, &old).unwrap();
@@ -99,11 +93,10 @@ fn private_replay_preserves_whole_bundle_bytes_and_public_independent_checks() {
         old
     );
     assert_eq!(counts(), [1, 1, 1]);
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn every_draft_field_and_complete_byte_inventory_must_match_regeneration() {
-    let (root, revision) = fixture(false);
+    let (_root, revision) = fixture(false);
     let entries = entries();
     let expected =
         refusal("JSON codec bundle differs from its exact immutable-revision plan replay");
@@ -159,12 +152,11 @@ fn every_draft_field_and_complete_byte_inventory_must_match_regeneration() {
             "forged draft must not enter candidate build"
         );
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn stale_revision_and_mixed_invalid_plan_keep_exact_old_first_diagnostics() {
-    let (root, revision) = fixture(false);
-    let (changed_root, changed) = fixture(true);
+    let (_root, revision) = fixture(false);
+    let (_changed_root, changed) = fixture(true);
     assert_ne!(revision.project_revision(), changed.project_revision());
     let plan = entries();
     let draft = derive_draft(&revision, &plan).unwrap();
@@ -189,8 +181,6 @@ fn stale_revision_and_mixed_invalid_plan_keep_exact_old_first_diagnostics() {
         );
         assert_eq!(counts(), [0, 0, 0]);
     }
-    std::fs::remove_dir_all(root).unwrap();
-    std::fs::remove_dir_all(changed_root).unwrap();
 }
 
 pub(in crate::project) fn measure_draft_overlap(revision: &ProjectRevision) {
@@ -243,7 +233,7 @@ fn draft_layout_invoice_names_all_transport_and_backing_fields() {
 }
 #[test]
 fn public_bundle_every_field_still_requires_independent_complete_old_replay() {
-    let (root, revision) = fixture(false);
+    let (_root, revision) = fixture(false);
     let entries = entries();
     let bundle = derive_json_codec_plan(&revision, &entries).unwrap();
     counts();
@@ -272,5 +262,4 @@ fn public_bundle_every_field_still_requires_independent_complete_old_replay() {
         );
         assert_eq!(counts(), old_counts);
     }
-    std::fs::remove_dir_all(root).unwrap();
 }

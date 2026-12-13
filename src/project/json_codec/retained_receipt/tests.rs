@@ -1,39 +1,9 @@
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
-fn fixture() -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "codec-input-receipt-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(
-        root.join("semaprax.toml"),
-        include_str!("../../../../examples/calculator-project/semaprax.toml"),
-    )
-    .unwrap();
-    for (path, text) in [
-        (
-            "app.spx",
-            include_str!("../../../../examples/calculator-project/src/app.spx"),
-        ),
-        (
-            "core.spx",
-            include_str!("../../../../examples/calculator-project/src/core.spx"),
-        ),
-        (
-            "tests.spx",
-            include_str!("../../../../examples/calculator-project/src/tests.spx"),
-        ),
-    ] {
-        std::fs::write(root.join("src").join(path), text).unwrap();
-    }
-    root
-}
+use crate::project::test_fixture::calculator;
+
 #[test]
 fn retained_handles_preserve_entire_original_manifest_and_sources_without_path_reopening() {
-    let root = fixture();
+    let root = calculator("codec-input-receipt");
     let manifest = root.join("semaprax.toml");
     let original = std::fs::read_to_string(&manifest).unwrap();
     // Project v1 fixes the ordered manifest grammar; a leading comment is
@@ -70,12 +40,11 @@ fn retained_handles_preserve_entire_original_manifest_and_sources_without_path_r
         assert_eq!(input.bytes, exact.len());
         assert_eq!(input.sha256, digest(exact.as_bytes()));
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn retained_handle_bytes_and_identity_drift_refuse_instead_of_exporting_a_revision_claim() {
     for replace in [false, true] {
-        let root = fixture();
+        let root = calculator("codec-input-receipt");
         let manifest = root.join("semaprax.toml");
         let errors = crate::project::with_authenticated_project(&manifest, |snapshot| {
             let path = root.join("src/core.spx");
@@ -92,7 +61,6 @@ fn retained_handle_bytes_and_identity_drift_refuse_instead_of_exporting_a_revisi
         })
         .unwrap_err();
         assert!(errors.iter().any(|error| error.code == "SPX-J102"));
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

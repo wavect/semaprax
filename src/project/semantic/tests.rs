@@ -1,5 +1,4 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::project::test_fixture::calculator;
 
 use super::*;
 use crate::project::with_authenticated_project;
@@ -7,39 +6,10 @@ use crate::workspace_analysis::{
     WorkspaceAnalysisDirection, WorkspaceContextOptions, WorkspaceImpactOptions,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fixture() -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-semantic-unit-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(source.join(path), root.join(path)).unwrap();
-    }
-    Fixture(root.canonicalize().unwrap())
-}
-
 #[test]
 fn retained_project_graph_and_context_are_project_bound_and_deterministic() {
-    let fixture = fixture();
-    let manifest = fixture.0.join("semaprax.toml");
+    let fixture = calculator("project-semantic-unit");
+    let manifest = fixture.join("semaprax.toml");
     let first = with_authenticated_project(&manifest, |snapshot| {
         let graph = snapshot.semantic_graph().to_owned();
         let context = snapshot.semantic_context(
@@ -89,10 +59,10 @@ fn retained_project_graph_and_context_are_project_bound_and_deterministic() {
 
 #[test]
 fn request_boundary_absorbs_final_recheck_invalidation_before_later_action() {
-    let fixture = fixture();
-    let manifest = fixture.0.join("semaprax.toml");
+    let fixture = calculator("project-semantic-unit");
+    let manifest = fixture.join("semaprax.toml");
     let mut snapshot = crate::project::load_snapshot(&manifest).unwrap();
-    let app = fixture.0.join("src/app.spx");
+    let app = fixture.join("src/app.spx");
     let source = std::fs::read_to_string(&app).unwrap();
     let first = snapshot.with_authenticated_request(|snapshot| {
         let rendered = snapshot.semantic_graph().to_owned();
@@ -112,8 +82,8 @@ fn request_boundary_absorbs_final_recheck_invalidation_before_later_action() {
 
 #[test]
 fn retained_project_impact_is_project_bound_reverse_only_and_deterministic() {
-    let fixture = fixture();
-    let manifest_path = fixture.0.join("semaprax.toml");
+    let fixture = calculator("project-semantic-unit");
+    let manifest_path = fixture.join("semaprax.toml");
     let render = || {
         let snapshot = crate::project::load_snapshot(&manifest_path).unwrap();
         snapshot

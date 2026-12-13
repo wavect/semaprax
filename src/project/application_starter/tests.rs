@@ -72,7 +72,6 @@ fn complete_old_starter_matches_every_final_file_receipt_and_distinct_revision()
         // field and both revisions, not merely these selected receipt fields.
         assert_eq!(authored(&root), original);
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn old_starter_error_order_stale_activation_and_mixed_member_publish_nothing() {
@@ -119,12 +118,11 @@ fn old_starter_error_order_stale_activation_and_mixed_member_publish_nothing() {
         assert!(!root.join("README.md").exists());
         assert!(!root.join("AGENTS.md").exists());
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn whole_starter_allocation_observation_counts_complete_drop_without_gain_assumption() {
-    let (root, revision) = fixture(false);
+    let (_root, revision) = fixture(false);
     // These immutable renderer tables live for the process, independently of
     // either starter. Acquire their five exact-source lanes before observing
     // temporary starter ownership; neither starter is run or retained here.
@@ -159,5 +157,4 @@ fn whole_starter_allocation_observation_counts_complete_drop_without_gain_assump
     eprintln!(
         "OPT895 complete starter old={old:?} current={current:?}; no net-gain threshold assumed"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }

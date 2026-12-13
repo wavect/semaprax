@@ -3,34 +3,17 @@ use super::super::prepared_interpreter::{
     PreparedReplacementTestHook,
 };
 use super::*;
+use crate::project::test_fixture::{calculator, TempDir};
 use crate::project::{
     verify_project_source_trace_against_revision, ProjectPreparedExecutionOutcome, ProjectProfile,
 };
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "semaprax-hot-reload-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for relative in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(relative), root.join(relative)).unwrap();
-        }
-        Self(root)
+        Self(calculator("hot-reload"))
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
@@ -90,12 +73,6 @@ permit { process.stdout.write }
             std::fs::write(fixture.0.join(relative), canonical).unwrap();
         }
         fixture
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

@@ -1,37 +1,8 @@
+use crate::project::test_fixture::calculator;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use super::*;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fixture() -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-rename-unit-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(example.join(path), root.join(path)).unwrap();
-    }
-    Fixture(root.canonicalize().unwrap())
-}
 
 fn inventory(root: &Path) -> BTreeMap<String, Vec<u8>> {
     fn visit(root: &Path, directory: &Path, result: &mut BTreeMap<String, Vec<u8>>) {
@@ -61,9 +32,9 @@ fn assert_rename_error(result: Result<PreparedProjectRename, Vec<Diagnostic>>, t
 
 #[test]
 fn stable_export_plan_is_deterministic_digest_bound_and_read_only() {
-    let fixture = fixture();
-    let before = inventory(&fixture.0);
-    let snapshot = super::super::load_snapshot(&fixture.0.join("semaprax.toml")).unwrap();
+    let fixture = calculator("project-rename-unit");
+    let before = inventory(&fixture);
+    let snapshot = super::super::load_snapshot(&fixture.join("semaprax.toml")).unwrap();
     let first = snapshot
         .prepare_rename("calculator.add", "add", "sum")
         .unwrap();
@@ -127,14 +98,14 @@ fn stable_export_plan_is_deterministic_digest_bound_and_read_only() {
         domain_digest(PREVIEW_DIGEST_DOMAIN, payload.as_bytes()),
         first.preview_digest()
     );
-    assert_eq!(before, inventory(&fixture.0));
+    assert_eq!(before, inventory(&fixture));
 }
 
 #[test]
 fn wrong_from_non_export_collision_and_invalid_complete_candidate_fail_closed() {
-    let fixture = fixture();
-    let before = inventory(&fixture.0);
-    let snapshot = super::super::load_snapshot(&fixture.0.join("semaprax.toml")).unwrap();
+    let fixture = calculator("project-rename-unit");
+    let before = inventory(&fixture);
+    let snapshot = super::super::load_snapshot(&fixture.join("semaprax.toml")).unwrap();
 
     assert_rename_error(
         snapshot.prepare_rename("calculator.add", "wrong", "sum"),
@@ -150,7 +121,7 @@ fn wrong_from_non_export_collision_and_invalid_complete_candidate_fail_closed() 
     assert!(snapshot
         .prepare_rename("calculator.add", "add", "main")
         .is_err());
-    assert_eq!(before, inventory(&fixture.0));
+    assert_eq!(before, inventory(&fixture));
 }
 
 #[test]
@@ -187,13 +158,13 @@ fn useful_data_profile_rename_binds_every_artifact_to_its_project_schema() {
 
 #[test]
 fn automatic_function_identity_is_rejected_before_planning() {
-    let fixture = fixture();
-    let core = fixture.0.join("src/core.spx");
+    let fixture = calculator("project-rename-unit");
+    let core = fixture.join("src/core.spx");
     let mut source = std::fs::read_to_string(&core).unwrap();
     source = source.replacen("left + right", "helper(left) + right", 1);
     source.push_str("\nfn helper(value: i64) -> i64\n{\n    value\n}\n");
     std::fs::write(&core, source).unwrap();
-    let diagnostics = super::super::load_snapshot(&fixture.0.join("semaprax.toml"))
+    let diagnostics = super::super::load_snapshot(&fixture.join("semaprax.toml"))
         .err()
         .expect("automatic function entered a plannable Project snapshot");
     assert!(diagnostics.iter().any(|diagnostic| {
@@ -203,19 +174,19 @@ fn automatic_function_identity_is_rejected_before_planning() {
 
 #[test]
 fn sealed_plan_acquires_a0_for_validated_imported_module_without_main() {
-    let fixture = fixture();
-    let manifest_path = fixture.0.join("semaprax.toml");
+    let fixture = calculator("project-rename-unit");
+    let manifest_path = fixture.join("semaprax.toml");
     let manifest = std::fs::read_to_string(&manifest_path).unwrap().replace(
         "\"src/core.spx\", \"src/tests.spx\"",
         "\"src/core.spx\", \"src/helpers.spx\", \"src/tests.spx\"",
     );
     std::fs::write(&manifest_path, manifest).unwrap();
     std::fs::write(
-            fixture.0.join("src/helpers.spx"),
+            fixture.join("src/helpers.spx"),
             "module calculator.helpers;\n\n@id(\"calculator.identity\")\nfn identity(value: i64) -> i64\n{\n    value\n}\n",
         )
         .unwrap();
-    let core_path = fixture.0.join("src/core.spx");
+    let core_path = fixture.join("src/core.spx");
     let core = std::fs::read_to_string(&core_path)
             .unwrap()
             .replace(
@@ -224,7 +195,7 @@ fn sealed_plan_acquires_a0_for_validated_imported_module_without_main() {
             )
             .replacen("left + right", "identity(left) + right", 1);
     std::fs::write(&core_path, core).unwrap();
-    let before = inventory(&fixture.0);
+    let before = inventory(&fixture);
 
     let snapshot = super::super::load_snapshot(&manifest_path).unwrap();
     let prepared = snapshot
@@ -233,19 +204,19 @@ fn sealed_plan_acquires_a0_for_validated_imported_module_without_main() {
     let authority = prepared.acquire_a0().unwrap();
     drop(authority);
 
-    assert_eq!(before, inventory(&fixture.0));
+    assert_eq!(before, inventory(&fixture));
 }
 
 #[test]
 fn rename_that_lets_a_local_value_capture_a_call_is_refused_before_planning() {
-    let fixture = fixture();
-    let manifest_path = fixture.0.join("semaprax.toml");
+    let fixture = calculator("project-rename-unit");
+    let manifest_path = fixture.join("semaprax.toml");
     let manifest = std::fs::read_to_string(&manifest_path).unwrap().replace(
         "\"calculator.not\", ",
         "\"calculator.not\", \"calculator.one\", ",
     );
     std::fs::write(&manifest_path, manifest).unwrap();
-    let core_path = fixture.0.join("src/core.spx");
+    let core_path = fixture.join("src/core.spx");
     let mut core = std::fs::read_to_string(&core_path).unwrap();
     core.push_str(
         "\n@id(\"calculator.one\")\nfn one() -> i64\n{\n    1\n}\n\n\
@@ -253,7 +224,7 @@ fn rename_that_lets_a_local_value_capture_a_call_is_refused_before_planning() {
          @id(\"calculator.caller\")\nfn caller() -> i64\n{\n    let f = two;\n    one() * 10 + f()\n}\n",
     );
     std::fs::write(&core_path, core).unwrap();
-    let before = inventory(&fixture.0);
+    let before = inventory(&fixture);
     let snapshot = super::super::load_snapshot(&manifest_path).unwrap();
 
     let diagnostics = snapshot
@@ -278,5 +249,5 @@ fn rename_that_lets_a_local_value_capture_a_call_is_refused_before_planning() {
         impact["conclusions"]["behavioral_call_edge_delta"],
         serde_json::Value::Bool(false)
     );
-    assert_eq!(before, inventory(&fixture.0));
+    assert_eq!(before, inventory(&fixture));
 }

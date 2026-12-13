@@ -116,6 +116,8 @@ mod std_collections;
 mod std_mem;
 mod target_cache;
 #[cfg(test)]
+mod test_fixture;
+#[cfg(test)]
 mod tests;
 mod v8_promotion;
 mod workspace_execution;

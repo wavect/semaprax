@@ -7,13 +7,8 @@ use semaprax::project::{
 };
 use semaprax::workspace_analysis::{WorkspaceAnalysisTargetKind, WorkspaceImpactOptions};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "calculator.add";
 const FILES: [&str; 4] = [
     "semaprax.toml",
@@ -22,20 +17,11 @@ const FILES: [&str; 4] = [
     "src/tests.spx",
 ];
 
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-impact-navigation-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(source.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let root = crate::calculator_project::calculator("candidate-impact-navigation");
+        Self(root)
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
@@ -50,11 +36,6 @@ impl Fixture {
             .iter()
             .map(|path| std::fs::read(self.0.join(path)).unwrap())
             .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

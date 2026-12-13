@@ -18,6 +18,8 @@
 // yields two unrelated sets of types; modules refer to these as
 // `crate::<name>`. Only part of a shared fixture is used from this harness, so
 // its unused items are not dead code in the repository.
+#[path = "support/calculator_project.rs"]
+mod calculator_project;
 #[allow(dead_code)]
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;

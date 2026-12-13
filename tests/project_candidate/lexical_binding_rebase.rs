@@ -1,30 +1,13 @@
 //! Scoped binding rebase/recovery regressions, authored and intentionally unrun.
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-let-rebase-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let root = crate::calculator_project::calculator("let-rebase");
+        Self(root)
     }
     fn candidate(&self) -> ProjectCandidate {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
@@ -42,11 +25,6 @@ impl Fixture {
         .iter()
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {

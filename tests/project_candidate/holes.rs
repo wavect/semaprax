@@ -2,29 +2,12 @@
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-candidate-holes-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let root = crate::calculator_project::calculator("candidate-holes");
+        Self(root)
     }
     fn candidate(&self) -> Arc<ProjectCandidate> {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
@@ -38,11 +21,6 @@ impl Fixture {
         let source = std::fs::read_to_string(&path).unwrap() + extra;
         let ast = semaprax::parse(&source, file).unwrap();
         std::fs::write(path, semaprax::format::canonical(&ast)).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {

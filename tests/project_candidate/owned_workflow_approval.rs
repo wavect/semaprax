@@ -3,7 +3,6 @@
 //! See `docs/OWNED-WORKFLOW-APPROVAL-V1.md`.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -18,30 +17,13 @@ use semaprax::project::{
 use semaprax::{semantic_workspace, workspace_graph};
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-owned-workflow-approval-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
+        let root = crate::calculator_project::calculator("owned-workflow-approval");
         let paths = root.join("paths.json");
         std::fs::write(&paths,"{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"src/app.spx\"},{\"path\":\"src/core.spx\"},{\"path\":\"src/tests.spx\"}]}\n").unwrap();
-        let root = root.canonicalize().unwrap();
         semantic_workspace::initialize(&root, &paths).unwrap();
         Self(root)
     }
@@ -60,12 +42,6 @@ impl Fixture {
             .unwrap()
             .workspace_revision()
             .to_owned()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

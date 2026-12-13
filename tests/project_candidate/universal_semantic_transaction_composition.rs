@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -12,28 +11,12 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-universal-transaction-composition-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let root = crate::calculator_project::calculator("universal-transaction-composition-v1");
+        Self(root)
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
@@ -49,12 +32,6 @@ impl Fixture {
             + "\n@id(\"calculator.unrelated\") fn unrelated(value: i64) -> i64 { value }\n";
         let canonical = semaprax::format::canonical(&semaprax::parse(&source, &path).unwrap());
         std::fs::write(path, canonical).unwrap();
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

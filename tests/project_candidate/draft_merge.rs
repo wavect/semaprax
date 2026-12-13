@@ -5,31 +5,12 @@ use semaprax::project::{
     ProjectCandidateDraftArchive, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+use std::sync::Arc;
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-merge-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let root = crate::calculator_project::calculator("draft-merge");
+        Self(root)
     }
     fn candidate(&self) -> Arc<ProjectCandidate> {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
@@ -48,11 +29,6 @@ impl Fixture {
         .iter()
         .map(|file| std::fs::read(self.0.join(file)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn apply(candidate: &ProjectCandidate, intent: Value) -> Arc<ProjectCandidate> {

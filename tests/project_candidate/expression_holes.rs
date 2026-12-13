@@ -5,31 +5,13 @@ use semaprax::project::{
     PublicApiEvaluationOutcome, PublicApiValue,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::path::Path;
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-expression-holes-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/core.spx",
-            "src/app.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
+        let root = crate::calculator_project::calculator("expression-holes");
         let path = root.join("src/core.spx");
         let source = std::fs::read_to_string(&path).unwrap()
             + r#"
@@ -41,7 +23,7 @@ impl Fixture {
 "#;
         let program = semaprax::parse(&source, Path::new("src/core.spx")).unwrap();
         std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
     fn candidate(&self) -> Arc<ProjectCandidate> {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
@@ -49,11 +31,6 @@ impl Fixture {
                 .map(Arc::new)
         })
         .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn selection(candidate: &ProjectCandidate, snippet: &str) -> String {

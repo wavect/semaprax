@@ -2,7 +2,6 @@
 //! when introducing this surface.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -11,44 +10,24 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 
 impl Fixture {
     fn new(add_body: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-expression-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
+        let root = crate::calculator_project::calculator("expression-v1");
         let core_path = root.join("src/core.spx");
         let core = std::fs::read_to_string(&core_path).unwrap();
         let changed = core.replacen("{\n    left + right\n}", &format!("{{\n{add_body}\n}}"), 1);
         assert_ne!(core, changed);
         let parsed = semaprax::parse(&changed, &core_path).unwrap();
         std::fs::write(core_path, semaprax::format::canonical(&parsed)).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
     fn revision(&self) -> Arc<ProjectRevision> {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
             Ok(snapshot.retain_revision())
         })
         .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

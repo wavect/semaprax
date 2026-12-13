@@ -16,25 +16,11 @@ use serde_json::{json, Value};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-universal-semantic-transaction-v2-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
+        let root = crate::calculator_project::calculator("universal-semantic-transaction-v2");
         let core_path = root.join("src/core.spx");
         let source = std::fs::read_to_string(&core_path).unwrap();
         let source = source.replacen(
@@ -44,7 +30,7 @@ impl Fixture {
         );
         let parsed = semaprax::parse(&source, &core_path).unwrap();
         std::fs::write(&core_path, semaprax::format::canonical(&parsed)).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
@@ -58,29 +44,10 @@ impl Fixture {
     /// reformatted. Used to author comment-bearing or non-canonical-spacing
     /// sources without the constructor silently canonicalizing them away.
     fn with_core_source(core_source: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-universal-semantic-transaction-v2-comments-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
+        let root =
+            crate::calculator_project::calculator("universal-semantic-transaction-v2-comments");
         std::fs::write(root.join("src/core.spx"), core_source).unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(root)
     }
 }
 

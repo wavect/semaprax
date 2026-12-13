@@ -1,7 +1,6 @@
 //! Authored extraction evidence. This change did not run tests or compilers.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -11,43 +10,23 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new(body: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-extraction-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
+        let root = crate::calculator_project::calculator("extraction-v1");
         let path = root.join("src/core.spx");
         let original = std::fs::read_to_string(&path).unwrap();
         let changed = original.replacen("{\n    left + right\n}", &format!("{{\n{body}\n}}"), 1);
         assert_ne!(original, changed);
         let program = semaprax::parse(&changed, &path).unwrap();
         std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(root)
     }
     fn revision(&self) -> Arc<ProjectRevision> {
         with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
             Ok(snapshot.retain_revision())
         })
         .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {

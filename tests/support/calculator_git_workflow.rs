@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+#[path = "calculator_project.rs"]
+mod calculator_project;
+use calculator_project::PATHS;
 #[path = "piped_command.rs"]
 mod piped_command;
 #[path = "temp_dir.rs"]
@@ -13,12 +16,6 @@ mod temp_dir;
 use temp_dir::TempDir;
 
 pub(crate) const BRANCH: &str = "refs/heads/review";
-const PATHS: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
 
 pub(crate) struct GitOptions<'a> {
     pub(crate) executable: PathBuf,
@@ -56,12 +53,7 @@ impl Fixture {
         edit_source: impl FnOnce(&Path),
         select_git: impl FnOnce() -> GitOptions<'a>,
     ) -> Self {
-        let root = TempDir::new(label);
-        fs::create_dir(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in PATHS {
-            fs::copy(example.join(path), root.join(path)).unwrap();
-        }
+        let root = calculator_project::calculator(label);
         edit_source(&root);
         let manifest = root.join("semaprax.toml");
         let admitted =

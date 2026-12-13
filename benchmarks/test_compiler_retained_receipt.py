@@ -40,6 +40,31 @@ class CompilerRetainedReceiptTests(unittest.TestCase):
     def validate(self,fixture,receipt=None,observation=None,selected=None):
         candidate,binding,args,document,before,execution=fixture
         return retained.validate(self.raw(document if receipt is None else receipt),args,str(candidate),binding,execution if observation is None else observation,before if selected is None else selected)
+    def test_repeat_binding_uses_compiler_order_and_utf8_bytes_for_both_derivations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.fixture(Path(directory))
+            receipt = fixture[3]
+            bundle = receipt['bundle']
+            bundle['entries'][0]['generated_declarations'] = ['é"\\\n\x00🦀']
+            encoded = json.dumps(bundle, ensure_ascii=False, separators=(',', ':')).encode()
+            expected = 'sha256:' + hashlib.sha256(encoded).hexdigest()
+            for row in receipt['derivations']:
+                row.update(bundle_bytes=len(encoded), bundle_sha256=expected)
+            # Incoming object order has no authority over the compiler serialization.
+            receipt['bundle'] = dict(reversed(bundle.items()))
+            entry = bundle['entries'][0]
+            bundle['entries'][0] = dict(reversed(entry.items()))
+            report = self.validate(fixture)
+            self.assertEqual(report['compiler_reported_same_revision_repeat_sha256'], expected)
+            for index in range(2):
+                for key, wrong in [('bundle_bytes', len(encoded.decode())),
+                                   ('bundle_sha256', 'sha256:' + '0' * 64)]:
+                    with self.subTest(index=index, key=key):
+                        forged = copy.deepcopy(receipt)
+                        forged['derivations'][index][key] = wrong
+                        with self.assertRaisesRegex(ValueError, 'repeat bytes/revision binding'):
+                            self.validate(fixture, forged)
+
     def test_complete_compiler_report_inventories_remain_distinct_and_all_authorship_execution_nulls_stay_honest(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture=self.fixture(Path(directory));report=self.validate(fixture)

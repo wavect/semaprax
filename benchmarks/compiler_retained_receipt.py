@@ -50,8 +50,16 @@ def _object(value: Any, keys: list[str]) -> dict:
     if type(value) is not dict or set(value) != set(keys):raise ValueError('compiler receipt fields differ')
     return {key:value[key] for key in keys}
 
+def _utf8(value: Any, maximum: int = MAX_BYTES) -> bytes:
+    if type(value) is not str:
+        raise ValueError('invalid compiler receipt string')
+    data = value.encode('utf-8')
+    if len(data) > maximum:
+        raise ValueError('invalid compiler receipt string')
+    return data
+
 def _string(value: Any, maximum: int = MAX_BYTES) -> str:
-    if type(value) is not str or len(value.encode('utf-8'))>maximum:raise ValueError('invalid compiler receipt string')
+    _utf8(value, maximum)
     return value
 
 def _integer(value: Any, maximum: int = MAX_BYTES) -> int:
@@ -59,6 +67,17 @@ def _integer(value: Any, maximum: int = MAX_BYTES) -> int:
     return value
 
 def _digest(data: bytes) -> str:return 'sha256:'+hashlib.sha256(data).hexdigest()
+
+def _bundle_binding(bundle: dict) -> tuple[int, str]:
+    """Count and hash the same compact UTF-8 fragments in compiler field order."""
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(',', ':'))
+    digest = hashlib.sha256()
+    size = 0
+    for fragment in encoder.iterencode(bundle):
+        data = fragment.encode('utf-8')
+        size += len(data)
+        digest.update(data)
+    return size, 'sha256:' + digest.hexdigest()
 
 def _hash(value: Any) -> str:
     if type(value) is not str or not value.startswith('sha256:'):raise ValueError('invalid compiler receipt digest')
@@ -83,8 +102,10 @@ def _files(rows: Any) -> list[dict]:
     for value in rows:
         row=_object(value,['path','source','sha256']);path=provenance._relative(row['path'],'compiler source')
         if previous is not None and path<=previous:raise ValueError('compiler source inventory is not unique sorted')
-        previous=path;source=_string(row['source']);total+=len(source.encode('utf-8'))
-        if total>2*1024*1024 or _hash(row['sha256'])!=_digest(source.encode('utf-8')):raise ValueError('compiler source bytes/digest differ')
+        previous = path
+        data = _utf8(row['source'])
+        total += len(data)
+        if total>2*1024*1024 or _hash(row['sha256'])!=_digest(data):raise ValueError('compiler source bytes/digest differ')
         result.append(row)
     return result
 
@@ -113,9 +134,11 @@ def validate_structure(raw: bytes, values: dict[str, str], selected: list[dict])
     held=[];total=0
     for value in inputs:
         row=_object(value,['role','path','bytes','sha256','source']);provenance._relative(row['path'],'held input')
-        source=_string(row['source']);data=source.encode('utf-8');total+=len(data)
+        data = _utf8(row['source'])
+        total += len(data)
         if _integer(row['bytes'],16*1024*1024)!=len(data) or _hash(row['sha256'])!=_digest(data) or total>16*1024*1024:raise ValueError('compiler original bytes/digest differ')
         held.append(row)
+        del data  # Release the last held input before processing the bundle.
     declared,subjects=_manifest_paths(held[0]['source'])
     expected_inputs=[('manifest','semaprax.toml')]+[('declared_source',p) for p in declared]+[('dependency_subject',p) for p in subjects]
     if [(row['role'],row['path']) for row in held]!=expected_inputs:raise ValueError('compiler held closure differs from complete manifest inventory')
@@ -149,18 +172,15 @@ def validate_structure(raw: bytes, values: dict[str, str], selected: list[dict])
     if type(ids) is not list or len(ids)>4096 or any(type(value)is not str for value in ids) or ids!=sorted(set(ids)):raise ValueError('compiler generated identity inventory differs')
     # Reconstruct the documented Rust struct field order, not arbitrary incoming object order.
     bundle['authored_sources']=authored;bundle['candidate_sources']=candidate;bundle['entries']=[entry]
-    encoded=json.dumps(bundle,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+    bundle_bytes, repeat_digest = _bundle_binding(bundle)
     if type(receipt['derivations']) is not list or len(receipt['derivations'])!=2:raise ValueError('two compiler derivation records are required')
-    repeat_digest = None
     for ordinal, value in enumerate(receipt['derivations'], 1):
         row = _object(value, ['ordinal', 'project_revision', 'bundle_bytes', 'bundle_sha256'])
         if (_integer(row['ordinal'], 2) != ordinal
                 or row['project_revision'] != bundle['authored_project_revision']
-                or _integer(row['bundle_bytes']) != len(encoded)):
+                or _integer(row['bundle_bytes']) != bundle_bytes):
             raise ValueError('compiler repeat bytes/revision binding differs')
         recorded_digest = _hash(row['bundle_sha256'])
-        if repeat_digest is None:
-            repeat_digest = _digest(encoded)
         if recorded_digest != repeat_digest:
             raise ValueError('compiler repeat bytes/revision binding differs')
 
@@ -212,9 +232,9 @@ def measure(raw: bytes, observation: dict, metadata: dict | None) -> dict:
         if len(inventory['files'])!=len(rows):raise ValueError('compiler observation rows differ')
         texts=[]
         for file,row in zip(inventory['files'],rows):
-            source=_string(row['source']);data=source.encode('utf-8')
+            data = _utf8(row['source'])
             if file!={'path':row['path'],'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}:raise ValueError('compiler observed original/output bytes differ')
-            texts.append({'path':file['path'],'content':source})
+            texts.append({'path':file['path'],'content':row['source']})
         counts=common.tokenize_texts(texts,metadata) if metadata is not None else [None]*len(texts)
         if len(counts)!=len(texts) or (metadata is not None and any(type(c)is not int or c<0 for c in counts)):raise ValueError('invalid compiler receipt tokenizer counts')
         for file,count in zip(inventory['files'],counts):file['tokens']=count

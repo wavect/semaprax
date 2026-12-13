@@ -11,6 +11,9 @@ The legacy V22/V23 packing fallback requires zopfli==0.4.3.
 The script never edits the sources you changed.  It rebinds only the custody
 records that authenticate *current* bytes, in this order:
 
+Before each overlay pass, the merged projection reader authenticates its sealed
+join and rebinds live members with registered predecessors.
+
 1. finite overlay v2 page (`docs/evidence/finite-source-overlay-v2-20261018`):
    every composed MAIN_E177 row whose physical file no longer matches its
    current pin gets the new `[length, sha256]` pin, and its previous pin is
@@ -115,6 +118,63 @@ def replay_text_inverse(current, edits):
         assert end <= len(restored) and restored.startswith(expected, start)
         restored[start:end] = before.encode()
     return bytes(restored)
+
+
+MERGED_PROJECTION = 'src/source_reflows_merge/final_ready_inputs/merged_projection.rs'
+
+
+def refresh_merged_projection(repo):
+    """Update live pins only for members with a sealed predecessor in this join."""
+    text = repo.raw(MERGED_PROJECTION).decode()
+
+    def table(name):
+        marker = f'const {name}:'
+        assert text.count(marker) == 1
+        return text.split(marker)[1].split('= &[\n', 1)[1].split('\n];', 1)[0]
+
+    previous = {}
+    for line in table('BEFORE_PROJECTION_REFRESH').splitlines():
+        source, size, digest = json.loads('[' + line.strip()[1:-2] + ']')
+        assert source not in previous and re.fullmatch('[a-f0-9]{64}', digest)
+        data = repo.raw(f'e/{digest}')
+        assert (len(data), sha(data)) == (size, digest), source
+        previous[source] = data
+
+    current = table('CURRENT_PARTS')
+    rows, changed = [], []
+    live, sealed = hashlib.sha256(), hashlib.sha256()
+    live_size = sealed_size = 0
+    for line in current.splitlines():
+        prefix, size, digest = line.rsplit(', ', 2)
+        assert size.isdecimal() and re.fullmatch(r'"[a-f0-9]{64}"\),', digest)
+        source = prefix.split('"')[1]
+        assert not source or (source.startswith(('src/', 'tests/')) and '..' not in Path(source).parts)
+        data = repo.raw(source) if source else b'\n'
+        expression = ('include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/' + source + '"))'
+                      if source else '"\\n"')
+        assert prefix == f'    ("{source}", {expression}', source
+        assert len(data) <= 2_097_152
+        prior = previous.pop(source, data)
+        live.update(data)
+        sealed.update(prior)
+        live_size += len(data)
+        sealed_size += len(prior)
+        row = f'{prefix}, {len(data)}, "{sha(data)}"),'
+        if row != line:
+            changed.append(source)
+        rows.append(row)
+    assert not previous, 'archived source missing from live join'
+    # The complete historical join is independent of every live pin. A new
+    # member needs an explicit archive before its current pin can move.
+    assert (sealed_size, sealed.hexdigest()) == (
+        2368748, '3ba1791efe281653e478dffbb9f94226da071df6dfcbadec174218a2ecd00eab'
+    ), f'merged projection needs an authenticated predecessor for {changed}'
+    text = replace_once(text, current, '\n'.join(rows), MERGED_PROJECTION)
+    for name, value in [('CURRENT_LENGTH', str(live_size)), ('CURRENT_SHA', json.dumps(live.hexdigest()))]:
+        text, count = re.subn(rf'(?m)^(const {name}: [^=]+ = )[^;]+;', rf'\g<1>{value};', text)
+        assert count == 1
+    repo.write(MERGED_PROJECTION, text)
+    return changed
 
 
 def refresh_ordinary_ingress(repo):
@@ -1140,6 +1200,9 @@ def main():
     # whole pass writes nothing.
     for attempt in range(6):
         before = len(repo.written)
+        projection = refresh_merged_projection(repo)
+        if projection:
+            print('merged projection members with drift:', *projection, sep='\n  ')
         ingress = refresh_ordinary_ingress(repo)
         if ingress:
             print('ordinary ingress rows refreshed:', *ingress, sep='\n  ')

@@ -28,6 +28,38 @@ def canonical(value):
     return (json.dumps(value, separators=(',', ':')) + '\n').encode()
 
 
+class MergedProjectionTests(unittest.TestCase):
+    def setUp(self):
+        # Exercise the actual Rust table, keeping all mutations in memory.
+        self.repo = CUSTODY.Repo(Path(__file__).resolve().parents[1], True)
+        self.read = self.repo.raw
+        self.changes = {}
+        self.repo.raw = lambda path: self.changes[path] if path in self.changes else self.read(path)
+
+    def test_rebind_only_the_live_member_and_whole_join(self):
+        source = 'src/workspace_graph/expected_projection/sort_keys.rs'
+        self.changes[source] = self.read(source) + '// café\n'.encode()
+        reader = CUSTODY.MERGED_PROJECTION
+        with self.repo.stage_writes():
+            self.assertEqual(CUSTODY.refresh_merged_projection(self.repo), [source])
+            updated = self.repo.raw(reader)
+            self.assertIn(digest(self.changes[source]).encode(), updated)
+            self.assertEqual(updated.split(b'const BEFORE_PROJECTION_REFRESH:')[1],
+                             self.read(reader).split(b'const BEFORE_PROJECTION_REFRESH:')[1])
+            self.assertEqual(CUSTODY.refresh_merged_projection(self.repo), [])
+        self.assertEqual(self.repo.written, [reader])
+
+    def test_foreign_archive_or_missing_predecessor_cannot_repin_the_join(self):
+        archive = 'e/9cea0d3c3425766255f7e0bc0b158e42d0613f480ab4a53b72654396de266649'
+        for path in [archive, 'tests/wasm/scalar_browser_ci_contract/current_profiles573.rs']:
+            with self.subTest(path=path):
+                data = self.read(path)
+                self.changes = {path: bytes([data[0] ^ 1]) + data[1:]}
+                with self.assertRaises(AssertionError):
+                    CUSTODY.refresh_merged_projection(self.repo)
+                self.assertEqual(self.repo.written, [])
+
+
 class AuthorityCheckTests(unittest.TestCase):
     def test_registration_chains_read_a_shared_parent_once(self):
         source = b'mod a;\nmod b;\n'
@@ -131,6 +163,7 @@ class AuthorityCheckTests(unittest.TestCase):
         with patch.object(sys, 'argv', ['refresh-source-custody.py', '--repo', str(self.root),
                                        '--check', '--fast']), \
                 patch.object(CUSTODY, 'DOMAIN_BASE', self.base), \
+                patch.object(CUSTODY, 'refresh_merged_projection', return_value=[]), \
                 patch.object(CUSTODY, 'refresh_ordinary_ingress', return_value=[]), \
                 patch.object(CUSTODY, 'refresh_main043_successors', return_value=[]), \
                 patch.object(CUSTODY, 'load_guard', return_value=self.overlay_guard), \

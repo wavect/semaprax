@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2368748;
+const CURRENT_LENGTH: usize = 2373996;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "3ba1791efe281653e478dffbb9f94226da071df6dfcbadec174218a2ecd00eab";
+const CURRENT_SHA: &str = "408dd08fc5cacc8c97a50b7b082a07017c2ba11fc48d8a10a0c7bf7049674cee";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -54,7 +54,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/source_reflows_merge/main_e177_overlay_labels_v12.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/source_reflows_merge/main_e177_overlay_labels_v12.rs")), 8239, "cd74954fbf31f4bc117c0dc5af46d9ed4fac1a0e4d62317361c70028b891e76d"),
     ("src/source_reflows_merge/main_e177_overlay_labels_v12/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/source_reflows_merge/main_e177_overlay_labels_v12/tests.rs")), 10768, "e165dd23473e7e79536bf3ccfe53bfee048c5abb36636978b1f80a2f40797b64"),
     ("src/workspace_graph/expected_projection/call_carriers_directory/modular.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_directory/modular.rs")), 3594, "b00352308d4dc48079e3807aca42493c4d42fed5a7412ce51c4ec8288c5d4952"),
-    ("src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs")), 34272, "1c2967940ddf7b70de2631feb5d1d443745651b0d47447649618c340c81b8964"),
+    ("src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs")), 35173, "80e2f7a730d604f617596f8aa7afbc79692925a043e280f7e80d27d624b099e1"),
     ("src/workspace_graph/expected_projection/shared_local_callees/modular_pair.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/modular_pair.rs")), 10164, "12331004bc5ff08252bb790c870d298dca32160d07059d368c56c2a823cf57a3"),
     ("src/workspace_graph/expected_projection/shared_local_callees/modular_pair_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/modular_pair_tests.rs")), 9915, "87ae6b18cd9a89e63bfcc7d70f64228841ecec48300794e97069e401b02375ec"),
     ("src/workspace_graph/expected_projection/shared_local_callees/modular_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/modular_projection.rs")), 15298, "9ec62a40600fbdbf572af999412148d589391a9a8c401d8581ccc8ba7bff6377"),
@@ -142,9 +142,9 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/ast/program_source/decl_slices_original.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ast/program_source/decl_slices_original.rs")), 5965, "2eef00bc4197488d860b8176d4c223d0f747cd6a6f8a670c1ad12758980b9ced"),
     ("", "\n", 1, "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"),
     ("src/workspace_graph/expected_projection/record_traversal.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/record_traversal.rs")), 3654, "6056465c93261dd5c9c99940e1f011da0816395bf0b2dfe7100afed683a2b61e"),
-    ("src/workspace_graph/expected_projection/sort_keys.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/sort_keys.rs")), 11331, "9cea0d3c3425766255f7e0bc0b158e42d0613f480ab4a53b72654396de266649"),
-    ("src/workspace_graph/expected_projection/field_unique.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/field_unique.rs")), 7839, "8283a892cb8ce7b4ad460be23c4c80a70c4de92eed4606aec008b3ee8650f6c9"),
-    ("src/workspace_graph/expected_projection/field_update.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/field_update.rs")), 7630, "b3e1eea8dd6bf25da2e9a2e928177973070450ffe34f095ed266b21d792fcebc"),
+    ("src/workspace_graph/expected_projection/sort_keys.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/sort_keys.rs")), 15635, "14c3b8b9608a7312229b17a7760073d36dcd021b261ff49066830fdefec6434c"),
+    ("src/workspace_graph/expected_projection/field_unique.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/field_unique.rs")), 7857, "35dbf24d59af4081240a6a0ebb15b82158612fb48f74672a2763f1b8bba4cc31"),
+    ("src/workspace_graph/expected_projection/field_update.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/field_update.rs")), 7655, "b8bb2aa75e0d2e53d67859b6f9bd6a3a8ecef04f2ece8302c4f9f2f5c2f6baaf"),
     ("src/workspace_graph/expected_projection/string_slots.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/string_slots.rs")), 11811, "570d9033ca799f4564b0b2f9e90abd82f063747f45cb8f20a3f23a082db09a5f"),
     ("src/workspace_graph/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/tests.rs")), 69130, "c8ea169d80af23c627b95bdfed494f827558a19998415b21ba1c0e2ab912cffd"),
     ("src/cleanup_plan/replay/expression_facts/receiving/helpers/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/expression_facts/receiving/helpers/tests.rs")), 19806, "6745c50ef06c4bab501efe623044c0044977a946df0aff8c95873a0c92de0fd1"),
@@ -159,6 +159,16 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/cleanup_plan/replay/continuation_storage/reached_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/continuation_storage/reached_before.rs")), 9194, "980ab986d43f41e0e3f4d7aae59190c0f6ece37ce354ad967536341911782ceb"),
     ("src/cleanup_plan/replay/continuation_storage/reached_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/continuation_storage/reached_tests.rs")), 20902, "68bc4a43f8ce480ca91ab86eb5bbcba0591caec5d347fae7c40c4894acebee53"),
     ("src/cleanup_plan/replay_tests/factored.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay_tests/factored.rs")), 16045, "614c3bf513e879361696bd9cf4fa8177683eb1c8eb03df003263d8557dcbfcc4"),
+];
+
+// These members changed after the browser refresh. Only the historical joins
+// consume their archives, after the complete live join has been verified.
+#[rustfmt::skip]
+const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
+    ("src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs", 34272, "1c2967940ddf7b70de2631feb5d1d443745651b0d47447649618c340c81b8964"),
+    ("src/workspace_graph/expected_projection/sort_keys.rs", 11331, "9cea0d3c3425766255f7e0bc0b158e42d0613f480ab4a53b72654396de266649"),
+    ("src/workspace_graph/expected_projection/field_unique.rs", 7839, "8283a892cb8ce7b4ad460be23c4c80a70c4de92eed4606aec008b3ee8650f6c9"),
+    ("src/workspace_graph/expected_projection/field_update.rs", 7630, "b3e1eea8dd6bf25da2e9a2e928177973070450ffe34f095ed266b21d792fcebc"),
 ];
 
 // Only these changed members use an archived value in the previous whole join.
@@ -584,6 +594,13 @@ fn physical(source: &str) -> Option<&'static str> {
     );
     Some(compiled)
 }
+fn archived_member(parts: &[(&str, usize, &str)], source: &str) -> Option<String> {
+    parts
+        .iter()
+        .find(|part| part.0 == source)
+        .map(|&(_, length, sha)| read_superseded_current(length, sha))
+}
+
 fn read_superseded_current(length: usize, sha: &str) -> String {
     let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("e")
@@ -617,9 +634,9 @@ pub(super) fn named_part(
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         declared_history_inputs::expected_value(source, sha, compiled)
             .or_else(|| {
-                SUPERSEDED_CURRENT_PARTS
-                    .contains(&(source, length, sha))
-                    .then(|| read_superseded_current(length, sha))
+                (SUPERSEDED_CURRENT_PARTS.contains(&(source, length, sha))
+                    || BEFORE_PROJECTION_REFRESH.contains(&(source, length, sha)))
+                .then(|| read_superseded_current(length, sha))
             })
             .or_else(|| invocation.file(&root.join(source), length, sha))
             .expect("ordinary full named predecessor and independent current source channels")
@@ -892,6 +909,7 @@ pub(super) fn stages(
     );
     // Rebuild the last merged join, including the two members that changed
     // after it was sealed. Both were authenticated as current above.
+    let mut before_projection_refresh = String::new();
     let mut before_browser_refresh = String::new();
     let mut before_refresh = String::new();
     let mut superseded_current = String::new();
@@ -899,13 +917,16 @@ pub(super) fn stages(
     let mut prior_current = String::new();
     let mut immediate = String::new();
     for &(source, compiled, _, _) in CURRENT_PARTS {
+        let archived = archived_member(BEFORE_PROJECTION_REFRESH, source);
+        let preceding = archived.as_deref().unwrap_or(compiled);
+        before_projection_refresh.push_str(preceding);
         if source == "tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs" {
             before_browser_refresh.push_str(&read_superseded_current(
                 31353,
                 "92c81f89e21b85504a964e486657bd2bb626ab821facb63f2cf2e657f2215673",
             ));
         } else {
-            before_browser_refresh.push_str(compiled);
+            before_browser_refresh.push_str(preceding);
         }
         match source {
             "tests/wasm/scalar_browser_ci_contract/current_profiles3d81.rs" => {
@@ -920,7 +941,7 @@ pub(super) fn stages(
                     "b27785fa42383add26a2cef8de4d43ca2a78d2cea9ecf989336364d62770fa25",
                 ));
             }
-            _ => before_refresh.push_str(compiled),
+            _ => before_refresh.push_str(preceding),
         }
         let normalized = declared_history_inputs::expected_value(
             source,
@@ -938,15 +959,15 @@ pub(super) fn stages(
             },
             compiled,
         );
-        let superseded = SUPERSEDED_CURRENT_PARTS
-            .iter()
-            .find(|part| part.0 == source)
-            .map(|&(_, length, sha)| read_superseded_current(length, sha));
-        superseded_current.push_str(superseded.as_deref().unwrap_or(compiled));
+        let superseded = archived_member(SUPERSEDED_CURRENT_PARTS, source);
+        superseded_current.push_str(superseded.as_deref().unwrap_or(preceding));
         let previous = previous_merged_member(
             source,
             compiled,
-            normalized.as_deref().or(superseded.as_deref()),
+            normalized
+                .as_deref()
+                .or(superseded.as_deref())
+                .or(archived.as_deref()),
         );
         previous_merged.push_str(&previous);
         let prior = prior_current_part(source, compiled, &previous);
@@ -967,6 +988,17 @@ pub(super) fn stages(
             immediate.push_str(&prior);
         }
     }
+    assert_eq!(
+        (
+            before_projection_refresh.len(),
+            digest(&before_projection_refresh)
+        ),
+        (
+            2368748,
+            "3ba1791efe281653e478dffbb9f94226da071df6dfcbadec174218a2ecd00eab".to_owned()
+        ),
+        "entire merged join before projection changes"
+    );
     assert_eq!(
         (
             before_browser_refresh.len(),
@@ -1124,6 +1156,26 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn refreshed_members_reject_a_foreign_current_channel() {
+        for &(source, length, sha) in BEFORE_PROJECTION_REFRESH {
+            let current = physical(source).unwrap();
+            let previous = read_superseded_current(length, sha);
+            assert_ne!(previous, current);
+            // The census has an older named image than the last merged join.
+            let &(_, named_length, named_sha) = V10_CURRENT_PARTS
+                .iter()
+                .find(|part| part.0 == source)
+                .unwrap();
+            let acquire = |text| current_for_named(source, named_length, named_sha, text);
+            assert_eq!(acquire(current), Some(current));
+            let mut foreign = current.as_bytes().to_vec();
+            foreign[0] ^= 1;
+            let foreign = String::from_utf8(foreign).unwrap();
+            assert!(std::panic::catch_unwind(|| acquire(&foreign)).is_err());
+        }
+    }
+
     #[test]
     fn named_parts_keep_complete_inverse_images_and_reject_foreign_requested_tuples() {
         let current = compiled_join();

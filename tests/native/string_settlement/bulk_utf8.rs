@@ -1,5 +1,5 @@
 //! Exact physical copy witnesses. Existing bulk_utf8 tests own value/status parity.
-use super::{checked, codegen, compile_and_run, fs, symbol, Ordering, OBSERVER, SERIAL, STDIO};
+use super::{checked, codegen, compile_and_run, fs, symbol, OBSERVER, STDIO};
 use semaprax::{format, hir, parse, project};
 
 const SOURCE: &str = r#"module native.bulk_utf8;
@@ -22,17 +22,9 @@ fn instrument(generated: &str) -> String {
 }
 
 fn directory(label: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "native-bulk-{label}-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
-    fs::canonicalize(root).unwrap()
+    crate::physical::reserve(&format!("native-bulk-{label}"))
+        .canonicalize()
+        .unwrap()
 }
 
 #[test]

@@ -1,6 +1,6 @@
+use crate::temp_dir::TempDir;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, parse};
 
@@ -56,8 +56,6 @@ fn nested() -> i64 { sum(first(), second()) }
 fn main() -> i64 { success() }
 "#;
 
-static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(0);
-
 fn c_symbol(declaration_id: &str) -> String {
     let mut symbol = String::from("spx_decl_");
     for byte in declaration_id.bytes() {
@@ -81,14 +79,9 @@ fn native_newline() -> &'static str {
 fn compile_and_run_entry_wrapper(source: &str, label: &str) -> std::process::Output {
     let program = parse(source, Path::new("native-entry-wrapper.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
-    let test_id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-native-wrapper-{label}-{}-{test_id}",
-        std::process::id()
-    );
-    let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable_path =
-        std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+    let root = TempDir::new("native-wrapper");
+    let source_path = root.join("probe.c");
+    let executable_path = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&source_path, generated).unwrap();
 
     let compiled = Command::new("clang")
@@ -104,10 +97,7 @@ fn compile_and_run_entry_wrapper(source: &str, label: &str) -> std::process::Out
         String::from_utf8_lossy(&compiled.stderr)
     );
 
-    let executed = Command::new(&executable_path).output().unwrap();
-    let _ = std::fs::remove_file(&source_path);
-    let _ = std::fs::remove_file(&executable_path);
-    executed
+    Command::new(&executable_path).output().unwrap()
 }
 
 #[test]
@@ -242,14 +232,9 @@ int main(void) {{
         main_symbol = c_symbol("app.main"),
     );
 
-    let test_id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-native-status-exhaustion-{}-{test_id}",
-        std::process::id()
-    );
-    let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable_path =
-        std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+    let root = TempDir::new("native-exhaustion");
+    let source_path = root.join("probe.c");
+    let executable_path = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&source_path, format!("{generated}\n{probe}")).unwrap();
 
     let compiled = Command::new("clang")
@@ -273,8 +258,6 @@ int main(void) {{
     );
 
     let executed = Command::new(&executable_path).output().unwrap();
-    let _ = std::fs::remove_file(&source_path);
-    let _ = std::fs::remove_file(&executable_path);
     assert!(!executed.status.success());
     assert!(executed.stdout.is_empty());
     assert_eq!(
@@ -430,9 +413,8 @@ int main(void) {{
         nested = c_symbol("case.nested"),
     );
 
-    let test_id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-native-status-{}-{test_id}", std::process::id());
-    let source_path = std::env::temp_dir().join(format!("{stem}.c"));
+    let root = TempDir::new("native-status");
+    let source_path = root.join("probe.c");
     std::fs::write(&source_path, format!("{generated}\n{probe}")).unwrap();
 
     let mut configurations = vec![("o0", vec!["-O0"]), ("o2", vec!["-O2"])];
@@ -447,8 +429,7 @@ int main(void) {{
         ));
     }
     for (label, flags) in configurations {
-        let executable_path =
-            std::env::temp_dir().join(format!("{stem}-{label}{}", std::env::consts::EXE_SUFFIX));
+        let executable_path = root.join(format!("probe-{label}{}", std::env::consts::EXE_SUFFIX));
         let compiled = Command::new("clang")
             .args([
                 "-std=c11",
@@ -470,7 +451,6 @@ int main(void) {{
         );
 
         let executed = Command::new(&executable_path).output().unwrap();
-        let _ = std::fs::remove_file(&executable_path);
         assert!(
             executed.status.success(),
             "native status/out {label} probe failed with {:?}: {}",
@@ -478,7 +458,6 @@ int main(void) {{
             String::from_utf8_lossy(&executed.stderr)
         );
     }
-    let _ = std::fs::remove_file(&source_path);
 }
 
 #[test]

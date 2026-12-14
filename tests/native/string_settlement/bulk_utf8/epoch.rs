@@ -63,5 +63,5 @@ pub(super) fn compile_and_run(source: &str) {
             assert!(output.stdout.is_empty());
         }
     }
-    super::super::remove_successful_fixture(&root);
+    crate::physical::remove_probes(&root, &["probe"]);
 }

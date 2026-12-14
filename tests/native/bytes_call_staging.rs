@@ -3,38 +3,15 @@
 //! are NOT intrinsically bounded. Run under the reviewed restricted container
 //! with an external process-group deadline and memory quota. Retain all files;
 //! direct-child completion grants no recursive descendant cleanup authority.
+use crate::physical;
 use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "../native_bytes_call_staging_v1/subject.rs"]
 mod subject;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 fn run(sanitized: bool) {
-    let compiler = if sanitized {
-        let path = PathBuf::from(
-            std::env::var_os("SEMAPRAX_STRING_SANITIZER_CLANG")
-                .expect("selected gate requires provisioned SEMAPRAX_STRING_SANITIZER_CLANG"),
-        );
-        assert!(path.is_absolute() && path.is_file());
-        path
-    } else {
-        std::env::var_os("CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from)
-    };
     let provider = subject::provider();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-bytes-call-staging-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = physical::reserve("bytes-call-staging");
     let root = root.canonicalize().unwrap();
     eprintln!("retained Bytes staging evidence: {}", root.display());
     let source = root.join("probe.c");
@@ -49,52 +26,13 @@ fn run(sanitized: bool) {
         ),
     )
     .unwrap();
-    for optimization in ["-O0", "-O2"] {
-        let executable = root.join(format!(
-            "probe{optimization}{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        let mut compile = Command::new(&compiler);
-        compile
-            .current_dir(&root)
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"]);
-        if sanitized {
-            compile.args([
-                "-fsanitize=address,undefined",
-                "-fno-sanitize-recover=all",
-                "-fno-omit-frame-pointer",
-            ]);
-        }
-        let built = compile
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            built.status.success(),
-            "{}: {}",
-            root.display(),
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let mut execute = Command::new(&executable);
-        execute.current_dir(&root);
-        if sanitized {
-            execute
-                .env("ASAN_OPTIONS", "halt_on_error=1")
-                .env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1");
-        }
-        let result = execute.output().unwrap();
-        assert!(
-            result.status.success(),
-            "{}: stdout={} stderr={}",
-            root.display(),
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert_eq!(result.stdout, b"native-bytes-call-staging-settled\n");
-        assert!(result.stderr.is_empty());
-    }
+    physical::run(
+        &root,
+        "probe",
+        sanitized,
+        &[],
+        b"native-bytes-call-staging-settled\n",
+    );
 }
 
 #[test]

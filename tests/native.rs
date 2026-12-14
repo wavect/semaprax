@@ -13,7 +13,11 @@ mod owned_data_string_settlement;
 mod owned_tuple_admission;
 #[path = "native/owned_utf8_settlement.rs"]
 mod owned_utf8_settlement;
+#[path = "native/physical.rs"]
+mod physical;
 #[path = "native/status_abi.rs"]
 mod status_abi;
 #[path = "native/string_settlement.rs"]
 mod string_settlement;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;

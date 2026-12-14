@@ -2,8 +2,9 @@
 //! The unchanged allocator observer wraps only the generated C translation unit.
 //! No interpreter String-signature or ordinary-Wasm drop parity is claimed.
 
+use crate::physical;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -213,113 +214,16 @@ int main(void) {{
 }
 
 fn compile_and_run(kind: &str, source: &str, sanitized: bool) {
-    let compiler = if sanitized {
-        let configured = PathBuf::from(
-            std::env::var_os("SEMAPRAX_STRING_SANITIZER_CLANG")
-                .expect("selected sanitizer gate requires SEMAPRAX_STRING_SANITIZER_CLANG"),
-        );
-        assert!(configured.is_absolute() && configured.is_file());
-        configured
-    } else {
-        std::env::var_os("CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from)
-    };
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-ordinary-string-{kind}-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
-    let path = root.join("probe.c");
-    fs::write(&path, source).unwrap();
-    for optimization in ["-O0", "-O2"] {
-        let executable = root.join(format!(
-            "probe{optimization}{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        let mut compiler = Command::new(&compiler);
-        compiler.current_dir(&root).args([
-            "-std=c11",
-            optimization,
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ]);
-        if sanitized {
-            compiler.args([
-                "-fsanitize=address,undefined",
-                "-fno-sanitize-recover=all",
-                "-fno-omit-frame-pointer",
-            ]);
-        }
-        let compiled = compiler
-            .arg(&path)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .expect("Clang is required for ordinary native String physical evidence");
-        assert!(
-            compiled.status.success(),
-            "{}: {}",
-            root.display(),
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let mut command = Command::new(&executable);
-        command.current_dir(&root);
-        if sanitized {
-            command.env("ASAN_OPTIONS", "halt_on_error=1");
-            command.env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1");
-        }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}: stdout={} stderr={}",
-            root.display(),
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(output.stdout, b"native-ordinary-strings-settled\n");
-        assert!(output.stderr.is_empty());
-    }
-    remove_successful_fixture(&root);
-}
-
-fn remove_successful_fixture(root: &Path) {
-    let mut permitted = vec!["probe.c".to_owned()];
-    for optimization in ["-O0", "-O2"] {
-        permitted.push(format!(
-            "probe{optimization}{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        if cfg!(windows) {
-            for extension in ["lib", "exp", "pdb", "ilk"] {
-                permitted.push(format!("probe{optimization}.{extension}"));
-            }
-        }
-    }
-    let entries = fs::read_dir(root)
-        .unwrap()
-        .map(|entry| entry.unwrap())
-        .collect::<Vec<_>>();
-    assert!(entries.len() <= permitted.len());
-    for entry in &entries {
-        assert!(permitted.contains(&entry.file_name().into_string().unwrap()));
-        let metadata = fs::symlink_metadata(entry.path()).unwrap();
-        assert!(metadata.is_file() && !metadata.file_type().is_symlink());
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            assert_eq!(metadata.file_attributes() & 0x400, 0);
-        }
-    }
-    for entry in entries {
-        fs::remove_file(entry.path()).unwrap();
-    }
-    fs::remove_dir(root).unwrap();
+    let root = physical::reserve(&format!("ordinary-string-{kind}"));
+    fs::write(root.join("probe.c"), source).unwrap();
+    physical::run(
+        &root,
+        "probe",
+        sanitized,
+        &["-DSPX_NO_ENTRY_WRAPPER"],
+        b"native-ordinary-strings-settled\n",
+    );
+    physical::remove_probes(&root, &["probe"]);
 }
 
 #[test]

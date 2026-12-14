@@ -3,8 +3,7 @@
 //! The bounded Node map observes values, never claims missing Wasm drop hooks.
 
 use super::{
-    checked, codegen, compile_and_run, format, fs, symbol, Command, Ordering, Path, OBSERVER,
-    SERIAL, STDIO,
+    checked, codegen, compile_and_run, format, fs, symbol, Command, Path, OBSERVER, STDIO,
 };
 
 const BASE: &str = r#"
@@ -136,16 +135,7 @@ fn interpreter_and_wasm(source: &str, group: &str, interpreted: bool) {
     let program = checked(source);
     let module = semaprax::wasm::emit_module(&program).unwrap();
     assert_eq!(module, semaprax::wasm::emit_module(&program).unwrap());
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-string-contents-{group}-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::physical::reserve(&format!("string-contents-{group}"));
     let source_path = root.join("source.spx");
     fs::write(&source_path, format::canonical(&program)).unwrap();
     let outcome = semaprax::interpreter::interpret(

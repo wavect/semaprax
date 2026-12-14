@@ -1,16 +1,13 @@
 //! Raw-C evidence for rejection before the existing provider
 //! invocation boundary. This is not the generated safe SDK or a new public ABI.
+use crate::physical;
 use semaprax::codegen::NativeOwnedDataProviderArtifact;
 use semaprax::project::{with_authenticated_project, PublicApiSubject};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 #[path = "../support/owned_tuple_product.rs"]
 mod subject;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn source_snapshot(root: &Path) -> Vec<Vec<u8>> {
     ["semaprax.toml", "src/app.spx", "src/tests.spx"]
@@ -92,17 +89,7 @@ fn provider(manifest: &Path, flat: bool) -> NativeOwnedDataProviderArtifact {
 
 #[test]
 fn real_project_tuple_rejection_precedes_native_entry_and_allocation_at_o0_o2() {
-    let compiler = std::env::var_os("CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-native-tuple-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = physical::reserve("native-tuple");
     let root = root.canonicalize().unwrap();
     eprintln!("retained raw native tuple fixture: {}", root.display());
     for flat in [false, true] {
@@ -129,40 +116,13 @@ fn real_project_tuple_rejection_precedes_native_entry_and_allocation_at_o0_o2() 
             include_str!("../native_owned_tuple_admission_v1/probe.c"),
         );
         fs::write(&source, instrumented.as_bytes()).unwrap();
-        for optimization in ["-O0", "-O2"] {
-            let executable = directory.join(format!(
-                "probe{optimization}{}",
-                std::env::consts::EXE_SUFFIX,
-            ));
-            let compile = Command::new(&compiler)
-                .current_dir(&directory)
-                .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-                .arg(&source)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .expect("Clang is required; raw native tuple evidence cannot silently skip");
-            assert!(
-                compile.status.success(),
-                "{} {optimization}: stdout={} stderr={}",
-                directory.display(),
-                String::from_utf8_lossy(&compile.stdout),
-                String::from_utf8_lossy(&compile.stderr),
-            );
-            let result = Command::new(&executable)
-                .current_dir(&directory)
-                .output()
-                .expect("execute raw native tuple fixture");
-            assert!(
-                result.status.success(),
-                "{} {optimization}: stdout={} stderr={}",
-                directory.display(),
-                String::from_utf8_lossy(&result.stdout),
-                String::from_utf8_lossy(&result.stderr),
-            );
-            assert_eq!(result.stdout, b"native-owned-tuple-admission-ok\n");
-            assert!(result.stderr.is_empty());
-        }
+        physical::run(
+            &directory,
+            "probe",
+            false,
+            &[],
+            b"native-owned-tuple-admission-ok\n",
+        );
         assert_eq!(source_snapshot(&project), before);
         assert_eq!(
             fs::read(directory.join("provider.c")).unwrap(),

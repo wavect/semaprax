@@ -2,17 +2,14 @@
 //! Allocation observation is confined to a separately compiled C fixture;
 //! ordinary emit_c and a successful opaque-context close are not substitutes.
 
+use crate::physical;
 use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{
     derive_public_api_descriptor, replay_public_api_descriptor, PublicApiSubject,
     PUBLIC_OWNED_UTF8_PROJECT_SCHEMA,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = include_str!("../native_owned_utf8_settlement_v1/source.spx");
 const FACT: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 const SELECTED: &[&str] = &[
@@ -85,16 +82,7 @@ fn provider() -> String {
 
 fn run(sanitized: bool) {
     let provider = provider();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-native-string-settlement-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = physical::reserve("native-string-settlement");
     let source = root.join("probe.c");
     let mut private_symbols = String::new();
     for (name, id) in [
@@ -122,95 +110,14 @@ fn run(sanitized: bool) {
         ),
     )
     .unwrap();
-    let compiler = if sanitized {
-        let configured = PathBuf::from(
-            std::env::var_os("SEMAPRAX_STRING_SANITIZER_CLANG")
-                .expect("selected sanitizer gate requires SEMAPRAX_STRING_SANITIZER_CLANG"),
-        );
-        assert!(configured.is_absolute() && configured.is_file());
-        configured
-    } else {
-        std::env::var_os("CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from)
-    };
-    for optimization in ["-O0", "-O2"] {
-        let executable = root.join(format!(
-            "probe{optimization}{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        let mut command = Command::new(&compiler);
-        command.current_dir(&root);
-        command.args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"]);
-        if sanitized {
-            command.args([
-                "-fsanitize=address,undefined",
-                "-fno-sanitize-recover=all",
-                "-fno-omit-frame-pointer",
-            ]);
-        }
-        let built = command
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .expect("Clang is required for native String physical evidence");
-        assert!(
-            built.status.success(),
-            "{}: {}",
-            root.display(),
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let mut command = Command::new(&executable);
-        command.current_dir(&root);
-        if sanitized {
-            // Exact counters prove leaks even where the installed ASan runtime
-            // has no LeakSanitizer. ASan/UBSan supply distinct memory/UB checks.
-            command.env("ASAN_OPTIONS", "halt_on_error=1");
-            command.env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1");
-        }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}: stdout={} stderr={}",
-            root.display(),
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(output.stdout, b"native-owned-utf8-settled\n");
-        assert!(output.stderr.is_empty());
-    }
-    // Failed fixtures remain intact. Successful cleanup is exact, nonrecursive.
-    // MSVC linkers may emit export/debug sidecars for exported provider symbols.
-    let mut permitted = vec!["probe.c".to_owned()];
-    for optimization in ["-O0", "-O2"] {
-        permitted.push(format!(
-            "probe{optimization}{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        if cfg!(windows) {
-            for extension in ["lib", "exp", "pdb", "ilk"] {
-                permitted.push(format!("probe{optimization}.{extension}"));
-            }
-        }
-    }
-    let entries = fs::read_dir(&root)
-        .unwrap()
-        .map(|entry| entry.unwrap())
-        .collect::<Vec<_>>();
-    assert!(entries.len() <= permitted.len());
-    for entry in &entries {
-        assert!(permitted.contains(&entry.file_name().into_string().unwrap()));
-        let metadata = fs::symlink_metadata(entry.path()).unwrap();
-        assert!(metadata.is_file() && !metadata.file_type().is_symlink());
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            assert_eq!(metadata.file_attributes() & 0x400, 0);
-        }
-    }
-    for entry in entries {
-        fs::remove_file(entry.path()).unwrap();
-    }
-    fs::remove_dir(root).unwrap();
+    physical::run(
+        &root,
+        "probe",
+        sanitized,
+        &[],
+        b"native-owned-utf8-settled\n",
+    );
+    physical::remove_probes(&root, &["probe"]);
 }
 
 #[test]

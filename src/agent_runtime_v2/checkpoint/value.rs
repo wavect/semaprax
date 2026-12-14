@@ -95,13 +95,13 @@ pub(super) fn decode(v: &Value) -> Result<RetainedValue, Diagnostic> {
                     return Err(rejected("value.depth"));
                 }
                 Ok(RetainedField {
-                    field: DeclarationId::new(codec::text(field, "field")?),
+                    field: DeclarationId::new_unfunded_borrowed(codec::text(field, "field")?),
                     value: decode(&field["value"])?,
                 })
             })
             .collect();
         let record = RetainedRecord {
-            record: DeclarationId::new(record),
+            record: DeclarationId::new_unfunded_borrowed(record),
             fields: fields?,
         };
         visit_fields(&record, |_| Ok(()))?;

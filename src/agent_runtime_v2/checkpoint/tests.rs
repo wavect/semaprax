@@ -447,6 +447,33 @@ fn failed_observation_is_metered_terminal_and_recovery_fuel_cannot_refund() {
 }
 
 #[test]
+fn decoded_record_identities_outlive_the_document_and_enforce_byte_limits() {
+    let record = "r".repeat(240);
+    let field = "f".repeat(240);
+    let mut wire = json!({
+        "kind": "record",
+        "record": record,
+        "fields": [{"field": field, "value": {"kind": "bool", "value": true}}]
+    });
+    let decoded = value::decode(&wire).unwrap();
+    let expected = wire.clone();
+    for invalid in ["r".repeat(241), "é".to_owned(), String::new()] {
+        wire["record"] = json!(invalid);
+        let error = value::decode(&wire).unwrap_err();
+        assert_eq!(error.code, "SPX-G584");
+        assert!(error.message.ends_with("value.record"));
+        wire["record"] = json!(record);
+        wire["fields"][0]["field"] = json!(invalid);
+        let error = value::decode(&wire).unwrap_err();
+        assert_eq!(error.code, "SPX-G584");
+        assert!(error.message.ends_with("value.record.field"));
+        wire["fields"][0]["field"] = json!(field);
+    }
+    drop(wire);
+    assert_eq!(value::encode(&decoded).unwrap(), expected);
+}
+
+#[test]
 fn exact_scalar_codec_rejects_nested_duplicate_noncanonical_and_overflow_values() {
     for value in [
         RetainedValue::Bool(false),

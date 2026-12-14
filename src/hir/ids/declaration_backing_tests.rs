@@ -616,9 +616,12 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
     // The private infallible workspace collector retains closure spellings.
     // The ordinary projection borrows declared owners and never calls retained().
     // Candidate source bindings have an infallible, work-only resolver.
+    // Checkpoint decoding owns a record identity and one identity per field.
     assert_eq!(
         unfunded,
         [
+            "agent_runtime_v2/checkpoint/value.rs",
+            "agent_runtime_v2/checkpoint/value.rs",
             "hir/inspection.rs",
             "project/agent_lowering.rs",
             "project/candidate/source_type.rs",

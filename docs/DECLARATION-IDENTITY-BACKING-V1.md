@@ -556,6 +556,27 @@ reservation schedules, application caps and the initial identity funding
 obligation unchanged. The tests independently check backing reuse, signed
 input rejection, field order and the recovery rule for empty byte strings.
 
+### Agent operation checkpoint record decoding
+
+The standalone Agent operation checkpoint decoder receives a JSON document
+without a checked program. It copies each record and field identifier directly
+from the borrowed JSON text into its own immutable backing. The original
+infallible allocation remains unfunded. Identifier validation, field ordering,
+duplicate detection and error selection stay in their original positions.
+
+A local Rust 1.98.0 comparison measured decoding and dropping one flat record
+with Boolean fields. The input JSON was built before observation. Both
+decoders returned equal values and freed every requested byte.
+
+| Fields | Allocations | Requested bytes | Peak live bytes on both paths |
+| ---: | ---: | ---: | ---: |
+| 1 | 10 → 8 | 1,110 → 1,093 | 669 |
+| 2 | 16 → 13 | 1,786 → 1,762 | 981 |
+| 32 | 203 → 170 | 26,632 → 26,376 | 3,864 |
+
+Each avoided temporary saved its identifier length in requested bytes.
+These fixtures justify no change to application caps or reservation forecasts.
+
 ### Lifecycle role and Step binding
 
 Both lifecycle compilers borrow the six type IDs and four operation IDs

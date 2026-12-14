@@ -58,8 +58,8 @@ const IMPORTED_RECORD_PROVIDER: &str = r#"module fixture.types;
 @id("fixture.types.marker") fn marker(value:i64)->i64 {value}
 "#;
 
-fn fixture(label: &str, source: &str) -> Fixture {
-    let fixture = Fixture::owned_vec(label, false);
+fn fixture(label: &str, source: &str) -> ProjectFixture {
+    let fixture = owned_vec(label, false);
     if source.contains("fixture.consume") {
         let manifest = std::fs::read_to_string(fixture.manifest()).unwrap();
         let manifest = manifest.replace(
@@ -73,7 +73,7 @@ fn fixture(label: &str, source: &str) -> Fixture {
         };
         std::fs::write(fixture.manifest(), manifest).unwrap();
     }
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     let canonical = semaprax::format::canonical(&parsed);
     assert_eq!(
@@ -84,9 +84,9 @@ fn fixture(label: &str, source: &str) -> Fixture {
     fixture
 }
 
-fn imported_record_fixture() -> Fixture {
+fn imported_record_fixture() -> ProjectFixture {
     let fixture = fixture("imported-record-iterator-root", IMPORTED_RECORD_SOURCE);
-    let path = fixture.0.join("src/types.spx");
+    let path = fixture.path().join("src/types.spx");
     let parsed = semaprax::parse(IMPORTED_RECORD_PROVIDER, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let manifest = std::fs::read_to_string(fixture.manifest()).unwrap();
@@ -102,7 +102,7 @@ fn imported_record_fixture() -> Fixture {
 }
 
 fn verify_root(
-    fixture: &Fixture,
+    fixture: &ProjectFixture,
     prelude_contract: &[u8],
 ) -> (Arc<ProjectRevision>, SemanticWorkspaceRevision, ProgramRoot) {
     let revision = fixture.revision();
@@ -131,7 +131,7 @@ fn verify_root(
 #[test]
 fn owned_iterator_workspace_binds_payload_cleanup_and_rejects_source_drift() {
     let fixture = fixture("owned-iterator-root", SOURCE);
-    let source = semaprax::parse(SOURCE, fixture.0.join("src/app.spx")).unwrap();
+    let source = semaprax::parse(SOURCE, fixture.path().join("src/app.spx")).unwrap();
     let graph: Value = serde_json::from_str(&semaprax::graph::to_json(&source).unwrap()).unwrap();
     assert_eq!(graph["schema"], "semaprax.graph.v45");
     assert_eq!(
@@ -147,7 +147,7 @@ fn owned_iterator_workspace_binds_payload_cleanup_and_rejects_source_drift() {
         include_bytes!("../../fixtures/prelude-v8.contract"),
     );
     let changed = SOURCE.replace("[1u8]", "[2u8]");
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     std::fs::write(
         &path,
         semaprax::format::canonical(&semaprax::parse(&changed, &path).unwrap()),
@@ -193,7 +193,7 @@ fn owned_iterator_local_done_retains_payload_prelude_without_vec_operations() {
 #[test]
 fn record_iterator_workspace_and_program_root_replay_prelude_v11() {
     let fixture = fixture("owned-record-iterator-root", RECORD_SOURCE);
-    let source = semaprax::parse(RECORD_SOURCE, fixture.0.join("src/app.spx")).unwrap();
+    let source = semaprax::parse(RECORD_SOURCE, fixture.path().join("src/app.spx")).unwrap();
     let graph: Value = serde_json::from_str(&semaprax::graph::to_json(&source).unwrap()).unwrap();
     assert_eq!(graph["schema"], "semaprax.graph.v67");
     assert_eq!(

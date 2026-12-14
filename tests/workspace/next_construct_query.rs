@@ -23,19 +23,15 @@
 //!   next_construct_query --no-fail-fast
 //! ```
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use crate::image_project::ProjectFixture;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{ResolvedExprKind, ResolvedFunction, ResolvedStatement};
 use semaprax::project::{
-    with_authenticated_project, ProjectRevision, SemanticQuery, SemanticWorkspaceService,
+    ProjectRevision, SemanticQuery, SemanticWorkspaceService,
     SEMANTIC_QUERY_NEXT_CONSTRUCTS_SCHEMA, SEMANTIC_QUERY_RESULT_SCHEMA,
 };
 use serde_json::Value;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "schema = \"semaprax.project.v4\"\nname = \"next-construct\"\nversion = \"0.1.0\"\nprofile = \"useful-data-command.v1\"\nentry = \"next_construct.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"next_construct.command\"]\ncommand = \"next_construct.command\"\ncapabilities = [\"process.stdout.write\"]\ntests = [\"next_construct.tests\"]\n";
 
@@ -106,44 +102,12 @@ fn main() -> i64
 }
 "#;
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        Self::with_app(APP)
-    }
-
-    fn with_app(app: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-next-construct-query-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-        write_canonical(&root.join("src/app.spx"), "src/app.spx", app);
-        write_canonical(&root.join("src/tests.spx"), "src/tests.spx", TESTS);
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn write_canonical(path: &Path, module_path: &str, source: &str) {
-    let program = semaprax::parse(source, module_path).unwrap();
-    let canonical = semaprax::format::canonical(&program);
-    std::fs::write(path, canonical).unwrap();
+fn project(app: &str) -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "next-construct-query",
+        MANIFEST,
+        &[("src/app.spx", app), ("src/tests.spx", TESTS)],
+    )
 }
 
 fn target_function(revision: &ProjectRevision) -> &ResolvedFunction {
@@ -213,7 +177,7 @@ fn names(entries: &Value, key: &str) -> Vec<String> {
 
 #[test]
 fn own_position_admits_no_identifier_and_excludes_the_owned_parameter_with_a_reason() {
-    let fixture = Fixture::new();
+    let fixture = project(APP);
     let service = SemanticWorkspaceService::open(fixture.revision()).unwrap();
     let generation = service.active_generation();
     let revision = generation.workspace_revision();
@@ -296,7 +260,7 @@ fn own_position_admits_no_identifier_and_excludes_the_owned_parameter_with_a_rea
 
 #[test]
 fn value_position_admits_a_literal_and_the_matching_scalar_parameter() {
-    let fixture = Fixture::new();
+    let fixture = project(APP);
     let service = SemanticWorkspaceService::open(fixture.revision()).unwrap();
     let generation = service.active_generation();
     let revision = generation.workspace_revision();
@@ -349,7 +313,7 @@ fn value_position_admits_a_literal_and_the_matching_scalar_parameter() {
 
 #[test]
 fn stale_revision_unknown_declaration_and_unknown_expression_fail_closed() {
-    let fixture = Fixture::new();
+    let fixture = project(APP);
     let service = SemanticWorkspaceService::open(fixture.revision()).unwrap();
     let generation = service.active_generation();
     let revision = generation.workspace_revision();
@@ -407,7 +371,7 @@ fn admitted_candidates_beyond_the_cap_are_truncated_deterministically() {
         "the filler insertion point must exist exactly once"
     );
 
-    let fixture = Fixture::with_app(&app);
+    let fixture = project(&app);
     let service = SemanticWorkspaceService::open(fixture.revision()).unwrap();
     let generation = service.active_generation();
     let revision = generation.workspace_revision();

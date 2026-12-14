@@ -1,7 +1,7 @@
 use super::*;
 
-fn fixture(label: &str, marker: bool) -> Fixture {
-    let fixture = Fixture::owned_vec(label, false);
+fn fixture(label: &str, marker: bool) -> ProjectFixture {
+    let fixture = owned_vec(label, false);
     let source = format!(
         r#"
 module fixture.app;
@@ -18,9 +18,9 @@ module fixture.app;
 @id("fixture.public") fn published() -> i64 {{ 0 }}
 "#
     );
-    let parsed = semaprax::parse(&source, fixture.0.join("src/app.spx")).unwrap();
+    let parsed = semaprax::parse(&source, fixture.path().join("src/app.spx")).unwrap();
     std::fs::write(
-        fixture.0.join("src/app.spx"),
+        fixture.path().join("src/app.spx"),
         semaprax::format::canonical(&parsed),
     )
     .unwrap();
@@ -29,7 +29,7 @@ module fixture.app;
 
 #[test]
 fn iterator_workspace_binds_v7_v38_and_rejects_mutated_program_roots() {
-    let fixture = Fixture::owned_vec("iterator-v7-prelude", false);
+    let fixture = owned_vec("iterator-v7-prelude", false);
     let source = r#"
 module fixture.app;
 @id("fixture.main") fn main() -> i64 {
@@ -39,7 +39,7 @@ module fixture.app;
 }
 @id("fixture.public") fn published() -> i64 { 0 }
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
 
@@ -95,7 +95,7 @@ module fixture.app;
 
 #[test]
 fn iterator_local_done_workspace_retains_the_complete_v7_prelude() {
-    let fixture = Fixture::owned_vec("iterator-local-done-root", false);
+    let fixture = owned_vec("iterator-local-done-root", false);
     let source = r#"
 module fixture.app;
 @id("fixture.main") fn main() -> i64 {
@@ -104,7 +104,7 @@ module fixture.app;
 }
 @id("fixture.public") fn published() -> i64 { 0 }
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let revision = fixture.revision();
@@ -129,8 +129,8 @@ module fixture.app;
     );
 }
 
-fn inferred_fixture(label: &str, explicit: bool) -> Fixture {
-    let fixture = Fixture::owned_vec(label, false);
+fn inferred_fixture(label: &str, explicit: bool) -> ProjectFixture {
+    let fixture = owned_vec(label, false);
     let arguments = if explicit { "<bool>" } else { "" };
     let source = format!(
         r#"
@@ -148,9 +148,9 @@ module fixture.app;
 @id("fixture.public") fn published() -> i64 {{ 0 }}
 "#
     );
-    let parsed = semaprax::parse(&source, fixture.0.join("src/app.spx")).unwrap();
+    let parsed = semaprax::parse(&source, fixture.path().join("src/app.spx")).unwrap();
     std::fs::write(
-        fixture.0.join("src/app.spx"),
+        fixture.path().join("src/app.spx"),
         semaprax::format::canonical(&parsed),
     )
     .unwrap();
@@ -168,7 +168,7 @@ fn inferred_generic_instance_program_roots_replay_their_own_source() {
 fn inferred_generic_instance_expression_vectors_replay_their_own_source() {
     let make = |label: &str, explicit: bool| {
         let fixture = inferred_fixture(label, explicit);
-        let path = fixture.0.join("src/app.spx");
+        let path = fixture.path().join("src/app.spx");
         let arguments = if explicit { "<bool, i64>" } else { "" };
         let source = format!(
             r#"
@@ -199,8 +199,8 @@ module fixture.app;
 #[test]
 fn inferred_generic_instance_symbolic_nested_calls_replay_their_own_source() {
     let make = |label: &str, explicit: bool| {
-        let fixture = Fixture::owned_vec(label, false);
-        let path = fixture.0.join("src/app.spx");
+        let fixture = owned_vec(label, false);
+        let path = fixture.path().join("src/app.spx");
         let inner = if explicit { "<U, T>" } else { "" };
         let relay = if explicit { "<bool, i64>" } else { "" };
         let source = format!(
@@ -230,7 +230,7 @@ module fixture.app;
     );
 }
 
-fn assert_inferred_roots(explicit: Fixture, inferred: Fixture) {
+fn assert_inferred_roots(explicit: ProjectFixture, inferred: ProjectFixture) {
     let explicit_revision = explicit.revision();
     let inferred_revision = inferred.revision();
     let explicit_workspace = explicit_revision.canonical_workspace_revision().unwrap();
@@ -308,7 +308,7 @@ fn assert_inferred_roots(explicit: Fixture, inferred: Fixture) {
 
 #[test]
 fn owned_box_bytes_workspace_binds_v5_prelude_and_replays_its_root() {
-    let fixture = Fixture::owned_vec("owned-box-bytes-prelude", false);
+    let fixture = owned_vec("owned-box-bytes-prelude", false);
     let source = r#"
 module fixture.app;
 @id("fixture.main") fn main() -> i64 {
@@ -319,9 +319,9 @@ module fixture.app;
 }
 @id("fixture.public") fn published() -> i64 { 0 }
 "#;
-    let parsed = semaprax::parse(source, fixture.0.join("src/app.spx")).unwrap();
+    let parsed = semaprax::parse(source, fixture.path().join("src/app.spx")).unwrap();
     std::fs::write(
-        fixture.0.join("src/app.spx"),
+        fixture.path().join("src/app.spx"),
         semaprax::format::canonical(&parsed),
     )
     .unwrap();
@@ -329,10 +329,10 @@ module fixture.app;
     // The later source selects scalar Box v4; it must never downgrade v5.
     let scalar = semaprax::parse(
         "module fixture.tests; @id(\"fixture.tests.main\") fn main()->i64 {box_into_inner<i64>(box_new<i64>(0))}",
-        fixture.0.join("src/tests.spx"),
+        fixture.path().join("src/tests.spx"),
     ).unwrap();
     std::fs::write(
-        fixture.0.join("src/tests.spx"),
+        fixture.path().join("src/tests.spx"),
         semaprax::format::canonical(&scalar),
     )
     .unwrap();
@@ -360,7 +360,7 @@ module fixture.app;
 
 #[test]
 fn owned_vec_bytes_workspace_binds_v6_prelude_and_replays_its_root() {
-    let fixture = Fixture::owned_vec("owned-vec-bytes-prelude", false);
+    let fixture = owned_vec("owned-vec-bytes-prelude", false);
     let source = r#"
 module fixture.app;
 @id("fixture.main") fn main() -> i64 {
@@ -371,9 +371,9 @@ module fixture.app;
 }
 @id("fixture.public") fn published() -> i64 { 0 }
 "#;
-    let parsed = semaprax::parse(source, fixture.0.join("src/app.spx")).unwrap();
+    let parsed = semaprax::parse(source, fixture.path().join("src/app.spx")).unwrap();
     std::fs::write(
-        fixture.0.join("src/app.spx"),
+        fixture.path().join("src/app.spx"),
         semaprax::format::canonical(&parsed),
     )
     .unwrap();
@@ -381,10 +381,10 @@ module fixture.app;
     // The later source selects owned Box v5; it must never downgrade v6.
     let scalar = semaprax::parse(
         "module fixture.tests; @id(\"fixture.tests.main\") fn main()->i64 {let input=[1u8];let owner=box_new<Bytes>(bytes_copy(array_as_slice(input)));0}",
-        fixture.0.join("src/tests.spx"),
+        fixture.path().join("src/tests.spx"),
     ).unwrap();
     std::fs::write(
-        fixture.0.join("src/tests.spx"),
+        fixture.path().join("src/tests.spx"),
         semaprax::format::canonical(&scalar),
     )
     .unwrap();
@@ -577,7 +577,7 @@ fn generic_instance_program_root_binds_checked_ownership_and_rejects_cross_pairs
 fn generic_instance_semantic_identity_ignores_comments_but_root_replay_binds_source() {
     let first = fixture("generic-comment-base", true);
     let commented = fixture("generic-comment-projection", true);
-    let path = commented.0.join("src/app.spx");
+    let path = commented.path().join("src/app.spx");
     let source = std::fs::read_to_string(&path).unwrap();
     std::fs::write(
         &path,
@@ -686,7 +686,7 @@ fn generic_result_program_root_replays_checked_variant_closures() {
     for error in [
         "i64", "i32", "u8", "usize", "char", "f32", "f64", "bool", "Bytes",
     ] {
-        let fixture = Fixture::owned_vec(&format!("generic-result-{error}"), false);
+        let fixture = owned_vec(&format!("generic-result-{error}"), false);
         let text = format!(
             r#"
 module fixture.app;
@@ -707,7 +707,7 @@ module fixture.app;
 @id("fixture.public") fn published() -> i64 {{ 0 }}
 "#
         );
-        let path = fixture.0.join("src/app.spx");
+        let path = fixture.path().join("src/app.spx");
         let parsed = semaprax::parse(&text, &path).unwrap();
         std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
         let revision = fixture.revision();
@@ -787,7 +787,7 @@ module fixture.app;
 
 #[test]
 fn changed_success_result_program_root_replays_typed_residual_reconstruction() {
-    let fixture = Fixture::owned_vec("changed-success-result-root", false);
+    let fixture = owned_vec("changed-success-result-root", false);
     let source = r#"module fixture.app;
 @id("fixture.convert") fn convert(input_result:own Result<Bytes,Bytes>)->Result<bool,Bytes> {
  let payload=input_result?;
@@ -802,7 +802,7 @@ fn changed_success_result_program_root_replays_typed_residual_reconstruction() {
 }
 @id("fixture.public") fn published()->i64 {0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let revision = fixture.revision();
@@ -844,7 +844,7 @@ fn changed_success_result_program_root_replays_typed_residual_reconstruction() {
 
 #[test]
 fn integer_conversion_program_root_replays_exact_compiler_operations() {
-    let fixture = Fixture::owned_vec("integer-conversion-root", false);
+    let fixture = owned_vec("integer-conversion-root", false);
     let source = r#"module fixture.app;
 @id("fixture.main") fn main()->i64 {
  let byte=255u8;
@@ -859,7 +859,7 @@ fn integer_conversion_program_root_replays_exact_compiler_operations() {
 }
 @id("fixture.public") fn published()->i64 {0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let manifest = semaprax::project::ProjectManifest::parse(
@@ -872,7 +872,7 @@ fn integer_conversion_program_root_replays_exact_compiler_operations() {
         .map(|source_path| {
             semaprax::project::ProjectFrontendSource::new(
                 source_path.as_str(),
-                &std::fs::read_to_string(fixture.0.join(source_path.as_str())).unwrap(),
+                &std::fs::read_to_string(fixture.path().join(source_path.as_str())).unwrap(),
             )
             .unwrap()
         })
@@ -912,14 +912,14 @@ fn integer_conversion_program_root_replays_exact_compiler_operations() {
 
 #[test]
 fn explicit_forwarding_program_root_binds_v35_symbolic_mapping() {
-    let fixture = Fixture::owned_vec("explicit-forwarding-root", false);
+    let fixture = owned_vec("explicit-forwarding-root", false);
     let text = r#"module fixture.app;
 @id("fixture.first") fn first<A,B>(left:A,right:B)->A {left}
 @id("fixture.swap") fn swap<A,B>(left:A,right:B)->B {first<B,A>(right,left)}
 @id("fixture.main") fn main()->i64 {swap<i64,i64>(1,2)}
 @id("fixture.public") fn published()->i64 {0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(text, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let revision = fixture.revision();
@@ -983,7 +983,7 @@ fn explicit_forwarding_program_root_binds_v35_symbolic_mapping() {
 
 #[test]
 fn generic_collections_program_root_replays_private_owned_carriers() {
-    let fixture = Fixture::owned_vec("generic-collections-root", false);
+    let fixture = owned_vec("generic-collections-root", false);
     let text = r#"module fixture.app;
 @id("fixture.make") fn make<T>(value:T)->Box<T> {box_new<T>(value)}
 @id("fixture.take") fn take<T>(value:own Box<T>)->T {box_into_inner<T>(value)}
@@ -992,7 +992,7 @@ fn generic_collections_program_root_replays_private_owned_carriers() {
 @id("fixture.main") fn main()->i64 {read<i64>(vector<i64>(take<i64>(make<i64>(7))))}
 @id("fixture.public") fn published()->i64 {0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(text, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let revision = fixture.revision();
@@ -1041,7 +1041,7 @@ fn generic_collections_program_root_replays_private_owned_carriers() {
 
 #[test]
 fn generic_authored_variant_program_root_replays_private_case_ownership() {
-    let fixture = Fixture::owned_vec("generic-authored-variant-root", false);
+    let fixture = owned_vec("generic-authored-variant-root", false);
     let text = r#"module fixture.app;
 @id("fixture.choice") variant Choice<P,T>{@id("fixture.data") Data{@id("fixture.payload") payload:P,@id("fixture.marker") marker:T,},@id("fixture.empty") Empty{@id("fixture.empty.marker") marker:T,},}
 @id("fixture.rebuild") fn rebuild<T>(value:own Choice<Bytes,T>)->Choice<Bytes,T>{match own value{Choice::Data{payload,marker}=>Choice<Bytes,T>::Data{payload:payload,marker:marker},Choice::Empty{marker}=>Choice<Bytes,T>::Empty{marker:marker},}}
@@ -1050,7 +1050,7 @@ fn generic_authored_variant_program_root_replays_private_case_ownership() {
 @id("fixture.main") fn main()->i64{consume(rebuild<bool>(make()))}
 @id("fixture.public") fn published()->i64 {0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(text, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let revision = fixture.revision();
@@ -1099,7 +1099,7 @@ fn generic_authored_variant_program_root_replays_private_case_ownership() {
 
 #[test]
 fn generic_iterator_helpers_program_root_retains_private_instances() {
-    let fixture = Fixture::owned_vec("generic-iterator-root", false);
+    let fixture = owned_vec("generic-iterator-root", false);
     let source = r#"
 module fixture.app;
 @id("fixture.start") fn start<T>(values:own Vec<T>)->Iter<T>{vec_into_iter<T>(values)}
@@ -1118,7 +1118,7 @@ module fixture.app;
 }
 @id("fixture.public") fn published()->i64{0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let revision = fixture.revision();
@@ -1162,7 +1162,7 @@ module fixture.app;
 
 #[test]
 fn generic_iterator_loop_program_root_retains_private_v39_instance() {
-    let fixture = Fixture::owned_vec("generic-iterator-loop-root", false);
+    let fixture = owned_vec("generic-iterator-loop-root", false);
     let source = r#"
 module fixture.app;
 @id("fixture.fold") fn fold<T>(values:own Iter<T>,expected:T)->i64{
@@ -1183,7 +1183,7 @@ module fixture.app;
 }
 @id("fixture.public") fn published()->i64{0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
     let revision = fixture.revision();
@@ -1232,7 +1232,7 @@ module fixture.app;
 
 #[test]
 fn two_parameter_iterator_adapters_retain_ordered_instances_and_v40_root() {
-    let fixture = Fixture::owned_vec("two-parameter-iterator-adapters-root", false);
+    let fixture = owned_vec("two-parameter-iterator-adapters-root", false);
     let source = r#"
 module fixture.app;
 @id("fixture.map") fn map<T,U>(input:own Iter<T>,capacity:usize,transform:fn(T)->U)->Vec<U>{
@@ -1259,7 +1259,7 @@ module fixture.app;
 }
 @id("fixture.public") fn published()->i64{0}
 "#;
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let parsed = semaprax::parse(source, &path).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
 

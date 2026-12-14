@@ -2,20 +2,20 @@ use super::*;
 use semaprax::assurance_manifest::law_set::installed_workflow::{self, Request, SourceGoal, View};
 use std::process::Command;
 
-fn fixture(mode: &str) -> (Project, LawSet, StrictLawPolicy, InstalledProofTool) {
+fn fixture(mode: &str) -> (ProjectFixture, LawSet, StrictLawPolicy, InstalledProofTool) {
     let project = native_project(&format!("law12-{mode}"), "n + 0 == n");
     let law_source = "module fresh.laws;\n@id(\"fresh.law.seventeen\")\nlaw contract \"fresh.seventeen\" ensures (a: i64, result: i64)\n result == a + 17\n evidence smt_proved;\n";
     let law = semaprax::native_law_source::canonical(
         &semaprax::native_law_source::parse(law_source, "src/contracts.spx").unwrap(),
     );
-    std::fs::write(project.root.join("src/contracts.spx"), law).unwrap();
+    std::fs::write(project.path().join("src/contracts.spx"), law).unwrap();
     let source_text = if mode == "unsupported" {
         "module app.fresh; @id(\"fresh.helper\") fn helper(a: i64) -> i64 { a + 16 } @id(\"fresh.seventeen\") fn seventeen(a: i64) -> i64 requires a >= 0 requires a <= 100 ensures result == a + 17 { helper(a) } @id(\"fresh.main\") fn main() -> i64 { seventeen(0) }"
     } else {
         "module app.fresh; @id(\"fresh.seventeen\") fn seventeen(a: i64) -> i64 requires a >= 0 requires a <= 100 ensures result == a + 17 { a + 16 } @id(\"fresh.main\") fn main() -> i64 { seventeen(0) }"
     };
     let source = semaprax::format::canonical(&semaprax::parse(source_text, "src/app.spx").unwrap());
-    std::fs::write(project.root.join("src/app.spx"), source).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), source).unwrap();
     let revision = project.revision();
     let laws = LawSet::derive(
         &revision,
@@ -23,8 +23,8 @@ fn fixture(mode: &str) -> (Project, LawSet, StrictLawPolicy, InstalledProofTool)
         revision.law_modules().to_vec(),
     )
     .unwrap();
-    let executable = project.root.join(format!("fixture-{mode}-z3"));
-    let source = project.root.join("status-fixture.c");
+    let executable = project.path().join(format!("fixture-{mode}-z3"));
+    let source = project.path().join("status-fixture.c");
     let pause = if mode == "timeout" { "sleep(1);" } else { "" };
     let program = format!(
         "#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\nint main(int argc, char **argv) {{ if (argc > 1 && strcmp(argv[1], \"--version\") == 0) {{ puts(\"fixture-z3\"); return 0; }} {pause} puts(\"unknown\"); return 0; }}\n"
@@ -39,7 +39,7 @@ fn fixture(mode: &str) -> (Project, LawSet, StrictLawPolicy, InstalledProofTool)
     assert!(status.success());
     let tool = InstalledProofTool::open(
         &executable,
-        &project.root,
+        project.path(),
         ToolKind::Z3,
         "fixture-z3",
         HostProfile::TrustedLocal,

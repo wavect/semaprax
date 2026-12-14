@@ -10,7 +10,7 @@ fn proved_add_zero_identity_yields_only_a_revalidated_candidate() {
     };
     use semaprax::project::ProjectCandidate;
     let project = native_project("law-add-zero-rewrite", "n + 0 == n");
-    let app = project.root.join("src/app.spx");
+    let app = project.path().join("src/app.spx");
     let original = std::fs::read_to_string(&app).unwrap();
     let raw = original
         .replacen("seventeen(0)", "let n = 40; n + 0", 1)
@@ -269,7 +269,7 @@ fn proved_add_zero_identity_yields_only_a_revalidated_candidate() {
     ] {
         let bytes = semaprax::wasm::emit_resolved_module(variant).unwrap();
         wasmparser::Validator::new().validate_all(&bytes).unwrap();
-        std::fs::write(project.root.join(format!("{name}.wasm")), bytes).unwrap();
+        std::fs::write(project.path().join(format!("{name}.wasm")), bytes).unwrap();
     }
     // Seed a wrong-value transformation to prove the target comparison catches
     // a changed result rather than merely exercising two successful modules.
@@ -280,7 +280,7 @@ fn proved_add_zero_identity_yields_only_a_revalidated_candidate() {
     wasmparser::Validator::new()
         .validate_all(&mutant_bytes)
         .unwrap();
-    std::fs::write(project.root.join("mutant.wasm"), mutant_bytes).unwrap();
+    std::fs::write(project.path().join("mutant.wasm"), mutant_bytes).unwrap();
     std::fs::write(&app, &changed).unwrap();
     let script = r#"
 import assert from 'node:assert/strict';
@@ -321,10 +321,10 @@ console.log(JSON.stringify({target: 'emitted_core_wasm_node', calls_per_sample: 
 "#;
     let node_output = std::process::Command::new("node")
         .args(["--input-type=module", "--eval", script])
-        .arg(project.root.join("before.wasm"))
-        .arg(project.root.join("rewritten.wasm"))
-        .arg(project.root.join("guarded.wasm"))
-        .arg(project.root.join("mutant.wasm"))
+        .arg(project.path().join("before.wasm"))
+        .arg(project.path().join("rewritten.wasm"))
+        .arg(project.path().join("guarded.wasm"))
+        .arg(project.path().join("mutant.wasm"))
         .output()
         .expect("Node is required for the LAW-17 emitted-Wasm comparison");
     assert!(

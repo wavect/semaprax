@@ -9,16 +9,10 @@
 //! bound `project_revision` digest changes with it. Nothing here renders a
 //! claim from anything other than the compiler's own retained HIR.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use crate::image_project::ProjectFixture;
 
 use semaprax::architecture_claims::{ArchitectureClaim, ArchitectureClaimSet};
-use semaprax::project::{with_authenticated_project, ProjectRevision};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+use semaprax::project::with_authenticated_project;
 
 const MANIFEST: &str = concat!(
     "schema = \"semaprax.project.v1\"\n",
@@ -56,59 +50,24 @@ fn core(b_calls_c: bool) -> String {
     }
 }
 
-impl Fixture {
-    fn new(b_calls_c: bool) -> Self {
-        Self::with_core(core(b_calls_c))
-    }
-
-    fn with_core(raw_core: String) -> Self {
-        Self::with_sources(APP.to_owned(), raw_core)
-    }
-
-    fn with_sources(raw_app: String, raw_core: String) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-architecture-claims-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-        let app_program = semaprax::parse(&raw_app, "src/app.spx").unwrap();
-        std::fs::write(
-            root.join("src/app.spx"),
-            semaprax::format::canonical(&app_program),
-        )
-        .unwrap();
-        let core_program = semaprax::parse(&raw_core, "src/core.spx").unwrap();
-        std::fs::write(
-            root.join("src/core.spx"),
-            semaprax::format::canonical(&core_program),
-        )
-        .unwrap();
-        let tests_program = semaprax::parse(TESTS, "src/tests.spx").unwrap();
-        std::fs::write(
-            root.join("src/tests.spx"),
-            semaprax::format::canonical(&tests_program),
-        )
-        .unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        self.try_revision().unwrap()
-    }
-
-    fn try_revision(&self) -> Result<Arc<ProjectRevision>, Vec<semaprax::diagnostic::Diagnostic>> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-    }
+fn project(b_calls_c: bool) -> ProjectFixture {
+    with_core(core(b_calls_c))
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn with_core(raw_core: String) -> ProjectFixture {
+    with_sources(APP, &raw_core)
+}
+
+fn with_sources(app: &str, core: &str) -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "architecture-claims",
+        MANIFEST,
+        &[
+            ("src/app.spx", app),
+            ("src/core.spx", core),
+            ("src/tests.spx", TESTS),
+        ],
+    )
 }
 
 fn no_a_to_c() -> ArchitectureClaimSet {
@@ -127,7 +86,7 @@ fn value(json: &str) -> serde_json::Value {
 
 #[test]
 fn forbid_reaches_holds_over_a_real_compiled_revision_with_no_call_edge() {
-    let fixture = Fixture::new(false);
+    let fixture = project(false);
     let revision = fixture.revision();
     let result = no_a_to_c().evaluate(&revision).unwrap();
     let payload = value(result.to_json());
@@ -144,13 +103,13 @@ fn forbid_reaches_over_a_real_compiled_revision_goes_stale_loudly_not_silently()
     // Same claim, same claim set constructor, two revisions of the same
     // module that differ only in whether `b` calls `c`. The claim result
     // must track the checked fact, not remain frozen at its first answer.
-    let held_fixture = Fixture::new(false);
+    let held_fixture = project(false);
     let held_revision = held_fixture.revision();
     let held_result = no_a_to_c().evaluate(&held_revision).unwrap();
     let held_payload = value(held_result.to_json());
     assert_eq!(held_payload["claims"][0]["status"], "held");
 
-    let violated_fixture = Fixture::new(true);
+    let violated_fixture = project(true);
     let violated_revision = violated_fixture.revision();
     let violated_result = no_a_to_c().evaluate(&violated_revision).unwrap();
     let violated_payload = value(violated_result.to_json());
@@ -175,8 +134,8 @@ fn forbid_reaches_over_a_real_compiled_revision_goes_stale_loudly_not_silently()
 
 #[test]
 fn claim_set_result_is_byte_identical_across_two_independent_builds_of_the_same_source() {
-    let first = Fixture::new(false);
-    let second = Fixture::new(false);
+    let first = project(false);
+    let second = project(false);
     let first_result = no_a_to_c().evaluate(&first.revision()).unwrap();
     let second_result = no_a_to_c().evaluate(&second.revision()).unwrap();
     assert_eq!(first_result.to_json(), second_result.to_json());
@@ -209,7 +168,7 @@ fn order_claim() -> ArchitectureClaimSet {
 
 #[test]
 fn protocol_realizers_bound_holds_when_every_via_is_a_checked_call_graph_node() {
-    let fixture = Fixture::with_core(core_with_protocol(BOUND));
+    let fixture = with_core(core_with_protocol(BOUND));
     let revision = fixture.revision();
     let result = order_claim().evaluate(&revision).unwrap();
     let payload = value(result.to_json());
@@ -231,7 +190,7 @@ fn protocol_realizers_bound_holds_when_every_via_is_a_checked_call_graph_node() 
     assert_eq!(via, vec!["archclaims.b", "archclaims.c"]);
     assert_eq!(payload["project_revision"], revision.project_revision());
     // Deterministic across two independent builds of the same source.
-    let again = Fixture::with_core(core_with_protocol(BOUND));
+    let again = with_core(core_with_protocol(BOUND));
     assert_eq!(
         order_claim().evaluate(&again.revision()).unwrap().to_json(),
         result.to_json()
@@ -240,7 +199,7 @@ fn protocol_realizers_bound_holds_when_every_via_is_a_checked_call_graph_node() 
 
 #[test]
 fn protocol_realizers_bound_is_unevaluable_without_any_via_binding() {
-    let fixture = Fixture::with_core(core_with_protocol(
+    let fixture = with_core(core_with_protocol(
         "    on Ready first: send Unit -> Done;\n    on Ready abort: fail Unit -> Done;\n",
     ));
     let payload = value(
@@ -254,18 +213,22 @@ fn protocol_realizers_bound_is_unevaluable_without_any_via_binding() {
 
 #[test]
 fn a_via_outside_the_declaring_module_fails_the_build_and_an_unknown_protocol_is_refused() {
-    let fixture = Fixture::with_core(core_with_protocol(
+    let fixture = with_core(core_with_protocol(
         "    on Ready first: send Unit via \"archclaims.app.main\" -> Done;\n    on Ready abort: fail Unit -> Done;\n",
     ));
     // The Project build itself runs the session-protocol source checks, so a
     // `via` outside the declaring module never reaches claim evaluation.
-    let error = fixture.try_revision().err().unwrap();
+    let error = with_authenticated_project(&fixture.manifest(), |snapshot| {
+        Ok(snapshot.retain_revision())
+    })
+    .err()
+    .unwrap();
     assert!(
         error.iter().any(|diagnostic| diagnostic.code == "SPX-K104"),
         "{error:?}"
     );
 
-    let bound = Fixture::with_core(core_with_protocol(BOUND));
+    let bound = with_core(core_with_protocol(BOUND));
     let unknown = ArchitectureClaimSet::new(vec![ArchitectureClaim::protocol_realizers_bound(
         "unknown",
         "archclaims.no-such-protocol",
@@ -292,7 +255,7 @@ fn an_uncalled_unexported_via_target_is_still_a_checked_node() {
         "\n@id(\"archclaims.d\")\nfn d() -> i64\n{\n    4\n}\n\n@id(\"archclaims.protocol\")",
         1,
     );
-    let fixture = Fixture::with_core(raw_core);
+    let fixture = with_core(raw_core);
     let payload = value(
         order_claim()
             .evaluate(&fixture.revision())
@@ -309,7 +272,7 @@ fn an_uncalled_unexported_via_target_is_still_a_checked_node() {
 #[test]
 fn a_duplicate_protocol_identity_is_a_per_claim_outcome() {
     let duplicate = "\n@id(\"archclaims.protocol\")\nsession protocol \"archclaims-other-v1\" {\n    states { Ready, Done }\n    initial Ready;\n    terminal Done cleanup { release }\n    on Ready abort: fail Unit -> Done;\n}\n";
-    let fixture = Fixture::with_sources(format!("{APP}{duplicate}"), core_with_protocol(BOUND));
+    let fixture = with_sources(&format!("{APP}{duplicate}"), &core_with_protocol(BOUND));
     let set = ArchitectureClaimSet::new(vec![
         ArchitectureClaim::protocol_realizers_bound("order-bound", "archclaims.protocol").unwrap(),
         ArchitectureClaim::forbid_reaches("no-a-to-c", "archclaims.a", "archclaims.c").unwrap(),

@@ -1,4 +1,5 @@
 //! LAW-07 exact Project attachment and real installed backend replay.
+use crate::image_project::ProjectFixture;
 use semaprax::{
     agent_runtime::AgentCancellation,
     assurance_manifest::{
@@ -60,42 +61,29 @@ fn project_source() -> String {
     )
 }
 
-struct Fixture {
-    root: PathBuf,
-}
+struct Fixture(ProjectFixture);
 impl Fixture {
+    fn path(&self) -> &std::path::Path {
+        self.0.path()
+    }
+
     fn new(label: &str, source: &str) -> Self {
-        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "semaprax-structured-law-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let canonical =
-            semaprax::format::canonical(&semaprax::parse(source, "src/app.spx").unwrap());
-        std::fs::write(root.join("src/app.spx"), canonical).unwrap();
         let tests = "module law07.tests; @id(\"law07.tests.main\") fn main() -> i64 { 0 }";
-        std::fs::write(
-            root.join("src/tests.spx"),
-            semaprax::format::canonical(&semaprax::parse(tests, "src/tests.spx").unwrap()),
-        )
-        .unwrap();
-        std::fs::write(root.join("semaprax.toml"), "schema = \"semaprax.project.v8\"\nname = \"law07-structured\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"law07.accounting\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"law07.tests\"]\n").unwrap();
-        Self { root }
+        let manifest = "schema = \"semaprax.project.v8\"\nname = \"law07-structured\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"law07.accounting\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"law07.tests\"]\n";
+        let sources = [("src/app.spx", source), ("src/tests.spx", tests)];
+        Self(ProjectFixture::from_sources(
+            &format!("structured-law-{label}"),
+            manifest,
+            &sources,
+        ))
     }
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
+        self.0.revision()
     }
     fn initialize_workspace(&self) -> String {
-        let paths = self.root.join("paths.json");
+        let paths = self.path().join("paths.json");
         std::fs::write(&paths, "{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"src/app.spx\"},{\"path\":\"src/tests.spx\"}]}\n").unwrap();
-        semaprax::semantic_workspace::initialize(&self.root, &paths).unwrap()
+        semaprax::semantic_workspace::initialize(self.path(), &paths).unwrap()
     }
     fn tool(&self, kind: ToolKind) -> InstalledProofTool {
         let prefix = if kind == ToolKind::Lean {
@@ -108,7 +96,7 @@ impl Fixture {
             std::env::var(format!("{prefix}_VERSION")).expect("exact installed tool version");
         InstalledProofTool::open(
             &path,
-            &self.root,
+            self.path(),
             kind,
             &version,
             HostProfile::TrustedLocal,
@@ -116,11 +104,6 @@ impl Fixture {
             AgentCancellation::new(),
         )
         .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 
@@ -409,10 +392,10 @@ fn installed_structured_cache_reuses_logical_work_and_rebinds_current_project() 
     let project = Fixture::new("cached-z3", &project_source());
     let revision = project.revision();
     let tool = project.tool(ToolKind::Z3);
-    let mut cache = ProofTaskCache::for_project(&project.root).unwrap();
+    let mut cache = ProofTaskCache::for_project(project.path()).unwrap();
     let prove = |revision: &ProjectRevision, cache: &mut ProofTaskCache| {
         prove_installed_project_cached(
-            &project.root,
+            project.path(),
             revision,
             "src/app.spx",
             "law07.total-after",
@@ -431,7 +414,7 @@ fn installed_structured_cache_reuses_logical_work_and_rebinds_current_project() 
     )
     .unwrap();
 
-    let root = project.root.join("proof-cache");
+    let root = project.path().join("proof-cache");
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     initialize(&root).unwrap();
@@ -449,7 +432,7 @@ fn installed_structured_cache_reuses_logical_work_and_rebinds_current_project() 
     .unwrap();
     assert_eq!(warm_report, cold_report);
 
-    let source = project.root.join("src/app.spx");
+    let source = project.path().join("src/app.spx");
     let before = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, format!("// cache-only comment\n{before}")).unwrap();
     let formatted = project.revision();
@@ -491,10 +474,10 @@ fn installed_structured_cache_reuses_kernel_checked_query_and_refuses_changed_la
     let project = Fixture::new("cached-lean", &project_source());
     let revision = project.revision();
     let tool = project.tool(ToolKind::Lean);
-    let mut cache = ProofTaskCache::for_project(&project.root).unwrap();
+    let mut cache = ProofTaskCache::for_project(project.path()).unwrap();
     let prove = |revision: &ProjectRevision, cache: &mut ProofTaskCache| {
         prove_installed_project_cached(
-            &project.root,
+            project.path(),
             revision,
             "src/app.spx",
             "law07.total-after",
@@ -509,7 +492,7 @@ fn installed_structured_cache_reuses_kernel_checked_query_and_refuses_changed_la
     assert_eq!(warm_work.reused, 1);
     assert_eq!(cold, warm);
 
-    let source = project.root.join("src/app.spx");
+    let source = project.path().join("src/app.spx");
     let before = std::fs::read_to_string(&source).unwrap();
     let wrong = before.replace(
         "ensures result == debit + credit",
@@ -536,13 +519,14 @@ law contract "law07.total-after" ensures (debit: i64, credit: i64, amount: i64, 
 "#;
     let law = semaprax::native_law_source::parse(native, "src/contracts.spx").unwrap();
     std::fs::write(
-        project.root.join("src/contracts.spx"),
+        project.path().join("src/contracts.spx"),
         semaprax::native_law_source::canonical(&law),
     )
     .unwrap();
-    std::fs::write(project.root.join("semaprax.toml"), "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"law07-selected\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"law07.accounting\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"law07.tests\"]\n\n[exports]\nweb = [\"law07.total-after\"]\n").unwrap();
-    let error = with_authenticated_project(&project.root.join("semaprax.toml"), |_snapshot| Ok(()))
-        .expect_err("selected public export profile has no authored aggregate carrier");
+    std::fs::write(project.path().join("semaprax.toml"), "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"law07-selected\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"law07.accounting\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"law07.tests\"]\n\n[exports]\nweb = [\"law07.total-after\"]\n").unwrap();
+    let error =
+        with_authenticated_project(&project.path().join("semaprax.toml"), |_snapshot| Ok(()))
+            .expect_err("selected public export profile has no authored aggregate carrier");
     assert_eq!(error[0].code, "SPX-W115");
 }
 
@@ -579,7 +563,7 @@ fn selected_multimodule_project_and_workspace_accept_private_structured_law() {
         2
     );
     std::fs::write(
-        project.root.join("src/core.spx"),
+        project.path().join("src/core.spx"),
         semaprax::format::canonical(&semaprax::parse(&core, "src/core.spx").unwrap()),
     )
     .unwrap();
@@ -588,7 +572,7 @@ use function @id("law07.total-after") from law07.accounting as total_after;
 @id("law07.tests.main") fn main() -> i64 { total_after(1, 2, 0) }
 "#;
     std::fs::write(
-        project.root.join("src/tests.spx"),
+        project.path().join("src/tests.spx"),
         semaprax::format::canonical(&semaprax::parse(tests, "src/tests.spx").unwrap()),
     )
     .unwrap();
@@ -600,16 +584,16 @@ law contract "law07.total-after" ensures (debit: i64, credit: i64, amount: i64, 
 "#;
     let law = semaprax::native_law_source::parse(native, "src/contracts.spx").unwrap();
     std::fs::write(
-        project.root.join("src/contracts.spx"),
+        project.path().join("src/contracts.spx"),
         semaprax::native_law_source::canonical(&law),
     )
     .unwrap();
-    let manifest = project.root.join("semaprax.toml");
+    let manifest = project.path().join("semaprax.toml");
     std::fs::write(&manifest, "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"law07-selected\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"law07.app\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/core.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"law07.tests\"]\n\n[exports]\nweb = [\"law07.public\"]\n").unwrap();
-    let paths = project.root.join("paths.json");
+    let paths = project.path().join("paths.json");
     std::fs::write(&paths, "{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"src/app.spx\"},{\"path\":\"src/contracts.spx\"},{\"path\":\"src/core.spx\"},{\"path\":\"src/tests.spx\"}]}\n").unwrap();
     let workspace_revision =
-        semaprax::semantic_workspace::initialize(&project.root, &paths).unwrap();
+        semaprax::semantic_workspace::initialize(project.path(), &paths).unwrap();
     let revision = project.revision();
     assert_eq!(revision.workspace_revision(), workspace_revision);
     let tool = project.tool(ToolKind::Z3);
@@ -720,13 +704,13 @@ law contract "law07.total-after" ensures (debit: i64, credit: i64, amount: i64, 
         native_proofs: &[],
         specification_approval: Some(&approval),
     };
-    let active = project.root.join(".semaprax-workspace/ACTIVE");
+    let active = project.path().join(".semaprax-workspace/ACTIVE");
     let before = std::fs::read(&active).unwrap();
     assert!(prepare_strict_law_publication(
         &candidate,
         &stale,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &workspace_revision,
     )
@@ -736,7 +720,7 @@ law contract "law07.total-after" ensures (debit: i64, credit: i64, amount: i64, 
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &workspace_revision,
     )
@@ -754,7 +738,7 @@ law contract "law07.total-after" ensures (debit: i64, credit: i64, amount: i64, 
         &candidate,
         &missing,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &workspace_revision,
     )
@@ -764,7 +748,7 @@ law contract "law07.total-after" ensures (debit: i64, credit: i64, amount: i64, 
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &workspace_revision,
         proposal.to_json().as_bytes(),

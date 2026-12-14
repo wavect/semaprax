@@ -1,4 +1,5 @@
 //! LAW-08: exact selected Project/LawSet list theorem attachment.
+use crate::image_project::ProjectFixture;
 use semaprax::{
     agent_runtime::AgentCancellation,
     assurance_manifest::law_set::{
@@ -6,7 +7,7 @@ use semaprax::{
         strict::{self, RequiredLawEvidence, StrictLawPolicy},
         EvidenceRequirement, LawDefinition, LawModule, LawSelector, LawSet,
     },
-    project::{with_authenticated_project, ProjectRevision},
+    project::ProjectRevision,
     proof_export::{
         installed::{HostProfile, InstalledProofTool, Limits, ToolKind},
         list_induction::{Certificate, ProofModule},
@@ -20,48 +21,31 @@ const IMMUTABLE_SOURCE: &str = include_str!("../fixtures/law08-immutable-list.sp
 const IMMUTABLE_PROOFS: &str = include_str!("../../proofs/law08/immutable-list-lemmas.json");
 const LAW_ID: &str = "law08.reverse.involution";
 
-struct Fixture {
-    root: PathBuf,
-}
+struct Fixture(ProjectFixture);
 impl Fixture {
+    fn path(&self) -> &std::path::Path {
+        self.0.path()
+    }
+
     fn new(label: &str, source: &str) -> Self {
-        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "semaprax-law08-selected-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let canonical =
-            semaprax::format::canonical(&semaprax::parse(source, "src/app.spx").unwrap());
-        std::fs::write(root.join("src/app.spx"), canonical).unwrap();
         let tests = "module law08.tests; @id(\"law08.tests.main\") fn main() -> i64 { 0 }";
-        std::fs::write(
-            root.join("src/tests.spx"),
-            semaprax::format::canonical(&semaprax::parse(tests, "src/tests.spx").unwrap()),
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            "schema = \"semaprax.project.v8\"\nname = \"law08-list\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"test.structural_list\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"law08.tests\"]\n",
-        )
-        .unwrap();
-        Self { root }
+        let manifest = "schema = \"semaprax.project.v8\"\nname = \"law08-list\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"test.structural_list\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"law08.tests\"]\n";
+        let sources = [("src/app.spx", source), ("src/tests.spx", tests)];
+        Self(ProjectFixture::from_sources(
+            &format!("law08-selected-{label}"),
+            manifest,
+            &sources,
+        ))
     }
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
+        self.0.revision()
     }
     fn tool(&self) -> InstalledProofTool {
         let path = PathBuf::from(std::env::var("SEMAPRAX_LAW_LEAN").expect("pinned Lean path"));
         let version = std::env::var("SEMAPRAX_LAW_LEAN_VERSION").expect("exact Lean version");
         InstalledProofTool::open(
             &path,
-            &self.root,
+            self.path(),
             ToolKind::Lean,
             &version,
             HostProfile::TrustedLocal,
@@ -69,11 +53,6 @@ impl Fixture {
             AgentCancellation::new(),
         )
         .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

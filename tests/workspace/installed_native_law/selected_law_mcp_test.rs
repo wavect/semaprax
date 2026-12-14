@@ -49,12 +49,12 @@ fn mcp_selected_law_rechecks_current_candidate_without_new_authority() {
     let law = semaprax::native_law_source::canonical(
         &semaprax::native_law_source::parse(law_source, "src/contracts.spx").unwrap(),
     );
-    std::fs::write(project.root.join("src/contracts.spx"), law).unwrap();
+    std::fs::write(project.path().join("src/contracts.spx"), law).unwrap();
     let bad = semaprax::format::canonical(&semaprax::parse(
         "module app.fresh; @id(\"fresh.seventeen\") fn seventeen(a: i64) -> i64 requires a >= 0 requires a <= 100 ensures result == a + 17 { a + 16 } @id(\"fresh.main\") fn main() -> i64 { seventeen(0) }",
         "src/app.spx",
     ).unwrap());
-    std::fs::write(project.root.join("src/app.spx"), &bad).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), &bad).unwrap();
     let revision = project.revision();
     let laws = LawSet::derive(&revision, "law12-mcp-v1", revision.law_modules().to_vec()).unwrap();
     let tool = provisioned(&project, ToolKind::Z3);
@@ -69,7 +69,7 @@ fn mcp_selected_law_rechecks_current_candidate_without_new_authority() {
         )]),
     )
     .unwrap();
-    let manifest = project.root.join("semaprax.toml");
+    let manifest = project.manifest();
     install_host_strict_law_policy(&manifest, &policy, vec!["fresh.seventeen".into()]).unwrap();
     let mut daemon = Command::new(env!("CARGO_BIN_EXE_semapraxd"))
         .args([
@@ -154,7 +154,7 @@ fn mcp_selected_law_rechecks_current_candidate_without_new_authority() {
     assert_eq!(hostile.1["error"]["code"], -32602);
 
     std::fs::write(
-        project.root.join("src/app.spx"),
+        project.path().join("src/app.spx"),
         bad.replace("a + 16", "a + 17"),
     )
     .unwrap();
@@ -188,7 +188,7 @@ fn mcp_selected_law_rechecks_current_candidate_without_new_authority() {
         )
         .unwrap(),
     );
-    std::fs::write(project.root.join("src/contracts.spx"), weaker).unwrap();
+    std::fs::write(project.path().join("src/contracts.spx"), weaker).unwrap();
     let (outer, refused) = tool_call(&mut input, &mut output, 10, "law__status", json!({}));
     assert_eq!(outer["result"]["isError"], true);
     assert!(refused["error"]["message"]

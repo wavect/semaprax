@@ -1,6 +1,6 @@
+use crate::image_project::ProjectFixture;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -15,47 +15,29 @@ use semaprax::project::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
+fn calculator(label: &str, core_edit: impl FnOnce(String) -> String) -> ProjectFixture {
+    let project = ProjectFixture::calculator_named(label);
+    let path = project.path().join("src/core.spx");
+    let core = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(path, core_edit(core)).unwrap();
+    project
+}
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn calculator(label: &str, core_edit: impl FnOnce(String) -> String) -> Self {
-        let root = temporary(label);
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in FILES {
-            let bytes = std::fs::read(example.join(file)).unwrap();
-            std::fs::write(root.join(file), bytes).unwrap();
-        }
-        let core = std::fs::read_to_string(root.join("src/core.spx")).unwrap();
-        std::fs::write(root.join("src/core.spx"), core_edit(core)).unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn package(label: &str, version: &str, dependency_range: Option<&str>) -> Self {
-        let fixture = Self::calculator(label, |source| source);
-        let dependency = dependency_range
-            .map(|range| format!("\n[dependencies]\nstd.core = \"{range}\"\n"))
-            .unwrap_or_default();
-        let manifest = format!(
+fn package(label: &str, version: &str, dependency_range: Option<&str>) -> ProjectFixture {
+    let fixture = calculator(label, |source| source);
+    let dependency = dependency_range
+        .map(|range| format!("\n[dependencies]\nstd.core = \"{range}\"\n"))
+        .unwrap_or_default();
+    let manifest = format!(
             "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"calculator\"\nversion = \"{version}\"\n\n[modules]\nentry = \"calculator.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\ntests = [\"calculator.tests\"]\n\n[exports]\nweb = [\"calculator.add\", \"calculator.divide\", \"calculator.is-negative\", \"calculator.multiply\", \"calculator.not\", \"calculator.subtract\"]\n{dependency}"
         );
-        std::fs::write(fixture.manifest(), manifest).unwrap();
-        fixture
-    }
+    std::fs::write(fixture.manifest(), manifest).unwrap();
+    fixture
+}
 
-    fn owned_vec(label: &str, v3: bool) -> Self {
-        let root = temporary(label);
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let app = if v3 {
-            r#"module fixture.app;
+fn owned_vec(label: &str, v3: bool) -> ProjectFixture {
+    let app = if v3 {
+        r#"module fixture.app;
 
 @id("fixture.main")
 fn main() -> i64 {
@@ -71,8 +53,8 @@ fn main() -> i64 {
 @id("fixture.public")
 fn published() -> i64 { 0 }
 "#
-        } else {
-            r#"module fixture.app;
+    } else {
+        r#"module fixture.app;
 
 @id("fixture.main")
 fn main() -> i64 {
@@ -85,39 +67,25 @@ fn main() -> i64 {
 @id("fixture.public")
 fn published() -> i64 { 0 }
 "#
-        };
-        let tests = r#"module fixture.tests;
+    };
+    let tests = r#"module fixture.tests;
 
 @id("fixture.tests.main")
 fn main() -> i64 { 0 }
 "#;
-        for (path, source) in [("src/app.spx", app), ("src/tests.spx", tests)] {
-            let parsed = semaprax::parse(source, root.join(path)).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        std::fs::write(
-            root.join("semaprax.toml"),
-            "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"fixture.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"fixture.tests\"]\n\n[exports]\nweb = [\"fixture.public\"]\n",
-        )
-        .unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
-            .unwrap()
-    }
+    let manifest = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"fixture.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"fixture.tests\"]\n\n[exports]\nweb = [\"fixture.public\"]\n";
+    ProjectFixture::from_sources(
+        label,
+        manifest,
+        &[("src/app.spx", app), ("src/tests.spx", tests)],
+    )
 }
 
 #[test]
 fn canonical_revision_selects_the_exact_highest_authenticated_prelude_contract() {
-    let scalar = Fixture::calculator("prelude-v1", |source| source);
-    let vec_v2 = Fixture::owned_vec("prelude-v2", false);
-    let vec_v3 = Fixture::owned_vec("prelude-v3", true);
+    let scalar = calculator("prelude-v1", |source| source);
+    let vec_v2 = owned_vec("prelude-v2", false);
+    let vec_v3 = owned_vec("prelude-v3", true);
     let revisions = [scalar.revision(), vec_v2.revision(), vec_v3.revision()];
     let expected_prelude_digests = [
         "sha256:ef0ef738dab388ef84e4e82c9fb19bddab403dc82c66afc7112bb25ac3b7e925",
@@ -166,20 +134,6 @@ fn canonical_revision_selects_the_exact_highest_authenticated_prelude_contract()
         assert_eq!(descriptor["compiler_prelude"]["schema"], expected_schema);
         assert_eq!(descriptor["compiler_prelude"]["digest"], expected_digest);
     }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn temporary(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-canonical-revision-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ))
 }
 
 fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -271,7 +225,7 @@ fn program_root_segments_replay_without_changing_the_canonical_workspace_or_lega
     const ROOT_DOMAIN: &[u8] = b"semaprax.program-root.digest.v1\0";
     const SEGMENT_DOMAIN: &[u8] = b"semaprax.program-root.segment.digest.v1\0";
 
-    let fixture = Fixture::calculator("program-root", |source| source);
+    let fixture = calculator("program-root", |source| source);
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let legacy_before = (
@@ -436,9 +390,9 @@ fn canonical_revision_components_replay_and_legacy_bytes_are_read_only() {
         b"semaprax.semantic-workspace-revision.dependency-lock.digest.v1\0";
     const REVISION_DOMAIN: &[u8] = b"semaprax.semantic-workspace-revision.digest.v1\0";
 
-    let fixture = Fixture::calculator("components", |source| source);
+    let fixture = calculator("components", |source| source);
     let revision = fixture.revision();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.path());
     let legacy = (
         revision.project_revision().to_owned(),
         revision.workspace_revision().to_owned(),
@@ -609,16 +563,16 @@ fn canonical_revision_components_replay_and_legacy_bytes_are_read_only() {
             .to_json(),
         legacy.3
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.path()), before);
 }
 
 #[test]
 fn canonical_revision_separates_projection_comments_from_behavior() {
-    let base_fixture = Fixture::calculator("base", |source| source);
-    let comment_fixture = Fixture::calculator("comment", |source| {
+    let base_fixture = calculator("base", |source| source);
+    let comment_fixture = calculator("comment", |source| {
         format!("// projection-only comment\n{source}")
     });
-    let behavior_fixture = Fixture::calculator("behavior", |source| {
+    let behavior_fixture = calculator("behavior", |source| {
         source.replacen("left + right", "left - right", 1)
     });
     let base_revision = base_fixture.revision();
@@ -645,7 +599,7 @@ fn canonical_revision_separates_projection_comments_from_behavior() {
         "SPX-G223",
     );
 
-    let duplicate_fixture = Fixture::calculator("duplicate-root", |source| source);
+    let duplicate_fixture = calculator("duplicate-root", |source| source);
     let duplicate = SemanticWorkspaceRevision::derive(&duplicate_fixture.revision()).unwrap();
     assert_eq!(base.to_json(), duplicate.to_json());
     assert_eq!(base.workspace_revision(), duplicate.workspace_revision());
@@ -653,8 +607,8 @@ fn canonical_revision_separates_projection_comments_from_behavior() {
 
 #[test]
 fn canonical_revision_tracks_manifest_and_dependency_descriptions() {
-    let manifest_a = Fixture::package("manifest-a", "0.1.0", None);
-    let manifest_b = Fixture::package("manifest-b", "0.1.1", None);
+    let manifest_a = package("manifest-a", "0.1.0", None);
+    let manifest_b = package("manifest-b", "0.1.1", None);
     let manifest_a = SemanticWorkspaceRevision::derive(&manifest_a.revision()).unwrap();
     let manifest_b = SemanticWorkspaceRevision::derive(&manifest_b.revision()).unwrap();
     assert_eq!(manifest_a.semantic_digest(), manifest_b.semantic_digest());
@@ -668,8 +622,8 @@ fn canonical_revision_tracks_manifest_and_dependency_descriptions() {
         manifest_b.workspace_revision()
     );
 
-    let dependency_a = Fixture::package("dependency-a", "0.1.0", Some("~0.1.0"));
-    let dependency_b = Fixture::package("dependency-b", "0.1.0", Some("^0.1.0"));
+    let dependency_a = package("dependency-a", "0.1.0", Some("~0.1.0"));
+    let dependency_b = package("dependency-b", "0.1.0", Some("^0.1.0"));
     let dependency_a = SemanticWorkspaceRevision::derive(&dependency_a.revision()).unwrap();
     let dependency_b = SemanticWorkspaceRevision::derive(&dependency_b.revision()).unwrap();
     assert_eq!(

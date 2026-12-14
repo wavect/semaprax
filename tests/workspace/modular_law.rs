@@ -1,24 +1,20 @@
 //! Retained two-module HIR identity planning for later modular law proofs.
+use crate::image_project::ProjectFixture;
 use std::path::PathBuf;
 
 use semaprax::assurance_manifest::modular_law::{plan, Refusal};
 use semaprax::project::with_authenticated_project;
 
 struct Fixture {
-    root: PathBuf,
+    project: ProjectFixture,
 }
 
 impl Fixture {
+    fn path(&self) -> &std::path::Path {
+        self.project.path()
+    }
+
     fn new(label: &str, core: &str, extra: &str) -> Self {
-        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "semaprax-modular-law-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
         let main_body = if extra.contains("fn repeat(") {
             "total(1) + repeat(1)"
         } else if extra.contains("fn lazy(") {
@@ -31,36 +27,30 @@ impl Fixture {
         );
         let tests =
             "module accounting.tests;\n@id(\"accounting.tests.main\") fn main() -> i64 { 0 }\n";
-        for (name, text) in [("app", app.as_str()), ("core", core), ("tests", tests)] {
-            let path = root.join(format!("src/{name}.spx"));
-            let canonical = semaprax::format::canonical(&semaprax::parse(text, &path).unwrap());
-            std::fs::write(path, canonical).unwrap();
+        let manifest = "schema = \"semaprax.project.v8\"\nname = \"accounting-law\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"accounting.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"accounting.tests\"]\n";
+        let sources = [
+            ("src/app.spx", app.as_str()),
+            ("src/core.spx", core),
+            ("src/tests.spx", tests),
+        ];
+        Self {
+            project: ProjectFixture::from_sources(
+                &format!("modular-law-{label}"),
+                manifest,
+                &sources,
+            ),
         }
-        std::fs::write(root.join("semaprax.toml"),
-            "schema = \"semaprax.project.v8\"\nname = \"accounting-law\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"accounting.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"accounting.tests\"]\n"
-        ).unwrap();
-        Self { root }
     }
 
     fn plan(&self) -> Result<semaprax::assurance_manifest::modular_law::Plan, Refusal> {
-        let revision = with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+        let revision = self.project.revision();
         plan(&revision, "accounting.total")
     }
 
     fn rewrite_app(&self, change: impl FnOnce(String) -> String) {
-        let path = self.root.join("src/app.spx");
+        let path = self.path().join("src/app.spx");
         let changed = change(std::fs::read_to_string(&path).unwrap());
-        let canonical = semaprax::format::canonical(&semaprax::parse(&changed, &path).unwrap());
-        std::fs::write(path, canonical).unwrap();
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        self.project.write_source("src/app.spx", &changed);
     }
 }
 
@@ -130,10 +120,7 @@ fn callee_precondition_and_summary_contract_changes_stale_caller_identity() {
 fn repeated_calls_have_distinct_resolved_occurrence_identities() {
     let extra = "@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ base(value) + base(value) }\n";
     let fixture = Fixture::new("repeated", CORE, extra);
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     let plan = plan(&revision, "accounting.repeat").unwrap();
     let calls = &plan.summaries.last().unwrap().calls;
     assert_eq!(calls.len(), 2);
@@ -148,10 +135,7 @@ fn real_z3_proves_three_function_two_module_chain() {
     use semaprax::assurance_manifest::modular_law::prove::prove_postconditions;
     use semaprax::assurance_manifest::smt_discharge::{provision_from_env, RunLimits};
     let fixture = Fixture::new("z3-positive", CORE, "");
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     let proof = prove_postconditions(
         &revision,
@@ -173,10 +157,7 @@ fn real_z3_exposes_caller_precondition_witness() {
     };
     let core = CORE.replace("requires value <= 100", "requires value <= 99");
     let fixture = Fixture::new("z3-negative", &core, "");
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     match prove_postconditions(
         &revision,
@@ -279,10 +260,7 @@ fn real_z3_repeated_calls_and_shadowed_value_are_capture_free() {
     );
     let extra = "@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ value + value + 2 }\n";
     let fixture = Fixture::new("z3-shadow", &core, extra);
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     let proof = prove_postconditions(
         &revision,
@@ -300,10 +278,7 @@ fn real_z3_checked_summaries_compose_without_caller_body_inlining() {
     use semaprax::assurance_manifest::modular_law::summary::prove_straight_line;
     use semaprax::assurance_manifest::smt_discharge::{provision_from_env, RunLimits};
     let fixture = Fixture::new("z3-summary", CORE, "");
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     let proof = prove_straight_line(
         &revision,
@@ -325,10 +300,7 @@ fn real_z3_repeated_summary_calls_have_distinct_stable_obligations() {
     use std::collections::BTreeSet;
     let extra = "@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ base(value) + base(value) }\n";
     let fixture = Fixture::new("summary-ids", CORE, extra);
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     let proof = prove_straight_line(
         &revision,
@@ -360,10 +332,7 @@ fn real_z3_summary_use_refuses_a_weakened_callee_contract() {
     use semaprax::assurance_manifest::smt_discharge::{provision_from_env, RunLimits};
     let weak_tax = CORE.replace("ensures result == value + 2", "ensures result >= value + 2");
     let fixture = Fixture::new("z3-weak-summary", &weak_tax, "");
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     let outcome = prove_straight_line(
         &revision,
@@ -386,11 +355,7 @@ fn real_z3_summary_certificate_replays_and_classifies_dependency_drift() {
     use semaprax::assurance_manifest::smt_discharge::{provision_from_env, RunLimits};
     let solver = provision_from_env().expect("explicit installed Z3");
     let baseline = Fixture::new("certificate-baseline", CORE, "");
-    let baseline_revision =
-        with_authenticated_project(&baseline.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+    let baseline_revision = baseline.project.revision();
     let certificate = export(
         &baseline_revision,
         "accounting.total",
@@ -418,11 +383,7 @@ fn real_z3_summary_certificate_replays_and_classifies_dependency_drift() {
 
     let changed_core = CORE.replace("{ value + 2 }", "{ value + 3 }");
     let changed = Fixture::new("certificate-changed", &changed_core, "");
-    let changed_revision =
-        with_authenticated_project(&changed.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+    let changed_revision = changed.project.revision();
     assert_eq!(
         classify_drift(&certificate, &changed_revision, "accounting.total").unwrap(),
         Drift::DependencyChanged
@@ -433,11 +394,7 @@ fn real_z3_summary_certificate_replays_and_classifies_dependency_drift() {
         CORE,
         "@id(\"accounting.unrelated\") fn unrelated(value: i64) -> i64 { value }\n",
     );
-    let unrelated_revision =
-        with_authenticated_project(&unrelated.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+    let unrelated_revision = unrelated.project.revision();
     assert_eq!(
         classify_drift(&certificate, &unrelated_revision, "accounting.total").unwrap(),
         Drift::UnrelatedRevision
@@ -459,7 +416,7 @@ fn branching_summary_profile_refuses_before_solver_invocation() {
     use semaprax::assurance_manifest::modular_law::summary::{prove_straight_line, ModularFailure};
     use semaprax::assurance_manifest::smt_discharge::RunLimits;
     let fixture = Fixture::new("branch-refusal", CORE, "");
-    let path = fixture.root.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let source = std::fs::read_to_string(&path).unwrap();
     let changed = source.replace(
         "    tax(base(value))",
@@ -468,10 +425,7 @@ fn branching_summary_profile_refuses_before_solver_invocation() {
     assert_ne!(source, changed);
     let canonical = semaprax::format::canonical(&semaprax::parse(&changed, &path).unwrap());
     std::fs::write(path, canonical).unwrap();
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     match prove_straight_line(&revision, "accounting.total", None, &RunLimits::default()) {
         Err(ModularFailure::Refused(Refusal::BranchingSummary { .. })) => {}
         other => panic!("expected named branch refusal: {other:?}"),
@@ -484,10 +438,7 @@ fn lazy_summary_profile_refuses_before_solver_invocation() {
     use semaprax::assurance_manifest::smt_discharge::RunLimits;
     let extra = "@id(\"accounting.lazy\")\nfn lazy(value: i64) -> bool\n requires value >= 0\n requires value <= 100\n ensures result == true\n{ value >= 0 && base(value) >= 1 }\n";
     let fixture = Fixture::new("lazy-refusal", CORE, extra);
-    let revision = with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-        Ok(snapshot.retain_revision())
-    })
-    .unwrap();
+    let revision = fixture.project.revision();
     match prove_straight_line(&revision, "accounting.lazy", None, &RunLimits::default()) {
         Err(ModularFailure::Refused(Refusal::LazySummary { .. })) => {}
         other => panic!("expected named lazy summary refusal: {other:?}"),
@@ -512,20 +463,19 @@ fn installed_modular_postcondition_attaches_to_selected_strict_project() {
     use std::collections::BTreeMap;
     let fixture = Fixture::new("selected-modular", CORE, "");
     let native = "module accounting.laws;\n@id(\"accounting.total.law\")\nlaw contract \"accounting.total\" ensures (value: i64, result: i64)\n result == value + 3\n evidence smt_proved;\n";
-    let law_path = fixture.root.join("src/contracts.spx");
+    let law_path = fixture.path().join("src/contracts.spx");
     let parsed = semaprax::native_law_source::parse(native, "src/contracts.spx").unwrap();
     std::fs::write(&law_path, semaprax::native_law_source::canonical(&parsed)).unwrap();
-    std::fs::write(fixture.root.join("semaprax.toml"),
+    std::fs::write(fixture.project.manifest(),
         "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"accounting-law\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"accounting.app\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/core.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"accounting.tests\"]\n\n[exports]\nweb = [\"accounting.total\"]\n").unwrap();
-    let manifest = fixture.root.join("semaprax.toml");
-    let revision =
-        with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision())).unwrap();
+    let manifest = fixture.project.manifest();
+    let revision = fixture.project.revision();
     let tool_path =
         std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").expect("installed Z3 path"));
     let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").expect("installed Z3 pin");
     let tool = InstalledProofTool::open_modular_scalar(
         &tool_path,
-        &fixture.root,
+        fixture.path(),
         &version,
         HostProfile::TrustedLocal,
         Limits::default(),
@@ -592,23 +542,22 @@ fn installed_modular_postcondition_attaches_to_selected_strict_workspace_publica
     }
     let fixture = Fixture::new("selected-modular-workspace", CORE, "");
     let native = "module accounting.laws;\n@id(\"accounting.total.law\")\nlaw contract \"accounting.total\" ensures (value: i64, result: i64)\n result == value + 3\n evidence smt_proved;\n";
-    let law_path = fixture.root.join("src/contracts.spx");
+    let law_path = fixture.path().join("src/contracts.spx");
     let parsed = semaprax::native_law_source::parse(native, "src/contracts.spx").unwrap();
     std::fs::write(&law_path, semaprax::native_law_source::canonical(&parsed)).unwrap();
-    std::fs::write(fixture.root.join("semaprax.toml"),
+    std::fs::write(fixture.project.manifest(),
         "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"accounting-law\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"accounting.app\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/core.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"accounting.tests\"]\n\n[exports]\nweb = [\"accounting.total\"]\n").unwrap();
-    let paths = fixture.root.join("paths.json");
+    let paths = fixture.path().join("paths.json");
     std::fs::write(&paths, concat!(r#"{"schema":"semaprax.workspace-semantic-path-set.v1","files":[{"path":"src/app.spx"},{"path":"src/contracts.spx"},{"path":"src/core.spx"},{"path":"src/tests.spx"}]}"#, "\n")).unwrap();
-    let workspace = semaprax::semantic_workspace::initialize(&fixture.root, &paths).unwrap();
-    let manifest = fixture.root.join("semaprax.toml");
-    let base =
-        with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision())).unwrap();
+    let workspace = semaprax::semantic_workspace::initialize(fixture.path(), &paths).unwrap();
+    let manifest = fixture.project.manifest();
+    let base = fixture.project.revision();
     let tool_path =
         std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").expect("installed Z3 path"));
     let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").expect("installed Z3 pin");
     let tool = InstalledProofTool::open_modular_scalar(
         &tool_path,
-        &fixture.root,
+        fixture.path(),
         &version,
         HostProfile::TrustedLocal,
         Limits::default(),
@@ -676,13 +625,13 @@ fn installed_modular_postcondition_attaches_to_selected_strict_workspace_publica
         native_proofs: &[],
         specification_approval: Some(&approval),
     };
-    let active = fixture.root.join(".semaprax-workspace/ACTIVE");
+    let active = fixture.path().join(".semaprax-workspace/ACTIVE");
     let before = std::fs::read(&active).unwrap();
     assert!(prepare_strict_law_publication(
         &candidate,
         &stale,
         candidate.candidate_digest(),
-        &fixture.root,
+        fixture.path(),
         &manifest,
         &workspace,
     )
@@ -692,7 +641,7 @@ fn installed_modular_postcondition_attaches_to_selected_strict_workspace_publica
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &fixture.root,
+        fixture.path(),
         &manifest,
         &workspace,
     )
@@ -710,7 +659,7 @@ fn installed_modular_postcondition_attaches_to_selected_strict_workspace_publica
         &candidate,
         &missing,
         candidate.candidate_digest(),
-        &fixture.root,
+        fixture.path(),
         &manifest,
         &workspace,
     )
@@ -720,7 +669,7 @@ fn installed_modular_postcondition_attaches_to_selected_strict_workspace_publica
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &fixture.root,
+        fixture.path(),
         &manifest,
         &workspace,
         proposal.to_json().as_bytes(),
@@ -747,27 +696,25 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
 
     let extra = "@id(\"accounting.twice\")\nfn twice(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ value + value + 2 }\n@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ twice(value) }\n";
     let fixture = Fixture::new("cache", CORE, extra);
-    let manifest = fixture.root.join("semaprax.toml");
-    let revision =
-        with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision())).unwrap();
+    let revision = fixture.project.revision();
     let path = PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").expect("installed Z3 path"));
     let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").expect("installed Z3 version");
     let cancellation = AgentCancellation::new();
     let tool = InstalledProofTool::open_modular_scalar(
         &path,
-        &fixture.root,
+        fixture.path(),
         &version,
         HostProfile::TrustedLocal,
         Limits::default(),
         cancellation.clone(),
     )
     .unwrap();
-    let mut cache = ProofTaskCache::for_project(&fixture.root).unwrap();
+    let mut cache = ProofTaskCache::for_project(fixture.path()).unwrap();
     let prove = |revision: &semaprax::project::ProjectRevision,
                  target: &str,
                  cache: &mut ProofTaskCache| {
         prove_modular_postcondition_cached(
-            &fixture.root,
+            fixture.path(),
             revision,
             "src/app.spx",
             target,
@@ -787,7 +734,7 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     )
     .unwrap();
 
-    let root = fixture.root.join("proof-cache");
+    let root = fixture.path().join("proof-cache");
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     initialize(&root).unwrap();
@@ -805,15 +752,14 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     .unwrap();
     assert_eq!(cold_report, warm_report, "only work metrics may differ");
 
-    let core_path = fixture.root.join("src/core.spx");
+    let core_path = fixture.path().join("src/core.spx");
     let original = std::fs::read_to_string(&core_path).unwrap();
     std::fs::write(
         &core_path,
         format!("// cache-only source comment\n{original}"),
     )
     .unwrap();
-    let formatted =
-        with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision())).unwrap();
+    let formatted = fixture.project.revision();
     assert_ne!(formatted.project_revision(), revision.project_revision());
     let (rebound, format_work) = prove(&formatted, "accounting.total", &mut restored);
     assert_eq!(
@@ -842,8 +788,7 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     let changed = original.replace("\n{\n    value + 2\n}\n", "\n{\n    value + 2 + 0\n}\n");
     assert_ne!(changed, original);
     std::fs::write(&core_path, changed).unwrap();
-    let leaf =
-        with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision())).unwrap();
+    let leaf = fixture.project.revision();
     let (_, affected) = prove(&leaf, "accounting.total", &mut restored);
     let (_, independent) = prove(&leaf, "accounting.repeat", &mut restored);
     assert!(affected.fresh > 0 && affected.stale > 0);
@@ -855,8 +800,7 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
         assert_ne!(revised, source);
         revised
     });
-    let law_revision =
-        with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision())).unwrap();
+    let law_revision = fixture.project.revision();
     let (_, changed_law) = prove(&law_revision, "accounting.total", &mut restored);
     assert!(changed_law.fresh > 0 && changed_law.stale > 0);
     let (_, unchanged_law) = prove(&law_revision, "accounting.repeat", &mut restored);
@@ -866,11 +810,10 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     let tightened = precondition_source.replacen("requires value >= 0", "requires value >= 1", 1);
     assert_ne!(tightened, precondition_source);
     std::fs::write(&core_path, tightened).unwrap();
-    let precondition_revision =
-        with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision())).unwrap();
+    let precondition_revision = fixture.project.revision();
     assert!(
         prove_modular_postcondition_cached(
-            &fixture.root,
+            fixture.path(),
             &precondition_revision,
             "src/app.spx",
             "accounting.total",
@@ -887,7 +830,7 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
 
     let tight_tool = InstalledProofTool::open_modular_scalar(
         &path,
-        &fixture.root,
+        fixture.path(),
         &version,
         HostProfile::TrustedLocal,
         Limits {
@@ -898,15 +841,15 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
         AgentCancellation::new(),
     )
     .unwrap();
-    let mut timed_cache = ProofTaskCache::for_project(&fixture.root).unwrap();
-    let timed_root = fixture.root.join("timeout-cache");
+    let mut timed_cache = ProofTaskCache::for_project(fixture.path()).unwrap();
+    let timed_root = fixture.path().join("timeout-cache");
     std::fs::create_dir(&timed_root).unwrap();
     std::fs::set_permissions(&timed_root, std::fs::Permissions::from_mode(0o700)).unwrap();
     initialize(&timed_root).unwrap();
     let before_timeout = persist_modular_proofs(&timed_root, &timed_cache).unwrap();
     assert!(
         prove_modular_postcondition_cached(
-            &fixture.root,
+            fixture.path(),
             &precondition_revision,
             "src/app.spx",
             "accounting.repeat",
@@ -925,13 +868,9 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     assert!(load_modular_proofs(&timed_root, before_timeout.entry_digest()).is_ok());
 
     let other = Fixture::new("cache-cross-project", CORE, extra);
-    let other_revision =
-        with_authenticated_project(&other.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+    let other_revision = other.project.revision();
     assert!(prove_modular_postcondition_cached(
-        &other.root,
+        other.path(),
         &other_revision,
         "src/app.spx",
         "accounting.total",
@@ -949,7 +888,7 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     std::fs::write(&envelope, bytes).unwrap();
     assert!(load_modular_proofs(&root, receipt.entry_digest()).is_err());
 
-    let cancel_root = fixture.root.join("cancel-cache");
+    let cancel_root = fixture.path().join("cancel-cache");
     std::fs::create_dir(&cancel_root).unwrap();
     std::fs::set_permissions(&cancel_root, std::fs::Permissions::from_mode(0o700)).unwrap();
     initialize(&cancel_root).unwrap();
@@ -957,7 +896,7 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     cancellation.cancel();
     assert!(
         prove_modular_postcondition_cached(
-            &fixture.root,
+            fixture.path(),
             &precondition_revision,
             "src/app.spx",
             "accounting.repeat",

@@ -13,16 +13,16 @@ mod selected_law_mcp_test;
 #[cfg(unix)]
 mod selected_law_status_test;
 
-fn native_project(label: &str, proposition: &str) -> Project {
-    let project = Project::new(label, false);
+fn native_project(label: &str, proposition: &str) -> ProjectFixture {
+    let project = fresh_project(label, false);
     let text = format!("module fresh.laws;\n@id(\"fresh.law.identity\")\nlaw relational (n: i64)\n {proposition}\n evidence smt_proved;\n");
     let parsed = semaprax::native_law_source::parse(&text, "src/contracts.spx").unwrap();
     std::fs::write(
-        project.root.join("src/contracts.spx"),
+        project.path().join("src/contracts.spx"),
         semaprax::native_law_source::canonical(&parsed),
     )
     .unwrap();
-    std::fs::write(project.root.join("semaprax.toml"), "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"fresh-law\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"app.fresh\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"app.tests\"]\n\n[exports]\nweb = [\"fresh.seventeen\"]\n").unwrap();
+    std::fs::write(project.manifest(), "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"fresh-law\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"app.fresh\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"app.tests\"]\n\n[exports]\nweb = [\"fresh.seventeen\"]\n").unwrap();
     project
 }
 
@@ -40,12 +40,12 @@ fn selected_law_cli_workflow_replays_failure_then_rechecks_repaired_body() {
     let canonical_law = semaprax::native_law_source::canonical(
         &semaprax::native_law_source::parse(law_source, "src/contracts.spx").unwrap(),
     );
-    std::fs::write(project.root.join("src/contracts.spx"), canonical_law).unwrap();
+    std::fs::write(project.path().join("src/contracts.spx"), canonical_law).unwrap();
     let bad = semaprax::format::canonical(&semaprax::parse(
         "module app.fresh; @id(\"fresh.seventeen\") fn seventeen(a: i64) -> i64 requires a >= 0 requires a <= 100 ensures result == a + 17 { a + 16 } @id(\"fresh.main\") fn main() -> i64 { seventeen(0) }",
         "src/app.spx",
     ).unwrap());
-    std::fs::write(project.root.join("src/app.spx"), &bad).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), &bad).unwrap();
     let revision = project.revision();
     let laws = LawSet::derive(&revision, "law12-cli-v1", revision.law_modules().to_vec()).unwrap();
     let tool = provisioned(&project, ToolKind::Z3);
@@ -60,7 +60,7 @@ fn selected_law_cli_workflow_replays_failure_then_rechecks_repaired_body() {
         )]),
     )
     .unwrap();
-    let manifest = project.root.join("semaprax.toml");
+    let manifest = project.manifest();
     install_host_strict_law_policy(&manifest, &policy, vec!["fresh.seventeen".into()]).unwrap();
     let common = [
         "project-proof-check".to_owned(),
@@ -236,7 +236,7 @@ fn selected_law_cli_workflow_replays_failure_then_rechecks_repaired_body() {
     // A body repair preserves the selected law intent and changes the bound
     // candidate revision. Only fresh checked evidence can satisfy it.
     let repaired = bad.replace("a + 16", "a + 17");
-    std::fs::write(project.root.join("src/app.spx"), repaired).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), repaired).unwrap();
     let fixed = run(false);
     assert!(
         fixed.status.success(),
@@ -271,7 +271,7 @@ fn selected_law_cli_workflow_replays_failure_then_rechecks_repaired_body() {
     let changed_law = semaprax::native_law_source::canonical(
         &semaprax::native_law_source::parse(&changed_law, "src/contracts.spx").unwrap(),
     );
-    std::fs::write(project.root.join("src/contracts.spx"), changed_law).unwrap();
+    std::fs::write(project.path().join("src/contracts.spx"), changed_law).unwrap();
     let weakened = run(false);
     assert!(!weakened.status.success());
     assert!(weakened.stdout.is_empty());
@@ -294,7 +294,7 @@ fn installed_native_dependency_batch_rechecks_only_affected_laws_in_order() {
     let write_laws = |text: &str| {
         let parsed = semaprax::native_law_source::parse(text, "src/contracts.spx").unwrap();
         std::fs::write(
-            project.root.join("src/contracts.spx"),
+            project.path().join("src/contracts.spx"),
             semaprax::native_law_source::canonical(&parsed),
         )
         .unwrap();
@@ -313,7 +313,7 @@ fn installed_native_dependency_batch_rechecks_only_affected_laws_in_order() {
     let revision = project.revision();
     let laws = select(&revision);
     let tool = provisioned(&project, ToolKind::Z3);
-    let mut cache = ProofTaskCache::for_project(&project.root).unwrap();
+    let mut cache = ProofTaskCache::for_project(project.path()).unwrap();
     let targets = vec![
         "fresh.law.dependent".into(),
         "fresh.law.independent".into(),
@@ -322,7 +322,7 @@ fn installed_native_dependency_batch_rechecks_only_affected_laws_in_order() {
     let run = |revision: &semaprax::project::ProjectRevision,
                laws: &LawSet,
                cache: &mut ProofTaskCache| {
-        prove_scalar_law_batch_cached(&project.root, revision, laws, &targets, &tool, cache)
+        prove_scalar_law_batch_cached(project.path(), revision, laws, &targets, &tool, cache)
             .unwrap()
     };
     let cold = run(&revision, &laws, &mut cache);
@@ -357,7 +357,7 @@ fn installed_native_dependency_batch_rechecks_only_affected_laws_in_order() {
     strict::require_with_native_proofs(&warm_report, &revision, &laws, &policy, &[], &warm_proofs)
         .unwrap();
 
-    let app = project.root.join("src/app.spx");
+    let app = project.path().join("src/app.spx");
     let app_source = std::fs::read_to_string(&app).unwrap();
     std::fs::write(&app, format!("// artifact-only revision\n{app_source}")).unwrap();
     let artifact_revision = project.revision();
@@ -423,11 +423,11 @@ fn installed_native_dependency_batch_rechecks_only_affected_laws_in_order() {
     });
     let unsupported =
         LawSet::derive(&changed_revision, "native-proof-v1", unsupported_modules).unwrap();
-    let mut clean_cache = ProofTaskCache::for_project(&project.root).unwrap();
+    let mut clean_cache = ProofTaskCache::for_project(project.path()).unwrap();
     let unsupported_targets = vec!["fresh.law.base".into(), "fresh.law.contract".into()];
     assert_eq!(
         prove_scalar_law_batch_cached(
-            &project.root,
+            project.path(),
             &changed_revision,
             &unsupported,
             &unsupported_targets,
@@ -439,7 +439,7 @@ fn installed_native_dependency_batch_rechecks_only_affected_laws_in_order() {
         "SPX-LW101"
     );
     let only_base = prove_scalar_law_batch_cached(
-        &project.root,
+        project.path(),
         &changed_revision,
         &unsupported,
         &["fresh.law.base".into()],
@@ -465,9 +465,9 @@ fn installed_native_relational_lean_cache_reuses_checked_report_and_rebinds_law(
     )
     .unwrap();
     let tool = provisioned(&project, ToolKind::Lean);
-    let mut cache = ProofTaskCache::for_project(&project.root).unwrap();
+    let mut cache = ProofTaskCache::for_project(project.path()).unwrap();
     let (cold, cold_work) = prove_scalar_law_lean_cached(
-        &project.root,
+        project.path(),
         &revision,
         &laws,
         "fresh.law.identity",
@@ -492,7 +492,7 @@ fn installed_native_relational_lean_cache_reuses_checked_report_and_rebinds_law(
     let cold_inventory =
         work_inventory::derive(&revision, &laws, &policy, &[], &[cold], &cache).unwrap();
     let (warm, warm_work) = prove_scalar_law_lean_cached(
-        &project.root,
+        project.path(),
         &revision,
         &laws,
         "fresh.law.identity",
@@ -549,7 +549,7 @@ fn installed_native_relational_lean_cache_reuses_checked_report_and_rebinds_law(
     )
     .unwrap();
     let (_, profile_work) = prove_scalar_law_lean_cached(
-        &project.root,
+        project.path(),
         &revision,
         &profiled,
         "fresh.law.identity",
@@ -565,7 +565,7 @@ fn installed_native_relational_lean_cache_reuses_checked_report_and_rebinds_law(
     let changed = "module fresh.laws;\n@id(\"fresh.law.identity\")\nlaw relational (n: i64)\n n + 0 != n\n evidence smt_proved;\n";
     let parsed = semaprax::native_law_source::parse(changed, "src/contracts.spx").unwrap();
     std::fs::write(
-        project.root.join("src/contracts.spx"),
+        project.path().join("src/contracts.spx"),
         semaprax::native_law_source::canonical(&parsed),
     )
     .unwrap();
@@ -573,7 +573,7 @@ fn installed_native_relational_lean_cache_reuses_checked_report_and_rebinds_law(
     let changed_laws =
         LawSet::derive(&current, "native-proof-v1", current.law_modules().to_vec()).unwrap();
     assert!(prove_scalar_law_lean_cached(
-        &project.root,
+        project.path(),
         &current,
         &changed_laws,
         "fresh.law.identity",
@@ -601,9 +601,9 @@ fn installed_native_relational_cache_reuses_checked_query_and_rebinds_current_la
     )
     .unwrap();
     let tool = provisioned(&project, ToolKind::Z3);
-    let mut cache = ProofTaskCache::for_project(&project.root).unwrap();
+    let mut cache = ProofTaskCache::for_project(project.path()).unwrap();
     let (cold, cold_work) = prove_scalar_law_z3_cached(
-        &project.root,
+        project.path(),
         &revision,
         &laws,
         "fresh.law.identity",
@@ -613,7 +613,7 @@ fn installed_native_relational_cache_reuses_checked_query_and_rebinds_current_la
     .unwrap();
     assert_eq!((cold_work.fresh, cold_work.reused), (1, 0));
     let (warm, warm_work) = prove_scalar_law_z3_cached(
-        &project.root,
+        project.path(),
         &revision,
         &laws,
         "fresh.law.identity",
@@ -652,7 +652,7 @@ fn installed_native_relational_cache_reuses_checked_query_and_rebinds_current_la
     let changed = "module fresh.laws;\n@id(\"fresh.law.identity\")\nlaw relational (n: i64)\n n + 0 != n\n evidence smt_proved;\n";
     let parsed = semaprax::native_law_source::parse(changed, "src/contracts.spx").unwrap();
     std::fs::write(
-        project.root.join("src/contracts.spx"),
+        project.path().join("src/contracts.spx"),
         semaprax::native_law_source::canonical(&parsed),
     )
     .unwrap();
@@ -660,7 +660,7 @@ fn installed_native_relational_cache_reuses_checked_query_and_rebinds_current_la
     let changed_laws =
         LawSet::derive(&current, "native-proof-v1", current.law_modules().to_vec()).unwrap();
     assert!(prove_scalar_law_z3_cached(
-        &project.root,
+        project.path(),
         &current,
         &changed_laws,
         "fresh.law.identity",
@@ -894,7 +894,7 @@ fn installed_native_law_cli_checks_new_law_and_refuses_false_or_mixed_selection(
         "src/contracts.spx",
         "src/tests.spx",
     ]
-    .map(|path| (path, std::fs::read(project.root.join(path)).unwrap()));
+    .map(|path| (path, std::fs::read(project.path().join(path)).unwrap()));
     let false_project = native_project("native-cli-false", "n + 0 != n");
     for (kind, prefix) in [("lean", "SEMAPRAX_LAW_LEAN"), ("z3", "SEMAPRAX_LAW_Z3")] {
         let invoke = |root: &std::path::Path, mixed: bool| {
@@ -917,7 +917,7 @@ fn installed_native_law_cli_checks_new_law_and_refuses_false_or_mixed_selection(
             }
             command.output().unwrap()
         };
-        let output = invoke(&project.root, false);
+        let output = invoke(project.path(), false);
         assert!(
             output.status.success(),
             "{}",
@@ -932,16 +932,16 @@ fn installed_native_law_cli_checks_new_law_and_refuses_false_or_mixed_selection(
         assert_eq!(report["proof_checked"], true);
         assert_eq!(report["application_executed"], false);
         assert_eq!(report["publication_authority"], false);
-        let refused = invoke(&false_project.root, false);
+        let refused = invoke(false_project.path(), false);
         assert!(!refused.status.success());
         assert!(refused.stdout.is_empty());
-        assert_eq!(invoke(&project.root, true).status.code(), Some(2));
+        assert_eq!(invoke(project.path(), true).status.code(), Some(2));
     }
     for (path, contents) in before {
-        assert_eq!(std::fs::read(project.root.join(path)).unwrap(), contents);
+        assert_eq!(std::fs::read(project.path().join(path)).unwrap(), contents);
     }
-    assert!(!project.root.join("ACTIVE").exists());
-    assert!(!project.root.join(".git").exists());
+    assert!(!project.path().join("ACTIVE").exists());
+    assert!(!project.path().join(".git").exists());
 }
 #[test]
 #[ignore = "requires explicitly provisioned installed Z3"]
@@ -970,21 +970,21 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
         ("src/tests.spx", "module app.tests; use function @id(\"fresh.seventeen\") from core.fresh as seventeen; @id(\"fresh.tests\") fn main() -> i64 { seventeen(0) }"),
     ] {
         let canonical = semaprax::format::canonical(&semaprax::parse(source, path).unwrap());
-        std::fs::write(project.root.join(path), canonical).unwrap();
+        std::fs::write(project.path().join(path), canonical).unwrap();
     }
-    let manifest = project.root.join("semaprax.toml");
+    let manifest = project.manifest();
     std::fs::write(&manifest, "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"fresh-law\"\nversion = \"1.0.0\"\n\n[modules]\nentry = \"app.fresh\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/core.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"app.tests\"]\n\n[exports]\nweb = [\"fresh.seventeen\"]\n").unwrap();
-    let paths = project.root.join("paths.json");
+    let paths = project.path().join("paths.json");
     std::fs::write(&paths, concat!(
         r#"{"schema":"semaprax.workspace-semantic-path-set.v1","files":[{"path":"src/app.spx"},{"path":"src/contracts.spx"},{"path":"src/core.spx"},{"path":"src/tests.spx"}]}"#, "\n",
     )).unwrap();
     let initial_workspace =
-        semaprax::semantic_workspace::initialize(&project.root, &paths).unwrap();
-    let graph = semaprax::workspace_graph::snapshot(&project.root, "app.fresh").unwrap();
+        semaprax::semantic_workspace::initialize(project.path(), &paths).unwrap();
+    let graph = semaprax::workspace_graph::snapshot(project.path(), "app.fresh").unwrap();
     assert_eq!(graph.workspace_revision(), initial_workspace);
     let graph_json: serde_json::Value = serde_json::from_str(graph.to_json()).unwrap();
     let active: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(project.root.join(".semaprax-workspace/ACTIVE")).unwrap(),
+        &std::fs::read(project.path().join(".semaprax-workspace/ACTIVE")).unwrap(),
     )
     .unwrap();
     let generation = active["workspace_revision"]
@@ -994,7 +994,7 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
         .unwrap();
     let manifest_bytes = std::fs::read(
         project
-            .root
+            .path()
             .join(".semaprax-workspace/generations")
             .join(generation)
             .join("manifest.json"),
@@ -1078,13 +1078,13 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
         native_proofs: &proofs,
         specification_approval: Some(&approval),
     };
-    let active = project.root.join(".semaprax-workspace/ACTIVE");
+    let active = project.path().join(".semaprax-workspace/ACTIVE");
     let before = std::fs::read(&active).unwrap();
     let proposal = prepare_strict_law_publication(
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &initial_workspace,
     )
@@ -1095,8 +1095,8 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
     let outer: serde_json::Value = serde_json::from_str(proposal.to_json()).unwrap();
     let publication: serde_json::Value =
         serde_json::from_str(outer["publication"].as_str().unwrap()).unwrap();
-    let raw_proposal = project.root.join("selected-change.json");
-    let raw_evidence = project.root.join("selected-evidence.json");
+    let raw_proposal = project.path().join("selected-change.json");
+    let raw_evidence = project.path().join("selected-evidence.json");
     std::fs::write(
         &raw_proposal,
         publication["workspace_change_proposal"].as_str().unwrap(),
@@ -1108,7 +1108,7 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
     )
     .unwrap();
     let generic_error =
-        semaprax::semantic_workspace_change::apply(&project.root, &raw_proposal, &raw_evidence)
+        semaprax::semantic_workspace_change::apply(project.path(), &raw_proposal, &raw_evidence)
             .err()
             .unwrap();
     assert_eq!(generic_error[0].code, "SPX-LW150");
@@ -1127,7 +1127,7 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
         &candidate,
         &missing_inputs,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &initial_workspace,
     )
@@ -1136,14 +1136,14 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
     assert_eq!(missing_error[0].code, "SPX-LW150");
     assert_eq!(std::fs::read(&active).unwrap(), before);
 
-    let law_path = project.root.join("src/contracts.spx");
+    let law_path = project.path().join("src/contracts.spx");
     let authored = std::fs::read_to_string(&law_path).unwrap();
     std::fs::write(&law_path, authored.replace("n + 0 == n", "n + 0 != n")).unwrap();
     assert!(apply_strict_law_publication(
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &initial_workspace,
         proposal.to_json().as_bytes()
@@ -1156,7 +1156,7 @@ fn installed_native_law_selected_host_publication_keeps_law_inventory_and_refuse
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &project.root,
+        project.path(),
         &manifest,
         &initial_workspace,
         proposal.to_json().as_bytes(),
@@ -1179,7 +1179,7 @@ fn installed_native_law_law14_adversarial_gate() {
         "src/contracts.spx",
         "src/tests.spx",
     ];
-    let before = source_paths.map(|path| (path, std::fs::read(project.root.join(path)).unwrap()));
+    let before = source_paths.map(|path| (path, std::fs::read(project.path().join(path)).unwrap()));
     let revision = project.revision();
     let laws = LawSet::derive(&revision, "law14-real-v1", revision.law_modules().to_vec()).unwrap();
     for kind in [ToolKind::Lean, ToolKind::Z3] {
@@ -1219,7 +1219,7 @@ fn installed_native_law_law14_adversarial_gate() {
         )
         .is_err());
         assert!(!false_project
-            .root
+            .path()
             .join(".semaprax-workspace/ACTIVE")
             .exists());
 
@@ -1278,10 +1278,10 @@ fn installed_native_law_law14_adversarial_gate() {
 
     // Missing tools refuse on explicit acquisition.  The adapter never falls
     // back to PATH or installs a solver.
-    let missing = project.root.join("missing-z3");
+    let missing = project.path().join("missing-z3");
     let missing = match InstalledProofTool::open(
         &missing,
-        &project.root,
+        project.path(),
         ToolKind::Z3,
         "missing",
         HostProfile::TrustedLocal,
@@ -1297,7 +1297,7 @@ fn installed_native_law_law14_adversarial_gate() {
     let z3 = std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").unwrap());
     let tight = InstalledProofTool::open(
         &z3,
-        &project.root,
+        project.path(),
         ToolKind::Z3,
         &std::env::var("SEMAPRAX_LAW_Z3_VERSION").unwrap(),
         HostProfile::TrustedLocal,
@@ -1313,13 +1313,13 @@ fn installed_native_law_law14_adversarial_gate() {
 
     for (path, contents) in before {
         assert_eq!(
-            std::fs::read(project.root.join(path)).unwrap(),
+            std::fs::read(project.path().join(path)).unwrap(),
             contents,
             "{path}"
         );
     }
-    assert!(!project.root.join(".semaprax-workspace/ACTIVE").exists());
-    assert!(!project.root.join(".git").exists());
+    assert!(!project.path().join(".semaprax-workspace/ACTIVE").exists());
+    assert!(!project.path().join(".git").exists());
 }
 
 #[path = "installed_native_law/law_optimization.rs"]

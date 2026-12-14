@@ -1,5 +1,6 @@
 //! Explicit real-tool gates. No recorded callback can satisfy these tests.
 use super::*;
+use crate::image_project::ProjectFixture;
 #[cfg(unix)]
 use semaprax::proof_export::installed_project::prove_postcondition_lean_cached;
 use semaprax::{
@@ -11,22 +12,18 @@ use semaprax::{
         installed_project::{prove_postcondition, prove_postcondition_z3_cached},
     },
 };
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
-
-struct Project {
-    root: PathBuf,
-}
+use std::{collections::BTreeMap, path::PathBuf};
 
 #[test]
 #[ignore = "requires explicitly provisioned installed Z3"]
 fn installed_project_postcondition_cache_reuses_proof_query_with_fresh_domain_witness() {
-    let project = Project::new("direct-cache", false);
+    let project = fresh_project("direct-cache", false);
     let revision = project.revision();
     let tool = provisioned(&project, ToolKind::Z3);
-    let mut cache = ProofTaskCache::for_project(&project.root).unwrap();
-    let original = std::fs::read_to_string(project.root.join("src/app.spx")).unwrap();
+    let mut cache = ProofTaskCache::for_project(project.path()).unwrap();
+    let original = std::fs::read_to_string(project.path().join("src/app.spx")).unwrap();
     let (cold, cold_work) = prove_postcondition_z3_cached(
-        &project.root,
+        project.path(),
         &revision,
         "src/app.spx",
         "fresh.seventeen",
@@ -37,7 +34,7 @@ fn installed_project_postcondition_cache_reuses_proof_query_with_fresh_domain_wi
     .expect("installed Z3 domain symbols must be replayed as authored source names");
     assert_eq!((cold_work.fresh, cold_work.reused), (1, 0));
     let (warm, warm_work) = prove_postcondition_z3_cached(
-        &project.root,
+        project.path(),
         &revision,
         "src/app.spx",
         "fresh.seventeen",
@@ -68,10 +65,10 @@ fn installed_project_postcondition_cache_reuses_proof_query_with_fresh_domain_wi
 
     let changed = original.replace("result == a + 17", "result == a + 18");
     assert_ne!(changed, original);
-    std::fs::write(project.root.join("src/app.spx"), changed).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), changed).unwrap();
     let false_revision = project.revision();
     assert!(prove_postcondition_z3_cached(
-        &project.root,
+        project.path(),
         &false_revision,
         "src/app.spx",
         "fresh.seventeen",
@@ -81,10 +78,10 @@ fn installed_project_postcondition_cache_reuses_proof_query_with_fresh_domain_wi
     )
     .is_err());
     assert!(strict::derive(&false_revision, &laws, &policy, &[warm]).is_err());
-    std::fs::write(project.root.join("src/app.spx"), original).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), original).unwrap();
     let restored = project.revision();
     let (_, restored_work) = prove_postcondition_z3_cached(
-        &project.root,
+        project.path(),
         &restored,
         "src/app.spx",
         "fresh.seventeen",
@@ -103,14 +100,14 @@ fn installed_project_lean_cache_reuses_checked_axiom_report_with_current_certifi
     use semaprax::semantic_cache_store::{initialize, load_modular_proofs, persist_modular_proofs};
     use std::os::unix::fs::PermissionsExt;
 
-    let project = Project::new("direct-lean-cache", false);
+    let project = fresh_project("direct-lean-cache", false);
     let revision = project.revision();
     let tool = provisioned(&project, ToolKind::Lean);
-    let mut cache = ProofTaskCache::for_project(&project.root).unwrap();
-    let original = std::fs::read_to_string(project.root.join("src/app.spx")).unwrap();
+    let mut cache = ProofTaskCache::for_project(project.path()).unwrap();
+    let original = std::fs::read_to_string(project.path().join("src/app.spx")).unwrap();
     let prove = |revision: &semaprax::project::ProjectRevision, cache: &mut ProofTaskCache| {
         prove_postcondition_lean_cached(
-            &project.root,
+            project.path(),
             revision,
             "src/app.spx",
             "fresh.seventeen",
@@ -122,7 +119,7 @@ fn installed_project_lean_cache_reuses_checked_axiom_report_with_current_certifi
     let (cold, cold_work) = prove(&revision, &mut cache).unwrap();
     assert_eq!((cold_work.fresh, cold_work.reused), (1, 0));
 
-    let private = project.root.join("proof-cache");
+    let private = project.path().join("proof-cache");
     std::fs::create_dir(&private).unwrap();
     std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
     initialize(&private).unwrap();
@@ -151,54 +148,25 @@ fn installed_project_lean_cache_reuses_checked_axiom_report_with_current_certifi
 
     let changed = original.replace("result == a + 17", "result == a + 18");
     assert_ne!(changed, original);
-    std::fs::write(project.root.join("src/app.spx"), changed).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), changed).unwrap();
     let false_revision = project.revision();
     assert!(prove(&false_revision, &mut restored).is_err());
     assert!(strict::derive(&false_revision, &laws, &policy, &[warm]).is_err());
-    std::fs::write(project.root.join("src/app.spx"), original).unwrap();
+    std::fs::write(project.path().join("src/app.spx"), original).unwrap();
     let restored_revision = project.revision();
     let (_, reused) = prove(&restored_revision, &mut restored).unwrap();
     assert_eq!((reused.fresh, reused.reused), (0, 1));
 }
-impl Project {
-    fn new(label: &str, false_law: bool) -> Self {
-        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "semaprax-installed-law-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = format!("module app.fresh;\n@id(\"fresh.seventeen\")\nfn seventeen(a: i64) -> i64\n requires a >= 0\n requires a <= 100\n ensures result == a + {}\n{{ a + 17 }}\n@id(\"fresh.main\")\nfn main() -> i64 {{ seventeen(0) }}\n", if false_law {18} else {17});
-        let source = semaprax::format::canonical(&semaprax::parse(&source, "src/app.spx").unwrap());
-        std::fs::write(root.join("src/app.spx"), source).unwrap();
-        let tests = semaprax::format::canonical(
-            &semaprax::parse(
-                "module app.tests;\n@id(\"fresh.tests\")\nfn main() -> i64 { 0 }\n",
-                "src/tests.spx",
-            )
-            .unwrap(),
-        );
-        std::fs::write(root.join("src/tests.spx"), tests).unwrap();
-        std::fs::write(root.join("semaprax.toml"), "schema = \"semaprax.project.v8\"\nname = \"fresh-law\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"app.fresh\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"app.tests\"]\n").unwrap();
-        Self { root }
-    }
-    fn revision(&self) -> Arc<semaprax::project::ProjectRevision> {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-impl Drop for Project {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
+
+fn fresh_project(label: &str, false_law: bool) -> ProjectFixture {
+    let source = format!("module app.fresh;\n@id(\"fresh.seventeen\")\nfn seventeen(a: i64) -> i64\n requires a >= 0\n requires a <= 100\n ensures result == a + {}\n{{ a + 17 }}\n@id(\"fresh.main\")\nfn main() -> i64 {{ seventeen(0) }}\n", if false_law {18} else {17});
+    let tests = "module app.tests;\n@id(\"fresh.tests\")\nfn main() -> i64 { 0 }\n";
+    let manifest = "schema = \"semaprax.project.v8\"\nname = \"fresh-law\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"app.fresh\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = []\ntests = [\"app.tests\"]\n";
+    let sources = [("src/app.spx", source.as_str()), ("src/tests.spx", tests)];
+    ProjectFixture::from_sources(&format!("installed-law-{label}"), manifest, &sources)
 }
 
-fn provisioned(project: &Project, kind: ToolKind) -> InstalledProofTool {
+fn provisioned(project: &ProjectFixture, kind: ToolKind) -> InstalledProofTool {
     let prefix = if kind == ToolKind::Lean {
         "SEMAPRAX_LAW_LEAN"
     } else {
@@ -209,7 +177,7 @@ fn provisioned(project: &Project, kind: ToolKind) -> InstalledProofTool {
         std::env::var(format!("{prefix}_VERSION")).expect("explicit exact version pin required");
     InstalledProofTool::open(
         &path,
-        &project.root,
+        project.path(),
         kind,
         &version,
         HostProfile::TrustedLocal,
@@ -259,9 +227,9 @@ fn requirement(tool: &InstalledProofTool) -> RequiredLawEvidence {
 #[test]
 #[ignore = "requires explicitly provisioned installed Lean and Z3"]
 fn installed_law_real_kernels_prove_new_exact_law_and_refuse_false_stale_or_changed_trust() {
-    let project = Project::new("real", false);
+    let project = fresh_project("real", false);
     let revision = project.revision();
-    let before = std::fs::read(project.root.join("src/app.spx")).unwrap();
+    let before = std::fs::read(project.path().join("src/app.spx")).unwrap();
     for kind in [ToolKind::Lean, ToolKind::Z3] {
         let tool = provisioned(&project, kind);
         let proof =
@@ -341,7 +309,7 @@ fn installed_law_real_kernels_prove_new_exact_law_and_refuse_false_stale_or_chan
         assert!(
             prove_postcondition(&revision, "src/app.spx", "fresh.seventeen", 1, &tool).is_err()
         );
-        let false_project = Project::new("false", true);
+        let false_project = fresh_project("false", true);
         let false_revision = false_project.revision();
         assert!(prove_postcondition(
             &false_revision,
@@ -361,7 +329,7 @@ fn installed_law_real_kernels_prove_new_exact_law_and_refuse_false_stale_or_chan
         );
     }
     assert_eq!(
-        std::fs::read(project.root.join("src/app.spx")).unwrap(),
+        std::fs::read(project.path().join("src/app.spx")).unwrap(),
         before
     );
 }
@@ -369,11 +337,11 @@ fn installed_law_real_kernels_prove_new_exact_law_and_refuse_false_stale_or_chan
 #[test]
 #[ignore = "requires explicitly provisioned installed Lean and Z3"]
 fn installed_law_cli_runs_both_real_tools_and_refuses_unavailable_confinement() {
-    let project = Project::new("cli", false);
+    let project = fresh_project("cli", false);
     for (kind, env) in [("lean", "SEMAPRAX_LAW_LEAN"), ("z3", "SEMAPRAX_LAW_Z3")] {
         let common = vec![
             "project-proof-check".to_owned(),
-            project.root.join("semaprax.toml").display().to_string(),
+            project.manifest().display().to_string(),
             "--tool".into(),
             kind.into(),
             "--executable".into(),
@@ -417,8 +385,8 @@ fn installed_law_hostile_process_bounds_cancellation_and_descendant_settlement()
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    let project = Project::new("process", false);
-    let source = project.root.join("hostile.c");
+    let project = fresh_project("process", false);
+    let source = project.path().join("hostile.c");
     std::fs::write(
         &source,
         r#"#include <fcntl.h>
@@ -447,7 +415,7 @@ return 0;
     )
     .unwrap();
     for mode in [1, 2, 3, 4] {
-        let executable = project.root.join(format!("hostile-{mode}"));
+        let executable = project.path().join(format!("hostile-{mode}"));
         let status =
             std::process::Command::new(std::env::var("CLANG").expect("explicit compiler required"))
                 .arg(&source)
@@ -460,7 +428,7 @@ return 0;
         let cancel = AgentCancellation::new();
         let tool = InstalledProofTool::open(
             &executable,
-            &project.root,
+            project.path(),
             ToolKind::Z3,
             "fixture",
             HostProfile::TrustedLocal,
@@ -498,7 +466,7 @@ return 0;
         if mode == 1 {
             // Give the second invocation a fresh signal path. The earlier
             // timeout control ran the same executable in the project root.
-            let running_root = project.root.join("in-flight-cancellation");
+            let running_root = project.path().join("in-flight-cancellation");
             std::fs::create_dir(&running_root).unwrap();
             let ready = running_root.join("ready");
             let cancel = AgentCancellation::new();

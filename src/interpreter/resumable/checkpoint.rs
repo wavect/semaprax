@@ -603,25 +603,14 @@ pub(crate) fn channel_from_json(value: &Value) -> Result<ResumableChannelValue, 
     channel_from_json_with(value, None)
 }
 
-/// Share only exact spelling. Unknown text must survive until the caller's
-/// binding check, after all wire errors have been considered. This fallback
-/// retains the infallible, unfunded allocation of the legacy wire decoder.
-pub(crate) fn wire_identity(
-    declarations: Option<&hir::DeclarationIndex>,
-    text: &str,
-) -> hir::DeclarationId {
-    declarations
-        .and_then(|index| index.identity_by_text(text))
-        .cloned()
-        .unwrap_or_else(|| hir::DeclarationId::new_unfunded_borrowed(text))
-}
-
 fn channel_from_json_with(
     value: &Value,
     declarations: Option<&hir::DeclarationIndex>,
 ) -> Result<ResumableChannelValue, CheckpointError> {
-    let identity =
-        |field: &str| required_str(value, field).map(|text| wire_identity(declarations, text));
+    let identity = |field: &str| {
+        required_str(value, field)
+            .map(|text| hir::DeclarationIndex::reuse_or_unfunded(declarations, text))
+    };
     let scalar_fields = |error: &str| {
         value["fields"]
             .as_array()

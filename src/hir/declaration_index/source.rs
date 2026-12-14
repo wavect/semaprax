@@ -14,6 +14,16 @@ impl DeclarationIndex {
             .filter(|id| id.as_str() == text)
     }
 
+    /// Reuse an exact spelling even if the source name changed. Missing IDs
+    /// retain the caller's infallible, unfunded fallback. Neither path proves
+    /// membership or kind. The caller still checks the resulting identity.
+    pub(crate) fn reuse_or_unfunded(index: Option<&Self>, text: &str) -> DeclarationId {
+        index
+            .and_then(|index| index.identity_by_text(text))
+            .cloned()
+            .unwrap_or_else(|| DeclarationId::new_unfunded_borrowed(text))
+    }
+
     /// Only construction's later passes use this: the same index has already
     /// inserted every top-level subject (or the immediately preceding method).
     /// Borrow text for lookup and share its exact existing valid carrier. This

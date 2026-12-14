@@ -723,3 +723,16 @@ budget comparison covered every limit from zero through one past the
 successful debit with floors of zero and five. Replay and position checks
 included stale identifiers and trailing data. The application caps and
 the funding status of source IDs remain unchanged.
+
+## Record invariant and checkpoint identity lookup
+
+Record invariant rewriting, channel decoding and owned-frame decoding share
+`DeclarationIndex::reuse_or_unfunded`. Only exact stable ID bytes select an
+existing identity. A detached index can associate that ID with another name.
+The invariant pass still checks copy facts, and the decoders retain unknown
+spellings until their normal binding checks.
+
+The isolated lookup allocated zero times for an indexed `item.é` and once
+for a miss or absent index. The fallback remains unfunded. The rewrite
+matches an independent owned-ID implementation on six detached indexes.
+These observations do not change any application cap or forecast.

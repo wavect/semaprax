@@ -54,14 +54,10 @@ const RECORD: &str = "#record";
 /// checks, or `None` when no record declares an invariant.
 pub(super) fn desugar(program: &Program, resolved: &ResolvedProgram) -> Option<Program> {
     desugar_with_identity(program, resolved, |declaration| {
-        // A detached index can name a different type, or carry the authored
-        // stable ID under another name. Preserve the authored lookup then.
-        resolved
-            .declarations
-            .type_id(&declaration.name)
-            .filter(|id| id.as_str() == declaration.stable_id)
-            .cloned()
-            .unwrap_or_else(|| super::DeclarationId::new(declaration.stable_id.clone()))
+        super::DeclarationIndex::reuse_or_unfunded(
+            Some(&resolved.declarations),
+            &declaration.stable_id,
+        )
     })
 }
 
@@ -567,6 +563,29 @@ pub(super) mod source;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_identity_reuse_depends_on_spelling_even_in_a_detached_index() {
+        let source = r#"module detached;
+            @id("item.é") record Alias { @id("i") i:i64, }
+            @id("main") fn main()->i64 {0}"#;
+        let program = crate::parse(source, "index.spx").unwrap();
+        let resolved = crate::hir::resolve(&program).unwrap();
+        let index = &resolved.declarations;
+        for (lookup, text, allocations) in [
+            (Some(index), "item.é", 0),
+            (Some(index), "item.e", 1),
+            (None, "item.é", 1),
+        ] {
+            let (id, observed) = crate::test_allocation_observer::measure(|| {
+                crate::hir::DeclarationIndex::reuse_or_unfunded(lookup, text)
+            });
+            assert!(!observed.invalid);
+            assert_eq!(observed.allocations, allocations);
+            assert_eq!(observed.reallocations, 0);
+            assert_eq!(id.as_str(), text);
+        }
+    }
 
     #[test]
     fn invariant_rewrite_matches_the_owned_identity_with_detached_indexes() {

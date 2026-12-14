@@ -2,7 +2,7 @@
 use super::{CheckedOwnedFramePlan, OwnedFrameError as Error};
 use crate::cleanup_plan::{FinalizeAction, StorageId};
 use crate::hir::DeclarationId;
-use crate::interpreter::resumable::checkpoint::{scalar_from_json, scalar_json, wire_identity};
+use crate::interpreter::resumable::checkpoint::{scalar_from_json, scalar_json};
 use crate::interpreter::resumable::owned_frame::{
     snapshot, OwnedFrameInput, OwnedFrameInputField, OwnedFrameInputValue,
 };
@@ -105,7 +105,7 @@ pub(super) fn input(plan: &CheckedOwnedFramePlan, input: &OwnedFrameInput) -> Re
 }
 
 fn input_identity(program: &crate::hir::ResolvedProgram, text: &str) -> DeclarationId {
-    wire_identity(Some(&program.declarations), text)
+    crate::hir::DeclarationIndex::reuse_or_unfunded(Some(&program.declarations), text)
 }
 
 #[derive(Clone, Copy)]

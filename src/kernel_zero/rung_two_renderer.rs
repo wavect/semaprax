@@ -28,6 +28,27 @@ use super::canonical_string_renderer::{
 };
 use super::reify::BoundTranslation;
 
+/// Keep the entry and helper names independent of the production adapters.
+/// Every named declaration must reify, including the entry used for replay.
+fn assert_renderer_binding(source: &str, path: &str, entry: &str, helpers: &[&str]) {
+    let parsed =
+        crate::parse(source, path).unwrap_or_else(|error| panic!("{path} must parse: {error:?}"));
+    let resolved =
+        hir::resolve(&parsed).unwrap_or_else(|error| panic!("{path} must resolve: {error:?}"));
+    for name in helpers.iter().copied().chain([entry]) {
+        let id = DeclarationId::new(name);
+        assert!(
+            super::reifies_into_kernel_zero(&resolved, &id),
+            "{path} declaration {id} must stay in Kernel-0"
+        );
+    }
+    let binding = BoundTranslation::derive(source, entry)
+        .unwrap_or_else(|error| panic!("{path} must translate: {error:?}"));
+    binding
+        .replay(source, entry)
+        .unwrap_or_else(|error| panic!("{path} must replay: {error:?}"));
+}
+
 fn valid_scalar_corpus() -> Vec<u32> {
     let mut values = vec![
         0, 1, 8, 9, 10, 11, 12, 13, 14, 31, 32, 33, 34, 38, 39, 40, 91, 92, 93, 125, 126, 127, 128,
@@ -45,28 +66,19 @@ fn valid_scalar_corpus() -> Vec<u32> {
 
 #[test]
 fn exact_source_component_matches_the_rust_renderer_over_a_broad_scalar_corpus() {
-    let parsed = crate::parse(SOURCE, "kernel-zero-canonical-char-renderer.spx")
-        .expect("rung-2 renderer component must parse");
-    let resolved = hir::resolve(&parsed).expect("rung-2 renderer component must resolve");
-    for id in [
-        "format.scalar-valid",
-        "format.named-escape",
-        "format.hex-digits",
-        "format.hex-nibble",
-        "format.render-length",
-        "format.named-byte",
+    assert_renderer_binding(
+        SOURCE,
+        "kernel-zero-canonical-char-renderer.spx",
         "format.render-byte",
-    ] {
-        let id = DeclarationId::new(id);
-        assert!(
-            super::reifies_into_kernel_zero(&resolved, &id),
-            "rung-2 renderer declaration {id} must stay in Kernel-0"
-        );
-    }
-    let entry = DeclarationId::new("format.render-byte");
-    let binding = BoundTranslation::derive(SOURCE, &entry)
-        .expect("rung-2 renderer must have an exact-source Kernel-0 translation");
-    assert!(binding.replay(SOURCE, &entry).is_ok());
+        &[
+            "format.scalar-valid",
+            "format.named-escape",
+            "format.hex-digits",
+            "format.hex-nibble",
+            "format.render-length",
+            "format.named-byte",
+        ],
+    );
 
     let values = valid_scalar_corpus();
     for scalar in &values {
@@ -179,25 +191,16 @@ fn bool_literal_oracle(value: bool) -> &'static [u8] {
 
 #[test]
 fn exact_source_component_matches_the_independent_boolean_byte_oracle() {
-    let parsed = crate::parse(BOOL_SOURCE, "kernel-zero-canonical-bool-renderer.spx")
-        .expect("rung-2 boolean renderer component must parse");
-    let resolved = hir::resolve(&parsed).expect("rung-2 boolean renderer component must resolve");
-    for id in [
-        "format.render-length",
-        "format.true-byte",
-        "format.false-byte",
+    assert_renderer_binding(
+        BOOL_SOURCE,
+        "kernel-zero-canonical-bool-renderer.spx",
         "format.render-byte",
-    ] {
-        let id = DeclarationId::new(id);
-        assert!(
-            super::reifies_into_kernel_zero(&resolved, &id),
-            "rung-2 boolean renderer declaration {id} must stay in Kernel-0"
-        );
-    }
-    let entry = DeclarationId::new("format.render-byte");
-    let binding = BoundTranslation::derive(BOOL_SOURCE, &entry)
-        .expect("rung-2 boolean renderer must have an exact-source Kernel-0 translation");
-    assert!(binding.replay(BOOL_SOURCE, &entry).is_ok());
+        &[
+            "format.render-length",
+            "format.true-byte",
+            "format.false-byte",
+        ],
+    );
 
     for value in [false, true] {
         let expected = bool_literal_oracle(value);
@@ -306,27 +309,15 @@ fn operator_oracle(opcode: i64) -> &'static [u8] {
 
 #[test]
 fn exact_source_component_matches_the_independent_canonical_operator_oracle() {
-    let parsed = crate::parse(
+    assert_renderer_binding(
         OPERATOR_SOURCE,
         "kernel-zero-canonical-operator-renderer.spx",
-    )
-    .expect("rung-2 operator renderer component must parse");
-    let resolved = hir::resolve(&parsed).expect("rung-2 operator renderer component must resolve");
-    for id in [
-        "format.operator-render-length",
-        "format.operator-first-byte",
         "format.operator-render-byte",
-    ] {
-        let id = DeclarationId::new(id);
-        assert!(
-            super::reifies_into_kernel_zero(&resolved, &id),
-            "rung-2 operator renderer declaration {id} must stay in Kernel-0"
-        );
-    }
-    let entry = DeclarationId::new("format.operator-render-byte");
-    let binding = BoundTranslation::derive(OPERATOR_SOURCE, &entry)
-        .expect("rung-2 operator renderer must have an exact-source Kernel-0 translation");
-    assert!(binding.replay(OPERATOR_SOURCE, &entry).is_ok());
+        &[
+            "format.operator-render-length",
+            "format.operator-first-byte",
+        ],
+    );
 
     for opcode in 0..=14 {
         let expected = operator_oracle(opcode);
@@ -457,28 +448,19 @@ fn decimal_oracle(value: i64) -> Vec<u8> {
 
 #[test]
 fn exact_source_component_matches_an_independent_decimal_byte_oracle() {
-    let parsed = crate::parse(INT_SOURCE, "kernel-zero-canonical-int-renderer.spx")
-        .expect("rung-2 integer renderer component must parse");
-    let resolved = hir::resolve(&parsed).expect("rung-2 integer renderer component must resolve");
-    for id in [
-        "format.negative",
-        "format.at-least",
-        "format.decimal-digits",
-        "format.power-of-ten",
-        "format.decimal-digit",
-        "format.render-length",
+    assert_renderer_binding(
+        INT_SOURCE,
+        "kernel-zero-canonical-int-renderer.spx",
         "format.render-byte",
-    ] {
-        let id = DeclarationId::new(id);
-        assert!(
-            super::reifies_into_kernel_zero(&resolved, &id),
-            "rung-2 integer renderer declaration {id} must stay in Kernel-0"
-        );
-    }
-    let entry = DeclarationId::new("format.render-byte");
-    let binding = BoundTranslation::derive(INT_SOURCE, &entry)
-        .expect("rung-2 integer renderer must have an exact-source Kernel-0 translation");
-    assert!(binding.replay(INT_SOURCE, &entry).is_ok());
+        &[
+            "format.negative",
+            "format.at-least",
+            "format.decimal-digits",
+            "format.power-of-ten",
+            "format.decimal-digit",
+            "format.render-length",
+        ],
+    );
 
     let mut values = vec![i64::MIN, -1, 0, 1, i64::MAX];
     // Each transition runs on both sides: the positive comparison path and
@@ -582,31 +564,22 @@ fn string_fragment_oracle(value: u32) -> Vec<u8> {
 
 #[test]
 fn exact_source_component_matches_an_independent_string_byte_oracle() {
-    let parsed = crate::parse(STRING_SOURCE, "kernel-zero-canonical-string-renderer.spx")
-        .expect("rung-2 string renderer component must parse");
-    let resolved = hir::resolve(&parsed).expect("rung-2 string renderer component must resolve");
-    for id in [
-        "format.scalar-valid",
-        "format.named-escape",
-        "format.unicode-escape",
-        "format.hex-digits",
-        "format.hex-nibble",
-        "format.utf8-length",
-        "format.utf8-byte",
-        "format.named-byte",
-        "format.render-length",
+    assert_renderer_binding(
+        STRING_SOURCE,
+        "kernel-zero-canonical-string-renderer.spx",
         "format.render-byte",
-    ] {
-        let id = DeclarationId::new(id);
-        assert!(
-            super::reifies_into_kernel_zero(&resolved, &id),
-            "rung-2 string renderer declaration {id} must stay in Kernel-0"
-        );
-    }
-    let entry = DeclarationId::new("format.render-byte");
-    let binding = BoundTranslation::derive(STRING_SOURCE, &entry)
-        .expect("rung-2 string renderer must have an exact-source Kernel-0 translation");
-    assert!(binding.replay(STRING_SOURCE, &entry).is_ok());
+        &[
+            "format.scalar-valid",
+            "format.named-escape",
+            "format.unicode-escape",
+            "format.hex-digits",
+            "format.hex-nibble",
+            "format.utf8-length",
+            "format.utf8-byte",
+            "format.named-byte",
+            "format.render-length",
+        ],
+    );
 
     let values = valid_scalar_corpus();
     for scalar in &values {

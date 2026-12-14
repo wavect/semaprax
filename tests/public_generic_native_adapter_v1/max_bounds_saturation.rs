@@ -62,12 +62,12 @@
 //! There is no `command_available`-style guard anywhere in this module: a
 //! missing toolchain panics, it never skips.
 
-use std::env;
+use crate::native_fixture::{compile_provider_object, run, tool};
+use crate::temp_dir::TempDir;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
+use std::process::Command;
 
 use semaprax::public_generic_abi::boundary_profile::{
     MAX_BYTES_PER_LEAF, MAX_OWNED_LEAVES_PER_INSTANCE, MAX_TOTAL_PAYLOAD_BYTES,
@@ -75,14 +75,11 @@ use semaprax::public_generic_abi::boundary_profile::{
 use semaprax::public_generic_abi::carrier::{CarrierBindingV1, TargetProfile};
 use semaprax::public_generic_abi::descriptor::{DescriptorV1, InstanceBinding};
 use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
-use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::c_calling::generate_c_calling_consumer;
 use semaprax::public_generic_consumer::cxx_calling::generate_cxx_calling_consumer;
 use semaprax::public_generic_consumer::rust_calling::{
     generate_rust_calling_consumer, OwnedByteField, RecordShape,
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// The one marker every route prints, parsed by [`assert_outcome_line`].
 const MARKER: &str = "MAX_BOUNDS ";
@@ -241,65 +238,6 @@ fn cxx_mutation() -> Mutation {
         to: "16777215u - payload",
         occurrences: MAX_OWNED_LEAVES_PER_INSTANCE,
     }
-}
-
-struct Workspace(PathBuf);
-
-impl Workspace {
-    fn new(label: &str) -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-pg-max-bounds-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        // Do not canonicalize: on Windows this adds a `\\?\` prefix the
-        // native toolchain does not expect.
-        Self(root)
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn tool(variable: &str, fallback: &str) -> PathBuf {
-    env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from)
-}
-
-fn run(command: &mut Command, label: &str) -> Output {
-    command
-        .output()
-        .unwrap_or_else(|error| panic!("run {label}: {error}"))
-}
-
-fn compile_provider_object(root: &Path, clang: &Path) -> PathBuf {
-    let provider_source = render_reference_provider(&descriptor_bytes(), &fixture_binding());
-    let source_path = root.join("provider.c");
-    fs::write(&source_path, &provider_source).unwrap();
-    let object_path = root.join("provider.o");
-    let compiled = run(
-        Command::new(clang)
-            .current_dir(root)
-            .args(["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-c"])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&object_path),
-        "compile provider.c",
-    );
-    assert!(
-        compiled.status.success(),
-        "compiling the native provider failed: {}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    assert!(object_path.is_file());
-    object_path
 }
 
 fn write_generated_files(root: &Path, files: &[(String, String)]) {
@@ -634,11 +572,16 @@ fn exercise_rust_route(label: &str, mutation: Option<Mutation>, expected: &str) 
         .expect("a 256-leaf shape is within the generator's declared 1..=256 bound");
     assert_field_names_present("rust", consumer.files(), "src/types.rs");
 
-    let workspace = Workspace::new(label);
-    eprintln!("max-bounds Rust workspace: {}", workspace.0.display());
-    let provider_object = compile_provider_object(&workspace.0, &clang);
+    let workspace = TempDir::new(label);
+    eprintln!("max-bounds Rust workspace: {}", workspace.display());
+    let provider_object = compile_provider_object(
+        workspace.path(),
+        &descriptor_bytes(),
+        &fixture_binding(),
+        &clang,
+    );
 
-    let root = workspace.path("rust-consumer");
+    let root = workspace.join("rust-consumer");
     let appendix = rust_appendix();
     for (relative, contents) in consumer.files() {
         let path = root.join(relative);
@@ -655,7 +598,7 @@ fn exercise_rust_route(label: &str, mutation: Option<Mutation>, expected: &str) 
         mutation.apply(&root);
     }
 
-    let lib_dir = workspace.path("provider-lib");
+    let lib_dir = workspace.join("provider-lib");
     fs::create_dir_all(&lib_dir).unwrap();
     let archive_path = lib_dir.join("libspx_pg_reference_provider.a");
     let archived = run(
@@ -671,7 +614,7 @@ fn exercise_rust_route(label: &str, mutation: Option<Mutation>, expected: &str) 
         String::from_utf8_lossy(&archived.stderr)
     );
 
-    let target_dir = workspace.path("rust-cargo-target");
+    let target_dir = workspace.join("rust-cargo-target");
     let lockfile = run(
         Command::new(tool("CARGO", "cargo"))
             .current_dir(&root)
@@ -721,11 +664,16 @@ fn exercise_c_route(label: &str, mutation: Option<Mutation>, expected: &str) {
         .expect("a 256-leaf shape is within the generator's declared 1..=256 bound");
     assert_field_names_present("c11", consumer.files(), "spx_pg_calling_consumer.h");
 
-    let workspace = Workspace::new(label);
-    eprintln!("max-bounds C11 workspace: {}", workspace.0.display());
-    let provider_object = compile_provider_object(&workspace.0, &clang);
+    let workspace = TempDir::new(label);
+    eprintln!("max-bounds C11 workspace: {}", workspace.display());
+    let provider_object = compile_provider_object(
+        workspace.path(),
+        &descriptor_bytes(),
+        &fixture_binding(),
+        &clang,
+    );
 
-    let root = workspace.path("c-consumer");
+    let root = workspace.join("c-consumer");
     write_generated_files(&root, consumer.files());
     let round_trip = root.join("round_trip.c");
     let mut contents = fs::read_to_string(&round_trip).unwrap();
@@ -789,11 +737,16 @@ fn exercise_cxx_route(label: &str, mutation: Option<Mutation>, expected: &str) {
         "include/semaprax_public_generic_v1.hpp",
     );
 
-    let workspace = Workspace::new(label);
-    eprintln!("max-bounds C++17 workspace: {}", workspace.0.display());
-    let provider_object = compile_provider_object(&workspace.0, &clang);
+    let workspace = TempDir::new(label);
+    eprintln!("max-bounds C++17 workspace: {}", workspace.display());
+    let provider_object = compile_provider_object(
+        workspace.path(),
+        &descriptor_bytes(),
+        &fixture_binding(),
+        &clang,
+    );
 
-    let root = workspace.path("cxx-consumer");
+    let root = workspace.join("cxx-consumer");
     write_generated_files(&root, consumer.files());
     let round_trip = root.join("test/round_trip.cpp");
     let mut contents = fs::read_to_string(&round_trip).unwrap();

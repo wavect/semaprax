@@ -1,0 +1,47 @@
+//! Shared host tools for the native adapter's external consumer tests.
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
+use semaprax::public_generic_abi::native::template::render_reference_provider;
+
+pub(crate) fn tool(variable: &str, fallback: &str) -> PathBuf {
+    env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from)
+}
+
+pub(crate) fn run(command: &mut Command, label: &str) -> Output {
+    command
+        .output()
+        .unwrap_or_else(|error| panic!("run {label}: {error}"))
+}
+
+/// Compile the reference provider once for consumers sharing this workspace.
+pub(crate) fn compile_provider_object(
+    root: &Path,
+    descriptor_bytes: &[u8],
+    binding: &NativeProviderBindingV1,
+    clang: &Path,
+) -> PathBuf {
+    let provider_source = render_reference_provider(descriptor_bytes, binding);
+    let source_path = root.join("provider.c");
+    fs::write(&source_path, &provider_source).unwrap();
+    let object_path = root.join("provider.o");
+    let compiled = run(
+        Command::new(clang)
+            .current_dir(root)
+            .args(["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-c"])
+            .arg(&source_path)
+            .arg("-o")
+            .arg(&object_path),
+        "compile provider.c",
+    );
+    assert!(
+        compiled.status.success(),
+        "compiling the native provider failed: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    assert!(object_path.is_file());
+    object_path
+}

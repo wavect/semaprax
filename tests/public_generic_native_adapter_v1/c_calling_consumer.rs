@@ -18,20 +18,17 @@
 //! adapter's fixture endpoint, not code generated from that export. This
 //! harness assumes a Unix-like host with `clang` (or `$CLANG`) and `ar` (or
 //! `$AR`) on `PATH` -- Windows/MSVC is untried.
+use crate::native_fixture::{compile_provider_object, tool};
+use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Command;
 
-use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
-use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::c_calling::{generate_c_calling_consumer, CallingConsumer};
 use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 
 use crate::public_generic_admitted_subject;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn admitted_subject(
     owned_leaf_count: usize,
@@ -51,73 +48,6 @@ fn shapes() -> (RecordShape, RecordShape) {
     );
     let output = input.clone();
     (input, output)
-}
-
-struct Workspace(PathBuf);
-
-impl Workspace {
-    fn new(label: &str) -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-pg-c-calling-consumer-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        // Do not canonicalize: on Windows this adds a `\\?\` prefix that the
-        // native toolchain does not expect.
-        Self(root)
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn tool(variable: &str, fallback: &str) -> PathBuf {
-    env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from)
-}
-
-fn run(command: &mut Command, label: &str) -> Output {
-    command
-        .output()
-        .unwrap_or_else(|error| panic!("run {label}: {error}"))
-}
-
-/// Compile the SAME rendered reference provider `fixture.rs` uses (never a
-/// second implementation) into an object file the generated C11 consumer
-/// links against directly.
-fn compile_provider_object(
-    root: &Path,
-    descriptor_bytes: &[u8],
-    binding: &NativeProviderBindingV1,
-    clang: &Path,
-) -> PathBuf {
-    let provider_source = render_reference_provider(descriptor_bytes, binding);
-    let source_path = root.join("provider.c");
-    fs::write(&source_path, &provider_source).unwrap();
-    let object_path = root.join("provider.o");
-    let compiled = run(
-        Command::new(clang)
-            .current_dir(root)
-            .args(["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-c"])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&object_path),
-        "compile provider.c",
-    );
-    assert!(
-        compiled.status.success(),
-        "compiling the native provider failed: {}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    assert!(object_path.is_file());
-    object_path
 }
 
 fn write_generated_files(root: &Path, consumer: &CallingConsumer) {
@@ -152,26 +82,26 @@ fn build_and_run(sanitized: bool) {
     )
     .expect("a well-formed shape must generate");
 
-    let workspace = Workspace::new(if sanitized { "sanitized" } else { "plain" });
+    let workspace = TempDir::new(if sanitized { "sanitized" } else { "plain" });
     eprintln!(
         "generated C11 calling consumer workspace: {}",
-        workspace.0.display()
+        workspace.display()
     );
-    write_generated_files(&workspace.0, &consumer);
+    write_generated_files(workspace.path(), &consumer);
     let provider_object = compile_provider_object(
-        &workspace.0,
+        workspace.path(),
         subject.descriptor_bytes(),
         subject.binding(),
         &clang,
     );
 
     for optimization in ["-O0", "-O2"] {
-        let executable = workspace.path(&format!(
+        let executable = workspace.join(format!(
             "consumer{optimization}{}",
             std::env::consts::EXE_SUFFIX
         ));
         let mut compile = Command::new(&clang);
-        compile.current_dir(&workspace.0).args([
+        compile.current_dir(workspace.path()).args([
             "-std=c11",
             optimization,
             "-Wall",
@@ -196,7 +126,7 @@ fn build_and_run(sanitized: bool) {
         assert!(
             built.status.success(),
             "{}: {}",
-            workspace.0.display(),
+            workspace.display(),
             String::from_utf8_lossy(&built.stderr)
         );
         assert!(
@@ -206,7 +136,7 @@ fn build_and_run(sanitized: bool) {
         );
 
         let mut execute = Command::new(&executable);
-        execute.current_dir(&workspace.0);
+        execute.current_dir(workspace.path());
         if sanitized {
             execute
                 .env("ASAN_OPTIONS", "halt_on_error=1")
@@ -216,7 +146,7 @@ fn build_and_run(sanitized: bool) {
         assert!(
             result.status.success(),
             "{}: stdout={} stderr={}",
-            workspace.0.display(),
+            workspace.display(),
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
@@ -276,17 +206,17 @@ fn consumer_header_compiles_standalone_as_c11() {
     )
     .expect("a well-formed shape must generate");
 
-    let workspace = Workspace::new("header-only");
-    write_generated_files(&workspace.0, &consumer);
-    let source = workspace.path("header_only.c");
+    let workspace = TempDir::new("header-only");
+    write_generated_files(workspace.path(), &consumer);
+    let source = workspace.join("header_only.c");
     fs::write(
         &source,
         "#include \"spx_pg_calling_consumer.h\"\nint main(void) { return SPX_PG_CONSUMER_OK; }\n",
     )
     .unwrap();
-    let object = workspace.path("header_only.o");
+    let object = workspace.join("header_only.o");
     let built = Command::new(&clang)
-        .current_dir(&workspace.0)
+        .current_dir(workspace.path())
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-c"])
         .arg(&source)
         .arg("-o")
@@ -296,7 +226,7 @@ fn consumer_header_compiles_standalone_as_c11() {
     assert!(
         built.status.success(),
         "{}: {}",
-        workspace.0.display(),
+        workspace.display(),
         String::from_utf8_lossy(&built.stderr)
     );
 }

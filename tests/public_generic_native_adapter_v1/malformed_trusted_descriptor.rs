@@ -16,11 +16,12 @@
 //! `structured_descriptor_cases`, is the one that discriminates a real
 //! envelope check from a deleted one.
 
+use crate::native_fixture::tool;
+use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::public_generic_abi::carrier::{CarrierBindingV1, TargetProfile};
 use semaprax::public_generic_abi::descriptor::{DescriptorV1, InstanceBinding};
@@ -35,32 +36,6 @@ use semaprax::public_generic_consumer::rust_calling::{
 use crate::public_generic_hostile_corpus::{
     malformed_trusted_descriptor_cases, malformed_trusted_descriptor_mutation_cases,
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-struct Workspace(PathBuf);
-
-impl Workspace {
-    fn new(label: &str) -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-pg-malformed-trusted-descriptor-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn tool(variable: &str, fallback: &str) -> PathBuf {
-    env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from)
-}
 
 fn malformed_descriptor() -> Vec<u8> {
     let mut bytes =
@@ -316,13 +291,13 @@ fn assert_c11_and_cxx17_consumers_reject(
     binding: &NativeProviderBindingV1,
 ) {
     let (input, output) = shapes();
-    let workspace = Workspace::new(label);
-    let provider = compile_provider(&workspace.0, bytes, binding);
+    let workspace = TempDir::new(label);
+    let provider = compile_provider(workspace.path(), bytes, binding);
     let clang = tool("CLANG", "clang");
 
     let c = generate_c_calling_consumer(bytes, binding, &input, &output)
         .expect("generation keeps its byte-oriented API for this regression");
-    let c_root = workspace.0.join("c");
+    let c_root = workspace.join("c");
     fs::create_dir_all(&c_root).unwrap();
     write_files(&c_root, c.files());
     fs::write(c_root.join("malformed.c"), C_DRIVER).unwrap();
@@ -344,7 +319,7 @@ fn assert_c11_and_cxx17_consumers_reject(
 
     let cxx = generate_cxx_calling_consumer(bytes, binding, &input, &output)
         .expect("generation keeps its byte-oriented API for this regression");
-    let cxx_root = workspace.0.join("cxx");
+    let cxx_root = workspace.join("cxx");
     fs::create_dir_all(&cxx_root).unwrap();
     write_files(&cxx_root, cxx.files());
     fs::write(cxx_root.join("malformed.cpp"), CXX_DRIVER).unwrap();
@@ -389,11 +364,11 @@ fn assert_c11_and_cxx17_consumers_reject(
 /// refusal lets its byte-identical malformed trusted descriptor open.
 fn assert_c11_mutation_is_detected(label: &str, bytes: &[u8], binding: &NativeProviderBindingV1) {
     let (input, output) = shapes();
-    let workspace = Workspace::new(&format!("mutant-{label}"));
-    let provider = compile_provider(&workspace.0, bytes, binding);
+    let workspace = TempDir::new(&format!("mutant-{label}"));
+    let provider = compile_provider(workspace.path(), bytes, binding);
     let consumer = generate_c_calling_consumer(bytes, binding, &input, &output)
         .expect("generation keeps its byte-oriented API for this regression");
-    let root = workspace.0.join("c");
+    let root = workspace.join("c");
     fs::create_dir_all(&root).unwrap();
     write_files(&root, consumer.files());
     let source_path = root.join("spx_pg_calling_consumer.c");
@@ -420,7 +395,7 @@ fn assert_c11_mutation_is_detected(label: &str, bytes: &[u8], binding: &NativePr
     // Execute the generated C++ facade too: sharing its C decoder does not
     // prove the C++ wrapper has no independent masking refusal.
     let cxx = generate_cxx_calling_consumer(bytes, binding, &input, &output).unwrap();
-    let cxx_root = workspace.0.join("cxx");
+    let cxx_root = workspace.join("cxx");
     write_files(&cxx_root, cxx.files());
     let cxx_source_path = cxx_root.join("spx_pg_calling_consumer.c");
     let mut cxx_source = fs::read_to_string(&cxx_source_path).unwrap();
@@ -475,9 +450,9 @@ fn assert_rust_consumer_rejects(label: &str, bytes: &[u8], binding: &NativeProvi
     let (input, output) = shapes();
     let consumer = generate_rust_calling_consumer(bytes, binding, &input, &output)
         .expect("generation keeps its byte-oriented API for this regression");
-    let workspace = Workspace::new(label);
-    let provider = compile_provider(&workspace.0, bytes, binding);
-    let lib_dir = workspace.0.join("provider-lib");
+    let workspace = TempDir::new(label);
+    let provider = compile_provider(workspace.path(), bytes, binding);
+    let lib_dir = workspace.join("provider-lib");
     fs::create_dir_all(&lib_dir).unwrap();
     let archive = lib_dir.join("libspx_pg_reference_provider.a");
     run(
@@ -487,7 +462,7 @@ fn assert_rust_consumer_rejects(label: &str, bytes: &[u8], binding: &NativeProvi
             .arg(&provider),
         "archive reference provider",
     );
-    let crate_root = workspace.0.join("consumer");
+    let crate_root = workspace.join("consumer");
     write_files(&crate_root, consumer.files());
     fs::write(
         crate_root.join("tests/round_trip.rs"),
@@ -505,7 +480,7 @@ fn exact_malformed_trusted_bytes_are_rejected_before_provider_allocation() {
 "#,
     )
     .unwrap();
-    let target = workspace.0.join("cargo-target");
+    let target = workspace.join("cargo-target");
     let mut cargo = Command::new(tool("CARGO", "cargo"));
     cargo
         .current_dir(&crate_root)
@@ -529,9 +504,9 @@ fn assert_rust_mutation_is_detected(label: &str, bytes: &[u8], binding: &NativeP
     let (input, output) = shapes();
     let consumer = generate_rust_calling_consumer(bytes, binding, &input, &output)
         .expect("generation keeps its byte-oriented API for this regression");
-    let workspace = Workspace::new(&format!("mutant-{label}"));
-    let provider = compile_provider(&workspace.0, bytes, binding);
-    let lib_dir = workspace.0.join("provider-lib");
+    let workspace = TempDir::new(&format!("mutant-{label}"));
+    let provider = compile_provider(workspace.path(), bytes, binding);
+    let lib_dir = workspace.join("provider-lib");
     fs::create_dir_all(&lib_dir).unwrap();
     let archive = lib_dir.join("libspx_pg_reference_provider.a");
     run(
@@ -541,7 +516,7 @@ fn assert_rust_mutation_is_detected(label: &str, bytes: &[u8], binding: &NativeP
             .arg(&provider),
         "archive reference provider for descriptor-envelope mutant",
     );
-    let crate_root = workspace.0.join("consumer");
+    let crate_root = workspace.join("consumer");
     write_files(&crate_root, consumer.files());
     let descriptor_path = crate_root.join("src/descriptor.rs");
     let mut descriptor = fs::read_to_string(&descriptor_path).unwrap();
@@ -565,7 +540,7 @@ fn exact_malformed_trusted_bytes_reach_the_provider_after_the_mutation() {
 "#,
     )
     .unwrap();
-    let target = workspace.0.join("cargo-target");
+    let target = workspace.join("cargo-target");
     let mut cargo = Command::new(tool("CARGO", "cargo"));
     cargo
         .current_dir(&crate_root)

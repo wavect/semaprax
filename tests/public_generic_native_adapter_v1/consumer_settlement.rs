@@ -1,11 +1,11 @@
 //! #162 generated-consumer settlement. These Unix harnesses require their
 //! toolchains and never count a missing compiler as a pass. Windows/MSVC
 //! execution and Rust heap-allocation instrumentation are separate nonclaims.
+use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::cxx_calling::generate_cxx_calling_consumer;
@@ -15,24 +15,6 @@ use semaprax::public_generic_consumer::rust_calling::{
 
 use crate::public_generic_admitted_subject;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Workspace(PathBuf);
-impl Workspace {
-    fn new() -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-consumer-settlement-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        Self(root)
-    }
-}
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 fn run(command: &mut Command) {
     let output = command
         .output()
@@ -84,7 +66,7 @@ fn shape(leaf_identities: &[String]) -> RecordShape {
 
 #[test]
 fn generated_c_and_cpp_match_fixture_bytes_and_execute_the_settlement_matrix() {
-    let workspace = Workspace::new();
+    let workspace = TempDir::new("consumer-settlement");
     for count in [1, 2, 3, 256] {
         let subject = public_generic_admitted_subject::native_admitted_subject(count);
         let shape = shape(subject.leaf_identities());
@@ -95,7 +77,7 @@ fn generated_c_and_cpp_match_fixture_bytes_and_execute_the_settlement_matrix() {
             &shape,
         )
         .unwrap();
-        let root = workspace.0.join(count.to_string());
+        let root = workspace.join(count.to_string());
         write_files(&root, generated.files());
         write_verified_subject(&root, &subject);
     }
@@ -106,15 +88,15 @@ fn generated_c_and_cpp_match_fixture_bytes_and_execute_the_settlement_matrix() {
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .arg("scripts/public_generic_consumer_settlement.py")
             .arg("--generated")
-            .arg(&workspace.0)
+            .arg(workspace.path())
             .arg("--output")
-            .arg(workspace.0.join("evidence")),
+            .arg(workspace.join("evidence")),
     );
 }
 
 #[test]
 fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
-    let workspace = Workspace::new();
+    let workspace = TempDir::new("consumer-settlement");
     let subject = public_generic_admitted_subject::native_admitted_subject(2);
     let shape = shape(subject.leaf_identities());
     let generated = generate_rust_calling_consumer(
@@ -124,7 +106,7 @@ fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
         &shape,
     )
     .unwrap();
-    write_files(&workspace.0, generated.files());
+    write_files(workspace.path(), generated.files());
     let field = |index: usize| {
         let identity = &subject.leaf_identities()[index];
         let suffix: String = identity.bytes().map(|byte| format!("{byte:02x}")).collect();
@@ -133,7 +115,7 @@ fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
     let driver = include_str!("consumer_settlement/rust_driver.rs.txt")
         .replace("@FIELD0@", &field(0))
         .replace("@FIELD1@", &field(1));
-    fs::write(workspace.0.join("tests/settlement.rs"), driver).unwrap();
+    fs::write(workspace.join("tests/settlement.rs"), driver).unwrap();
     let source = format!(
         "{}\n{}\n#define spx_pg_result_export_v1 rs_real_export\n#define spx_pg_provider_close_v1 rs_real_close\n{}\n{}",
         include_str!("allocations.c"),
@@ -141,10 +123,10 @@ fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
         render_reference_provider(subject.descriptor_bytes(), subject.binding()),
         include_str!("consumer_settlement/rust_shim.c")
     );
-    fs::write(workspace.0.join("provider.c"), source).unwrap();
+    fs::write(workspace.join("provider.c"), source).unwrap();
     run(
         Command::new(env::var_os("CLANG").unwrap_or_else(|| "clang".into()))
-            .current_dir(&workspace.0)
+            .current_dir(workspace.path())
             .args([
                 "-std=c11",
                 "-O2",
@@ -159,22 +141,22 @@ fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
     );
     run(
         Command::new(env::var_os("AR").unwrap_or_else(|| "ar".into()))
-            .current_dir(&workspace.0)
+            .current_dir(workspace.path())
             .args(["rcs", "libspx_pg_reference_provider.a", "provider.o"]),
     );
     // The external generator has no dependencies and does not emit a lockfile.
     // Materialize that lock offline before enforcing --locked execution.
     run(
         Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(&workspace.0)
+            .current_dir(workspace.path())
             .args(["generate-lockfile", "--offline"]),
     );
     run(
         Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(&workspace.0)
-            .env("SPX_PG_PROVIDER_LIB_DIR", &workspace.0)
+            .current_dir(workspace.path())
+            .env("SPX_PG_PROVIDER_LIB_DIR", workspace.path())
             .env("SPX_PG_PROVIDER_LIB_NAME", "spx_pg_reference_provider")
-            .env("CARGO_TARGET_DIR", workspace.0.join("target"))
+            .env("CARGO_TARGET_DIR", workspace.join("target"))
             .env_remove("RUSTC_WRAPPER")
             .args([
                 "test",

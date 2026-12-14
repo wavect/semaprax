@@ -75,3 +75,8 @@ mod shared_hostile_corpus;
 #[cfg(unix)]
 #[path = "public_generic_native_adapter_v1/consumer_settlement.rs"]
 mod consumer_settlement;
+
+#[path = "public_generic_native_adapter_v1/native_fixture.rs"]
+mod native_fixture;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;

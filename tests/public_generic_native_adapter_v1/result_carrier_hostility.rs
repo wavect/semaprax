@@ -3,6 +3,8 @@
 //! integration binary, preserving the native-adapter harness's one-binary
 //! linking boundary.
 
+use crate::native_fixture::{compile_provider_object, run, tool};
+use crate::temp_dir::TempDir;
 use std::fs;
 use std::process::Command;
 
@@ -10,8 +12,8 @@ use semaprax::public_generic_consumer::c_calling::generate_c_calling_consumer;
 use semaprax::public_generic_consumer::cxx_calling::generate_cxx_calling_consumer;
 
 use super::shared_hostile_corpus::{
-    c_byte_array_literal, compile_provider_object, fixture_binding, replace_once, run, shapes,
-    splice_main_call, tool, write_generated_files, Workspace,
+    c_byte_array_literal, fixture_binding, replace_once, shapes, splice_main_call,
+    write_generated_files,
 };
 
 use crate::public_generic_hostile_corpus;
@@ -84,9 +86,13 @@ fn result_carrier_count_and_trailing_guards_are_detected_by_native_consumers() {
     let clangxx = tool("CLANGXX", "clang++");
     let (input, output) = shapes();
     let binding = fixture_binding();
-    let workspace = Workspace::new("result-carrier-framing-mutants");
-    let provider_object =
-        compile_provider_object(&workspace.0, baseline_descriptor_bytes(), &binding, &clang);
+    let workspace = TempDir::new("result-carrier-framing-mutants");
+    let provider_object = compile_provider_object(
+        workspace.path(),
+        baseline_descriptor_bytes(),
+        &binding,
+        &clang,
+    );
     let mutations = [
         Mutation {
             label: "leaf-count",
@@ -116,7 +122,7 @@ fn result_carrier_count_and_trailing_guards_are_detected_by_native_consumers() {
         let c_consumer =
             generate_c_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
                 .expect("a well-formed shape must generate");
-        let c_root = workspace.path(&format!("c-{}", mutation.label));
+        let c_root = workspace.join(format!("c-{}", mutation.label));
         write_generated_files(&c_root, c_consumer.files(), None);
         let c_codec_path = c_root.join("spx_pg_calling_consumer.c");
         let mut c_codec = fs::read_to_string(&c_codec_path).unwrap();
@@ -170,7 +176,7 @@ fn result_carrier_count_and_trailing_guards_are_detected_by_native_consumers() {
         let cxx_consumer =
             generate_cxx_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
                 .expect("a well-formed shape must generate");
-        let cxx_root = workspace.path(&format!("cxx-{}", mutation.label));
+        let cxx_root = workspace.join(format!("cxx-{}", mutation.label));
         write_generated_files(&cxx_root, cxx_consumer.files(), None);
         let cxx_codec_path = cxx_root.join("spx_pg_calling_consumer.c");
         let mut cxx_codec = fs::read_to_string(&cxx_codec_path).unwrap();

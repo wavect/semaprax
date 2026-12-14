@@ -36,16 +36,15 @@
 //! (`spx_pg_consumer_test_live_allocations`/`_handles`, reached through each
 //! consumer's own accessor), never a consumer's own bookkeeping.
 
-use std::env;
+use crate::native_fixture::{compile_provider_object, run, tool};
+use crate::temp_dir::TempDir;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
+use std::process::Command;
 
 use semaprax::public_generic_abi::carrier::{CarrierBindingV1, TargetProfile};
 use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
-use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::c_calling::generate_c_calling_consumer;
 use semaprax::public_generic_consumer::cxx_calling::generate_cxx_calling_consumer;
 use semaprax::public_generic_consumer::rust_calling::{
@@ -58,8 +57,6 @@ use public_generic_hostile_corpus::{
     parse_shared_corpus_lines, structured_descriptor_cases, valid_result_carrier_cases, EXPECTED,
     MAX_BYTES_PER_LEAF,
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn fixture_binding() -> NativeProviderBindingV1 {
     NativeProviderBindingV1::new(
@@ -160,69 +157,6 @@ pub(crate) fn c_byte_array_literal(bytes: &[u8]) -> String {
     }
     out.push('}');
     out
-}
-
-pub(crate) struct Workspace(pub(crate) PathBuf);
-
-impl Workspace {
-    pub(crate) fn new(label: &str) -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-pg-shared-hostile-corpus-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        // Avoid `\\?\` prefix on Windows (see rust_calling_consumer fix).
-        Self(root)
-    }
-
-    pub(crate) fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-pub(crate) fn tool(variable: &str, fallback: &str) -> PathBuf {
-    env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from)
-}
-
-pub(crate) fn run(command: &mut Command, label: &str) -> Output {
-    command
-        .output()
-        .unwrap_or_else(|error| panic!("run {label}: {error}"))
-}
-
-pub(crate) fn compile_provider_object(
-    root: &Path,
-    descriptor_bytes: &[u8],
-    binding: &NativeProviderBindingV1,
-    clang: &Path,
-) -> PathBuf {
-    let provider_source = render_reference_provider(descriptor_bytes, binding);
-    let source_path = root.join("provider.c");
-    fs::write(&source_path, &provider_source).unwrap();
-    let object_path = root.join("provider.o");
-    let compiled = run(
-        Command::new(clang)
-            .current_dir(root)
-            .args(["-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-c"])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&object_path),
-        "compile provider.c",
-    );
-    assert!(
-        compiled.status.success(),
-        "compiling the shared native provider failed: {}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    assert!(object_path.is_file());
-    object_path
 }
 
 /// Appended verbatim to the end of the generated `tests/round_trip.rs`: a
@@ -1057,15 +991,19 @@ fn result_carrier_capacity_guard_mutation_is_detected_by_native_consumers() {
         "the normal shared corpus must fail after this mutant admits the same bytes"
     );
     let c_bytes = c_byte_array_literal(&bytes);
-    let workspace = Workspace::new("result-carrier-capacity-mutant");
-    let provider_object =
-        compile_provider_object(&workspace.0, baseline_descriptor_bytes(), &binding, &clang);
+    let workspace = TempDir::new("result-carrier-capacity-mutant");
+    let provider_object = compile_provider_object(
+        workspace.path(),
+        baseline_descriptor_bytes(),
+        &binding,
+        &clang,
+    );
 
     // ---- C11 ----
     let c_consumer =
         generate_c_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
-    let c_root = workspace.path("c-consumer");
+    let c_root = workspace.join("c-consumer");
     write_generated_files(&c_root, c_consumer.files(), None);
     let c_codec_path = c_root.join("spx_pg_calling_consumer.c");
     let mut c_codec = fs::read_to_string(&c_codec_path).unwrap();
@@ -1130,7 +1068,7 @@ fn result_carrier_capacity_guard_mutation_is_detected_by_native_consumers() {
     let cxx_consumer =
         generate_cxx_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
-    let cxx_root = workspace.path("cxx-consumer");
+    let cxx_root = workspace.join("cxx-consumer");
     write_generated_files(&cxx_root, cxx_consumer.files(), None);
     let cxx_codec_path = cxx_root.join("spx_pg_calling_consumer.c");
     let mut cxx_codec = fs::read_to_string(&cxx_codec_path).unwrap();
@@ -1282,16 +1220,20 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
             &cxx_malformed_result_carrier_cases(),
         );
 
-    let workspace = Workspace::new("shared-corpus");
-    eprintln!("shared hostile corpus workspace: {}", workspace.0.display());
-    let provider_object =
-        compile_provider_object(&workspace.0, baseline_descriptor_bytes(), &binding, &clang);
+    let workspace = TempDir::new("shared-corpus");
+    eprintln!("shared hostile corpus workspace: {}", workspace.display());
+    let provider_object = compile_provider_object(
+        workspace.path(),
+        baseline_descriptor_bytes(),
+        &binding,
+        &clang,
+    );
 
     // ---- Rust ----
     let rust_consumer =
         generate_rust_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
-    let rust_root = workspace.path("rust-consumer");
+    let rust_root = workspace.join("rust-consumer");
     for (relative, contents) in rust_consumer.files() {
         let path = rust_root.join(relative);
         if let Some(parent) = path.parent() {
@@ -1304,7 +1246,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
         fs::write(&path, &contents).unwrap();
     }
     let lib_dir = {
-        let lib_dir = workspace.path("provider-lib");
+        let lib_dir = workspace.join("provider-lib");
         fs::create_dir_all(&lib_dir).unwrap();
         let archive_path = lib_dir.join("libspx_pg_reference_provider.a");
         let archiver = tool("AR", "ar");
@@ -1322,7 +1264,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
         );
         lib_dir
     };
-    let rust_target_dir = workspace.path("rust-cargo-target");
+    let rust_target_dir = workspace.join("rust-cargo-target");
     let lockfile = run(
         Command::new(tool("CARGO", "cargo"))
             .current_dir(&rust_root)
@@ -1366,7 +1308,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
     let c_consumer =
         generate_c_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
-    let c_root = workspace.path("c-consumer");
+    let c_root = workspace.join("c-consumer");
     write_generated_files(&c_root, c_consumer.files(), None);
     // Splice the new test function in front of `int main(void) {`, then
     // register a call to it immediately before the final settlement `puts`.
@@ -1418,7 +1360,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
     let cxx_consumer =
         generate_cxx_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
-    let cxx_root = workspace.path("cxx-consumer");
+    let cxx_root = workspace.join("cxx-consumer");
     write_generated_files(&cxx_root, cxx_consumer.files(), None);
     let cxx_round_trip_path = cxx_root.join("test/round_trip.cpp");
     let mut cxx_contents = fs::read_to_string(&cxx_round_trip_path).unwrap();

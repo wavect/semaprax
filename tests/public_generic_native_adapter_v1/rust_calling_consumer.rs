@@ -27,19 +27,17 @@
 //! test commands. It hard-fails, rather than skipping, when `rustup` or the
 //! declared toolchain is not provisioned -- a missing toolchain proves
 //! nothing about the MSRV claim, so it must never read as a pass.
-use std::env;
+use crate::native_fixture::{run, tool};
+use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Command;
 
 use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::rust_calling::{
     generate_rust_calling_consumer, CallingConsumer, OwnedByteField, RecordShape, RUST_VERSION,
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 use crate::public_generic_admitted_subject;
 
@@ -69,42 +67,6 @@ fn shapes() -> (RecordShape, RecordShape) {
     (input, output)
 }
 
-struct Workspace(PathBuf);
-
-impl Workspace {
-    fn new(label: &str) -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-pg-rust-calling-consumer-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        // Do not canonicalize: on Windows `canonicalize` adds a `\\?\` verbatim
-        // prefix that `ar`/`lib.exe` do not understand, breaking the
-        // `archiving the native provider failed: ar: \\provider.o` seen in
-        // CI job 103617818035. The temp path is already absolute via
-        // `env::temp_dir`.
-        Self(root)
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn tool(variable: &str, fallback: &str) -> PathBuf {
-    env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from)
-}
-
-/// Compile the SAME rendered reference provider `fixture.rs` uses (never a
-/// second implementation) into a static library the generated crate's
-/// `build.rs` links against.
 fn compile_provider_static_lib(
     root: &Path,
     descriptor_bytes: &[u8],
@@ -182,9 +144,7 @@ fn cargo_command_with(
         // This generated crate is a standalone, external, non-workspace
         // crate; make sure it never inherits this repository's own
         // `.cargo/config.toml` (e.g. `build.jobs = 1`) by running from a
-        // directory outside the checkout (`Workspace::new` already
-        // guarantees that) and never pointing it back at this checkout's own
-        // target directory.
+        // temporary directory with its own Cargo target directory.
         .env_remove("RUSTC_WRAPPER");
     command
 }
@@ -253,12 +213,6 @@ fn parse_test_result_line(stdout: &str) -> Option<TestSummary> {
     saw_a_line.then_some(totals)
 }
 
-fn run(command: &mut Command, label: &str) -> Output {
-    command
-        .output()
-        .unwrap_or_else(|error| panic!("run {label}: {error}"))
-}
-
 /// Generate the Rust calling consumer, compile the real native provider it
 /// links against, build it clippy-clean and warning-free as a standalone
 /// external crate, and run its own `tests/round_trip.rs` against the real
@@ -276,15 +230,16 @@ fn generated_rust_calling_consumer_executes_against_the_real_native_provider() {
         generate_rust_calling_consumer(&fixture_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
 
-    let workspace = Workspace::new("execute");
+    let workspace = TempDir::new("execute");
     eprintln!(
         "generated Rust calling consumer workspace: {}",
-        workspace.0.display()
+        workspace.display()
     );
-    let lib_dir = compile_provider_static_lib(&workspace.0, &fixture_descriptor_bytes(), &binding);
-    let crate_root = workspace.path("generated-rust-consumer");
+    let lib_dir =
+        compile_provider_static_lib(workspace.path(), &fixture_descriptor_bytes(), &binding);
+    let crate_root = workspace.join("generated-rust-consumer");
     write_generated_crate(&crate_root, &consumer);
-    let target_dir = workspace.path("cargo-target");
+    let target_dir = workspace.join("cargo-target");
 
     let lockfile = run(
         Command::new(tool("CARGO", "cargo"))
@@ -474,15 +429,16 @@ fn generated_rust_calling_consumer_builds_and_runs_on_the_declared_msrv_toolchai
         generate_rust_calling_consumer(&fixture_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
 
-    let workspace = Workspace::new("msrv");
+    let workspace = TempDir::new("msrv");
     eprintln!(
         "generated Rust calling consumer MSRV workspace: {}",
-        workspace.0.display()
+        workspace.display()
     );
-    let lib_dir = compile_provider_static_lib(&workspace.0, &fixture_descriptor_bytes(), &binding);
-    let crate_root = workspace.path("generated-rust-consumer");
+    let lib_dir =
+        compile_provider_static_lib(workspace.path(), &fixture_descriptor_bytes(), &binding);
+    let crate_root = workspace.join("generated-rust-consumer");
     write_generated_crate(&crate_root, &consumer);
-    let target_dir = workspace.path("cargo-target");
+    let target_dir = workspace.join("cargo-target");
 
     let lockfile = run(
         msrv_cargo_command(&msrv_tools, &crate_root, &target_dir, &lib_dir)

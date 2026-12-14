@@ -1,54 +1,9 @@
-use crate::fixture::{report, report_from_source};
-
-use semaprax::package_lock_v2::{self, Coordinate};
+use crate::fixture::{coordinate, input, report, report_from_source, subject};
 use semaprax::package_resolution_snapshot::{self, ResolutionSnapshot};
-use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
+use semaprax::package_resolver::{self, ResolutionInput, ResolutionOptions};
 use sha2::{Digest as _, Sha256};
 
 const INPUT_DOMAIN: &[u8] = b"semaprax.offline-package-resolution-input.v1\0";
-
-fn coordinate(package: &str, version: &str) -> Coordinate {
-    Coordinate {
-        package: package.to_owned(),
-        version: version.to_owned(),
-    }
-}
-
-fn subject(
-    report: &str,
-    package: &str,
-    version: &str,
-    dependencies: &[Coordinate],
-    capabilities: &[String],
-) -> String {
-    package_lock_v2::create_subject(
-        &coordinate(package, version),
-        report,
-        dependencies,
-        capabilities,
-    )
-    .unwrap()
-}
-
-fn input(
-    requirements: &[(&str, &str)],
-    subjects: Vec<String>,
-    target: &str,
-    allowed_capabilities: &[String],
-) -> ResolutionInput {
-    ResolutionInput {
-        requirements: requirements
-            .iter()
-            .map(|(package, range)| Requirement {
-                package: (*package).to_owned(),
-                range: (*range).to_owned(),
-            })
-            .collect(),
-        subjects,
-        target: target.to_owned(),
-        allowed_capabilities: allowed_capabilities.to_vec(),
-    }
-}
 
 fn generate(input: &ResolutionInput) -> String {
     package_resolver::generate(input, &ResolutionOptions::default()).unwrap()

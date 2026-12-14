@@ -15,6 +15,8 @@ use semaprax::agent_transport::{
 
 #[path = "support/piped_command.rs"]
 mod piped_command;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 const SOURCE: &str = "module transport.fixture;\n\n@id(\"math.add\")\nfn add(left: i64, right: i64) -> i64\n    requires left >= 0\n    ensures result == left + right\n{\n    left + right\n}\n\n@id(\"app.main\")\nfn main() -> i64\n    ensures result == 42\n{\n    add(19, 23)\n}\n";
 
@@ -25,12 +27,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-agent-transport-{}-{sequence}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&directory).unwrap();
+        let directory = temp_dir::reserve_in(&std::env::temp_dir(), "agent-transport");
         let source = directory.join("fixture.spx");
         std::fs::write(&source, SOURCE).unwrap();
         Self { directory, source }
@@ -70,8 +67,6 @@ impl Drop for Fixture {
         std::fs::remove_dir_all(&self.directory).unwrap();
     }
 }
-
-static NEXT_FIXTURE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn protocol_request() -> &'static str {
     r#"{"jsonrpc":"2.0","id":1,"method":"protocol","params":{}}"#
@@ -480,11 +475,7 @@ fn serve_reports_missing_and_unverifiable_sources_before_reading_requests() {
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].code, "SPX-I001");
 
-    let broken_directory = std::env::temp_dir().join(format!(
-        "semaprax-agent-transport-broken-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&broken_directory).unwrap();
+    let broken_directory = temp_dir::TempDir::new("agent-transport-broken");
     let broken = broken_directory.join("broken.spx");
     std::fs::write(&broken, "fn (").unwrap();
     let errors = semaprax::agent_transport::serve(
@@ -495,7 +486,7 @@ fn serve_reports_missing_and_unverifiable_sources_before_reading_requests() {
     )
     .unwrap_err();
     assert!(!errors.is_empty());
-    std::fs::remove_dir_all(&broken_directory).unwrap();
+    broken_directory.close().unwrap();
 }
 
 #[test]

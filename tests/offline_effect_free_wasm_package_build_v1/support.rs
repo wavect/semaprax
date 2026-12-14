@@ -1,12 +1,6 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
+pub(super) use crate::fixture::{coordinate, report_from_source, subject};
 pub(super) use semaprax::package_build::{self, OfflinePackageBuild, OfflinePackageBuildOptions};
-pub(super) use semaprax::package_lock_v2::{self, Coordinate};
-pub(super) use semaprax::package_report_v2::{self, PackageReportV2Options};
-pub(super) use semaprax::package_resolver::{
-    self, Requirement, ResolutionInput, ResolutionOptions,
-};
+pub(super) use semaprax::package_resolver::{self, ResolutionInput, ResolutionOptions};
 use sha2::{Digest as _, Sha256};
 
 pub(super) const BUILD_SCHEMA: &str = "semaprax.offline-effect-free-wasm-package-build.v1";
@@ -16,8 +10,6 @@ pub(super) const EVIDENCE_DOMAIN: &[u8] =
     b"semaprax.offline-effect-free-wasm-package-build-evidence.v1\0";
 pub(super) const ROOT: &str = "examples.calculator";
 pub(super) const MAX_BYTES: usize = 16 * 1024 * 1024;
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct Fixture {
     pub(super) input: ResolutionInput,
@@ -58,54 +50,10 @@ pub(super) fn fixture_from_source(
     }
 }
 
-pub(super) fn report_from_source(package: &str, source: &str) -> String {
-    let path = fixture_path(package);
-    std::fs::write(&path, source).expect("write semantic report fixture");
-    let report = package_report_v2::generate(&path, &PackageReportV2Options::default())
-        .expect("source-authenticated package report");
-    std::fs::remove_file(path).expect("remove semantic report fixture");
-    report
-}
-
 pub(super) fn simple_source(package: &str, value: i64) -> String {
     format!(
         "module {package};\n\n@id(\"{package}.answer\")\nfn answer() -> i64\n{{\n    {value}\n}}\n\n@id(\"{package}.main\")\nfn main() -> i64\n{{\n    answer()\n}}\n"
     )
-}
-
-fn fixture_path(tag: &str) -> PathBuf {
-    let safe = tag.replace(['.', '-'], "_");
-    std::env::temp_dir().join(format!(
-        "semaprax-package-build-{}-{}-{safe}.spx",
-        std::process::id(),
-        NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-pub(super) fn coordinate(package: &str, version: &str) -> Coordinate {
-    Coordinate {
-        package: package.to_owned(),
-        version: version.to_owned(),
-    }
-}
-
-pub(super) fn subject(
-    report: &str,
-    package: &str,
-    version: &str,
-    dependencies: &[Coordinate],
-    capabilities: &[&str],
-) -> String {
-    package_lock_v2::create_subject(
-        &coordinate(package, version),
-        report,
-        dependencies,
-        &capabilities
-            .iter()
-            .map(|value| (*value).to_owned())
-            .collect::<Vec<_>>(),
-    )
-    .expect("canonical semantic subject")
 }
 
 pub(super) fn input(
@@ -114,29 +62,14 @@ pub(super) fn input(
     target: &str,
     allowed_capabilities: &[&str],
 ) -> ResolutionInput {
-    ResolutionInput {
-        requirements: requirements
-            .iter()
-            .map(|(package, range)| Requirement {
-                package: (*package).to_owned(),
-                range: if range
-                    .as_bytes()
-                    .first()
-                    .is_some_and(|byte| matches!(byte, b'=' | b'~' | b'^'))
-                {
-                    (*range).to_owned()
-                } else {
-                    format!("={range}")
-                },
-            })
-            .collect(),
-        subjects,
-        target: target.to_owned(),
-        allowed_capabilities: allowed_capabilities
-            .iter()
-            .map(|value| (*value).to_owned())
-            .collect(),
+    let mut request = crate::fixture::input(requirements, subjects, target, allowed_capabilities);
+    // Build fixtures accept bare versions. Resolver grammar tests need the raw range.
+    for requirement in &mut request.requirements {
+        if !requirement.range.starts_with(['=', '~', '^']) {
+            requirement.range.insert(0, '=');
+        }
     }
+    request
 }
 
 pub(super) fn build_options(

@@ -1,10 +1,7 @@
-pub(super) use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
+pub(super) use crate::fixture::{coordinate, input, report, report_from_source, subject};
 pub(super) use semaprax::package_compatibility::{self, CompatibilityInput, CompatibilityOptions};
-pub(super) use semaprax::package_lock_v2::{self, Coordinate, LockOptions};
+pub(super) use semaprax::package_lock_v2::{self, LockOptions};
 pub(super) use semaprax::package_report::{self, PackageReportOptions};
-pub(super) use semaprax::package_report_v2::{self, PackageReportV2Options};
 pub(super) use semaprax::package_resolver::{
     self, Requirement, ResolutionInput, ResolutionOptions, MAX_ALLOWED_CAPABILITIES, MAX_DECISIONS,
     MAX_DEPTH, MAX_EDGES, MAX_JSON_DEPTH, MAX_OUTPUT_BYTES, MAX_RENDER_BYTES, MAX_REQUIREMENTS,
@@ -12,15 +9,7 @@ pub(super) use semaprax::package_resolver::{
     MAX_VERSIONS_PER_PACKAGE, MAX_WORK_UNITS,
 };
 use sha2::{Digest as _, Sha256};
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
-
-pub(super) fn report(package: &str) -> String {
-    report_from_source(
-        package,
-        &format!("module {package};\n@id(\"{package}.main\")\nfn main() -> i64 {{ 42 }}\n"),
-    )
-}
+pub(super) use std::path::Path;
 
 pub(super) fn unavailable_report(package: &str) -> String {
     report_from_source(
@@ -42,73 +31,6 @@ pub(super) fn unproven_native_report(package: &str) -> String {
              fn main() -> i64 {{ 0 }}\n"
         ),
     )
-}
-
-pub(super) fn report_from_source(package: &str, source: &str) -> String {
-    let path = fixture_path(package);
-    std::fs::write(&path, source).expect("write report fixture");
-    let result = package_report_v2::generate(&path, &PackageReportV2Options::default());
-    std::fs::remove_file(path).expect("remove report fixture");
-    result.expect("source-replayed report")
-}
-
-pub(super) fn fixture_path(tag: &str) -> PathBuf {
-    let safe = tag.replace('.', "-");
-    std::env::temp_dir().join(format!(
-        "semaprax-offline-resolver-{}-{}-{safe}.spx",
-        std::process::id(),
-        NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-pub(super) fn coordinate(package: &str, version: &str) -> Coordinate {
-    Coordinate {
-        package: package.to_owned(),
-        version: version.to_owned(),
-    }
-}
-
-pub(super) fn subject(
-    report: &str,
-    package: &str,
-    version: &str,
-    dependencies: &[Coordinate],
-    capabilities: &[&str],
-) -> String {
-    let capabilities = capabilities
-        .iter()
-        .map(|value| (*value).to_owned())
-        .collect::<Vec<_>>();
-    package_lock_v2::create_subject(
-        &coordinate(package, version),
-        report,
-        dependencies,
-        &capabilities,
-    )
-    .expect("canonical subject")
-}
-
-pub(super) fn input(
-    requirements: &[(&str, &str)],
-    subjects: Vec<String>,
-    target: &str,
-    allowed_capabilities: &[&str],
-) -> ResolutionInput {
-    ResolutionInput {
-        requirements: requirements
-            .iter()
-            .map(|(package, range)| Requirement {
-                package: (*package).to_owned(),
-                range: (*range).to_owned(),
-            })
-            .collect(),
-        subjects,
-        target: target.to_owned(),
-        allowed_capabilities: allowed_capabilities
-            .iter()
-            .map(|value| (*value).to_owned())
-            .collect(),
-    }
 }
 
 pub(super) fn generate(input: &ResolutionInput) -> String {

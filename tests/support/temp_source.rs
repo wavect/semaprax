@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 /// Own the directory as long as a test can still refer to the source file.
 pub(crate) struct TempSource {
-    _directory: TempDir,
+    directory: TempDir,
     path: PathBuf,
 }
 
@@ -20,9 +20,14 @@ pub(crate) fn write_named(name: &str, source: &str) -> TempSource {
     let directory = TempDir::new("source");
     let path = directory.join(name);
     std::fs::write(&path, source).unwrap();
-    TempSource {
-        _directory: directory,
-        path,
+    TempSource { directory, path }
+}
+
+impl TempSource {
+    #[allow(dead_code, reason = "only some harnesses require checked cleanup")]
+    pub(crate) fn close(self) -> std::io::Result<()> {
+        std::fs::remove_file(self.path)?;
+        self.directory.close_empty()
     }
 }
 

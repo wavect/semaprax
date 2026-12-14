@@ -119,11 +119,48 @@ fn source_agent_selection_reproduces_and_executes_the_existing_lifecycle() {
     assert_eq!(run.reason(), "reduce_published_a_result");
     assert_eq!(read.calls, 1);
 
-    let errors = compile_source_agent_lifecycle(&source, MODULE_PATH, "fixture.missing")
+    let proposal =
+        semaprax::project::compile_source_agent_proposal_schema(&source, MODULE_PATH, AGENT_ID)
+            .unwrap();
+    crate::assert_standalone_proposal(
+        &proposal,
+        &source,
+        MODULE_PATH.as_ref(),
+        definition.definition().canonical_source(),
+    );
+}
+
+#[test]
+fn missing_agent_keeps_each_compilers_diagnostic_before_role_binding() {
+    use semaprax::agent_lifecycle::iterative::compile_source_agent_lifecycle_v2;
+    use semaprax::agent_observation::compile_source_agent_observation_schema;
+    use semaprax::project::compile_source_agent_proposal_schema;
+
+    let source = source_module("fixture.agent.fn.reduce", "");
+    let missing = "fixture.missing";
+    let errors = compile_source_agent_lifecycle(&source, MODULE_PATH, missing)
         .err()
         .unwrap();
     assert_eq!(errors[0].code, "SPX-G570");
     assert!(errors[0].message.ends_with("source_agent.selection"));
+
+    let errors = compile_source_agent_lifecycle_v2(&source, MODULE_PATH, missing, "missing.step")
+        .err()
+        .unwrap();
+    assert_eq!(errors[0].code, "SPX-G582");
+    assert!(errors[0].message.ends_with("source_agent.selection"));
+
+    let errors = compile_source_agent_proposal_schema(&source, MODULE_PATH, missing)
+        .err()
+        .unwrap();
+    assert_eq!(errors[0].code, "SPX-G559");
+    assert!(errors[0].message.contains("identity was not found"));
+
+    let errors = compile_source_agent_observation_schema(&source, MODULE_PATH, missing)
+        .err()
+        .unwrap();
+    assert_eq!(errors[0].code, "SPX-G566");
+    assert!(errors[0].message.ends_with("agent.unresolved"));
 }
 
 #[test]

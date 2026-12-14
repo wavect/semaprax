@@ -570,6 +570,15 @@ These internal products do not remove the source or HIR admission guards.
 
 ### Agent and generic owners
 
+For standalone source Agents, `project/agent_lowering` selects exactly one
+declaration by stable ID and compiles its canonical definition. Observation,
+proposal and lifecycle callers retain their own selection diagnostics.
+`agent_lifecycle` resolves the checked module once for stage binding and
+proposal derivation. The proposal compiler validates the resolved HIR.
+With an active builder budget, source selection retains the original
+recompilation steps and charges. Linked projects use their own verified
+source association in `project/agent_linked`.
+
 The additive `agent_lifecycle/iterative` module owns checked Step transitions,
 per-turn authorization, bounded stage execution, and iterative evidence. Its
 step validator maps checked variant fields back to exact State/Result records;

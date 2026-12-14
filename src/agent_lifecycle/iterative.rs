@@ -215,23 +215,24 @@ pub fn compile_agent_lifecycle_v2(
 ) -> Result<CompiledIterativeLifecycle, Vec<Diagnostic>> {
     let module_path = module_path.as_ref();
     let compiled = compile_agent_definition(definition_source)?;
-    let checked = crate::check(module_source, module_path)?;
-    let source_revision = crate::graph::revision(&checked);
-    let program = hir::resolve(&checked)?;
+    bind_iterative(
+        Standalone::Text(module_source, module_path, definition_source),
+        &compiled,
+        step_type_id,
+    )
+}
+
+fn bind_iterative(
+    module: Standalone<'_>,
+    compiled: &CompiledAgentDefinition,
+    step_type_id: &str,
+) -> Result<CompiledIterativeLifecycle, Vec<Diagnostic>> {
+    let (program, source_revision) = module.resolve()?;
     compile_resolved_lifecycle(
         program,
         source_revision,
-        &compiled,
-        |program, revision, definition| {
-            standalone_proposal(
-                module_source,
-                module_path,
-                definition_source,
-                program,
-                revision,
-                definition,
-            )
-        },
+        compiled,
+        |program, revision, definition| module.proposal(program, revision, definition),
         step_type_id,
         None,
     )
@@ -353,23 +354,24 @@ pub fn compile_source_agent_lifecycle_v2(
 ) -> Result<CompiledIterativeLifecycle, Vec<Diagnostic>> {
     let module_path = module_path.as_ref();
     let checked = crate::check(module_source, module_path)?;
-    let mut selected = checked
-        .agents
-        .iter()
-        .filter(|agent| agent.stable_id == agent_id);
-    let agent = selected
-        .next()
-        .ok_or_else(|| vec![bad("source_agent.selection")])?;
-    if selected.next().is_some() {
-        return Err(vec![bad("source_agent.duplicate")]);
-    }
+    let agent = crate::project::select_source_agent(&checked, agent_id).map_err(|error| {
+        use crate::project::AgentSelectionError::*;
+        vec![bad(match error {
+            Missing => "source_agent.selection",
+            Duplicate => "source_agent.duplicate",
+        })]
+    })?;
     let definition = crate::project::compile_source_agent_declaration(agent)?;
-    let lifecycle = compile_agent_lifecycle_v2(
-        module_source,
-        module_path,
-        definition.definition().canonical_source(),
-        step_type_id,
-    )?;
+    let lifecycle = if crate::bounded_output::active_limit().is_some() {
+        compile_agent_lifecycle_v2(
+            module_source,
+            module_path,
+            definition.definition().canonical_source(),
+            step_type_id,
+        )?
+    } else {
+        bind_iterative(Standalone::Checked(&checked), &definition, step_type_id)?
+    };
     if lifecycle.inner.agent_id != agent.stable_id
         || lifecycle.inner.definition_digest != definition.definition().digest()
     {

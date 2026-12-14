@@ -2,8 +2,7 @@
 //!
 //! This module adds no second definition format. It selects one source Agent by
 //! persistent identity, lowers that exact declaration through the existing
-//! AgentDefinition-v1 compiler, and gives the resulting canonical bytes to the
-//! existing lifecycle compiler.
+//! AgentDefinition-v1 compiler, and binds the resulting definition to that same module.
 
 use std::path::Path;
 
@@ -35,9 +34,8 @@ fn valid_revision(value: &str) -> bool {
 /// Compiles one source-declared Agent into the existing bounded lifecycle.
 ///
 /// Selection happens only after the complete module passes the ordinary
-/// checked pipeline. The existing lifecycle and Proposal compilers then
-/// independently recheck those same immutable source bytes at their ordinary
-/// trust boundaries. The selected declaration remains the sole source of the
+/// checked pipeline. The lifecycle and proposal bind to its resolved HIR.
+/// The selected declaration remains the sole source of the
 /// AgentDefinition bytes used for lifecycle binding; callers cannot pair it
 /// with a separately mutable definition document.
 pub fn compile_source_agent_lifecycle(
@@ -50,23 +48,23 @@ pub fn compile_source_agent_lifecycle(
         return Err(vec![invariant("source_agent.selection")]);
     }
     let program = crate::check(module_source, module_path)?;
-    let mut selected = program
-        .agents
-        .iter()
-        .filter(|declaration| declaration.stable_id == agent_id);
-    let Some(declaration) = selected.next() else {
-        return Err(vec![invariant("source_agent.selection")]);
-    };
-    if selected.next().is_some() {
-        return Err(vec![invariant("source_agent.selection.duplicate")]);
-    }
-
+    let declaration = crate::project::select_source_agent(&program, agent_id).map_err(|error| {
+        use crate::project::AgentSelectionError::*;
+        vec![invariant(match error {
+            Missing => "source_agent.selection",
+            Duplicate => "source_agent.selection.duplicate",
+        })]
+    })?;
     let definition = crate::project::compile_source_agent_declaration(declaration)?;
-    let lifecycle = compile_agent_lifecycle(
-        module_source,
-        module_path,
-        definition.definition().canonical_source(),
-    )?;
+    let lifecycle = if crate::bounded_output::active_limit().is_some() {
+        compile_agent_lifecycle(
+            module_source,
+            module_path,
+            definition.definition().canonical_source(),
+        )?
+    } else {
+        super::bind_standalone(super::Standalone::Checked(&program), &definition)?
+    };
     if lifecycle.agent_id() != declaration.stable_id
         || lifecycle.definition_digest() != definition.definition().digest()
     {

@@ -39,7 +39,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::agent_definition::compile_agent_definition;
+use crate::agent_definition::{compile_agent_definition, CompiledAgentDefinition};
 use crate::agent_proposal::{
     compile_agent_proposal_schema, CompiledAgentProposalSchema, DecodedProposal, ProposalValue,
 };
@@ -418,24 +418,44 @@ impl CompiledAgentLifecycle {
     }
 }
 
-/// Reuse this standalone module's checked HIR and revision. A metered
-/// invocation must retain the original second compilation and its debits.
-fn standalone_proposal(
-    module_source: &str,
-    module_path: &Path,
-    definition_source: &str,
-    program: &hir::ResolvedProgram,
-    revision: &str,
-    compiled: &crate::agent_definition::CompiledAgentDefinition,
-) -> Result<CompiledAgentProposalSchema, Vec<Diagnostic>> {
-    if crate::bounded_output::active_limit().is_some() {
-        return compile_agent_proposal_schema(module_source, module_path, definition_source);
+/// A selected Agent already has a checked module. Keep the original text
+/// for separate definitions and metered calls that must replay all debits.
+enum Standalone<'a> {
+    Checked(&'a crate::ast::Program),
+    Text(&'a str, &'a Path, &'a str),
+}
+
+impl Standalone<'_> {
+    fn resolve(&self) -> Result<(hir::ResolvedProgram, String), Vec<Diagnostic>> {
+        let checked;
+        let program = match *self {
+            Self::Checked(program) => program,
+            Self::Text(source, path, _) => {
+                checked = crate::check(source, path)?;
+                &checked
+            }
+        };
+        let revision = crate::graph::revision(program);
+        Ok((hir::resolve(program)?, revision))
     }
-    crate::agent_proposal::compile_resolved_agent_proposal_schema(
-        program,
-        revision.to_owned(),
-        compiled,
-    )
+
+    fn proposal(
+        &self,
+        program: &hir::ResolvedProgram,
+        revision: &str,
+        compiled: &CompiledAgentDefinition,
+    ) -> Result<CompiledAgentProposalSchema, Vec<Diagnostic>> {
+        if let Self::Text(source, path, definition) = *self {
+            if crate::bounded_output::active_limit().is_some() {
+                return compile_agent_proposal_schema(source, path, definition);
+            }
+        }
+        crate::agent_proposal::compile_resolved_agent_proposal_schema(
+            program,
+            revision.to_owned(),
+            compiled,
+        )
+    }
 }
 
 /// Compiles one lifecycle from one checked module and one AgentDefinition.
@@ -450,6 +470,16 @@ pub fn compile_agent_lifecycle(
 ) -> Result<CompiledAgentLifecycle, Vec<Diagnostic>> {
     let module_path = module_path.as_ref();
     let compiled = compile_agent_definition(definition_source)?;
+    bind_standalone(
+        Standalone::Text(module_source, module_path, definition_source),
+        &compiled,
+    )
+}
+
+fn bind_standalone(
+    module: Standalone<'_>,
+    compiled: &CompiledAgentDefinition,
+) -> Result<CompiledAgentLifecycle, Vec<Diagnostic>> {
     let definition = compiled.definition();
     let roles = stages::RoleIds::read(definition).map_err(|error| {
         use stages::RoleError::*;
@@ -462,17 +492,8 @@ pub fn compile_agent_lifecycle(
     let agent_id = definition.agent_id().to_owned();
     let definition_digest = definition.digest().to_owned();
 
-    let program = crate::check(module_source, module_path)?;
-    let source_revision = crate::graph::revision(&program);
-    let program = hir::resolve(&program)?;
-    let proposal = standalone_proposal(
-        module_source,
-        module_path,
-        definition_source,
-        &program,
-        &source_revision,
-        &compiled,
-    )?;
+    let (program, source_revision) = module.resolve()?;
+    let proposal = module.proposal(&program, &source_revision, compiled)?;
     let binding = stages::bind_with_step_result(&program, &roles, None)?;
 
     let source = render_lifecycle(

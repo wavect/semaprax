@@ -107,6 +107,24 @@ impl CompiledSourceAgents {
     }
 }
 
+pub(crate) enum AgentSelectionError {
+    Missing,
+    Duplicate,
+}
+
+/// Select exactly one declaration. Each public route owns its diagnostics.
+pub(crate) fn select_source_agent<'a>(
+    program: &'a Program,
+    id: &str,
+) -> std::result::Result<&'a AgentDeclaration, AgentSelectionError> {
+    let mut matching = program.agents.iter().filter(|agent| agent.stable_id == id);
+    let agent = matching.next().ok_or(AgentSelectionError::Missing)?;
+    if matching.next().is_some() {
+        return Err(AgentSelectionError::Duplicate);
+    }
+    Ok(agent)
+}
+
 /// Lower one frontend Agent declaration through the frozen JSON compiler.
 pub fn compile_source_agent_declaration(
     declaration: &AgentDeclaration,
@@ -141,26 +159,23 @@ pub fn compile_source_agent_proposal_schema(
 ) -> Result<CompiledAgentProposalSchema> {
     let path = module_path.as_ref();
     let program = crate::check(module_source, path)?;
-    let mut matches = program
-        .agents
-        .iter()
-        .filter(|agent| agent.stable_id == agent_id);
-    let Some(declaration) = matches.next() else {
-        return Err(invariant(
-            "source Agent identity was not found in the module",
-        ));
-    };
-    if matches.next().is_some() {
-        return Err(invariant(
-            "source Agent identity is duplicated in the module",
-        ));
-    }
+    let declaration = select_source_agent(&program, agent_id).map_err(|error| {
+        invariant(match error {
+            AgentSelectionError::Missing => "source Agent identity was not found in the module",
+            AgentSelectionError::Duplicate => "source Agent identity is duplicated in the module",
+        })
+    })?;
     let definition = compile_source_agent_declaration(declaration)?;
-    compile_agent_proposal_schema(
-        module_source,
-        path,
-        definition.definition().canonical_source(),
-    )
+    if crate::bounded_output::active_limit().is_some() {
+        return compile_agent_proposal_schema(
+            module_source,
+            path,
+            definition.definition().canonical_source(),
+        );
+    }
+    let revision = crate::graph::revision(&program);
+    let resolved = crate::hir::resolve(&program)?;
+    crate::agent_proposal::compile_resolved_agent_proposal_schema(&resolved, revision, &definition)
 }
 
 /// Lower an exact Project-owned Program set, reject cross-module stable-ID

@@ -147,6 +147,7 @@ pub use agent_lowering::{
     compile_source_program_agents, compile_source_project_agents, CompiledSourceAgents,
     ResolvedSourceAgent, MAX_SOURCE_AGENTS_PER_PROJECT, SOURCE_AGENT_LOWERING_SCHEMA,
 };
+pub(crate) use agent_lowering::{select_source_agent, AgentSelectionError};
 use authority::{authentication, DeclaredPathSelection, HeldDirectory, HeldFile};
 #[cfg(all(test, windows))]
 use authority::{declared_absolute_path, has_declared_alias_component};

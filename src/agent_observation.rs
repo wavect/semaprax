@@ -15,7 +15,7 @@ use crate::agent_proposal::shape::{self, Shape};
 use crate::agent_proposal::{DecodedField, ProposalValue};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::ResolvedAgentTypeRoleKind;
-use crate::project::compile_source_agent_declaration;
+use crate::project::{compile_source_agent_declaration, select_source_agent, AgentSelectionError};
 
 pub const SCHEMA_V1: &str = "semaprax.agent-observation-schema.v1";
 pub const OBSERVATION_SCHEMA: &str = "semaprax.agent-observation.v1";
@@ -160,7 +160,12 @@ pub fn compile_source_agent_observation_schema(
 ) -> Result<CompiledAgentObservationSchema, Vec<Diagnostic>> {
     let path = module_path.as_ref();
     let program = crate::check(module_source, path)?;
-    let declaration = select_agent(&program.agents, agent_id)?;
+    let declaration = select_source_agent(&program, agent_id).map_err(|error| {
+        vec![invariant(match error {
+            AgentSelectionError::Missing => "agent.unresolved",
+            AgentSelectionError::Duplicate => "agent.duplicate",
+        })]
+    })?;
     let compiled_definition = compile_source_agent_declaration(declaration)?;
     let source_revision = crate::graph::revision(&program);
     let resolved = crate::hir::resolve(&program)?;
@@ -242,20 +247,6 @@ pub fn verify_source_agent_observation_schema_bundle(
         return Err(vec![schema_mismatch()]);
     }
     Ok(())
-}
-
-fn select_agent<'a>(
-    agents: &'a [crate::ast::AgentDeclaration],
-    agent_id: &str,
-) -> Result<&'a crate::ast::AgentDeclaration, Vec<Diagnostic>> {
-    let mut matches = agents.iter().filter(|agent| agent.stable_id == agent_id);
-    let Some(agent) = matches.next() else {
-        return Err(vec![invariant("agent.unresolved")]);
-    };
-    if matches.next().is_some() {
-        return Err(vec![invariant("agent.duplicate")]);
-    }
-    Ok(agent)
 }
 
 fn render_schema(

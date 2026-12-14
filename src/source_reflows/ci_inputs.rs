@@ -183,7 +183,7 @@ fn historical_entry<'a>(source: &str, expected: &str, current: &'a str) -> Cow<'
         ("src/cleanup_plan/replay/ordinary_plan_history/producer.rs", "1626a4bd28426cc1e798e59346ccd6f6ce1b919f71b4685d5b477ec737f0ec2e") => { assert_eq!((current.len(), digest(current)), (18378, "a4f39343e1351a5245e09800de30377f7048606f9948da5a7bbdf5db720f0f98".to_owned())); let before = reader::read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("e/1626a4bd28426cc1e798e59346ccd6f6ce1b919f71b4685d5b477ec737f0ec2e"), 18220, expected, 2_097_152).unwrap(); assert_eq!(digest(&before), expected); Cow::Owned(before) }, _ => Cow::Borrowed(current),
     }
 }
-fn rows() -> serde_json::Value {
+fn sealed_rows() -> serde_json::Value {
     const DATA: &str = include_str!("../../docs/evidence/ci-inputs-20261021/inputs.json");
     assert_eq!(DATA.len(), 79496);
     assert_eq!(
@@ -221,6 +221,14 @@ fn rows() -> serde_json::Value {
     rows.as_array_mut()
         .unwrap()
         .extend(extra.as_array().unwrap().iter().cloned());
+    rows
+}
+
+fn rows() -> serde_json::Value {
+    compose_rows(sealed_rows())
+}
+
+fn compose_rows(mut rows: serde_json::Value) -> serde_json::Value {
     let successor = reader::read(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("docs/evidence/compact-byte-errors-20261021/replay-successor.json"),
@@ -584,13 +592,22 @@ pub(super) fn prior<'a>(source: &str, supplied: &'a str) -> Cow<'a, str> {
     let Some((index, current)) = compiled(source) else {
         return Cow::Borrowed(supplied);
     };
-    let rows = rows();
-    let row = &rows[index];
-    assert_eq!(row["source"], source);
-    assert_eq!(
-        supplied, current,
-        "complete compiled current CI history input"
+    assert!(
+        supplied == current,
+        "complete compiled current CI history input required for {source}"
     );
+    Cow::Owned(replay(source, current, &rows()[index], Stage::Before))
+}
+
+enum Stage {
+    Checkpoint,
+    Before,
+}
+
+// All routes authenticate the physical input and execute the entire inverse.
+// Keep the requested checkpoint only until its predecessor has been verified.
+fn replay(source: &str, current: &str, row: &serde_json::Value, stage: Stage) -> String {
+    assert_eq!(row["source"], source);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let fresh = reader::read(
         &root.join(source),
@@ -603,6 +620,7 @@ pub(super) fn prior<'a>(source: &str, supplied: &'a str) -> Cow<'a, str> {
     let entered = ci_checkpoint(source, row["current_sha256"].as_str().unwrap(), current);
     assert_eq!(entered.len() as u64, row["current_length"]);
     assert_eq!(digest(&entered), row["current_sha256"]);
+    let checkpoint = matches!(stage, Stage::Checkpoint).then(|| entered.clone());
     let mut before = entered;
     for edit in row["inverse"].as_array().unwrap().iter().rev() {
         let at = edit[0].as_u64().unwrap() as usize;
@@ -613,7 +631,7 @@ pub(super) fn prior<'a>(source: &str, supplied: &'a str) -> Cow<'a, str> {
     assert_eq!(before.len() as u64, row["before_length"]);
     assert_eq!(digest(&before), row["before_sha256"]);
     let _ = current_source_epoch::allocation_input(source, current);
-    Cow::Owned(before)
+    checkpoint.unwrap_or(before)
 }
 pub(super) fn file_expected(
     path: &std::path::Path,
@@ -639,19 +657,18 @@ pub(super) fn file_expected(
     let (index, current) = compiled(source)?;
     let rows = rows();
     let row = &rows[index];
-    if row["current_length"].as_u64() == Some(length as u64) && row["current_sha256"] == expected {
-        // A sealed consumer may request the intermediate checkpoint itself.
-        // Validate the complete existing inverse before returning that stage.
-        let _ = prior(source, current);
-        let checkpoint = ci_checkpoint(source, expected, current);
-        assert_eq!(checkpoint.len(), length);
-        assert_eq!(digest(&checkpoint), expected);
-        return Some(checkpoint);
-    }
-    if row["before_length"].as_u64() != Some(length as u64) || row["before_sha256"] != expected {
+    let stage = if row["current_length"].as_u64() == Some(length as u64)
+        && row["current_sha256"] == expected
+    {
+        Stage::Checkpoint
+    } else if row["before_length"].as_u64() == Some(length as u64)
+        && row["before_sha256"] == expected
+    {
+        Stage::Before
+    } else {
         return None;
-    }
-    Some(prior(source, current).into_owned())
+    };
+    Some(replay(source, current, row, stage))
 }
 // Adapt an exact raw current input only when its consumer names this epoch.
 // Already-projected inputs keep the original consumer's unchanged guards.
@@ -681,10 +698,16 @@ pub(super) fn for_expected<'a>(source: &str, expected: &str, supplied: &'a str) 
     let Some((index, current)) = compiled(source) else {
         return Cow::Borrowed(supplied);
     };
-    if supplied != current || rows()[index]["before_sha256"] != expected {
+    if supplied != current {
         return Cow::Borrowed(supplied);
     }
-    prior(source, supplied)
+    // Composition adds transport steps but never changes the sealed target.
+    let sealed = sealed_rows();
+    if sealed[index]["before_sha256"] != expected {
+        return Cow::Borrowed(supplied);
+    }
+    let rows = compose_rows(sealed);
+    Cow::Owned(replay(source, current, &rows[index], Stage::Before))
 }
 // Registered sources keep their existing complete-view acquisition route.
 // These nine raw inputs have no row in that immutable source membership.
@@ -775,12 +798,22 @@ fn fourteen_complete_ci_input_inverses_keep_independent_git_bodies_and_refuse_st
         assert_eq!(for_expected(source, &digest(before), current), before);
         assert_eq!(for_expected(source, &"0".repeat(64), current), current);
         assert_eq!(for_expected(source, &digest(before), before), before);
+        let mut changed = current.to_owned();
+        let at = current.find(|ch: char| ch.is_ascii_alphabetic()).unwrap();
+        changed.replace_range(at..at + 1, "!");
+        assert_eq!(changed.len(), current.len());
         for hostile in [
             format!("{current}\n"),
             current[..current.len() - 1].to_owned(),
             before.to_owned(),
+            changed,
         ] {
-            assert!(std::panic::catch_unwind(|| prior(source, &hostile)).is_err());
+            let refusal = std::panic::catch_unwind(|| prior(source, &hostile))
+                .expect_err("foreign current input must refuse");
+            assert!(refusal.downcast_ref::<String>().unwrap().contains(source));
+            assert!(
+                matches!(for_expected(source, &digest(before), &hostile), Cow::Borrowed(text) if text == hostile)
+            );
         }
     }
     assert_eq!(prior("foreign.rs", "unlisted input"), "unlisted input");
@@ -885,7 +918,10 @@ fn current_source_predecessor<'a>(source: &str, compiled: &'a str) -> std::borro
     let current_sha = row["sha256"].as_str().unwrap();
     let checkpoint = history::expected_value(source, current_sha, compiled);
     if checkpoint.is_none() {
-        assert_eq!(read(&root.join(source), compiled.len(), current_sha), compiled);
+        assert_eq!(
+            read(&root.join(source), compiled.len(), current_sha),
+            compiled
+        );
     }
     let compiled = checkpoint.as_deref().unwrap_or(compiled);
     assert_eq!(compiled.len() as u64, row["length"]);

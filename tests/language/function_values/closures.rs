@@ -2,9 +2,6 @@
 
 use semaprax::hir::{self, ResolvedExprKind, ResolvedStatement};
 use semaprax::interpreter::{self, InterpreterOptions};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 const SNAPSHOT_SOURCE: &str = r#"
 module test.function_value_closures;
@@ -28,16 +25,12 @@ module test.function_value_closures;
 "#;
 
 fn interpret_main(source: &str) -> String {
-    let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-function-value-closure-{}-{sequence}.spx",
-        std::process::id()
-    ));
+    let fixture = crate::temp_dir::TempDir::new("function-closure");
+    let path = fixture.join("source.spx");
     let (program, _) = super::checked(source);
     std::fs::write(&path, semaprax::format::canonical(&program)).unwrap();
     let result =
         interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
-    let _ = std::fs::remove_file(&path);
     result.envelope
 }
 

@@ -3,15 +3,12 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, format, parse, verify, wasm};
 
 #[path = "function_values_owned_runtime.rs"]
 mod function_values_owned_runtime;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.function_values_runtime;
@@ -73,14 +70,6 @@ fn hex_identity(value: &str) -> String {
         .collect()
 }
 
-fn fixture_path(suffix: &str) -> std::path::PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-function-values-{}-{id}.{suffix}",
-        std::process::id()
-    ))
-}
-
 fn checked() -> semaprax::ast::Program {
     let program = parse(SOURCE, Path::new("function-values-runtime.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
@@ -101,7 +90,8 @@ fn checked() -> semaprax::ast::Program {
 #[test]
 fn callback_runtime_matches_repeated_interpreter_native_o0_o2_and_wasm() {
     let program = checked();
-    let path = fixture_path("spx");
+    let fixture = crate::temp_dir::TempDir::new("function-runtime");
+    let path = fixture.join("source.spx");
     std::fs::write(&path, format::canonical(&program)).unwrap();
     for _ in 0..2 {
         let result =
@@ -112,7 +102,6 @@ fn callback_runtime_matches_repeated_interpreter_native_o0_o2_and_wasm() {
             result.envelope
         );
     }
-    let _ = std::fs::remove_file(&path);
 
     let generated = codegen::emit_c(&program).unwrap();
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
@@ -129,33 +118,7 @@ int main(void) {{
 }}
 "#
         );
-        for optimization in ["-O0", "-O2"] {
-            let source = fixture_path("c");
-            let executable = fixture_path("native");
-            std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-            let compiled = Command::new("clang")
-                .args([
-                    "-std=c11",
-                    optimization,
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-DSPX_NO_ENTRY_WRAPPER",
-                ])
-                .arg(&source)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                compiled.status.success(),
-                "{optimization}: {}",
-                String::from_utf8_lossy(&compiled.stderr)
-            );
-            assert!(Command::new(&executable).status().unwrap().success());
-            let _ = std::fs::remove_file(source);
-            let _ = std::fs::remove_file(executable);
-        }
+        crate::native_probe::run_native_probe(&generated, &probe, "callback runtime");
     }
 
     let bytes = wasm::emit_module(&program).unwrap();
@@ -172,7 +135,8 @@ int main(void) {{
     }
     assert!(indirect > 0, "Function Value v1 must retain call_indirect");
     if required_or_available("node", "SPX_REQUIRE_NODE") {
-        let root = fixture_path("web");
+        let fixture = crate::temp_dir::TempDir::new("function-runtime");
+        let root = fixture.join("web");
         wasm::build_web(&program, &root).unwrap();
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
         let output = Command::new("node")
@@ -187,7 +151,6 @@ int main(void) {{
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "56");
-        let _ = std::fs::remove_dir_all(root);
     }
 }
 
@@ -224,7 +187,8 @@ fn callback_argument_failure_precedes_target_contract_failures_and_public_abi_st
         let program = parse(&source, Path::new("function-values-failure.spx")).unwrap();
         let diagnostics = verify::verify(&program);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let path = fixture_path("spx");
+        let fixture = crate::temp_dir::TempDir::new("function-runtime");
+        let path = fixture.join("source.spx");
         std::fs::write(&path, format::canonical(&program)).unwrap();
         for _ in 0..3 {
             let result =
@@ -239,7 +203,6 @@ fn callback_argument_failure_precedes_target_contract_failures_and_public_abi_st
             );
             assert_eq!(envelope["payload"]["outcome"]["status"]["code"], code);
         }
-        let _ = std::fs::remove_file(path);
         failure_backends(&program, domain, code);
     }
     assert!(wasm::emit_module_with_scalar_exports(&checked(), &["fv.apply".to_owned()]).is_err());
@@ -267,40 +230,15 @@ int main(void) {{
 }}
 "#
         );
-        for optimization in ["-O0", "-O2"] {
-            let source = fixture_path("c");
-            let executable = fixture_path("native");
-            std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-            let output = Command::new("clang")
-                .args([
-                    "-std=c11",
-                    optimization,
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-DSPX_NO_ENTRY_WRAPPER",
-                ])
-                .arg(&source)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{optimization}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            let output = Command::new(&executable).output().unwrap();
-            assert!(
-                output.status.success(),
-                "{domain}/{code} {optimization}: {output:?}"
-            );
-            let _ = std::fs::remove_file(source);
-            let _ = std::fs::remove_file(executable);
-        }
+        crate::native_probe::run_native_probe(
+            &generated,
+            &probe,
+            &format!("callback {domain}/{code}"),
+        );
     }
     if required_or_available("node", "SPX_REQUIRE_NODE") {
-        let root = fixture_path("web");
+        let fixture = crate::temp_dir::TempDir::new("function-runtime");
+        let root = fixture.join("web");
         wasm::build_web(program, &root).unwrap();
         std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
         std::fs::write(
@@ -333,6 +271,5 @@ for(let i=0;i<3;i++){{
             "{domain}/{code}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 }

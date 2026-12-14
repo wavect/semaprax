@@ -1,26 +1,7 @@
 //! Synchronous borrowed captures keep the source parameter loan in its frame.
 use semaprax::hir::{OwnershipMode, ResolvedExprKind, ResolvedStatement, ResolvedType};
 
-const SOURCE: &str = r#"module test.borrowed_closures;
-@id("borrow.packet") record Packet { @id("borrow.value") value:i64, }
-@id("borrow.compute") fn compute(view:borrow str,arg:i64)->i64 {
-    let bytes=str_as_bytes(view);
-    match byte_get(bytes,0usize) {
-        Option::Some { value:first } => if first==104u8 { str_len_bytes(view)+arg } else { -999 },
-        Option::None {} => -999,
-    }
-}
-@id("borrow.run") fn run(view:borrow str,arg:i64)->i64 {
-    let callback=fn(value:i64)->i64 { compute(view,value) };
-    callback(arg)+callback(0)
-}
-@id("app.main") fn main()->i64 {
-    let text="hé";
-    let view=string_as_str(text);
-    let packet=Packet { value:run(view,36) };
-    packet.value
-}
-"#;
+const SOURCE: &str = include_str!("../../fixtures/borrowed-closure.spx");
 
 #[test]
 fn borrowed_closures_preserve_parameter_capture_in_canonical_graph() {
@@ -33,7 +14,9 @@ fn borrowed_closures_preserve_parameter_capture_in_canonical_graph() {
     let ResolvedExprKind::Block { statements, .. } = &run.body.kind else {
         panic!()
     };
-    let ResolvedStatement::Let { value, .. } = &statements[0] else {
+    let ResolvedStatement::Let { value, .. } =
+        &statements[super::local_index(statements, "callback")]
+    else {
         panic!()
     };
     let ResolvedExprKind::Closure { captures, .. } = &value.kind else {
@@ -99,7 +82,8 @@ fn borrowed_closures_reject_forged_capture_mode_mutability_and_root() {
         let ResolvedExprKind::Block { statements, .. } = &mut run.body.kind else {
             panic!()
         };
-        let ResolvedStatement::Let { mutable, value, .. } = &mut statements[0] else {
+        let index = super::local_index(statements, "callback");
+        let ResolvedStatement::Let { mutable, value, .. } = &mut statements[index] else {
             panic!()
         };
         let ResolvedExprKind::Closure { captures, .. } = &mut value.kind else {
@@ -123,8 +107,7 @@ fn borrowed_closures_reject_forged_capture_mode_mutability_and_root() {
 fn borrowed_closures_execute_on_interpreter_native_and_core_wasm() {
     use std::process::Command;
     let (program, _) = super::checked(SOURCE);
-    let root = std::env::temp_dir().join(format!("spx-borrow-closure-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("borrowed-closure");
     let path = root.join("source.spx");
     std::fs::write(&path, SOURCE).unwrap();
     let result =
@@ -144,33 +127,7 @@ int main(void) {
  return 0;
 }
 "#;
-    std::fs::write(root.join("module.c"), format!("{generated}\n{probe}")).unwrap();
-    for optimization in ["-O0", "-O2"] {
-        let output = Command::new("clang")
-            .current_dir(&root)
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-                "module.c",
-                "-o",
-                "native",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(Command::new(root.join("native"))
-            .status()
-            .unwrap()
-            .success());
-    }
+    crate::native_probe::run_native_probe(&generated, probe, "borrowed closure");
     let web = root.join("web");
     semaprax::wasm::build_web(&program, &web).unwrap();
     std::fs::write(web.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
@@ -190,5 +147,4 @@ for(let run=0;run<2;run++){const value=instance.exports.semaprax_main();if(value
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
 }

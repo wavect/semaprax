@@ -1,0 +1,16 @@
+module test.mutable;
+@id("mut.update") fn update(state:i64, arg:i64)->i64 { state + arg }
+@id("mut.make") fn make(state:i64)->FnMutI64(i64)->i64 ensures true {
+    mut fn(arg:i64)->i64 { update(state,arg) }
+}
+@id("app.main") fn main()->i64 {
+    let mut receiver = make(10);
+    let first = receiver(2);
+    let second = receiver(3);
+    let third = receiver(1);
+    let mut seed = 20;
+    let mut independent = mut fn(arg:i64)->i64 { update(seed,arg) };
+    seed = 100;
+    let fourth = independent(2);
+    first + second + third + fourth
+}

@@ -1,9 +1,6 @@
 //! Native C11 evidence for private scalar-snapshot closures.
 
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.native_function_value_closures;
@@ -29,14 +26,6 @@ fn clang_available() -> bool {
     available
 }
 
-fn path(suffix: &str) -> std::path::PathBuf {
-    let id = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-native-closures-{}-{id}.{suffix}",
-        std::process::id()
-    ))
-}
-
 #[test]
 fn native_closures_snapshot_escape_named_selection_and_all_scalar_cells_at_o0_o2() {
     let (program, _) = super::checked(SOURCE);
@@ -53,36 +42,7 @@ int main(void) {
  for(unsigned run=0;run<2;run++){int64_t value=INT64_C(-1); if(spx_decl_6170702e6d61696e(&context,&value)!=SPX_STATUS_SUCCESS || value!=INT64_C(150)) return 2;} return 0;
 }
 "#;
-        for optimization in ["-O0", "-O2"] {
-            let source = path("c");
-            let executable = path("native");
-            std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-            let output = Command::new("clang")
-                .args([
-                    "-std=c11",
-                    optimization,
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-DSPX_NO_ENTRY_WRAPPER",
-                ])
-                .arg(&source)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{optimization}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            assert!(
-                Command::new(&executable).status().unwrap().success(),
-                "{optimization}"
-            );
-            let _ = std::fs::remove_file(source);
-            let _ = std::fs::remove_file(executable);
-        }
+        crate::native_probe::run_native_probe(&generated, probe, "native closure");
     }
     let node = Command::new("node").arg("--version").output().is_ok();
     assert!(
@@ -90,7 +50,8 @@ int main(void) {
         "SPX_REQUIRE_NODE requires Node for Wasm closure evidence"
     );
     if node {
-        let root = path("web");
+        let fixture = crate::temp_dir::TempDir::new("native-closure");
+        let root = fixture.join("web");
         semaprax::wasm::build_web(&program, &root).unwrap();
         std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
         std::fs::write(
@@ -118,6 +79,5 @@ console.log('150');
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "150");
-        let _ = std::fs::remove_dir_all(root);
     }
 }

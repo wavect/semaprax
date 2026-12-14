@@ -3,25 +3,13 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{parse, verify, wasm};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn checked(source: &str) -> semaprax::ast::Program {
     let program = parse(source, Path::new("function-values-backend.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
     program
-}
-
-fn temporary(suffix: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-function-value-backend-{}-{}.{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-        suffix
-    ))
 }
 
 #[test]
@@ -65,7 +53,8 @@ fn function_table_index_uses_signed_i32_immediates() {
         "SPX_REQUIRE_NODE requires node for Function Value v1 table evidence"
     );
     if node {
-        let root = temporary("web");
+        let fixture = crate::temp_dir::TempDir::new("function-backend");
+        let root = fixture.join("web");
         wasm::build_web(&program, &root).unwrap();
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
         let output = Command::new("node")
@@ -80,7 +69,6 @@ fn function_table_index_uses_signed_i32_immediates() {
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "64");
-        let _ = std::fs::remove_dir_all(root);
     }
 }
 

@@ -27,6 +27,21 @@ module test.function_values;
 }
 "#;
 
+fn local_index(statements: &[hir::ResolvedStatement], name: &str) -> usize {
+    let mut matches = statements
+        .iter()
+        .enumerate()
+        .filter_map(|(index, statement)| {
+            matches!(statement, hir::ResolvedStatement::Let { binding, .. } if binding.name == name)
+                .then_some(index)
+        });
+    let index = matches
+        .next()
+        .unwrap_or_else(|| panic!("missing local {name}"));
+    assert!(matches.next().is_none(), "ambiguous local {name}");
+    index
+}
+
 fn checked(source: &str) -> (semaprax::ast::Program, hir::ResolvedProgram) {
     let ast = semaprax::check(source, "function-values.spx").unwrap();
     let canonical = semaprax::format::canonical(&ast);

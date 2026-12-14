@@ -592,26 +592,17 @@ fn hir_resolution_refuses_an_otherwise_source_clean_owning_closure() {
 
 mod backend_execution {
     use super::source;
-    use std::path::Path;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     use semaprax::interpreter::{self, InterpreterOptions};
     use semaprax::{codegen, wasm};
 
-    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-    fn write_temp(source: &str) -> std::path::PathBuf {
-        let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-owning-closures-{}-{ordinal}.spx",
-            std::process::id()
-        ));
-        std::fs::write(&path, source).unwrap();
-        path
-    }
-
-    fn cleanup(path: &Path) {
-        let _ = std::fs::remove_file(path);
+    fn interpret(body: &str) -> String {
+        let fixture = crate::temp_dir::TempDir::new("owning-closure");
+        let path = fixture.join("source.spx");
+        std::fs::write(&path, source(body)).unwrap();
+        interpreter::interpret(&path, "owning.main", &[], &InterpreterOptions::default())
+            .expect("interpreter must execute the bounded profile")
+            .envelope
     }
 
     const CALLED_BODY: &str = r#"
@@ -633,20 +624,16 @@ mod backend_execution {
     /// `hir::resolve` refusal proven above are exercised unmodified.
     #[test]
     fn interpreter_executes_a_called_owning_closure_and_returns_the_target_result() {
-        let path = write_temp(&source(CALLED_BODY));
-        let interpretation =
-            interpreter::interpret(&path, "owning.main", &[], &InterpreterOptions::default());
-        cleanup(&path);
-        let interpretation = interpretation.expect("interpreter must execute the bounded profile");
+        let envelope = interpret(CALLED_BODY);
         assert!(
-            interpretation.envelope.contains("\"kind\":\"returned\""),
+            envelope.contains("\"kind\":\"returned\""),
             "got {}",
-            interpretation.envelope
+            envelope
         );
         assert!(
-            interpretation.envelope.contains("\"value\":\"42\""),
+            envelope.contains("\"value\":\"42\""),
             "the closure's one call must reach `checksum` and return its result, got {}",
-            interpretation.envelope
+            envelope
         );
     }
 
@@ -657,15 +644,11 @@ mod backend_execution {
     /// tail value rather than the closure's target result.
     #[test]
     fn interpreter_executes_an_uncalled_owning_closure_and_returns_the_caller_tail_value() {
-        let path = write_temp(&source(UNCALLED_BODY));
-        let interpretation =
-            interpreter::interpret(&path, "owning.main", &[], &InterpreterOptions::default());
-        cleanup(&path);
-        let interpretation = interpretation.expect("interpreter must execute the bounded profile");
+        let envelope = interpret(UNCALLED_BODY);
         assert!(
-            interpretation.envelope.contains("\"value\":\"99\""),
+            envelope.contains("\"value\":\"99\""),
             "an uncalled closure must never invoke its target, got {}",
-            interpretation.envelope
+            envelope
         );
     }
 

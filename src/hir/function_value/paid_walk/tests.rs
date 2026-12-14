@@ -26,17 +26,8 @@ fn paid_production_walk_keeps_complete_old_order_roots_templates_and_presence() 
         "module walk; @id(\"walk.main\") fn main()->i64 requires true ensures result>0 { let a=if true {41}else{0}; a+1 }",
         "module walk; @id(\"w.inc\") fn inc(value:i64)->i64{value+1} @id(\"w.apply\") fn apply(callback:fn(i64)->i64,value:i64)->i64{callback(value)} @id(\"w.main\") fn main()->i64{apply(inc,41)}",
     ];
-    fn retained_fixture(source: &str) -> &str {
-        let start =
-            source.find("const SOURCE: &str = r#\"").unwrap() + "const SOURCE: &str = r#\"".len();
-        &source[start..start + source[start..].find("\"#;").unwrap()]
-    }
-    let borrowed = retained_fixture(include_str!(
-        "../../../../tests/language/function_values/borrowed_closures.rs"
-    ));
-    let mutable = retained_fixture(include_str!(
-        "../../../../tests/language/function_values/mutable_closures.rs"
-    ));
+    let borrowed = include_str!("../../../../tests/fixtures/borrowed-closure.spx");
+    let mutable = include_str!("../../../../tests/fixtures/mutable-closure.spx");
     for program in fixtures
         .into_iter()
         .chain([borrowed, mutable])

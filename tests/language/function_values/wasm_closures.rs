@@ -1,7 +1,5 @@
 //! Actual closure carrier lifetime and left-to-right invocation evidence.
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.wasm_closure_order;
@@ -24,11 +22,8 @@ fn wasm_closures_snapshot_callable_before_later_argument_mutation_and_nested_fra
     if !available {
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-wasm-closure-order-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("wasm-closure");
+    let root = fixture.join("web");
     semaprax::wasm::build_web(&program, &root).unwrap();
     std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
     std::fs::write(root.join("probe.mjs"), r#"
@@ -47,7 +42,6 @@ for(let run=0;run<3;run++) if(instance.exports.semaprax_main()!==114n) throw Err
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

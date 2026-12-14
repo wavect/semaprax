@@ -1,0 +1,19 @@
+module test.borrowed_closures;
+@id("borrow.packet") record Packet { @id("borrow.value") value:i64, }
+@id("borrow.compute") fn compute(view:borrow str,arg:i64)->i64 {
+    let bytes=str_as_bytes(view);
+    match byte_get(bytes,0usize) {
+        Option::Some { value:first } => if first==104u8 { str_len_bytes(view)+arg } else { -999 },
+        Option::None {} => -999,
+    }
+}
+@id("borrow.run") fn run(view:borrow str,arg:i64)->i64 {
+    let callback=fn(value:i64)->i64 { compute(view,value) };
+    callback(arg)+callback(0)
+}
+@id("app.main") fn main()->i64 {
+    let text="hé";
+    let view=string_as_str(text);
+    let packet=Packet { value:run(view,36) };
+    packet.value
+}

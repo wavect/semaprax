@@ -11,7 +11,14 @@ fn mutable_closures_keep_distinct_canonical_syntax_and_types() {
 @id("mut.main") fn main() -> i64 { 0 }
 "#;
     let ast = semaprax::parse(source, "mutable.spx").unwrap();
-    assert_eq!(ast.functions[1].return_type, Type::MutFunctionI64);
+    assert_eq!(
+        ast.functions
+            .iter()
+            .find(|f| f.stable_id == "mut.factory")
+            .unwrap()
+            .return_type,
+        Type::MutFunctionI64
+    );
     let canonical = semaprax::format::canonical(&ast);
     assert!(canonical.contains("mut fn(value: i64) -> i64"));
     assert!(canonical.contains("FnMutI64(i64) -> i64"));
@@ -81,35 +88,24 @@ fn mutable_closures_reject_forged_retained_signature_independently() {
         "module test.mutable_closures; @id(\"mut.bad\") fn bad(value: i64) -> i64 { value } @id(\"mut.main\") fn main() -> i64 { 0 }";
     let ast = semaprax::check(source, "mutable.spx").unwrap();
     let mut resolved = semaprax::hir::resolve(&ast).unwrap();
-    resolved.functions[0].params[0].ty = ResolvedType::MutFunctionI64;
+    resolved
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "mut.bad")
+        .unwrap()
+        .params[0]
+        .ty = ResolvedType::MutFunctionI64;
     let error = semaprax::hir::validate(&resolved).unwrap_err();
     assert_eq!(error.code, "SPX-H006", "{error:?}");
 }
 
-const SOURCE: &str = r#"module test.mutable;
-@id("mut.update") fn update(state:i64, arg:i64)->i64 { state + arg }
-@id("mut.make") fn make(state:i64)->FnMutI64(i64)->i64 ensures true {
-    mut fn(arg:i64)->i64 { update(state,arg) }
-}
-@id("app.main") fn main()->i64 {
-    let mut receiver = make(10);
-    let first = receiver(2);
-    let second = receiver(3);
-    let third = receiver(1);
-    let mut seed = 20;
-    let mut independent = mut fn(arg:i64)->i64 { update(seed,arg) };
-    seed = 100;
-    let fourth = independent(2);
-    first + second + third + fourth
-}
-"#;
+const SOURCE: &str = include_str!("../../fixtures/mutable-closure.spx");
 
 #[test]
 fn mutable_closures_execute_same_receiver_and_independent_construction_on_all_backends() {
     use std::process::Command;
     let (program, _) = super::checked(SOURCE);
-    let root = std::env::temp_dir().join(format!("spx-mut-parity-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("mutable-closure");
     let path = root.join("source.spx");
     std::fs::write(&path, semaprax::format::canonical(&program)).unwrap();
     let result =
@@ -142,33 +138,7 @@ int main(void) {
  return 0;
 }
 "#;
-    std::fs::write(root.join("module.c"), format!("{generated}\n{probe}")).unwrap();
-    for optimization in ["-O0", "-O2"] {
-        let output = Command::new("clang")
-            .current_dir(&root)
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-                "module.c",
-                "-o",
-                "native",
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(Command::new(root.join("native"))
-            .status()
-            .unwrap()
-            .success());
-    }
+    crate::native_probe::run_native_probe(&generated, probe, "mutable closure");
     let web = root.join("web");
     semaprax::wasm::build_web(&program, &web).unwrap();
     std::fs::write(web.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
@@ -188,7 +158,6 @@ for(let run=0;run<2;run++){const value=instance.exports.semaprax_main();if(value
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -233,12 +202,14 @@ fn mutable_closures_independently_reject_forged_body_and_receiver() {
                 panic!()
             };
             if mutation == 3 {
-                let ResolvedStatement::Let { mutable, .. } = &mut statements[0] else {
+                let index = super::local_index(statements, "receiver");
+                let ResolvedStatement::Let { mutable, .. } = &mut statements[index] else {
                     panic!()
                 };
                 *mutable = false;
             } else {
-                let ResolvedStatement::Let { binding, value, .. } = &mut statements[1] else {
+                let index = super::local_index(statements, "first");
+                let ResolvedStatement::Let { binding, value, .. } = &mut statements[index] else {
                     panic!()
                 };
                 let ResolvedExprKind::Invoke { callable, .. } = &value.kind else {

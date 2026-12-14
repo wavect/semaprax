@@ -63,11 +63,8 @@ fn private_callback_inside_owned_export_has_aggregate_table_and_native_cleanup_l
     assert!(indirect > 0, "owned aggregate callback needs call_indirect");
     assert!(codegen::emit_c(&checked).is_ok());
     if super::required_or_available("node", "SPX_REQUIRE_NODE") {
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-function-values-owned-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&directory).unwrap();
+        let fixture = crate::temp_dir::TempDir::new("owned-callback");
+        let directory = fixture.path();
         std::fs::write(directory.join("app.wasm"), &module).unwrap();
         std::fs::write(directory.join("probe.mjs"), r#"import {readFile} from 'node:fs/promises';
 const wasm=await readFile(new URL('./app.wasm',import.meta.url));let instance,next=1;const owners=new Map();
@@ -75,10 +72,9 @@ const env={spx_add:(a,b)=>a+b,spx_sub:(a,b)=>a-b,spx_mul:(a,b)=>a*b,spx_div:(a,b
 ({instance}=await WebAssembly.instantiate(wasm,{env}));const symbol='spx_owned_v1_'+Array.from(new TextEncoder().encode('owned.package'),b=>b.toString(16).padStart(2,'0')).join('');new Uint8Array(instance.exports.memory.buffer).set([7,8],0);if(instance.exports[symbol](0,2,65536)!==0)throw Error('status');const c=new DataView(instance.exports.memory.buffer).getBigInt64(65536,true),v=owners.get(c);if(!v||v.length!==2||v[0]!==7||v[1]!==8)throw Error('left-to-right');env.spx_bytes_drop(c);if(owners.size)throw Error('leak');"#).unwrap();
         let output = Command::new("node")
             .arg("probe.mjs")
-            .current_dir(&directory)
+            .current_dir(directory)
             .output()
             .unwrap();
-        let _ = std::fs::remove_dir_all(&directory);
         assert!(
             output.status.success(),
             "{}",

@@ -1,8 +1,29 @@
 //! Canonical cleanup liveness shapes for direct and aggregate storage.
 
 use super::*;
+use crate::hir::CompilerDeclaration;
 
 impl PlanBuilder<'_> {
+    /// Each compiler-owned carrier occupies one flag, regardless of its payload.
+    fn leaf_lifecycle(&self, ty: &ResolvedType) -> Option<CompilerDeclaration> {
+        if let Some(id) = crate::cleanup::primitive_leaf_lifecycle_identity(ty) {
+            return Some(id);
+        }
+        let declarations = &self.program.declarations;
+        if crate::cleanup::is_owned_bounded_vec_type(ty)
+            || crate::hir::owned_leaf_collection::is_copy_or_leaf_vec(declarations, ty)
+            || crate::hir::owned_record_collection::is_owned_record_vec_type(declarations, ty)
+        {
+            Some(CompilerDeclaration::VecDrop)
+        } else if crate::iterator_ops::is_iter(ty) {
+            Some(CompilerDeclaration::IterDrop)
+        } else if crate::cleanup::is_owned_bounded_box_type(ty) {
+            Some(CompilerDeclaration::BoxDrop)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn shape_for_type(
         &mut self,
         ty: &ResolvedType,
@@ -12,13 +33,13 @@ impl PlanBuilder<'_> {
         if !self.needs_drop(ty)? {
             return Ok(FieldLivenessShape::NoDrop);
         }
-        if let Some(id) = crate::cleanup::primitive_leaf_lifecycle(ty) {
+        if let Some(id) = self.leaf_lifecycle(ty) {
             let flag = LivenessFlagId(self.next_flag);
             self.next_flag = self
                 .next_flag
                 .checked_add(1)
                 .ok_or_else(|| plan_error("too many cleanup liveness flags"))?;
-            let lifecycle = DeclarationId::new(id);
+            let lifecycle = DeclarationId::compiler(id);
             self.leaves.insert(
                 flag,
                 LeafMetadata {
@@ -30,12 +51,6 @@ impl PlanBuilder<'_> {
                 },
             );
             return Ok(FieldLivenessShape::Leaf { flag, lifecycle });
-        }
-        if let Some(shape) = self.bounded_vec_shape(ty, storage, projections)? {
-            return Ok(shape);
-        }
-        if let Some(shape) = self.bounded_box_shape(ty, storage, projections)? {
-            return Ok(shape);
         }
         let ResolvedType::Nominal {
             declaration,

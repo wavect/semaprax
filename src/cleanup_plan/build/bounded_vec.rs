@@ -1,51 +1,11 @@
-//! Cleanup-plan leaf and synthetic-call handling for compiler-owned bounded Vec.
+//! Cleanup-plan synthetic-call handling for compiler-owned bounded Vec.
 
-use crate::cleanup::{FieldLivenessShape, LivenessFlagId};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{DeclarationId, ExpressionId, ResolvedParam, ResolvedType};
 #[cfg(test)]
 use crate::hir::{ResolvedExpr, ResolvedExprKind};
 
-use super::{plan_error, CleanupPlace, LeafMetadata, PlanBuilder, StorageId};
-
-impl PlanBuilder<'_> {
-    pub(super) fn bounded_vec_shape(
-        &mut self,
-        ty: &ResolvedType,
-        storage: &StorageId,
-        projections: &[DeclarationId],
-    ) -> Result<Option<FieldLivenessShape>, Diagnostic> {
-        if !crate::cleanup::is_owned_bounded_vec_type(ty)
-            && !crate::hir::owned_leaf_collection::is_copy_or_leaf_vec(
-                &self.program.declarations,
-                ty,
-            )
-            && !crate::hir::owned_record_collection::is_owned_record_vec_type(
-                &self.program.declarations,
-                ty,
-            )
-        {
-            return Ok(None);
-        }
-        let flag = LivenessFlagId(self.next_flag);
-        self.next_flag = self
-            .next_flag
-            .checked_add(1)
-            .ok_or_else(|| plan_error("too many cleanup liveness flags"))?;
-        let lifecycle = DeclarationId::compiler(crate::hir::CompilerDeclaration::VecDrop);
-        self.leaves.insert(
-            flag,
-            LeafMetadata {
-                place: CleanupPlace {
-                    storage: storage.clone(),
-                    projections: projections.to_vec(),
-                },
-                lifecycle: lifecycle.clone(),
-            },
-        );
-        Ok(Some(FieldLivenessShape::Leaf { flag, lifecycle }))
-    }
-}
+use super::{plan_error, PlanBuilder, StorageId};
 
 impl PlanBuilder<'_> {
     /// The compiler-owned parameter list one already-resolved bounded `Vec`

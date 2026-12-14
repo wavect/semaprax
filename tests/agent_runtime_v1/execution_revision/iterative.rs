@@ -5,6 +5,10 @@ use semaprax::agent_lifecycle::iterative::{
 use semaprax::execution_revision::iterative::bind_iterative_execution_revision;
 
 pub(super) fn fixture() -> Fixture {
+    fixture_with_epoch_limit(3)
+}
+
+pub(super) fn fixture_with_epoch_limit(limit: u32) -> Fixture {
     let fixture = Fixture::new();
     let path = fixture.0.join("src/app.spx");
     let source = std::fs::read_to_string(&path).unwrap();
@@ -39,13 +43,13 @@ variant Step {
 }
 @id("fixture.agent.fn.reduce")
 fn reduce(state: own State, budget: i64, urgent: bool, sequence: usize, outcome: own Outcome) -> Step {
-    if state.epoch < 3 {
+    if state.epoch < EPOCH_LIMIT {
         Step::Continue { objective: state.objective, budget: state.budget, epoch: state.epoch + 1 }
     } else {
         Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }
     }
 }
-"#;
+"#.replace("EPOCH_LIMIT", &limit.to_string());
     let mut program = semaprax::parse(&source, "src/app.spx").unwrap();
     let mut addition = semaprax::parse(
         &format!("module fixture.agent.lifecycle;\n{reducer}"),

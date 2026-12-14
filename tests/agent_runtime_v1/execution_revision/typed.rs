@@ -53,7 +53,11 @@ impl TypedEffectHandler for Handler {
     }
 }
 pub(super) fn typed_fixture() -> Fixture {
-    let fixture = super::iterative::fixture();
+    typed_fixture_with_epoch_limit(3)
+}
+
+fn typed_fixture_with_epoch_limit(limit: u32) -> Fixture {
+    let fixture = super::iterative::fixture_with_epoch_limit(limit);
     let path = fixture.0.join("src/app.spx");
     let source = std::fs::read_to_string(&path)
         .unwrap()

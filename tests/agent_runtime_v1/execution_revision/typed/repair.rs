@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use super::typed_fixture;
+use super::typed_fixture_with_epoch_limit;
 use semaprax::agent_deployment::migrate_agent_definition_v1;
 use semaprax::agent_lifecycle::iterative::compile_source_agent_lifecycle_v2;
 use semaprax::agent_lifecycle::iterative::effects::{
@@ -155,13 +155,15 @@ fn feedback_code(diagnostics: &[semaprax::diagnostic::Diagnostic]) -> i64 {
 
 #[test]
 fn offline_repair_keeps_candidate_diagnostics_private_and_feeds_checked_correction() {
-    let fixture = typed_fixture();
+    let fixture = typed_fixture_with_epoch_limit(2);
     let source_path = fixture.0.join("src/app.spx");
     let source = std::fs::read_to_string(&source_path).unwrap();
-    let source = source.replace("state.epoch < 3", "state.epoch < 2")
-        + "\n@id(\"fixture.repair.value\")\nfn repair_value() -> i64\n{\n    0\n}\n";
-    assert_ne!(source, std::fs::read_to_string(&source_path).unwrap());
-    std::fs::write(&source_path, source).unwrap();
+    let with_body = |body: i64| {
+        format!("{source}\n@id(\"fixture.repair.value\")\nfn repair_value() -> i64\n{{\n    {body}\n}}\n")
+    };
+    let expected =
+        semaprax::format::canonical(&semaprax::parse(&with_body(7), &source_path).unwrap());
+    std::fs::write(&source_path, with_body(0)).unwrap();
     let disk_before = std::fs::read(&source_path).unwrap();
 
     with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
@@ -338,22 +340,25 @@ fn offline_repair_keeps_candidate_diagnostics_private_and_feeds_checked_correcti
             .expect("corrected candidate preview");
         assert_eq!(preview.replacement(), 7);
         assert!(!preview.bool_literal());
-        assert!(preview.source_review().contains("source_authority\":false"));
-        assert!(preview.semantic_delta().contains("fixture.repair.value"));
-        assert!(preview
-            .impact_summary()
-            .contains("publication_authority\":false"));
-        assert!(preview
-            .candidate()
-            .revision()
-            .sources()
-            .iter()
-            .any(|source| {
-                source.path() == "src/app.spx"
-                    && source
-                        .source()
-                        .contains("fn repair_value() -> i64\n{\n    7")
-            }));
+        let report = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let review = report(preview.source_review());
+        let delta = report(preview.semantic_delta());
+        let impact = report(preview.impact_summary());
+        let candidate = preview.candidate();
+        assert_eq!(review["source_authority"], false);
+        assert_eq!(impact["publication_authority"], false);
+        assert_eq!(delta["target"], "fixture.repair.value");
+        assert_eq!(review["candidate_revision"], candidate.candidate_digest());
+        assert_eq!(delta["candidate_digest"], candidate.candidate_digest());
+        assert_eq!(impact["candidate_revision"], candidate.candidate_digest());
+        let changes = review["files"].as_array().unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0]["path"], "src/app.spx");
+        assert_eq!(changes[0]["base_source"].as_str().unwrap().as_bytes(), disk_before);
+        assert_eq!(changes[0]["candidate_source"], expected);
+        let app = candidate.revision().sources().iter()
+            .find(|source| source.path() == "src/app.spx").unwrap();
+        assert_eq!(app.source(), expected);
         let feedback_hex = format!(
             "{{\"schema\":\"semaprax.agent-effect-fields.v1\",\"fields\":[[\"value\",\"{}\"]]}}\n",
             rejection.feedback_code()

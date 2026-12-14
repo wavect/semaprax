@@ -1,34 +1,18 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+#[path = "support/calculator_project.rs"]
+mod calculator_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 fn fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project")
 }
 
-fn temporary(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-project-manifest-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-fn copy_fixture(label: &str) -> PathBuf {
-    let destination = temporary(label);
-    std::fs::create_dir_all(destination.join("src")).unwrap();
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(fixture_root().join(path), destination.join(path)).unwrap();
-    }
-    destination.canonicalize().unwrap()
+fn copy_fixture(label: &str) -> temp_dir::TempDir {
+    calculator_project::calculator(&format!("project-manifest-v1-{label}")).into_canonical()
 }
 
 fn diagnostic(root: &Path) -> Vec<semaprax::diagnostic::Diagnostic> {
@@ -153,7 +137,6 @@ fn manifest_and_source_hostility_fail_before_output_creation() {
         .unwrap_err();
         assert!(!errors.is_empty(), "{label} unexpectedly succeeded");
         assert!(!output.exists(), "{label} created output before rejection");
-        let _ = std::fs::remove_dir_all(root);
     }
 
     for (label, path, replacement) in [
@@ -177,7 +160,6 @@ fn manifest_and_source_hostility_fail_before_output_creation() {
         .unwrap_err();
         assert!(!errors.is_empty());
         assert!(!output.exists());
-        let _ = std::fs::remove_dir_all(root);
     }
 }
 
@@ -196,15 +178,14 @@ fn source_alias_and_external_hardlink_are_rejected_without_output() {
     assert_eq!(diagnostic(&root)[0].code, "SPX-J102");
     assert!(!root.join("out").exists());
     let _ = std::fs::remove_file(root.join("src/core.spx"));
-    let _ = std::fs::remove_dir_all(root);
 
     let root = copy_fixture("hardlink");
-    let external = temporary("external-link");
+    let outside = temp_dir::TempDir::new("project-manifest-v1-external-link");
+    let external = outside.join("core.spx");
     std::fs::hard_link(root.join("src/core.spx"), &external).unwrap();
     assert_eq!(diagnostic(&root)[0].code, "SPX-J102");
     assert!(!root.join("out").exists());
     std::fs::remove_file(external).unwrap();
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[cfg(windows)]
@@ -213,12 +194,12 @@ fn windows_external_hardlink_and_declared_parent_junction_are_rejected_without_o
     use std::process::Command;
 
     let root = copy_fixture("windows-hardlink");
-    let external = temporary("windows-external-link");
+    let outside = temp_dir::TempDir::new("project-manifest-v1-windows-external-link");
+    let external = outside.join("core.spx");
     std::fs::hard_link(root.join("src/core.spx"), &external).unwrap();
     assert_eq!(diagnostic(&root)[0].code, "SPX-J102");
     assert!(!root.join("out").exists());
     std::fs::remove_file(external).unwrap();
-    let _ = std::fs::remove_dir_all(root);
 
     let root = copy_fixture("windows-junction");
     let foreign = root.join("foreign-source-target");
@@ -236,5 +217,4 @@ fn windows_external_hardlink_and_declared_parent_junction_are_rejected_without_o
     assert!(!root.join("out").exists());
     assert_eq!(std::fs::read(&sentinel).unwrap(), b"foreign source bytes\n");
     std::fs::remove_dir(root.join("src")).unwrap();
-    let _ = std::fs::remove_dir_all(root);
 }

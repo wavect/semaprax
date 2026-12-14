@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::agent_economics;
 
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -96,19 +96,19 @@ fn context_cli_outputs_match_maintenance_goldens_exactly() {
 
 #[test]
 fn same_case_source_mutation_changes_revision_and_context_digest() {
-    let fixture = Fixture::new();
+    let fixture = temp_dir::TempDir::new("agent-economics");
     let original_source =
         fs::read_to_string(root().join("benchmarks/agent-context-v1/maintenance.spx")).unwrap();
-    fs::write(fixture.directory.join("maintenance.spx"), &original_source).unwrap();
+    fs::write(fixture.join("maintenance.spx"), &original_source).unwrap();
     fs::write(
-        fixture.directory.join("corpus.tsv"),
+        fixture.join("corpus.tsv"),
         "schema\tsemaprax.agent-context-benchmark.v1\ncase\tWhich function refreshes the cache?\tmaintenance.spx\tservice.fetch\t1\t16384\t8\teffects\tservice.fetch,cache.lookup,cache.refresh\tcache.refresh\n",
     )
     .unwrap();
-    let path = fixture.directory.join("corpus.tsv");
+    let path = fixture.join("corpus.tsv");
     let first = agent_economics::benchmark_manifest(&path).unwrap();
     fs::write(
-        fixture.directory.join("maintenance.spx"),
+        fixture.join("maintenance.spx"),
         original_source.replace("key + 2", "key + 3"),
     )
     .unwrap();
@@ -117,11 +117,12 @@ fn same_case_source_mutation_changes_revision_and_context_digest() {
     assert_eq!(mutated, agent_economics::benchmark_manifest(&path).unwrap());
     assert!(first.contains("\"evidence_recall\":{\"hits\":1,\"expected\":1,\"ratio\":\"1/1\"}"));
     assert!(mutated.contains("\"evidence_recall\":{\"hits\":1,\"expected\":1,\"ratio\":\"1/1\"}"));
+    fixture.close().unwrap();
 }
 
 #[test]
 fn manifests_reject_unknown_malformed_and_escaping_fields() {
-    let fixture = Fixture::new();
+    let fixture = temp_dir::TempDir::new("agent-economics");
     for (name, body) in [
         ("schema", "schema\tunknown\n"),
         (
@@ -165,7 +166,7 @@ fn manifests_reject_unknown_malformed_and_escaping_fields() {
             "schema\tsemaprax.agent-context-benchmark.v1\nx\tq\tx.spx\tapp.main\t0\t2048\t1\teffects\tapp.main\tother\n",
         ),
     ] {
-        let path = fixture.directory.join(format!("{name}.tsv"));
+        let path = fixture.join(format!("{name}.tsv"));
         fs::write(&path, body).unwrap();
         assert_eq!(
             agent_economics::benchmark_manifest(&path).unwrap_err().code,
@@ -173,11 +174,11 @@ fn manifests_reject_unknown_malformed_and_escaping_fields() {
         );
     }
     fs::write(
-        fixture.directory.join("x.spx"),
+        fixture.join("x.spx"),
         "module test.labels; @id(\"app.main\") fn main() -> i64 { 0 }",
     )
     .unwrap();
-    let unknown_label = fixture.directory.join("unknown-label.tsv");
+    let unknown_label = fixture.join("unknown-label.tsv");
     fs::write(
         &unknown_label,
         "schema\tsemaprax.agent-context-benchmark.v1\nx\tq\tx.spx\tapp.main\t0\t2048\t1\teffects\tmissing\tmissing\n",
@@ -188,11 +189,12 @@ fn manifests_reject_unknown_malformed_and_escaping_fields() {
     assert!(error
         .message
         .contains("relevant ID `missing` was not found"));
+    fixture.close().unwrap();
 }
 
 #[test]
 fn manifests_reject_noncanonical_and_windows_reserved_source_aliases() {
-    let fixture = Fixture::new();
+    let fixture = temp_dir::TempDir::new("agent-economics");
     let mut aliases = vec!["dir//x.spx".to_owned(), "dir/".to_owned()];
     for character in ['<', '>', '"', '|', '?', '*'] {
         aliases.push(format!("bad{character}.spx"));
@@ -209,7 +211,7 @@ fn manifests_reject_noncanonical_and_windows_reserved_source_aliases() {
         aliases.push(format!("{device}.spx"));
     }
     for (index, alias) in aliases.into_iter().enumerate() {
-        let manifest = fixture.directory.join(format!("hostile-{index}.tsv"));
+        let manifest = fixture.join(format!("hostile-{index}.tsv"));
         fs::write(
             &manifest,
             format!(
@@ -225,18 +227,19 @@ fn manifests_reject_noncanonical_and_windows_reserved_source_aliases() {
             "hostile alias was accepted: {alias:?}"
         );
     }
+    fixture.close().unwrap();
 }
 
 #[test]
 fn source_alias_requires_exact_directory_entry_spelling() {
-    let fixture = Fixture::new();
-    fs::create_dir(fixture.directory.join("ExactCase")).unwrap();
+    let fixture = temp_dir::TempDir::new("agent-economics");
+    fs::create_dir(fixture.join("ExactCase")).unwrap();
     fs::write(
-        fixture.directory.join("ExactCase/source.spx"),
+        fixture.join("ExactCase/source.spx"),
         "module test.labels; @id(\"app.main\") fn main() -> i64 { 0 }",
     )
     .unwrap();
-    let manifest = fixture.directory.join("case-alias.tsv");
+    let manifest = fixture.join("case-alias.tsv");
     fs::write(
         &manifest,
         "schema\tsemaprax.agent-context-benchmark.v1\nx\tq\texactcase/source.spx\tapp.main\t0\t2048\t1\teffects\tapp.main\tapp.main\n",
@@ -248,6 +251,7 @@ fn source_alias_requires_exact_directory_entry_spelling() {
             .code,
         "SPX-G005"
     );
+    fixture.close().unwrap();
 }
 
 #[cfg(unix)]
@@ -255,18 +259,14 @@ fn source_alias_requires_exact_directory_entry_spelling() {
 fn manifests_and_sources_reject_symlink_aliases() {
     use std::os::unix::fs::symlink;
 
-    let fixture = Fixture::new();
+    let fixture = temp_dir::TempDir::new("agent-economics");
     fs::write(
-        fixture.directory.join("real.spx"),
+        fixture.join("real.spx"),
         "module test.labels; @id(\"app.main\") fn main() -> i64 { 0 }",
     )
     .unwrap();
-    symlink(
-        fixture.directory.join("real.spx"),
-        fixture.directory.join("link.spx"),
-    )
-    .unwrap();
-    let manifest = fixture.directory.join("corpus.tsv");
+    symlink(fixture.join("real.spx"), fixture.join("link.spx")).unwrap();
+    let manifest = fixture.join("corpus.tsv");
     fs::write(
         &manifest,
         "schema\tsemaprax.agent-context-benchmark.v1\nx\tq\tlink.spx\tapp.main\t0\t2048\t1\teffects\tapp.main\tapp.main\n",
@@ -279,7 +279,7 @@ fn manifests_and_sources_reject_symlink_aliases() {
         "SPX-G005"
     );
 
-    let manifest_link = fixture.directory.join("manifest-link.tsv");
+    let manifest_link = fixture.join("manifest-link.tsv");
     symlink(&manifest, &manifest_link).unwrap();
     assert_eq!(
         agent_economics::benchmark_manifest(&manifest_link)
@@ -287,6 +287,7 @@ fn manifests_and_sources_reject_symlink_aliases() {
             .code,
         "SPX-G005"
     );
+    fixture.close().unwrap();
 }
 
 fn assert_node_json(json: &str) {
@@ -301,26 +302,4 @@ fn assert_node_json(json: &str) {
         "independent JSON parse failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-}
-
-struct Fixture {
-    directory: PathBuf,
-}
-
-impl Fixture {
-    fn new() -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-agent-economics-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory).unwrap();
-        Self { directory }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).unwrap();
-    }
 }

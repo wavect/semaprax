@@ -1,6 +1,7 @@
 //! Nominal declaration rename evidence.
+use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::image_project::ProjectFixture;
-use semaprax::ast::{Program, Type, TypeDeclarationKind};
+use semaprax::ast::{Type, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
@@ -86,19 +87,6 @@ use function @id("rename.evaluate") from rename.core as evaluate;
         self.0
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {
-    let path = format!("src/{module}.spx");
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, module: &str) -> Program {
-    semaprax::parse(source(candidate, module), format!("src/{module}.spx")).unwrap()
 }
 fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
     candidate.apply(

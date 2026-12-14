@@ -1,4 +1,5 @@
 //! Contract changes across a candidate.
+use crate::candidate_helpers::place;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use crate::report_json::canonical;
@@ -71,9 +72,6 @@ fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec
 }
 fn add(phase: &str, predicate: Value) -> Value {
     json!({"kind":"add_contract","target":"contracts.checked","phase":phase,"predicate":predicate})
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn report(candidate: &ProjectCandidate) -> Value {
     serde_json::from_str(

@@ -1,4 +1,5 @@
 //! Nominal extraction.
+use crate::candidate_helpers::source_at as source;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{ExprKind, Function, ParamMode, Type};
 use semaprax::diagnostic::Diagnostic;
@@ -54,15 +55,6 @@ use function @id("extract.public") from extract.core as public_value;
     )
 }
 
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == path)
-        .unwrap()
-        .source()
-}
 fn function(candidate: &ProjectCandidate, id: &str) -> Function {
     semaprax::parse(source(candidate, "src/core.spx"), "src/core.spx")
         .unwrap()

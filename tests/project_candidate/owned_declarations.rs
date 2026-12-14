@@ -1,4 +1,5 @@
 //! Local owning function declarations: authored tests, never executed here.
+use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ParamMode, Type};
@@ -70,20 +71,8 @@ tests = ["decl.tests"]
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|row| row.path() == "src/core.spx")
-        .unwrap()
-        .source()
-}
 fn nominal(target: &str) -> Value {
     json!({"kind":"nominal","target":target,"type_arguments":[]})
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn call(target: &str, arguments: Vec<Value>) -> Value {
     json!({"kind":"call","target":target,"arguments":arguments})

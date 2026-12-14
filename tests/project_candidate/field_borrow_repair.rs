@@ -1,4 +1,5 @@
 //! Compiler-derived field-borrow repairs.
+use crate::candidate_helpers::place;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
@@ -54,9 +55,6 @@ use function @id("repair.evaluate") from repair.core as evaluate;
     )
 }
 
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
-}
 fn field(target: &str, root: &str) -> Value {
     json!({"kind":"field_place","target":target,"root":root})
 }

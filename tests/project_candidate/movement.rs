@@ -1,4 +1,5 @@
 //! Relocation evidence authored without running compiler or test gates.
+use crate::candidate_helpers::module_source as source;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
@@ -37,16 +38,6 @@ fn apply(
         candidate.candidate_digest(),
         &SemanticChange::new(candidate.revision().project_revision(), &request)?,
     )
-}
-fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {
-    let path = format!("src/{module}.spx");
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
 }
 fn replay(candidate: &ProjectCandidate) {
     let report: Value = serde_json::from_str(candidate.to_json()).unwrap();

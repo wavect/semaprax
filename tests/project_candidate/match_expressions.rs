@@ -1,4 +1,7 @@
 //! Exhaustive stable-ID match constructors: authored, intentionally unrun.
+use crate::candidate_helpers::{
+    integer, place, program_at as program, replay, source_at as source, unwrapped,
+};
 use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, MatchArm, MatchMode, MatchPattern, Program, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
@@ -104,18 +107,6 @@ use function @id("matching.evaluate") from matching.core as evaluate;
         .collect()
     }
 }
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, path: &str) -> Program {
-    semaprax::parse(source(candidate, path), path).unwrap()
-}
 fn body<'a>(program: &'a Program, id: &str) -> &'a Expr {
     &program
         .functions
@@ -123,15 +114,6 @@ fn body<'a>(program: &'a Program, id: &str) -> &'a Expr {
         .find(|function| function.stable_id == id)
         .unwrap()
         .body
-}
-fn unwrapped(mut expr: &Expr) -> &Expr {
-    while let ExprKind::Block { statements, tail } = &expr.kind {
-        if !statements.is_empty() {
-            break;
-        }
-        expr = tail;
-    }
-    expr
 }
 fn lowered<'a>(expr: &'a Expr, binding: &str, arguments: &[Type]) -> (&'a Expr, &'a [MatchArm]) {
     let ExprKind::Block { statements, tail } = &unwrapped(expr).kind else {
@@ -168,12 +150,6 @@ fn lowered<'a>(expr: &'a Expr, binding: &str, arguments: &[Type]) -> (&'a Expr, 
     assert_eq!(scrutinee.kind, ExprKind::Var(name.clone()));
     assert!(arms.iter().all(|arm| arm.guard.is_none()));
     (value, arms)
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn arm(target: &str, fields: &[(&str, &str)], body: Value) -> Value {
     json!({"target":target,"fields":fields.iter().map(|(target,name)|json!({"target":target,"name":name})).collect::<Vec<_>>(),"body":body})
@@ -212,16 +188,6 @@ fn apply(
         &json!({"kind":"replace_function_body","target":target,"body":body}),
     )?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
-fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: SemanticChange) {
-    let restored = ProjectCandidate::replay(
-        Arc::clone(base.base_revision()),
-        base.base_revision().project_revision(),
-        &[change],
-        candidate.to_json().as_bytes(),
-    )
-    .unwrap();
-    assert_eq!(restored.to_json(), candidate.to_json());
 }
 fn grammar<T>(result: Result<T, Vec<Diagnostic>>) {
     let errors = result.err().expect("unsupported match accepted");

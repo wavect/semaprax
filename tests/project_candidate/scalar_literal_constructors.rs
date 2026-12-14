@@ -1,4 +1,5 @@
 //! Exact Copy-scalar literals in candidate edits.
+use crate::candidate_helpers::core_source as source;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Expr, ExprKind, Type, UnaryOp};
@@ -65,16 +66,6 @@ use function @id("scalar.public") from scalar.core as public_value;
             ),
         ],
     )
-}
-
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == "src/core.spx")
-        .unwrap()
-        .source()
 }
 
 fn tail(mut expression: &Expr) -> &Expr {

@@ -1,4 +1,5 @@
 //! Typed byte builtins and name collisions.
+use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
@@ -49,9 +50,6 @@ tests = ["builtin.tests"]
     )
 }
 
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
-}
 fn builtin(target: &str, arguments: Vec<Value>) -> Value {
     json!({"kind":"builtin_call","target":target,"arguments":arguments})
 }
@@ -76,15 +74,6 @@ fn body(
         base,
         json!({"kind":"replace_function_body","target":target,"body":value}),
     )
-}
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == "src/core.spx")
-        .unwrap()
-        .source()
 }
 fn replay(candidate: &ProjectCandidate) {
     let restored = ProjectCandidate::restore(

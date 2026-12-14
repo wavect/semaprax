@@ -1,4 +1,5 @@
 //! Cross-module callable-contract reconciliation.
+use crate::candidate_helpers::source_at as source;
 use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
@@ -85,16 +86,6 @@ fn provider_body(value: i64) -> Value {
         "target":"calculator.divide",
         "body":{"kind":"i64","value":value}
     })
-}
-
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
 }
 
 #[test]

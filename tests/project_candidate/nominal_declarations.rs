@@ -1,4 +1,5 @@
 //! Named Copy types in declaration signatures.
+use crate::candidate_helpers::{place, source_at as source};
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{ExprKind, ParamMode, Type};
 use semaprax::diagnostic::Diagnostic;
@@ -48,20 +49,8 @@ use function @id("nominal.public") from nominal.core as public_value;
     )
 }
 
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
 fn nominal(target: &str, args: &[&str]) -> Value {
     json!({"kind":"nominal","target":target,"type_arguments":args})
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn request(target: &str, parameters: Vec<Value>, returns: Value, body: Value) -> Value {
     json!({"kind":"add_declaration","target":target,"declaration":{"id":"nominal.generated","name":"generated","parameters":parameters,"return_type":returns,"effects":[],"requires":[],"ensures":[],"body":body}})

@@ -1,4 +1,5 @@
 //! Nominal movement evidence: authored regressions, intentionally unrun.
+use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, ModuleUseKind, Program, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
@@ -92,19 +93,6 @@ use function @id("movement.evaluate") from movement.core as evaluate;
             "src/types.spx",
         ])
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {
-    let path = format!("src/{module}.spx");
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, module: &str) -> Program {
-    semaprax::parse(source(candidate, module), format!("src/{module}.spx")).unwrap()
 }
 fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
     candidate.apply(

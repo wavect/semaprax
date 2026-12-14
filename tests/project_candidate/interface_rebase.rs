@@ -1,4 +1,5 @@
 //! Conservative interface-intention rebase evidence, authored and intentionally unrun.
+use crate::candidate_helpers::core_source as source;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::project::{ProjectCandidate, ProjectRevision, SemanticChange};
@@ -80,16 +81,6 @@ fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
             &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
         )
         .unwrap()
-}
-
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == "src/core.spx")
-        .unwrap()
-        .source()
 }
 
 #[test]

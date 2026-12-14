@@ -1,4 +1,7 @@
 //! Stable-ID record updates: authored regressions, intentionally unrun.
+use crate::candidate_helpers::{
+    integer, place, program_at as program, replay, source_at as source, unwrapped,
+};
 use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, FieldInitializer, MatchPattern, Program, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
@@ -115,18 +118,6 @@ use function @id("updating.evaluate") from updating.core as evaluate;
         .collect()
     }
 }
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, path: &str) -> Program {
-    semaprax::parse(source(candidate, path), path).unwrap()
-}
 fn body<'a>(program: &'a Program, id: &str) -> &'a Expr {
     &program
         .functions
@@ -134,15 +125,6 @@ fn body<'a>(program: &'a Program, id: &str) -> &'a Expr {
         .find(|function| function.stable_id == id)
         .unwrap()
         .body
-}
-fn unwrapped(mut expr: &Expr) -> &Expr {
-    while let ExprKind::Block { statements, tail } = &expr.kind {
-        if !statements.is_empty() {
-            break;
-        }
-        expr = tail;
-    }
-    expr
 }
 fn lowered<'a>(
     expr: &'a Expr,
@@ -177,12 +159,6 @@ fn lowered<'a>(
     assert_eq!(base.kind, ExprKind::Var(name.clone()));
     (name, value, fields)
 }
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
-}
 fn call(target: &str, value: Value) -> Value {
     json!({"kind":"call","target":target,"arguments":[value]})
 }
@@ -199,16 +175,6 @@ fn apply(
         &json!({"kind":"replace_function_body","target":target,"body":body}),
     )?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
-fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: SemanticChange) {
-    let restored = ProjectCandidate::replay(
-        Arc::clone(base.base_revision()),
-        base.base_revision().project_revision(),
-        &[change],
-        candidate.to_json().as_bytes(),
-    )
-    .unwrap();
-    assert_eq!(restored.to_json(), candidate.to_json());
 }
 fn grammar<T>(result: Result<T, Vec<Diagnostic>>) {
     let errors = result.err().expect("invalid record update accepted");

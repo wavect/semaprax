@@ -1,4 +1,5 @@
 //! Authored, unrun regressions. Source replay is not a claim of runtime proof.
+use crate::candidate_helpers::core_source as source;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, Function, ParamMode, Statement, Type};
@@ -94,15 +95,6 @@ use function @id("block.public") from block.core as public_value;
         self.0
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
-}
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == "src/core.spx")
-        .unwrap()
-        .source()
 }
 fn function(candidate: &ProjectCandidate, id: &str) -> Function {
     semaprax::parse(source(candidate), "src/core.spx")

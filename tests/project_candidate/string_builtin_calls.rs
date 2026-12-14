@@ -1,4 +1,5 @@
 //! StringOp candidate evidence. No target execution is claimed.
+use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
@@ -75,15 +76,6 @@ use function @id("strings.public") from strings.core as public_value;
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == "src/core.spx")
-        .unwrap()
-        .source()
-}
 fn analysis_source(candidate: &ProjectCandidate) -> String {
     format!(
         "{}\n@id(\"strings.analysis-only\") fn main()->i64 {{0}}\n",
@@ -137,9 +129,6 @@ fn calls<'a>(program: &'a hir::ResolvedProgram, target: &str) -> Vec<&'a Resolve
 }
 fn string(value: &str) -> Value {
     json!({"kind":"string","value":value})
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn builtin(target: &str, args: Vec<Value>) -> Value {
     json!({"kind":"builtin_call","target":target,"arguments":args})

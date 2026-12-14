@@ -1,5 +1,6 @@
 //! Contract-region hole context, editing and recovery regressions.
 use super::temp_dir::TempDir;
+use crate::candidate_helpers::{core_source as source, integer, place};
 use crate::diagnostic::assert_code as code;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -84,15 +85,6 @@ use function @id("contract-holes.checked") from contract_holes.core as checked;
         .collect()
     }
 }
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == "src/core.spx")
-        .unwrap()
-        .source()
-}
 fn selected(candidate: &ProjectCandidate, phase: &str, snippet: &str) -> String {
     let catalog: Value =
         serde_json::from_str(&candidate.contract_expression_catalog(TARGET).unwrap()).unwrap();
@@ -135,12 +127,6 @@ fn open(
 }
 fn context(draft: &ProjectCandidateDraft, hole: &str) -> Value {
     serde_json::from_str(&draft.hole_context(draft.draft_digest(), hole).unwrap()).unwrap()
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
 }
 fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
     candidate.apply(

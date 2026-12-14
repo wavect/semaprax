@@ -1,6 +1,7 @@
 //! Stable-ID member rename evidence, authored and intentionally unrun.
+use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::image_project::ProjectFixture;
-use semaprax::ast::{Program, TypeDeclarationKind};
+use semaprax::ast::TypeDeclarationKind;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{CandidateTestPolicy, ProjectCandidate, SemanticChange};
@@ -83,18 +84,6 @@ use function @id("members.public") from members.core as public_value;
 }
 fn canonical(text: &str, module: &str) -> String {
     semaprax::format::canonical(&semaprax::parse(text, format!("src/{module}.spx")).unwrap())
-}
-fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == format!("src/{module}.spx"))
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, module: &str) -> Program {
-    semaprax::parse(source(candidate, module), format!("src/{module}.spx")).unwrap()
 }
 fn rename(target: &str, name: &str) -> Value {
     json!({"kind":"rename_declaration","target":target,"name":name})

@@ -1,4 +1,5 @@
 //! Direct field-place evidence, authored without running compiler/test gates.
+use crate::candidate_helpers::{place, source_at as source};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
@@ -104,18 +105,6 @@ fn write(fixture: &ProjectFixture, path: &str, source: &str) {
     .unwrap();
 }
 
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
-}
 fn field(target: &str, root: &str) -> Value {
     json!({"kind":"field_place","target":target,"root":root})
 }

@@ -1,4 +1,5 @@
 //! Typed draft rebasing.
+use crate::candidate_helpers::integer;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::project::{
@@ -55,9 +56,6 @@ fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
     candidate
         .apply(candidate.candidate_digest(), &change)
         .unwrap()
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
 }
 fn body(target: &str, value: i64) -> Value {
     json!({"kind":"replace_function_body","target":target,"body":integer(value)})

@@ -1,6 +1,9 @@
 //! Stable-ID field projections: authored regressions, intentionally unrun.
+use crate::candidate_helpers::{
+    function, place, program_at as program, replay, source_at as source, unwrapped,
+};
 use crate::temp_dir::TempDir;
-use semaprax::ast::{Expr, ExprKind, Function, Program, Statement, Type};
+use semaprax::ast::{Expr, ExprKind, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
@@ -110,34 +113,6 @@ use function @id("projection.evaluate") from projection.core as evaluate;
         .collect()
     }
 }
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, path: &str) -> Program {
-    semaprax::parse(source(candidate, path), path).unwrap()
-}
-fn function<'a>(program: &'a Program, target: &str) -> &'a Function {
-    program
-        .functions
-        .iter()
-        .find(|function| function.stable_id == target)
-        .unwrap()
-}
-fn unwrapped(mut expr: &Expr) -> &Expr {
-    while let ExprKind::Block { statements, tail } = &expr.kind {
-        if !statements.is_empty() {
-            break;
-        }
-        expr = tail;
-    }
-    expr
-}
 fn lowered<'a>(
     expression: &'a Expr,
     owner: &str,
@@ -182,9 +157,6 @@ fn lowered<'a>(
     assert_eq!(base.kind, ExprKind::Var(name.clone()));
     (name, value)
 }
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
-}
 fn project(field: &str, base: Value, arguments: &[&str]) -> Value {
     json!({"kind":"project","target":field,"base":base,"type_arguments":arguments})
 }
@@ -201,16 +173,6 @@ fn apply(
         &json!({"kind":"replace_function_body","target":target,"body":body}),
     )?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
-fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: SemanticChange) {
-    let restored = ProjectCandidate::replay(
-        Arc::clone(base.base_revision()),
-        base.base_revision().project_revision(),
-        &[change],
-        candidate.to_json().as_bytes(),
-    )
-    .unwrap();
-    assert_eq!(restored.to_json(), candidate.to_json());
 }
 fn grammar<T>(result: Result<T, Vec<Diagnostic>>) {
     let errors = result.err().expect("unsupported projection admitted");

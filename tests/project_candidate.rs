@@ -20,6 +20,8 @@
 // its unused items are not dead code in the repository.
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
+#[path = "project_candidate/helpers.rs"]
+mod candidate_helpers;
 #[allow(dead_code)]
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;

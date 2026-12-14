@@ -1,4 +1,5 @@
 //! Data-bearing type additions: authored regression sources, deliberately unrun.
+use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{Type, TypeDeclarationKind};
@@ -68,15 +69,6 @@ use function @id("data.evaluate") from data.core as evaluate;
         self.0
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
-}
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == "src/core.spx")
-        .unwrap()
-        .source()
 }
 fn field(id: &str, name: &str, ty: Value) -> Value {
     json!({"id":id,"name":name,"type":ty})
@@ -155,9 +147,6 @@ fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, changes: &[Sema
         };
         assert_eq!(text(candidate), text(base));
     }
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn binding(name: &str, value: Value, body: Value) -> Value {
     json!({"kind":"let","name":name,"value":value,"body":body})

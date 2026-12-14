@@ -1,4 +1,5 @@
 //! Unfinished sibling draft merge evidence, authored and intentionally unrun.
+use crate::candidate_helpers::integer;
 use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
@@ -38,9 +39,6 @@ fn apply(candidate: &ProjectCandidate, intent: Value) -> Arc<ProjectCandidate> {
             .apply(candidate.candidate_digest(), &change)
             .unwrap(),
     )
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
 }
 fn body(target: &str, value: Value) -> Value {
     json!({"kind":"replace_function_body","target":target,"body":value})

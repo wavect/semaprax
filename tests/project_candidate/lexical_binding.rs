@@ -1,4 +1,5 @@
 //! Typed lexical bindings: authored integration evidence, intentionally unrun.
+use crate::candidate_helpers::{integer, place, replay, source_at as source, unwrapped};
 use crate::image_project::{module_files, ProjectFixture};
 use semaprax::ast::{Expr, ExprKind, Statement};
 use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
@@ -82,21 +83,6 @@ use function @id("binding.add") from binding.core as add;
         self.root.file_bytes(&module_files(self.module))
     }
 }
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
-}
 fn binding(name: &str, value: Value, body: Value) -> Value {
     json!({"kind":"let","name":name,"value":value,"body":body})
 }
@@ -117,15 +103,6 @@ fn attempt(
     )?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
-fn unwrapped(mut expr: &Expr) -> &Expr {
-    while let ExprKind::Block { statements, tail } = &expr.kind {
-        if !statements.is_empty() {
-            break;
-        }
-        expr = tail;
-    }
-    expr
-}
 fn let_parts(expr: &Expr) -> (&str, &Expr, &Expr) {
     let ExprKind::Block { statements, tail } = &unwrapped(expr).kind else {
         panic!("lexical block missing")
@@ -144,16 +121,6 @@ fn let_parts(expr: &Expr) -> (&str, &Expr, &Expr) {
     assert!(!mutable);
     assert!(declared.is_none());
     (name, value, tail)
-}
-fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: SemanticChange) {
-    let restored = ProjectCandidate::replay(
-        Arc::clone(base.base_revision()),
-        base.base_revision().project_revision(),
-        &[change],
-        candidate.to_json().as_bytes(),
-    )
-    .unwrap();
-    assert_eq!(restored.to_json(), candidate.to_json());
 }
 fn grammar<T>(result: Result<T, Vec<semaprax::diagnostic::Diagnostic>>) {
     let errors = result.err().expect("invalid lexical binding accepted");

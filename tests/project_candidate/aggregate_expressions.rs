@@ -1,6 +1,9 @@
 //! Stable-ID aggregate constructor regressions, authored and intentionally unrun.
+use crate::candidate_helpers::{
+    empty_block_tail as tail, function, integer, program_at as program, source_at as source,
+};
 use crate::temp_dir::TempDir;
-use semaprax::ast::{Expr, ExprKind, FieldInitializer, Function, Program};
+use semaprax::ast::{ExprKind, FieldInitializer};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
@@ -117,35 +120,6 @@ use function @id("aggregate.evaluate") from aggregate.core as evaluate;
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, path: &str) -> Program {
-    semaprax::parse(source(candidate, path), path).unwrap()
-}
-fn function<'a>(program: &'a Program, target: &str) -> &'a Function {
-    program
-        .functions
-        .iter()
-        .find(|function| function.stable_id == target)
-        .unwrap()
-}
-fn tail(mut expression: &Expr) -> &Expr {
-    while let ExprKind::Block { statements, tail } = &expression.kind {
-        assert!(statements.is_empty());
-        expression = tail;
-    }
-    expression
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
 }
 fn division(left: i64, right: i64) -> Value {
     json!({"kind":"binary","op":"/","left":integer(left),"right":integer(right)})

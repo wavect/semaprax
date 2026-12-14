@@ -1,4 +1,5 @@
 //! Adding record and variant declarations.
+use crate::candidate_helpers::source_at as source;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Type, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
@@ -46,15 +47,6 @@ use function @id("types.public") from types.core as public_value;
     )
 }
 
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
 fn field(id: &str, name: &str, ty: &str) -> Value {
     json!({"id":id,"name":name,"type":ty})
 }

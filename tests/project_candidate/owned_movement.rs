@@ -1,7 +1,8 @@
 //! Owned movement boundaries.
+use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::ast::{ExprKind, ModuleUseKind, ParamMode, Program, Type};
+use semaprax::ast::{ExprKind, ModuleUseKind, ParamMode, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
@@ -108,19 +109,6 @@ use function @id("relocate.public") from relocate.core as public_value;
             "src/util.spx",
         ])
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {
-    let path = format!("src/{module}.spx");
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, module: &str) -> Program {
-    semaprax::parse(source(candidate, module), format!("src/{module}.spx")).unwrap()
 }
 fn checked_function(
     candidate: &ProjectCandidate,

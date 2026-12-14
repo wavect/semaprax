@@ -1,6 +1,10 @@
 //! Generic aggregate expressions.
+use crate::candidate_helpers::{
+    empty_block_tail as tail, function, integer, place, program_at as program, replay,
+    source_at as source,
+};
 use crate::image_project::ProjectFixture;
-use semaprax::ast::{Expr, ExprKind, Function, Program, Type};
+use semaprax::ast::{ExprKind, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
@@ -97,40 +101,8 @@ const FILES: &[&str] = &[
     "src/tests.spx",
 ];
 
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
-}
-fn program(candidate: &ProjectCandidate, path: &str) -> Program {
-    semaprax::parse(source(candidate, path), path).unwrap()
-}
-fn function<'a>(program: &'a Program, target: &str) -> &'a Function {
-    program
-        .functions
-        .iter()
-        .find(|function| function.stable_id == target)
-        .unwrap()
-}
-fn tail(mut expression: &Expr) -> &Expr {
-    while let ExprKind::Block { statements, tail } = &expression.kind {
-        assert!(statements.is_empty());
-        expression = tail;
-    }
-    expression
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
-}
 fn boolean(value: bool) -> Value {
     json!({"kind":"bool","value":value})
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn aggregate(kind: &str, target: &str, arguments: &[&str], fields: &[(&str, Value)]) -> Value {
     json!({"kind":kind,"target":target,"type_arguments":arguments,"fields":fields.iter().map(|(target,value)|json!({"target":target,"value":value})).collect::<Vec<_>>()})
@@ -153,16 +125,6 @@ fn apply(
         &json!({"kind":"replace_function_body","target":target,"body":body}),
     )?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
-fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: SemanticChange) {
-    let restored = ProjectCandidate::replay(
-        Arc::clone(base.base_revision()),
-        base.base_revision().project_revision(),
-        &[change],
-        candidate.to_json().as_bytes(),
-    )
-    .unwrap();
-    assert_eq!(restored.to_json(), candidate.to_json());
 }
 fn selection(base: &ProjectCandidate, target: &str, path: &str, snippet: &str) -> String {
     let catalog: Value = serde_json::from_str(&base.expression_catalog(target).unwrap()).unwrap();

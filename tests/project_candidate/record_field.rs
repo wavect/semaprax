@@ -1,5 +1,6 @@
 //! Record field migration.
 
+use crate::candidate_helpers::source_at as source;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -82,15 +83,6 @@ fn apply(
         candidate.candidate_digest(),
         &SemanticChange::new(candidate.revision().project_revision(), intent)?,
     )
-}
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
 }
 fn diagnostic<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
     match result {

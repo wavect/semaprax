@@ -1,4 +1,5 @@
 //! Ownership changes across a candidate.
+use crate::candidate_helpers::place;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use crate::report_json::canonical;
@@ -70,9 +71,6 @@ fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec
         base.candidate_digest(),
         &SemanticChange::new(base.revision().project_revision(), &intent)?,
     )
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn body(target: &str, body: Value) -> Value {
     json!({"kind":"replace_function_body","target":target,"body":body})

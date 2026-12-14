@@ -1,4 +1,5 @@
 //! Draft recovery, replay and exact authored source preservation.
+use crate::candidate_helpers::integer;
 use crate::image_project::ProjectFixture;
 use crate::report_json::canonical;
 use semaprax::project::{ProjectCandidate, ProjectCandidateDraft};
@@ -80,9 +81,6 @@ fn remint(value: Value) -> String {
         b"semaprax.project-candidate-draft-recovery.payload.v1\0"
     };
     crate::report_json::remint(value, "capsule_digest", domain).0
-}
-fn integer(value: i64) -> Value {
-    json!({"kind":"i64","value":value})
 }
 fn same_draft(left: &ProjectCandidateDraft, right: &ProjectCandidateDraft, holes: &[&str]) {
     assert_eq!(left.draft_digest(), right.draft_digest());

@@ -1,4 +1,5 @@
 //! Literal construction in candidate edits.
+use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Expr, ExprKind};
@@ -55,15 +56,6 @@ use function @id("literal.public") from literal.core as public_value;
     )
 }
 
-fn source(candidate: &ProjectCandidate) -> &str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == "src/core.spx")
-        .unwrap()
-        .source()
-}
 fn tail(expression: &Expr) -> &Expr {
     match &expression.kind {
         ExprKind::Block {
@@ -88,9 +80,6 @@ fn string(value: &str) -> Value {
 }
 fn array(values: Vec<u8>) -> Value {
     json!({"kind":"array_u8","values":values})
-}
-fn place(name: &str) -> Value {
-    json!({"kind":"place","name":name})
 }
 fn binding(name: &str, value: Value, body: Value) -> Value {
     json!({"kind":"let","name":name,"value":value,"body":body})

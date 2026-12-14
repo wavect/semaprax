@@ -18,8 +18,8 @@ use super::work_counter::{record, Work};
 use super::*;
 
 pub(super) struct AgentCallables<'a> {
-    pub(super) functions: BTreeMap<DeclarationId, &'a ResolvedFunction>,
-    pub(super) templates: BTreeMap<DeclarationId, &'a crate::hir::ResolvedFunctionTemplate>,
+    pub(super) functions: BTreeMap<&'a DeclarationId, &'a ResolvedFunction>,
+    pub(super) templates: BTreeMap<&'a DeclarationId, &'a crate::hir::ResolvedFunctionTemplate>,
 }
 
 impl<'a> AgentCallables<'a> {
@@ -33,12 +33,12 @@ impl<'a> AgentCallables<'a> {
             functions: program
                 .functions
                 .iter()
-                .map(|function| (function.id.clone(), function))
+                .map(|function| (&function.id, function))
                 .collect(),
             templates: program
                 .function_templates
                 .iter()
-                .map(|template| (template.id.clone(), template))
+                .map(|template| (&template.id, template))
                 .collect(),
         }
     }
@@ -47,18 +47,10 @@ impl<'a> AgentCallables<'a> {
         self.functions.contains_key(id) || self.templates.contains_key(id)
     }
 
-    /// The legacy `calls` field of a monomorphic function fact, derived from
-    /// the function's authored call set computed once by the caller.
-    pub(super) fn restrict(&self, calls: &BTreeSet<DeclarationId>) -> BTreeSet<DeclarationId> {
-        calls
-            .iter()
-            .filter(|callee| self.contains(callee))
-            .cloned()
-            .collect()
-    }
-
     /// Compute the legacy `calls` field of a monomorphic function fact.
     pub(super) fn function_calls(&self, function: &ResolvedFunction) -> BTreeSet<DeclarationId> {
-        self.restrict(&function_calls(function))
+        let mut calls = function_calls(function);
+        calls.retain(|callee| self.contains(callee));
+        calls
     }
 }

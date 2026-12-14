@@ -1,24 +1,22 @@
 //! Additive generic instance ownership for bounded Agent Context v2 facts.
 use super::*;
 
-impl AgentContextV2Index<'_> {
+impl<'a> AgentContextV2Index<'a> {
     pub(super) fn build_fact(
         &self,
         id: &DeclarationId,
         depth: usize,
         reached_by: BTreeSet<AgentContextDirection>,
         filters: &BTreeSet<AgentContextFilter>,
-    ) -> Result<AgentFunctionFactV2, Diagnostic> {
+    ) -> Result<AgentFunctionFactV2<'a>, Diagnostic> {
         let calls = self
             .calls_by_id
             .get(id)
-            .ok_or_else(|| graph_reference_error("function", id))?
-            .clone();
+            .ok_or_else(|| graph_reference_error("function", id))?;
         let called_by = self
             .callers_by_id
             .get(id)
-            .ok_or_else(|| graph_reference_error("function", id))?
-            .clone();
+            .ok_or_else(|| graph_reference_error("function", id))?;
         let base_json = if let Some(function) = self.callables.functions.get(id) {
             let schema = self
                 .fact_schema
@@ -43,8 +41,8 @@ impl AgentContextV2Index<'_> {
             depth,
             reached_by,
             calls,
-            called_by: called_by.clone(),
-            json: agent_v2_fact_json(base_json, &called_by),
+            called_by,
+            json: agent_v2_fact_json(base_json, called_by),
         })
     }
 }

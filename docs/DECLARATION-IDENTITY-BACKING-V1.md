@@ -499,12 +499,14 @@ to the combined qualified batch.
 
 The public `project::compile_source_project_agents` and its single-program
 wrapper return owned Agent, type-role, operation and optional model-wait
-helper identities. Their source lowerer clones each spelling into a String
-and constructs a shared DeclarationId. Neither API accepts a reservation
-callback. The separate HIR resolver already has a paid identity callback.
+helper identities. Since `017449b04`, the standalone lowerer constructs
+shared backing directly from each borrowed spelling. This removes the
+temporary String but leaves the initial shared allocation unfunded. Neither
+public API accepts a reservation callback. The separate HIR resolver already
+has a paid identity callback.
 
-An arm64 macOS Rust 1.98.0 probe called the shipping public single-program
-API on these repository sources. For each returned identity it matched the
+Before that change, an arm64 macOS Rust 1.98.0 probe called the public
+single-program API on these repository sources. For each returned identity it matched the
 live allocation containing its UTF-8 bytes and the preceding temporary
 String, which was freed immediately after shared backing construction.
 
@@ -519,9 +521,9 @@ These figures cover the first allocations for the returned IDs. The probe
 parsed each source before the observation. The production library SHA-256
 was `060bc186d6dafc5b566cb626a60a1b13b7582f6340616cbde61f603f2288cfed`.
 
-Project preparation compares its independent source reconstruction with
-the selected checked HIR Agent declarations before publishing HIR clones.
-That comparison must continue to detect source/retained disagreement. A
+Project preparation replays the source declarations against the selected
+checked HIR Agents before publishing HIR clones. It checks the complete
+selected sequence, including missing and extra retained Agents. A
 funded entry for callers that require owned source results needs an explicit
 caller payer, a refusal before each initial allocation in source-field order,
 and error propagation through complete Project preparation. The public

@@ -784,3 +784,49 @@ fn graph_edges_deduplicate_while_generic_sites_keep_expression_order() {
         .unwrap();
     assert_eq!(template["called_by"], serde_json::json!(["app.main"]));
 }
+
+#[test]
+fn node_limited_diamond_resumes_each_omitted_target_once_in_id_order() {
+    let program = program();
+    let options = AgentContextV2Options::new(
+        2,
+        MAX_AGENT_CONTEXT_BYTES,
+        1,
+        [AgentContextFilter::Effects],
+        AgentContextDirection::Both,
+    )
+    .unwrap();
+    let render = |root| {
+        graph::agent_context_v2_json(&program, root, &options)
+            .unwrap()
+            .unwrap()
+    };
+    let text = render("ctx.root");
+    assert_eq!(fact_ids(&text), ["ctx.root"]);
+    let page: serde_json::Value = serde_json::from_str(&text).unwrap();
+    // Two paths reach each of app.main and ctx.leaf. The page lists them
+    // once, ordered by identity even when discovery was at a later depth.
+    assert_eq!(
+        ids(&page["frontier"]),
+        [
+            "app.main",
+            "ctx.caller.a",
+            "ctx.caller.b",
+            "ctx.generic.caller",
+            "ctx.leaf",
+            "ctx.left",
+            "ctx.right",
+        ]
+    );
+    for entry in page["frontier"].as_array().unwrap() {
+        let target = entry["resume"]["target"].as_str().unwrap();
+        assert_eq!(entry["id"], target);
+        let reason = if target == "ctx.generic.caller" {
+            "depth"
+        } else {
+            "max_nodes"
+        };
+        assert_eq!(entry["reasons"], serde_json::json!([reason]));
+        assert_eq!(fact_ids(&render(target)), [target]);
+    }
+}

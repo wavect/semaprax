@@ -483,12 +483,12 @@ struct AgentFunctionFact {
 }
 
 #[derive(Clone)]
-struct AgentFunctionFactV2 {
+struct AgentFunctionFactV2<'a> {
     id: DeclarationId,
     depth: usize,
     reached_by: BTreeSet<AgentContextDirection>,
-    calls: BTreeSet<DeclarationId>,
-    called_by: BTreeSet<DeclarationId>,
+    calls: &'a BTreeSet<DeclarationId>,
+    called_by: &'a BTreeSet<DeclarationId>,
     json: String,
 }
 
@@ -560,7 +560,7 @@ fn render_agent_context_hir(
     let mut depth_frontier = BTreeSet::new();
     while let Some((function_id, current_depth)) = queue.pop_front() {
         let calls = if let Some(function) = callables.functions.get(&function_id) {
-            function_calls(function)
+            callables.function_calls(function)
         } else if let Some(template) = callables.templates.get(&function_id) {
             template_calls(template)
         } else {
@@ -583,26 +583,23 @@ fn render_agent_context_hir(
 
     let mut facts = Vec::with_capacity(ordered.len());
     for (id, depth, authored_calls) in ordered {
-        let (calls, json) = if let Some(function) = callables.functions.get(&id) {
-            let calls = callables.restrict(&authored_calls);
-            let json = function_facts::agent_function_json_for_schema(
+        let json = if let Some(function) = callables.functions.get(&id) {
+            function_facts::agent_function_json_for_schema(
                 program,
                 function,
                 &options.filters,
                 source_identity.schema,
-                &calls,
-            )?;
-            (calls, json)
+                &authored_calls,
+            )?
         } else if let Some(template) = callables.templates.get(&id) {
-            let json = agent_template_json(program, template, &options.filters, &authored_calls)?;
-            (authored_calls, json)
+            agent_template_json(program, template, &options.filters, &authored_calls)?
         } else {
             return Err(graph_reference_error("function", &id));
         };
         facts.push(AgentFunctionFact {
             id,
             depth,
-            calls,
+            calls: authored_calls,
             json,
         });
     }
@@ -786,27 +783,35 @@ fn render_agent_context_v2_hir(
             &depth_frontier,
         );
         if output.len() <= options.max_bytes() {
+            // Keep the traversed fact with its resume target. Looking it up by
+            // scanning the omitted suffix for every cursor was quadratic.
             let selected_ids = facts[..selected]
                 .iter()
-                .map(|fact| fact.id.clone())
+                .map(|fact| &fact.id)
                 .collect::<BTreeSet<_>>();
-            let mut resume_targets = BTreeSet::new();
+            let mut resume_targets = BTreeMap::new();
             for fact in &facts[..selected] {
-                resume_targets.extend(fact.calls.iter().cloned());
-                resume_targets.extend(fact.called_by.iter().cloned());
+                for id in fact.calls.iter().chain(fact.called_by) {
+                    if !selected_ids.contains(id) {
+                        resume_targets.insert(id, None);
+                    }
+                }
             }
-            resume_targets.extend(depth_frontier.keys().cloned());
-            resume_targets.extend(facts[selected..].iter().map(|fact| fact.id.clone()));
-            resume_targets.retain(|id| !selected_ids.contains(id));
-            for target in resume_targets {
-                // A traversed but unselected fact is reused: its JSON does not
-                // depend on depth or direction, which the fit check resets.
+            for id in depth_frontier.keys() {
+                if !selected_ids.contains(id) {
+                    resume_targets.insert(id, None);
+                }
+            }
+            for fact in &facts[selected..] {
+                resume_targets.insert(&fact.id, Some(fact));
+            }
+            for (target, traversed) in resume_targets {
                 let built;
-                let target_fact = match facts[selected..].iter().find(|fact| fact.id == target) {
+                let target_fact = match traversed {
                     Some(fact) => fact,
                     None => {
                         built =
-                            index.build_fact(&target, 0, BTreeSet::new(), &options.base.filters)?;
+                            index.build_fact(target, 0, BTreeSet::new(), &options.base.filters)?;
                         &built
                     }
                 };
@@ -906,7 +911,7 @@ fn individual_agent_fact_fits(
 ) -> bool {
     let mut maximum_options = options.clone();
     maximum_options.max_bytes = MAX_AGENT_CONTEXT_BYTES;
-    let facts = [fact.clone()];
+    let facts = std::slice::from_ref(fact);
     let direct_frontier = fact
         .calls
         .iter()
@@ -919,7 +924,7 @@ fn individual_agent_fact_fits(
         source_identity,
         &fact.id,
         &maximum_options,
-        &facts,
+        facts,
         AgentRenderSelection {
             selected: 1,
             node_limited: 1,
@@ -3229,9 +3234,9 @@ fn render_agent_context_v2(
         }
     }
 
-    let reached_by = facts
+    let reached_by = facts[selected..]
         .iter()
-        .map(|fact| (fact.id.clone(), fact.reached_by.clone()))
+        .map(|fact| (&fact.id, &fact.reached_by))
         .collect::<BTreeMap<_, _>>();
     let mut reference_frontier = BTreeMap::<DeclarationId, BTreeSet<&'static str>>::new();
     for fact in &facts[..selected] {
@@ -3243,7 +3248,7 @@ fn render_agent_context_v2(
                 if omitted_traversal.contains(neighbor) {
                     let entry = frontier.entry(neighbor.clone()).or_default();
                     entry.reasons.insert("max_bytes");
-                    if let Some(directions) = reached_by.get(neighbor) {
+                    if let Some(&directions) = reached_by.get(neighbor) {
                         entry.directions.extend(directions);
                     }
                 } else {
@@ -3255,10 +3260,10 @@ fn render_agent_context_v2(
             }
         };
         if !options.direction().follows_forward() {
-            add_references("calls", &fact.calls);
+            add_references("calls", fact.calls);
         }
         if !options.direction().follows_reverse() {
-            add_references("called_by", &fact.called_by);
+            add_references("called_by", fact.called_by);
         }
     }
 
@@ -3420,18 +3425,20 @@ fn render_agent_context_v2(
     }
 }
 
-fn selected_agent_relations(
-    fact: &AgentFunctionFactV2,
+fn selected_agent_relations<'a>(
+    fact: &AgentFunctionFactV2<'a>,
     direction: AgentContextDirection,
-) -> Vec<(AgentContextDirection, &BTreeSet<DeclarationId>)> {
-    let mut relations = Vec::new();
-    if direction.follows_forward() {
-        relations.push((AgentContextDirection::Forward, &fact.calls));
-    }
-    if direction.follows_reverse() {
-        relations.push((AgentContextDirection::Reverse, &fact.called_by));
-    }
-    relations
+) -> impl Iterator<Item = (AgentContextDirection, &'a BTreeSet<DeclarationId>)> {
+    [
+        direction
+            .follows_forward()
+            .then_some((AgentContextDirection::Forward, fact.calls)),
+        direction
+            .follows_reverse()
+            .then_some((AgentContextDirection::Reverse, fact.called_by)),
+    ]
+    .into_iter()
+    .flatten()
 }
 
 fn agent_directions_json(directions: &BTreeSet<AgentContextDirection>) -> String {

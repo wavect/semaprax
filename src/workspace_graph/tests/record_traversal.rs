@@ -430,7 +430,7 @@ use function @id("library.score") from library as score;
         .err()
         .expect("owning provider must refuse");
     assert!(errors.iter().any(|error| error.code == "SPX-T284"));
-    for attack in 0..4 {
+    for attack in 0..5 {
         let mut build = build_owned(input.clone()).unwrap();
         let modules = &mut build.hir.modules;
         let walk = modules
@@ -464,6 +464,17 @@ use function @id("library.score") from library as score;
                 };
                 args.swap(0, 1);
             }
+            // A consistent forged pair still disagrees with the authored import.
+            3 => {
+                let hir::ResolvedExprKind::RowLoan { loan, .. } = &mut loan.kind else {
+                    unreachable!()
+                };
+                loan.callee = hir::DeclarationId::new("library.zero");
+                loan.parameter = hir::ValueId::parameter(
+                    &hir::FunctionExecutionId::Monomorphic(loan.callee.clone()),
+                    0,
+                );
+            }
             // A retained slot without its descriptor is not an authored loan.
             _ => {
                 let hir::ResolvedExprKind::RowLoan { args, .. } = &loan.kind else {
@@ -476,6 +487,45 @@ use function @id("library.score") from library as score;
         let errors =
             super::super::record_traversal::validate(&programs, &build.hir.modules).unwrap_err();
         assert_eq!(errors[0].code, "SPX-G173", "attack {attack}");
+    }
+}
+
+#[test]
+fn borrowed_traversal_values_preserve_identity_and_refusal() {
+    use crate::bounded_output::with_limit_usage_refusal;
+    use crate::test_allocation_observer::measure;
+
+    for (owner, position, path) in [("app.walk", 0, "body.s0"), ("é:命", 123, "body.s12.β")] {
+        let original = || {
+            let execution =
+                || hir::FunctionExecutionId::Monomorphic(hir::DeclarationId::new(owner));
+            (
+                hir::ValueId::parameter(&execution(), position),
+                hir::ValueId::local(&execution(), path),
+            )
+        };
+        let replay = || {
+            (
+                hir::ValueId::monomorphic_parameter(owner, position),
+                hir::ValueId::monomorphic_local(owner, path),
+            )
+        };
+        let (expected, old) = measure(original);
+        let (actual, new) = measure(replay);
+        assert_eq!(expected, actual);
+        assert!(!old.invalid && !new.invalid);
+        assert!(new.allocations < old.allocations);
+        let (_, overflow, debit, _) = with_limit_usage_refusal(usize::MAX, original);
+        assert!(!overflow);
+        for limit in 0..=debit + 1 {
+            let reference = with_limit_usage_refusal(limit, original);
+            assert_eq!(reference.1, limit < debit);
+            assert_eq!(
+                with_limit_usage_refusal(limit, replay),
+                reference,
+                "limit {limit}"
+            );
+        }
     }
 }
 

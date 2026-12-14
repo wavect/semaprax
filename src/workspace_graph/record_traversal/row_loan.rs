@@ -145,11 +145,7 @@ pub(super) fn matches(
         };
     };
     let expected = slot.ok_or_else(refusal)?;
-    let callee = hir::DeclarationId::new(expected.callee);
-    let parameter = hir::ValueId::parameter(
-        &hir::FunctionExecutionId::Monomorphic(callee.clone()),
-        expected.position,
-    );
+    let parameter = hir::ValueId::monomorphic_parameter(expected.callee, expected.position);
     if loan.version != hir::RowLoanVersion::V1
         || !element_matches(&loan.element, expected.declaration)
         || loan.traversal != hir::ExpressionId::new(execution, &expected.region)
@@ -158,7 +154,7 @@ pub(super) fn matches(
                 execution,
                 &budgeted_format(format_args!("{}.s0", expected.region)),
             )
-        || loan.callee != callee
+        || loan.callee.as_str() != expected.callee
         || loan.parameter != parameter
         || !matches!(args.as_slice(), [vector, index]
             if exact_place(vector, &expected.root) && exact_place(index, &expected.index))

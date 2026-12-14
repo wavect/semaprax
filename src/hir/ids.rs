@@ -353,6 +353,20 @@ impl ValueId {
         Ok(Self(Arc::from(value), fingerprint))
     }
 
+    /// Authored monomorphic bindings need only the declaration text while
+    /// replaying source, before a resolved execution is available.
+    pub(crate) fn monomorphic_parameter(owner: &str, index: usize) -> Self {
+        Self::new(declaration_scoped_identity(
+            owner,
+            "value:param",
+            &index.to_string(),
+        ))
+    }
+
+    pub(crate) fn monomorphic_local(owner: &str, path: &str) -> Self {
+        Self::new(declaration_scoped_identity(owner, "value:local", path))
+    }
+
     pub(crate) fn parameter(function: &FunctionExecutionId, index: usize) -> Self {
         Self::new(scoped_identity(function, "value:param", &index.to_string()))
     }

@@ -205,9 +205,6 @@ fn inferred<'a>(
         _ => None,
     }
 }
-fn execution(function: &Function) -> hir::FunctionExecutionId {
-    hir::FunctionExecutionId::Monomorphic(hir::DeclarationId::new(&function.stable_id))
-}
 fn has_traversal(expression: &Expr) -> bool {
     if matches!(&expression.kind, ExprKind::Block { statements, .. } if statements.iter().any(|statement| matches!(statement, Statement::ForBorrow { .. })))
     {
@@ -272,7 +269,7 @@ pub(super) fn collect<'a>(program: &'a Program, programs: &'a [Program]) -> Resu
             bindings.push(Binding {
                 name: &parameter.name,
                 element: vec_element(program, programs, &parameter.ty),
-                id: hir::ValueId::parameter(&execution(function), index),
+                id: hir::ValueId::monomorphic_parameter(&function.stable_id, index),
             });
         }
         walk(
@@ -414,8 +411,8 @@ fn walk<'a>(
                         bindings.push(Binding {
                             name,
                             element,
-                            id: hir::ValueId::local(
-                                &execution(function),
+                            id: hir::ValueId::monomorphic_local(
+                                &function.stable_id,
                                 &budgeted_format(format_args!("{path}.s{position}")),
                             ),
                         });
@@ -440,8 +437,8 @@ fn walk<'a>(
                             .ok_or_else(refusal)?;
                         let (_alias, declaration) = binding.element.ok_or_else(refusal)?;
                         let region_path = budgeted_format(format_args!("{path}.s{position}.value"));
-                        let index_id = hir::ValueId::local(
-                            &execution(function),
+                        let index_id = hir::ValueId::monomorphic_local(
+                            &function.stable_id,
                             &budgeted_format(format_args!("{region_path}.s2.body.s0")),
                         );
                         reserve_builder_structure(4 * std::mem::size_of::<Loop<'_>>())?;

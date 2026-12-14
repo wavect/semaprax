@@ -17,15 +17,19 @@ pub(super) fn private_execution(
 pub(crate) fn validate_shape(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
-) -> Result<(), Diagnostic> {
-    validate_shape_scoped(program, expression, None)
+) -> Result<DeclarationId, Diagnostic> {
+    let FunctionExecutionId::Monomorphic(id) = validate_shape_scoped(program, expression, None)?
+    else {
+        unreachable!("closure bodies always have private monomorphic identities")
+    };
+    Ok(id)
 }
 
 pub(crate) fn validate_shape_scoped(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
     owner: Option<&DeclarationId>,
-) -> Result<(), Diagnostic> {
+) -> Result<FunctionExecutionId, Diagnostic> {
     if expression.ty.is_mut_function() {
         if owner.is_some() {
             return Err(hir_error(
@@ -232,5 +236,5 @@ pub(crate) fn validate_shape_scoped(
     if used != capture_ids {
         return Err(hir_error("closure inventory contains an unused capture"));
     }
-    Ok(())
+    Ok(execution)
 }

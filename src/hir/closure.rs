@@ -14,7 +14,7 @@ pub fn closure_function(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
 ) -> Result<ResolvedFunction, Diagnostic> {
-    validate_shape(program, expression)?;
+    let id = validate_shape(program, expression)?;
     let ResolvedExprKind::Closure {
         parameters,
         captures,
@@ -31,7 +31,6 @@ pub fn closure_function(
         | ResolvedType::MutFunctionI64 => &ResolvedType::I64,
         _ => return Err(hir_error("closure has no callable signature")),
     };
-    let id = closure_id(&expression.id);
     let execution = FunctionExecutionId::Monomorphic(id.clone());
     let params = captures
         .iter()

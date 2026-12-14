@@ -17,19 +17,31 @@ fn resolved() -> ResolvedProgram {
     crate::hir::resolve(&checked).unwrap()
 }
 
+fn local<'a>(block: &'a mut ResolvedExpr, name: &str) -> (&'a mut ResolvedExpr, &'a mut bool) {
+    let ResolvedExprKind::Block { statements, .. } = &mut block.kind else {
+        panic!("expected block containing {name}")
+    };
+    statements
+        .iter_mut()
+        .find_map(|statement| match statement {
+            ResolvedStatement::Let {
+                binding,
+                value,
+                mutable,
+                ..
+            } if binding.name == name => Some((value, mutable)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing local {name}"))
+}
+
 fn creation(program: &mut ResolvedProgram) -> &mut ResolvedExpr {
     let main = program
         .functions
         .iter_mut()
         .find(|f| f.id.as_str() == "closure.main")
         .unwrap();
-    let ResolvedExprKind::Block { statements, .. } = &mut main.body.kind else {
-        panic!("block")
-    };
-    let ResolvedStatement::Let { value, .. } = &mut statements[2] else {
-        panic!("closure binding")
-    };
-    value
+    local(&mut main.body, "callback").0
 }
 
 fn rejects(program: &ResolvedProgram) {
@@ -165,13 +177,12 @@ fn generic_closure_materialization_uses_distinct_execution_identities() {
 fn generic_closure_template_rejects_forged_capture_scope_and_shape() {
     for mutation in 0..4 {
         let mut program = generic_resolved();
-        let template = &mut program.function_templates[0];
-        let ResolvedExprKind::Block { statements, .. } = &mut template.body.kind else {
-            panic!("block")
-        };
-        let ResolvedStatement::Let { value, .. } = &mut statements[0] else {
-            panic!("let")
-        };
+        let template = program
+            .function_templates
+            .iter_mut()
+            .find(|t| t.id.as_str() == "gc.fill")
+            .unwrap();
+        let (value, _) = local(&mut template.body, "callback");
         let ResolvedExprKind::Closure { captures, body, .. } = &mut value.kind else {
             panic!("closure")
         };
@@ -185,12 +196,8 @@ fn generic_closure_template_rejects_forged_capture_scope_and_shape() {
             }
             2 => body.id = value.id.clone(),
             _ => {
-                let ResolvedExprKind::Block { statements, .. } = &mut body.kind else {
-                    panic!("closure body")
-                };
-                let ResolvedStatement::Let { mutable, .. } = &mut statements[0] else {
-                    panic!("local")
-                };
+                let (_, mutable) = local(body, "copy");
+                assert!(*mutable);
                 *mutable = false;
             }
         }
@@ -248,8 +255,12 @@ fn private_execution_checks_the_identity_used_for_captured_parameters() {
     assert!(sites.iter().any(|site| site.ty.is_once_function()));
     assert!(sites.iter().any(|site| site.ty.is_mut_function()));
     for site in sites {
-        validate_shape(&program, site).unwrap();
         let expected = closure_id(&site.id);
+        assert_eq!(validate_shape(&program, site), Ok(expected.clone()));
+        let body = closure_function(&program, site).unwrap();
+        assert_eq!(body.id, expected);
+        let build = paid::prepare_function(&program, site).unwrap();
+        assert_eq!(build().unwrap(), body);
         let (actual, observed) = measure(|| {
             validation::private_execution(&program.declarations, &site.id, || {
                 panic!("unexpected collision")
@@ -344,5 +355,32 @@ fn private_execution_funds_spelling_and_shared_backing_before_use() {
                 (debit, requested, limit - debit)
             );
         }
+    }
+}
+
+#[test]
+fn preparing_a_body_only_pays_for_one_shape_check_and_drops_the_unused_identity() {
+    use crate::bounded_output::with_limit_usage_refusal;
+    use crate::test_allocation_observer::measure;
+
+    let program = resolved();
+    let site = inventory(&program)[0];
+    let observe = |limit, prepare| {
+        with_limit_usage_refusal(limit, || {
+            measure(|| {
+                if prepare {
+                    paid::prepare_function(&program, site).map(drop)
+                } else {
+                    validate_shape(&program, site).map(drop)
+                }
+            })
+        })
+    };
+    let ((result, metrics), refused, paid, first) = observe(usize::MAX, false);
+    result.unwrap();
+    assert!(!refused && first.is_none() && paid > 0);
+    assert!(!metrics.invalid && metrics.live == 0 && metrics.allocated == metrics.freed);
+    for limit in [0, paid - 1, paid, usize::MAX] {
+        assert_eq!(observe(limit, true), observe(limit, false));
     }
 }

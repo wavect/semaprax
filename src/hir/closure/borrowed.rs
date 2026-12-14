@@ -13,7 +13,7 @@ pub(crate) fn is_borrowed(expression: &ResolvedExpr) -> bool {
 pub(crate) fn validate(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
-) -> Result<(), Diagnostic> {
+) -> Result<FunctionExecutionId, Diagnostic> {
     let reject =
         || hir_error("borrowed closure is outside the synchronous parameter-rooted profile");
     let ResolvedExprKind::Closure {
@@ -99,7 +99,7 @@ pub(crate) fn validate(
             return Err(reject());
         }
     }
-    Ok(())
+    Ok(execution)
 }
 
 /// Every descriptor remains in the creator's synchronous frame. Capture roots

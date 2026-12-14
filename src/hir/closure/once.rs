@@ -215,7 +215,7 @@ impl Resolver<'_, '_> {
 pub(crate) fn validate(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
-) -> Result<(), Diagnostic> {
+) -> Result<FunctionExecutionId, Diagnostic> {
     let ResolvedExprKind::Closure {
         parameters,
         captures,
@@ -309,7 +309,7 @@ pub(crate) fn validate(
             ));
         }
     }
-    Ok(())
+    Ok(execution)
 }
 
 /// Canonical call boundaries for retained creation and once-only invocation.

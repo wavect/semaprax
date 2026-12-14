@@ -71,11 +71,30 @@ fn vector<T>(count: usize) -> Result<Vec<T>, Diagnostic> {
     reserve((output.capacity() - count).checked_mul(std::mem::size_of::<T>()))?;
     Ok(output)
 }
+/// Check before any capture moves, then build only after the enclosing
+/// scope admits them. The continuation owns the checked identity and cannot
+/// be applied to another expression or program.
+pub(in crate::hir) fn prepare_function<'a>(
+    program: &'a ResolvedProgram,
+    expression: &'a ResolvedExpr,
+) -> Result<impl FnOnce() -> Result<ResolvedFunction, Diagnostic> + 'a, Diagnostic> {
+    let id = validate_shape(program, expression)?;
+    Ok(move || build_function(program, expression, id))
+}
+
+#[cfg(test)]
 pub(in crate::hir) fn function(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
 ) -> Result<ResolvedFunction, Diagnostic> {
-    crate::hir::closure::validate_shape(program, expression)?;
+    prepare_function(program, expression)?()
+}
+
+fn build_function(
+    program: &ResolvedProgram,
+    expression: &ResolvedExpr,
+    id: DeclarationId,
+) -> Result<ResolvedFunction, Diagnostic> {
     let ResolvedExprKind::Closure {
         parameters,
         captures,
@@ -92,7 +111,6 @@ pub(in crate::hir) fn function(
         | ResolvedType::MutFunctionI64 => &ResolvedType::I64,
         _ => return Err(hir_error("closure has no callable signature")),
     };
-    let id = identity(&expression.id)?;
     let execution = FunctionExecutionId::Monomorphic(id.clone());
     let mut params = vector(captures.len() + parameters.len())?;
     for binding in captures

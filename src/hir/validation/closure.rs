@@ -18,7 +18,7 @@ impl HirValidator<'_> {
                 allow_moves,
             );
         }
-        super::super::closure::validate_shape(self.program, expression)?;
+        let build_body = super::super::closure::paid::prepare_function(self.program, expression)?;
         let ResolvedExprKind::Closure { captures, .. } = &expression.kind else {
             unreachable!()
         };
@@ -66,7 +66,7 @@ impl HirValidator<'_> {
                 self.mark_value_sources_moved(&capture.value, scope)?;
             }
         }
-        let body = super::super::closure::paid::function(self.program, expression)?;
+        let body = build_body()?;
         let execution = FunctionExecutionId::Monomorphic(body.id.clone());
         let mut checked = if let Some(functions) = self.functions.shared_directory() {
             HirValidator::with_shared_profiles(
@@ -124,7 +124,11 @@ impl HirValidator<'_> {
                 "generic closure requires the private scalar collection profile",
             ));
         }
-        super::super::closure::validate_shape_scoped(self.program, expression, Some(&template.id))?;
+        let body_execution = super::super::closure::validate_shape_scoped(
+            self.program,
+            expression,
+            Some(&template.id),
+        )?;
         let ResolvedExprKind::Closure {
             captures,
             parameters,
@@ -155,9 +159,6 @@ impl HirValidator<'_> {
                 return Err(hir_error("generic closure bindings collide"));
             }
         }
-        let body_execution = FunctionExecutionId::Monomorphic(
-            super::super::closure::paid::identity(&expression.id)?,
-        );
         self.validate_template_expr(template, &body_execution, body, &mut body_values, "body")?;
         self.finish_expr(expression, &expression.ty, OwnershipMode::Value)
     }

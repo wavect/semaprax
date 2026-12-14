@@ -377,3 +377,59 @@ fn canonical_descriptor_decode_retains_the_exact_required_reservation() {
         assert!(first.is_none());
     }
 }
+
+#[test]
+fn field_replay_borrows_wire_until_current_declarations_authenticate_it() {
+    use crate::bounded_output::with_limit_usage_refusal;
+    use crate::test_allocation_observer::measure;
+    use crate::vec_ops::{field_unique, field_update};
+
+    let ast = crate::check(
+        include_str!("../../../examples/inventory-field-update/main.spx"),
+        "inventory.spx",
+    )
+    .unwrap();
+    let program = crate::hir::resolve(&ast).unwrap();
+    let index = &program.declarations;
+    let element = ResolvedType::Nominal {
+        declaration: DeclarationId::new("inventory.item"),
+        arguments: vec![],
+    };
+    let update = field_update::resolve(index, &element, "count").unwrap();
+    let unique = field_unique::resolve(index, &element, "count").unwrap();
+    let update_id = update.identity().unwrap();
+    let unique_id = unique.identity().unwrap();
+    assert!(field_update::replay(index, &element, &unique_id).is_none());
+    assert!(field_unique::replay(index, &element, &update_id).is_none());
+
+    type Position = fn(&DeclarationIndex, &ResolvedType, &str) -> Option<(usize, ResolvedType)>;
+    for (wire, position) in [
+        (update_id, field_update::position as Position),
+        (unique_id, field_unique::position as Position),
+    ] {
+        let run = |input: &str| position(index, &element, input);
+        let (expected, refused, debit, first) = with_limit_usage_refusal(usize::MAX, || run(&wire));
+        assert_eq!(expected, Some((1, ResolvedType::Usize)));
+        assert!(!refused && first.is_none() && debit > wire.len());
+        let (exact, refused, paid, _) = with_limit_usage_refusal(debit, || run(&wire));
+        assert_eq!((exact, refused, paid), (expected, false, debit));
+        let (short, refused, paid, first) = with_limit_usage_refusal(debit - 1, || run(&wire));
+        assert!(short.is_none() && refused);
+        assert_eq!(paid + first.unwrap().requested, debit);
+
+        // A refused decode must not first allocate owned copies of untrusted parts.
+        let ((short, observed), refused, paid, first) =
+            with_limit_usage_refusal(wire.len() - 1, || measure(|| run(&wire)));
+        assert!(short.is_none() && refused && !observed.invalid);
+        assert_eq!((paid, first.unwrap().requested), (0, wire.len()));
+        assert_eq!(observed.allocated, 0);
+
+        let stale = wire.replacen("inventory.item.count", "inventory.item.other", 1);
+        assert_ne!(wire, stale);
+        assert!(run(&stale).is_none());
+        let missing = wire.replace("inventory.item.count", "inventory.item.other");
+        let (missing, observed) = measure(|| run(&missing));
+        assert!(missing.is_none() && !observed.invalid);
+        assert_eq!(observed.allocated, 0);
+    }
+}

@@ -270,6 +270,11 @@ impl ResolvedType {
         }
     }
 
+    /// The zero-argument encoding is also used before source IDs have HIR backing.
+    pub(crate) fn nominal_identity_key(declaration: &str) -> String {
+        format!("nominal:{}:{}:0:", declaration.len(), declaration)
+    }
+
     /// A name-independent key suitable as an input to future layout hashing.
     pub fn identity_key(&self) -> String {
         // Zero-argument nominal keys need no traversal or child-key storage.
@@ -280,7 +285,7 @@ impl ResolvedType {
         } = self
         {
             if arguments.is_empty() {
-                return format!("nominal:{}:{}:0:", declaration.as_str().len(), declaration);
+                return Self::nominal_identity_key(declaration.as_str());
             }
         }
         enum Frame<'a> {

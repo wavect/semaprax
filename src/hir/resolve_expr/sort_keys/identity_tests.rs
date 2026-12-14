@@ -366,15 +366,20 @@ fn complete_old_preparation_and_all_three_serializer_sources_remain_authenticate
             .find(|row| row["source"] == path)
             .unwrap();
         let mut original = current.to_owned();
-        if let Some(edits) = row["decoder_inverse"].as_array() {
-            for edit in edits.iter().rev() {
+        // Authenticate both the immediately preceding serializer and the
+        // earlier implementation that predates canonical decoder changes.
+        for (inverse, digest) in [
+            ("field_wire_inverse", "before_field_wire_sha256"),
+            ("decoder_inverse", "sha256"),
+        ] {
+            for edit in row[inverse].as_array().unwrap().iter().rev() {
                 let start = edit["start"].as_u64().unwrap() as usize;
                 let new = edit["new"].as_str().unwrap();
                 let old = edit["old"].as_str().unwrap();
                 assert_eq!(original.get(start..start + new.len()), Some(new));
                 original.replace_range(start..start + new.len(), old);
             }
+            assert_eq!(sha(original.as_bytes()), row[digest].as_str().unwrap());
         }
-        assert_eq!(sha(original.as_bytes()), row["sha256"].as_str().unwrap());
     }
 }

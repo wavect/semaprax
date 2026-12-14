@@ -1,6 +1,6 @@
 //! Checked scalar slot updates. Descriptors authenticate the complete current
 //! nominal layout; a reserved prefix alone never grants storage authority.
-use super::sort_keys;
+use super::sort_keys::{self, FieldWire};
 use crate::hir::{
     DeclarationId, DeclarationIndex, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedType,
 };
@@ -14,45 +14,33 @@ pub(crate) struct Descriptor {
     pub(crate) field: DeclarationId,
 }
 impl Descriptor {
-    pub(super) fn reserve_identity(&self) -> Option<usize> {
-        let length = PREFIX
-            .len()
-            .checked_add(sort_keys::part_len(&self.element)?)?
-            .checked_add(sort_keys::part_len(&self.layout)?)?
-            .checked_add(sort_keys::part_len(self.field.as_str())?)?;
-        if length > sort_keys::MAX_DESCRIPTOR_BYTES
-            || !crate::bounded_output::reserve_active_required(length)
-        {
-            return None;
+    fn wire(&self) -> FieldWire<'_> {
+        FieldWire {
+            element: &self.element,
+            layout: &self.layout,
+            field: self.field.as_str(),
         }
-        Some(length)
+    }
+
+    pub(super) fn reserve_identity(&self) -> Option<usize> {
+        self.wire().reserve(PREFIX)
     }
 
     pub(crate) fn identity(&self) -> Option<String> {
-        let length = self.reserve_identity()?;
-        let mut out = String::with_capacity(length);
-        out.push_str(PREFIX);
-        sort_keys::part(&mut out, &self.element);
-        sort_keys::part(&mut out, &self.layout);
-        sort_keys::part(&mut out, self.field.as_str());
-        (out.len() == length).then_some(out)
+        self.wire().encode(PREFIX)
     }
 }
+
+#[cfg(test)]
 pub(crate) fn decode(identity: &str) -> Option<Descriptor> {
-    if identity.len() > sort_keys::MAX_DESCRIPTOR_BYTES {
-        return None;
-    }
-    let mut input = identity.strip_prefix(PREFIX)?;
-    let result = Descriptor {
-        element: sort_keys::take(&mut input)?.to_owned(),
-        layout: sort_keys::take(&mut input)?.to_owned(),
-        field: DeclarationId::new(sort_keys::take(&mut input)?),
-    };
-    // Every part was read with a canonical byte length. Keep the original
-    // re-encoding reservation and sticky refusal without copying the wire.
-    (input.is_empty() && crate::bounded_output::reserve_active_required(identity.len()))
-        .then_some(result)
+    let wire = FieldWire::decode(PREFIX, identity)?;
+    Some(Descriptor {
+        element: wire.element.to_owned(),
+        layout: wire.layout.to_owned(),
+        field: DeclarationId::new(wire.field),
+    })
 }
+
 pub(crate) fn resolve(
     index: &DeclarationIndex,
     element: &ResolvedType,
@@ -83,10 +71,11 @@ pub(crate) fn resolve(
         element,
         &crate::bounded_output::budgeted_format(format_args!("{name}:asc")),
     )?;
+    let (element, layout, field) = selected.into_ascending_field()?;
     let result = Descriptor {
-        element: selected.element,
-        layout: selected.layout,
-        field: field.id.clone(),
+        element,
+        layout,
+        field,
     };
     result.reserve_identity()?;
     Some(result)
@@ -110,10 +99,11 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, name: &str) -> O
         declaration,
         &crate::bounded_output::budgeted_format(format_args!("{name}:asc")),
     )?;
+    let (element, layout, field) = selected.into_ascending_field()?;
     let result = Descriptor {
-        element: selected.element,
-        layout: selected.layout,
-        field: DeclarationId::new(&field.stable_id),
+        element,
+        layout,
+        field,
     };
     result.reserve_identity()?;
     Some(result)
@@ -123,30 +113,35 @@ pub(crate) fn replay(
     element: &ResolvedType,
     identity: &str,
 ) -> Option<Descriptor> {
-    let descriptor = decode(identity)?;
-    let ResolvedType::Nominal { declaration, .. } = element else {
-        return None;
-    };
-    let field = index
-        .record_fields(declaration)?
-        .iter()
-        .find(|f| f.id == descriptor.field)?;
-    (resolve(index, element, &index.declaration(&field.id)?.name)? == descriptor)
-        .then_some(descriptor)
+    let (mut verified, _, _) = checked_field(index, element, identity)?;
+    // The old decoded strings retained just the wire bytes. Discard the
+    // derivation's spare formatting capacity before returning its owners.
+    verified.element.shrink_to_fit();
+    verified.layout.shrink_to_fit();
+    Some(verified)
 }
+
+fn checked_field<'a>(
+    index: &'a DeclarationIndex,
+    element: &ResolvedType,
+    identity: &str,
+) -> Option<(Descriptor, usize, &'a ResolvedType)> {
+    let wire = FieldWire::decode(PREFIX, identity)?;
+    let (position, name, ty) = wire.lookup(index, element)?;
+    let verified = resolve(index, element, name)?;
+    (verified.wire() == wire).then_some((verified, position, ty))
+}
+
+/// Declaration-order position and type of the replayed field.
 pub(crate) fn position(
     index: &DeclarationIndex,
     element: &ResolvedType,
     identity: &str,
 ) -> Option<(usize, ResolvedType)> {
-    let descriptor = replay(index, element, identity)?;
-    let ResolvedType::Nominal { declaration, .. } = element else {
-        return None;
-    };
-    let fields = index.record_fields(declaration)?;
-    let position = fields.iter().position(|f| f.id == descriptor.field)?;
-    Some((position, fields[position].ty.clone()))
+    let (_, position, ty) = checked_field(index, element, identity)?;
+    Some((position, ty.clone()))
 }
+
 pub(crate) fn arguments(
     args: &[ResolvedExpr],
     element: &ResolvedType,

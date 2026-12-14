@@ -62,6 +62,13 @@ pub(crate) fn selector(value: &str) -> Option<Vec<(&str, bool)>> {
     Some(keys)
 }
 impl Descriptor {
+    /// A field operation selects exactly one ascending key. Move the
+    /// authenticated identity out with its layout instead of rebuilding it.
+    pub(super) fn into_ascending_field(self) -> Option<(String, String, DeclarationId)> {
+        let [key]: [Key; 1] = self.keys.try_into().ok()?;
+        (!key.descending).then_some((self.element, self.layout, key.field))
+    }
+
     pub(super) fn reserve_identity(&self) -> Option<usize> {
         if !(1..=8).contains(&self.keys.len()) {
             return None;
@@ -106,6 +113,70 @@ pub(super) fn take<'a>(input: &mut &'a str) -> Option<&'a str> {
     *input = tail.get(size_value..)?;
     Some(value)
 }
+
+/// The three-part encoding shared by scalar updates and field uniqueness.
+/// Each operation supplies its own prefix and rederives admission separately.
+#[derive(PartialEq, Eq)]
+pub(super) struct FieldWire<'a> {
+    pub(super) element: &'a str,
+    pub(super) layout: &'a str,
+    pub(super) field: &'a str,
+}
+
+impl<'a> FieldWire<'a> {
+    pub(super) fn decode(prefix: &str, identity: &'a str) -> Option<Self> {
+        if identity.len() > MAX_DESCRIPTOR_BYTES {
+            return None;
+        }
+        let mut input = identity.strip_prefix(prefix)?;
+        let result = Self {
+            element: take(&mut input)?,
+            layout: take(&mut input)?,
+            field: take(&mut input)?,
+        };
+        // Preserve the original canonical re-encoding charge, even on a
+        // subsequent stale layout or missing field.
+        (input.is_empty() && crate::bounded_output::reserve_active_required(identity.len()))
+            .then_some(result)
+    }
+
+    pub(super) fn reserve(&self, prefix: &str) -> Option<usize> {
+        let length = prefix
+            .len()
+            .checked_add(part_len(self.element)?)?
+            .checked_add(part_len(self.layout)?)?
+            .checked_add(part_len(self.field)?)?;
+        (length <= MAX_DESCRIPTOR_BYTES && crate::bounded_output::reserve_active_required(length))
+            .then_some(length)
+    }
+
+    pub(super) fn encode(&self, prefix: &str) -> Option<String> {
+        let length = self.reserve(prefix)?;
+        let mut out = String::with_capacity(length);
+        out.push_str(prefix);
+        part(&mut out, self.element);
+        part(&mut out, self.layout);
+        part(&mut out, self.field);
+        (out.len() == length).then_some(out)
+    }
+
+    pub(super) fn lookup<'i>(
+        &self,
+        index: &'i DeclarationIndex,
+        element: &ResolvedType,
+    ) -> Option<(usize, &'i str, &'i ResolvedType)> {
+        let ResolvedType::Nominal { declaration, .. } = element else {
+            return None;
+        };
+        let (position, field) = index
+            .record_fields(declaration)?
+            .iter()
+            .enumerate()
+            .find(|(_, field)| field.id.as_str() == self.field)?;
+        Some((position, &index.declaration(&field.id)?.name, &field.ty))
+    }
+}
+
 pub(crate) fn decode(identity: &str) -> Option<Descriptor> {
     if identity.len() > MAX_DESCRIPTOR_BYTES {
         return None;
@@ -365,11 +436,7 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
             )
             .min(crate::vec_ops::MAX_CAPACITY)
     };
-    let element = ResolvedType::Nominal {
-        declaration: DeclarationId::new(&declaration.stable_id),
-        arguments: vec![],
-    }
-    .identity_key();
+    let element = ResolvedType::nominal_identity_key(&declaration.stable_id);
     let layout = layout_key(
         &element,
         field_keys,

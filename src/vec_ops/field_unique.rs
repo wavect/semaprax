@@ -1,14 +1,15 @@
 //! Borrowed Record-Field Uniqueness v1 descriptors. The operation reuses the
 //! explicit sort-key layout derivation only; it never selects the consuming
 //! sort opcode, renews an owner, or treats a reserved prefix as authority.
-use super::sort_keys;
+use super::sort_keys::{self, FieldWire};
 use crate::hir::{
     DeclarationId, DeclarationIndex, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedType,
 };
 pub(crate) const NAME: &str = "vec_unique_by";
 pub(crate) const PREFIX: &str = "core.vec.unique-by.v1:";
 pub(crate) const MAX_FIELD_BYTES: usize = 256;
-pub(crate) const MAX_DESCRIPTOR_BYTES: usize = sort_keys::MAX_DESCRIPTOR_BYTES;
+#[cfg(test)]
+use sort_keys::MAX_DESCRIPTOR_BYTES;
 pub(crate) const SHAPE: &str = "vec_unique_by requires an explicit monomorphic Copy or owned-leaf record, one literal String or non-floating Copy scalar field, and an available named Vec owner or borrow";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -59,49 +60,31 @@ fn ascending(value: &str) -> Option<String> {
 }
 
 impl Descriptor {
-    pub(super) fn reserve_identity(&self) -> Option<usize> {
-        let length = PREFIX
-            .len()
-            .checked_add(sort_keys::part_len(&self.element)?)?
-            .checked_add(sort_keys::part_len(&self.layout)?)?
-            .checked_add(sort_keys::part_len(self.field.as_str())?)?;
-        if length > MAX_DESCRIPTOR_BYTES || !crate::bounded_output::reserve_active_required(length)
-        {
-            return None;
+    fn wire(&self) -> FieldWire<'_> {
+        FieldWire {
+            element: &self.element,
+            layout: &self.layout,
+            field: self.field.as_str(),
         }
-        Some(length)
+    }
+
+    pub(super) fn reserve_identity(&self) -> Option<usize> {
+        self.wire().reserve(PREFIX)
     }
 
     pub(crate) fn identity(&self) -> Option<String> {
-        let length = self.reserve_identity()?;
-        let mut out = String::with_capacity(length);
-        out.push_str(PREFIX);
-        sort_keys::part(&mut out, &self.element);
-        sort_keys::part(&mut out, &self.layout);
-        sort_keys::part(&mut out, self.field.as_str());
-        (out.len() == length).then_some(out)
+        self.wire().encode(PREFIX)
     }
 }
 
+#[cfg(test)]
 pub(crate) fn decode(identity: &str) -> Option<Descriptor> {
-    if identity.len() > MAX_DESCRIPTOR_BYTES {
-        return None;
-    }
-    let mut input = identity.strip_prefix(PREFIX)?;
-    let element = sort_keys::take(&mut input)?.to_owned();
-    let layout = sort_keys::take(&mut input)?.to_owned();
-    let field = DeclarationId::new(sort_keys::take(&mut input)?);
-    if !input.is_empty() {
-        return None;
-    }
-    let result = Descriptor {
-        element,
-        layout,
-        field,
-    };
-    // Every part was read with a canonical byte length. Keep the original
-    // re-encoding reservation and sticky refusal without copying the wire.
-    crate::bounded_output::reserve_active_required(identity.len()).then_some(result)
+    let wire = FieldWire::decode(PREFIX, identity)?;
+    Some(Descriptor {
+        element: wire.element.to_owned(),
+        layout: wire.layout.to_owned(),
+        field: DeclarationId::new(wire.field),
+    })
 }
 
 /// Resolved derivation from current declarations; the complete layout comes
@@ -119,23 +102,21 @@ pub(crate) fn resolve(
         return None;
     }
     let selected = sort_keys::resolve(index, element, &ascending(value)?)?;
-    let [key] = selected.keys.as_slice() else {
-        return None;
-    };
+    let (element_key, layout, selected_field) = selected.into_ascending_field()?;
     let ResolvedType::Nominal { declaration, .. } = element else {
         return None;
     };
     let field = index
         .record_fields(declaration)?
         .iter()
-        .find(|field| field.id == key.field)?;
+        .find(|field| field.id == selected_field)?;
     if !resolved_key(&field.ty) || index.declaration(&field.id)?.name != value {
         return None;
     }
     let descriptor = Descriptor {
-        element: selected.element,
-        layout: selected.layout,
-        field: key.field.clone(),
+        element: element_key,
+        layout,
+        field: selected_field,
     };
     descriptor.reserve_identity()?;
     Some(descriptor)
@@ -144,9 +125,7 @@ pub(crate) fn resolve(
 /// Independent source derivation; no resolved or generated facts enter.
 pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> Option<Descriptor> {
     let selected = sort_keys::source(declaration, &ascending(value)?)?;
-    let [key] = selected.keys.as_slice() else {
-        return None;
-    };
+    let (element_key, layout, selected_field) = selected.into_ascending_field()?;
     let crate::ast::TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return None;
     };
@@ -162,14 +141,14 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
     }
     let field = fields
         .iter()
-        .find(|field| field.stable_id == key.field.as_str())?;
+        .find(|field| field.stable_id == selected_field.as_str())?;
     if field.name != value || !source_key(&field.ty) {
         return None;
     }
     let descriptor = Descriptor {
-        element: selected.element,
-        layout: selected.layout,
-        field: key.field.clone(),
+        element: element_key,
+        layout,
+        field: selected_field,
     };
     descriptor.reserve_identity()?;
     Some(descriptor)
@@ -182,16 +161,23 @@ pub(crate) fn replay(
     element: &ResolvedType,
     identity: &str,
 ) -> Option<Descriptor> {
-    let descriptor = decode(identity)?;
-    let ResolvedType::Nominal { declaration, .. } = element else {
-        return None;
-    };
-    let field = index
-        .record_fields(declaration)?
-        .iter()
-        .find(|field| field.id == descriptor.field)?;
-    let name = &index.declaration(&field.id)?.name;
-    (resolve(index, element, name)? == descriptor).then_some(descriptor)
+    let (mut verified, _, _) = checked_field(index, element, identity)?;
+    // The old decoded strings retained just the wire bytes. Discard the
+    // derivation's spare formatting capacity before returning its owners.
+    verified.element.shrink_to_fit();
+    verified.layout.shrink_to_fit();
+    Some(verified)
+}
+
+fn checked_field<'a>(
+    index: &'a DeclarationIndex,
+    element: &ResolvedType,
+    identity: &str,
+) -> Option<(Descriptor, usize, &'a ResolvedType)> {
+    let wire = FieldWire::decode(PREFIX, identity)?;
+    let (position, name, ty) = wire.lookup(index, element)?;
+    let verified = resolve(index, element, name)?;
+    (verified.wire() == wire).then_some((verified, position, ty))
 }
 
 /// Declaration-order position and type of the replayed field.
@@ -200,13 +186,8 @@ pub(crate) fn position(
     element: &ResolvedType,
     identity: &str,
 ) -> Option<(usize, ResolvedType)> {
-    let descriptor = replay(index, element, identity)?;
-    let ResolvedType::Nominal { declaration, .. } = element else {
-        return None;
-    };
-    let fields = index.record_fields(declaration)?;
-    let position = fields.iter().position(|f| f.id == descriptor.field)?;
-    Some((position, fields[position].ty.clone()))
+    let (_, position, ty) = checked_field(index, element, identity)?;
+    Some((position, ty.clone()))
 }
 
 /// The one runtime child: an available named Vec owner or borrow, no path.

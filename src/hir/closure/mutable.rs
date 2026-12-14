@@ -208,14 +208,13 @@ pub(crate) fn validate(
             "mutable closure signature or capture schema is invalid",
         ));
     }
-    let execution = FunctionExecutionId::Monomorphic(closure_id(&expression.id));
+    let invalid_bindings =
+        || hir_error("mutable closure capture and parameter identities are invalid");
+    let execution = super::validation::private_execution(program, &expression.id)
+        .ok_or_else(invalid_bindings)?;
     let capture = &captures[0];
     let parameter = &parameters[0];
-    if program
-        .declarations
-        .declaration(&closure_id(&expression.id))
-        .is_some()
-        || capture.binding.id != ValueId::parameter(&execution, 0)
+    if capture.binding.id != ValueId::parameter(&execution, 0)
         || parameter.id != ValueId::parameter(&execution, 1)
         || capture.binding.name == parameter.name
         || [&capture.binding, parameter].iter().any(|binding| {
@@ -225,9 +224,7 @@ pub(crate) fn validate(
         || capture.value.ownership != OwnershipMode::Value
         || !matches!(&capture.value.kind, ResolvedExprKind::Place(p) if p.projections.is_empty())
     {
-        return Err(hir_error(
-            "mutable closure capture and parameter identities are invalid",
-        ));
+        return Err(invalid_bindings());
     }
     let body = match &body.kind {
         ResolvedExprKind::Block { statements, tail } if statements.is_empty() => tail.as_ref(),

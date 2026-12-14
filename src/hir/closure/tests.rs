@@ -217,3 +217,53 @@ fn generic_closure_unused_template_still_checks_every_scalar_substitution() {
         "{diagnostics:?}"
     );
 }
+
+#[test]
+fn private_execution_checks_the_identity_used_for_affine_and_mutable_parameters() {
+    use crate::test_allocation_observer::measure;
+    let source = r#"module test.private_execution;
+@id("closure.consume") fn consume(payload: own Bytes) -> i64 { 42 }
+@id("closure.make") fn make() -> FnOnce() -> i64 {
+    let payload = bytes_zeroed(4usize);
+    once fn() -> i64 { consume(payload) }
+}
+@id("closure.update") fn update(state:i64, value:i64)->i64 { state+value }
+@id("closure.factory") fn factory(state: i64) -> FnMutI64(i64) -> i64 {
+    mut fn(value: i64) -> i64 { update(state, value) }
+}
+@id("closure.main") fn main() -> i64 { 0 }
+"#;
+    fn resolve(text: &str) -> ResolvedProgram {
+        crate::hir::resolve(&crate::check(text, "private-execution.spx").unwrap()).unwrap()
+    }
+    let program = resolve(source);
+    let sites = inventory(&program);
+    assert_eq!(sites.len(), 2);
+    assert!(sites.iter().any(|site| site.ty.is_once_function()));
+    assert!(sites.iter().any(|site| site.ty.is_mut_function()));
+    for site in sites {
+        validate_shape(&program, site).unwrap();
+        let (expected, baseline) = measure(|| closure_id(&site.id));
+        let (actual, observed) = measure(|| validation::private_execution(&program, &site.id));
+        assert_eq!(
+            actual,
+            Some(FunctionExecutionId::Monomorphic(expected.clone()))
+        );
+        assert_eq!(observed, baseline);
+
+        let collision = resolve(&format!(
+            "module test.collision; @id(\"{}\") fn main() -> i64 {{ 0 }}",
+            expected.as_str()
+        ));
+        let message = match site.ty {
+            ResolvedType::OnceFunction => {
+                "affine closure identity collides with a declared function"
+            }
+            ResolvedType::MutFunctionI64 => {
+                "mutable closure capture and parameter identities are invalid"
+            }
+            _ => panic!("unexpected closure profile"),
+        };
+        assert_eq!(validate_shape(&collision, site), Err(hir_error(message)));
+    }
+}

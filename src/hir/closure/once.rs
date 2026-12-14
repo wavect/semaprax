@@ -238,16 +238,8 @@ pub(crate) fn validate(
         return Err(hir_error("affine closure capture schema mismatch"));
     }
     let capture = &captures[0];
-    let execution = FunctionExecutionId::Monomorphic(closure_id(&expression.id));
-    if program
-        .declarations
-        .declaration(&closure_id(&expression.id))
-        .is_some()
-    {
-        return Err(hir_error(
-            "affine closure identity collides with a declared function",
-        ));
-    }
+    let execution = super::validation::private_execution(program, &expression.id)
+        .ok_or_else(|| hir_error("affine closure identity collides with a declared function"))?;
     if !expression.ty.is_once_function()
         || expression.ownership != OwnershipMode::Own
         || !parameters.is_empty()

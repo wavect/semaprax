@@ -1,6 +1,18 @@
 use super::*;
 use std::collections::BTreeSet;
 
+/// Check the exact identity that will own the closure's parameters.
+pub(super) fn private_execution(
+    program: &ResolvedProgram,
+    expression: &ExpressionId,
+) -> Option<FunctionExecutionId> {
+    let target = closure_id(expression);
+    if program.declarations.declaration(&target).is_some() {
+        return None;
+    }
+    Some(FunctionExecutionId::Monomorphic(target))
+}
+
 pub(crate) fn validate_shape(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
@@ -74,11 +86,8 @@ pub(crate) fn validate_shape_scoped(
     {
         return Err(hir_error("closure signature or capture bound is invalid"));
     }
-    let target = closure_id(&expression.id);
-    if program.declarations.declaration(&target).is_some() {
-        return Err(hir_error("closure identity collides with a declaration"));
-    }
-    let execution = FunctionExecutionId::Monomorphic(target);
+    let execution = private_execution(program, &expression.id)
+        .ok_or_else(|| hir_error("closure identity collides with a declaration"))?;
     let mut names = BTreeSet::new();
     let mut captured_roots = Vec::new();
     for (index, capture) in captures.iter().enumerate() {

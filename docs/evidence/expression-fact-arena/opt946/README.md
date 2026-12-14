@@ -217,15 +217,54 @@ the missing key are outside the measurement. Work matched in both populations.
 | Bare tails | 2,165 | 11 → 14 | 2,010 → 1,914 | 1,034 → 1,034 | 20,894 → 32,286 |
 | Alternating | 1,510,296 | 67 → 94 | 267,121 → 166,033 | 93,189 → 53,253 | 3,576,421 → 4,925,181 |
 
+### Status lookup and error priority
+
+The [status probe](status.rs) uses the 64-call fixture from the retained
+lookup tests. The main function has 385 status rows. Both builds report a
+39-row minimum for the retained session. The probe reads that threshold
+through a private constant in the historical build. The valid program
+exercises the ordinary caller with an active builder and a nonempty arena.
+It passes at the exact limit and with one extra byte reserved as a floor.
+The one-short, reserved-short and zero limits all refuse.
+
+| Whole valid invocation | [Baseline](scope-baseline-status.txt) | [Candidate](scope-candidate-status.txt) |
+| --- | ---: | ---: |
+| Ledger charge | 21,235,173 | 21,557,519 |
+| Allocations | 22,809 | 22,816 |
+| Reallocations | 4,210 | 4,210 |
+| Requested bytes | 3,737,755 | 3,615,891 |
+| Peak live bytes | 1,012,241 | 951,313 |
+
+The probe independently corrupts the first, middle and last propagated
+calls at rows 0, 192 and 378. Each position gets an absent ID containing
+NUL and UTF-8, an existing non-call ID, a different callee and a repeated
+row. Each mutation is undone before the next case.
+
+* Full replay rejects all twelve inventories before retained lookup. It
+  matches the required-status check on code, severity, message, path, span
+  and help. The full charge is 2,844,157 versus 2,966,293 in every case.
+* The immediate status receiver runs separately on a newly built arena.
+  It matches the independent tree on all six fields and distinguishes the
+  four errors at each position. This measures the receiver and its arena
+  through teardown. The oracle is outside the measurement.
+
+The malformed programs give no evidence of lookup after a failed inventory
+check. Neither route leaves live allocations in the observation.
+
 ### Reproduce the scope checks
+
+To check the saved outcomes, work counts, diagnostic comparisons and
+invocation limits without a build, run
+`python3 -B docs/evidence/expression-fact-arena/opt946/scope.py --check-recorded`.
+This mode compares transcripts only. It does not reproduce the measurements.
 
 The local measurements used Homebrew Rust 1.98.0 on Darwin arm64 and
 the original dev dependencies with workflow profiling. Direct rustc
 builds used the pinned Rust tree and private harness attachments. Both
-runs replayed byte for byte. All 5,886 files under `src` in each build
+runs replayed byte for byte. All 5,887 files under `src` in each build
 matched the corresponding prepared probe tree. The following Cargo
 runner recreates the source trees in fresh directories on the build disk.
-It prints the scratch path and retains all six transcripts for inspection.
+It prints the scratch path and retains all eight transcripts for inspection.
 
 ```sh
 python3 -B docs/evidence/expression-fact-arena/opt946/scope.py \

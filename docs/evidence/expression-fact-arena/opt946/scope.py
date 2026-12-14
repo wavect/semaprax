@@ -27,9 +27,14 @@ def attach(root, comparison, variant):
             if child == "scope":
                 out.write('\n#[path = "scope.rs"] mod scope;\n')
             out.write(f"\npub(crate) use {child}::scope_probe;\n")
-    for name in ("scope.rs", "alternating.rs", "lookup.rs"):
+    for name in ("scope.rs", "alternating.rs", "lookup.rs", "status.rs"):
         shutil.copyfile(HERE / name, parent.parent / name)
     replay = src / "cleanup_plan" / "replay"
+    receiving = replay / "expression_facts" / "receiving"
+    with (receiving / "retained.rs").open("a") as out:
+        out.write("\npub(super) const SCOPE_MIN_ROWS: usize = case_certified::retained_lookup::MIN_ROWS;\n")
+    with receiving.with_suffix(".rs").open("a") as out:
+        out.write("\npub(super) const SCOPE_MIN_ROWS: usize = retained::SCOPE_MIN_ROWS;\n")
     with replay.with_suffix(".rs").open("a") as out:
         out.write("\n#[cfg(not(test))] mod primitive_fixture;\n")
     with (replay / "selected_entry.rs").open("a") as out:
@@ -68,11 +73,24 @@ def run(directory, comparison, variant):
         print(variant, output.decode(), sep="\n", flush=True)
         return output.decode()
 
-    text = capture("")
-    alternating = capture("-alternating", "--alternating")
-    lookup = capture("-lookup", "--lookup")
+    return parse_controls(capture)
+
+
+def recorded(variant):
+    def read(suffix, *_):
+        return (HERE / f"scope-{variant}{suffix}.txt").read_text(encoding="utf-8")
+
+    return parse_controls(read)
+
+
+def parse_controls(read):
+    text = read("")
+    check_invocations(text)
+    alternating = read("-alternating", "--alternating")
+    lookup = read("-lookup", "--lookup")
+    status = read("-status", "--status")
     return (work_by_producer(text), work_by_boundary(text), session_results(text),
-            alternating_results(alternating), lookup_results(lookup))
+            alternating_results(alternating), lookup_results(lookup), status_results(status))
 
 
 ROUTES = ("ordinary", "legacy", "selected")
@@ -83,11 +101,78 @@ def alternating_results(output):
     leases = re.findall(r"^leases work=([1-9]\d*) charged=[1-9]\d* Metrics .+$", output, re.MULTILINE)
     if len(leases) != 1:
         raise ValueError("expected one successful sequence of arena leases")
-    outcomes = re.findall(r"^invocation limit=\d+ floor=\d+ ok=(true|false) failed=(true|false) ",
-                          output, re.MULTILINE)
-    if outcomes != [("true", "false")] * 3 + [("false", "true")] * 3:
-        raise ValueError("unexpected ordinary invocation outcomes")
+    check_invocations(output)
     return int(leases[0]), session_results(output, ("alternating",))
+
+
+def check_invocations(output):
+    """Check each run against its own invoice, including first refusal and floor."""
+    rows = []
+    for line in output.splitlines():
+        if not line.startswith("invocation limit"):
+            continue
+        match = re.fullmatch(
+            r"invocation limit=(\d+) floor=(\d+) ok=(true|false) failed=(true|false) "
+            r"used=(\d+) first=(?:None|Some\(\((\d+), (\d+), (\d+)\)\))", line,
+        )
+        if not match:
+            raise ValueError(f"malformed invocation: {line}")
+        limit, floor, ok, failed, used, requested, remaining, reserved = match.groups()
+        limit, floor, used = map(int, (limit, floor, used))
+        if ok == failed or (requested is None) != (ok == "true"):
+            raise ValueError("inconsistent invocation result")
+        if requested is not None:
+            if (int(reserved) != floor or int(remaining) != limit - used
+                    or int(requested) <= int(remaining) - floor):
+                raise ValueError("inconsistent first refusal")
+        rows.append((limit, floor, ok == "true", used))
+    if len(rows) != 6:
+        raise ValueError("expected six ordinary invocation controls")
+    ample, _, _, exact = rows[0]
+    short_used = rows[3][3]
+    if not 0 <= short_used < exact < ample or rows != [
+        (ample, 0, True, exact), (exact, 0, True, exact), (exact + 1, 1, True, exact),
+        (exact - 1, 0, False, short_used), (exact, 1, False, short_used), (0, 0, False, 0),
+    ]:
+        raise ValueError("unexpected ordinary invocation boundaries")
+
+
+def status_results(output):
+    """Compare diagnostic identities across layouts separately from their costs."""
+    check_invocations(output)
+    rows = [line for line in output.splitlines() if line.startswith("status ")]
+    header = rows and re.fullmatch(r"status rows=(\d+) calls=64 minimum=([1-9]\d*)", rows[0])
+    if not header:
+        raise ValueError("missing retained status population")
+    count, minimum = map(int, header.groups())
+    if count < max(64, minimum):
+        raise ValueError("insufficient rows for the retained path")
+    results = {}
+    for line in rows[1:]:
+        match = re.fullmatch(
+            r"status position=(\d+) row=(\d+) case=(\w+) charged=[1-9]\d* "
+            r"Metrics .+ full=[1-9]\d* Metrics .+ expected=(Diagnostic .+) early=(Diagnostic .+)", line,
+        )
+        if not match:
+            raise ValueError(f"malformed status result: {line}")
+        position, row, case, diagnostic, early = match.groups()
+        key = int(position), case
+        if key in results or int(row) >= count:
+            raise ValueError(f"duplicate or out-of-range status result: {key}")
+        results[key] = int(row), diagnostic, early
+    cases = ("missing", "plain", "wrong", "duplicate")
+    positions = (0, 32, 63)
+    if set(results) != {(pos, case) for pos in positions for case in cases}:
+        raise ValueError("unexpected retained status controls")
+    last = -1
+    for pos in positions:
+        indexes, diagnostics, early = zip(*(results[pos, case] for case in cases))
+        if len(set(indexes)) != 1 or indexes[0] <= last or len(set(diagnostics)) != len(cases):
+            raise ValueError("status queries lost their order or diagnostic distinctions")
+        if any(before == after for before, after in zip(early, diagnostics)):
+            raise ValueError("status inventory and lookup errors must remain distinct")
+        last = indexes[0]
+    return count, results
 
 
 def session_results(output, subjects=("leaf", "nested", "tiny", "main", "combined")):
@@ -183,19 +268,26 @@ def work_by_producer(output, subjects=("leaf", "nested", "tiny", "main")):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scratch", type=Path, help="existing parent for two private builds")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("scratch", type=Path, nargs="?", help="existing parent for two private builds")
+    mode.add_argument("--check-recorded", action="store_true",
+                      help="compare saved controls without compiling or executing Rust")
     args = parser.parse_args()
-    work = Path(tempfile.mkdtemp(prefix="opt946.", dir=args.scratch.resolve()))
-    print(work, flush=True)
-    receipt = json.loads((HERE / "receipt.json").read_text())
-    comparison = receipt["sparse_comparison"]
-    baseline = run(work, comparison, "baseline")
-    candidate = run(work, comparison, "candidate")
+    if args.check_recorded:
+        print("Checking recorded transcripts only")
+        baseline, candidate = recorded("baseline"), recorded("candidate")
+    else:
+        work = Path(tempfile.mkdtemp(prefix="opt946.", dir=args.scratch.resolve()))
+        print(work, flush=True)
+        receipt = json.loads((HERE / "receipt.json").read_text())
+        comparison = receipt["sparse_comparison"]
+        baseline = run(work, comparison, "baseline")
+        candidate = run(work, comparison, "candidate")
     if baseline != candidate:
-        raise ValueError(f"work changed: {baseline} -> {candidate}")
-    producers, boundaries, sessions, (leases, alternating), (tails, reads) = baseline
+        raise ValueError("work or status diagnostics changed between arena layouts")
+    producers, boundaries, sessions, (leases, alternating), (tails, reads), (_, statuses) = baseline
     print(f"Matched {len(producers)} producer results, {sum(producers.values())} short work limits, "
           f"{len(boundaries)} depth controls and {len(sessions) + len(alternating)} session controls, "
           f"including alternating sizes with {leases} lease work units. "
           f"Matched {len(tails)} bare-tail producers, {sum(tails.values())} short work limits "
-          f"and {len(reads)} lookup populations.")
+          f"and {len(reads)} lookup populations. Matched {len(statuses)} retained status errors.")

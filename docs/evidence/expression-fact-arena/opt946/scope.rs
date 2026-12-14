@@ -176,11 +176,14 @@ fn invoice(program: &ResolvedProgram, limit: usize, floor: usize) -> (bool, usiz
 mod alternating;
 #[path = "lookup.rs"]
 mod lookup;
+#[path = "status.rs"]
+mod status;
 
 pub(crate) fn scope_probe() {
     match std::env::args().nth(1).as_deref() {
         Some("--alternating") => return alternating::run(),
         Some("--lookup") => return lookup::run(),
+        Some("--status") => return status::run(),
         None => (),
         Some(other) => panic!("unknown scope probe {other}"),
     }

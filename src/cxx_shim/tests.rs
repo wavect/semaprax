@@ -72,7 +72,8 @@ fn include_guard_is_deterministic_and_identity_sensitive() {
 
 #[test]
 fn symbols_match_the_native_hex_encoding() {
-    assert_eq!(cxx_function_symbol("app.main"), "spx_decl_6170702e6d61696e");
+    assert_eq!(c_function_symbol("app.main"), "spx_decl_6170702e6d61696e");
+    assert_eq!(c_function_symbol("λ.雪"), "spx_decl_cebb2ee99baa");
 }
 
 #[test]

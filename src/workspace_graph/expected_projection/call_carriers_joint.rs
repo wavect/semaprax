@@ -107,8 +107,13 @@ impl<'p> Lookup<'p> for Linear<'p> {
     }
 }
 
-fn plain(ty: &Type) -> bool {
+// Only the modular census has a separate certificate for nominal records.
+// Never extend the scalar retention proof to projections or named locals.
+fn plain<const MODULAR: bool>(ty: &Type) -> bool {
     matches!(
+        ty,
+        Type::Named { arguments, .. } if MODULAR && arguments.is_empty()
+    ) || matches!(
         ty,
         Type::I64
             | Type::I32
@@ -124,19 +129,19 @@ fn plain(ty: &Type) -> bool {
             | Type::SliceU8
     )
 }
-fn ordinary_data(function: &Function, proof: &mut Proof) -> bool {
+fn ordinary_data_for<const MODULAR: bool>(function: &Function, proof: &mut Proof) -> bool {
     proof.charge(&(function, &function.params, &function.return_type));
     function.explicit_id
         && function.type_parameters.is_empty()
         && function.yields.is_none()
         && function.follows.is_none()
-        && plain(&function.return_type)
+        && plain::<MODULAR>(&function.return_type)
         && function.params.iter().all(|p| {
             proof.charge(&p);
-            plain(&p.ty)
+            plain::<MODULAR>(&p.ty)
         })
 }
-fn supported(expression: &Expr, proof: &mut Proof) -> bool {
+fn supported<const MODULAR: bool>(expression: &Expr, proof: &mut Proof) -> bool {
     proof.charge(&(expression, &expression.kind));
     // Reuse the existing constructor/statement match. No second child walk or
     // statement iterator is formed for retention. The extra predicate value
@@ -179,6 +184,7 @@ fn supported(expression: &Expr, proof: &mut Proof) -> bool {
         | ExprKind::BorrowedUtf8Literal(_)
         | ExprKind::ArrayU8(_)
         | ExprKind::RepeatArrayU8 { .. } => true,
+        ExprKind::Project { .. } => MODULAR,
         ExprKind::Block { statements, .. } => statements.iter().all(|s| {
             proof.charge(&s);
             match s {
@@ -200,7 +206,7 @@ fn supported(expression: &Expr, proof: &mut Proof) -> bool {
                                 | Type::F64
                                 | Type::Bool
                         );
-                        plain(ty)
+                        plain::<MODULAR>(ty)
                     })
                 }
                 Statement::Assign { field: None, .. } | Statement::While { .. } => true,
@@ -212,6 +218,12 @@ fn supported(expression: &Expr, proof: &mut Proof) -> bool {
         }),
         _ => false,
     }
+}
+
+// The complete predecessor macros still invoke this non-generic spelling.
+#[cfg(test)]
+fn ordinary_data(function: &Function, proof: &mut Proof) -> bool {
+    ordinary_data_for::<false>(function, proof)
 }
 
 pub(in crate::workspace_graph::expected_projection) fn count(
@@ -896,7 +908,8 @@ pub(super) fn count_with_lookup<'p, 'a, L: Lookup<'p>>(
         }
         let before = proof.roots;
         let callee_before = Session::checkpoint(&session);
-        let body_allowed = Session::eligible(program) && ordinary_data(function, &mut proof);
+        let body_allowed =
+            Session::eligible(program) && ordinary_data_for::<false>(function, &mut proof);
         let mut body_complete = true;
         proof.charge(&(before, callee_before, body_allowed, body_complete));
         for root in call_identity::roots(function) {
@@ -1079,7 +1092,8 @@ fn count_with_eager_names<'p, 'a, L: Lookup<'p>>(
         }
         let before = proof.roots;
         let callee_before = Session::checkpoint(&session);
-        let body_allowed = Session::eligible(program) && ordinary_data(function, &mut proof);
+        let body_allowed =
+            Session::eligible(program) && ordinary_data_for::<false>(function, &mut proof);
         let mut body_complete = true;
         proof.charge(&(before, callee_before, body_allowed, body_complete));
         for root in call_identity::roots(function) {
@@ -1170,7 +1184,7 @@ fn visit<'p, 'a, L: Lookup<'p>, N: NameLookup>(
         return Ok(false);
     }
     if body || proof.retention_closed {
-        let supported = supported(expression, proof);
+        let supported = supported::<false>(expression, proof);
         if body && !supported {
             *body_complete = false;
         }
@@ -1310,6 +1324,39 @@ fn visit<'p, 'a, L: Lookup<'p>, N: NameLookup>(
     let complete = true;
     proof.charge(&complete);
     Ok(complete)
+}
+
+#[test]
+fn nominal_projections_require_modular_authority_and_never_grant_scalar_retention() {
+    let source = r#"module census;
+@id("row") record Row { @id("value") value:i64, }
+@id("read") fn read(row:Row)->i64 { row.value }
+"#;
+    let program = crate::parse(source, "census.spx").unwrap();
+    let function = &program.functions[0];
+    let mut local = Proof {
+        retention_closed: true,
+        ..Proof::default()
+    };
+    let mut modular = Proof {
+        retention_closed: true,
+        ..Proof::default()
+    };
+    assert!(!ordinary_data_for::<false>(function, &mut local));
+    assert!(ordinary_data_for::<true>(function, &mut modular));
+    assert_eq!(local.bytes, modular.bytes);
+    let ExprKind::Block { tail, .. } = &function.body.kind else {
+        panic!()
+    };
+    assert!(matches!(tail.kind, ExprKind::Project { .. }));
+    assert!(!supported::<false>(tail, &mut local));
+    assert!(supported::<true>(tail, &mut modular));
+    assert!(!local.retention_closed && !modular.retention_closed);
+    assert_eq!(local.bytes, modular.bytes);
+    assert!(!plain::<true>(&Type::Named {
+        name: "Row".into(),
+        arguments: vec![Type::I64]
+    }));
 }
 
 #[test]

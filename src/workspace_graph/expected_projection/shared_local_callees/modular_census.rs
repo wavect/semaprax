@@ -4,115 +4,10 @@ use super::{
     call_identity, size_of, Context, Costs, Error, Expr, ExprKind, Function, Linear, Lookup, Names,
     Proof, Statement, Type,
 };
-fn plain(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::Named { arguments, .. } if arguments.is_empty()
-    ) || matches!(
-        ty,
-        Type::I64
-            | Type::I32
-            | Type::U8
-            | Type::Usize
-            | Type::Char
-            | Type::F32
-            | Type::F64
-            | Type::Bool
-            | Type::String
-            | Type::Bytes
-            | Type::Str
-            | Type::SliceU8
-    )
-}
+// The complete predecessor macros still invoke this non-generic spelling.
+#[cfg(test)]
 fn ordinary_data(function: &Function, proof: &mut Proof) -> bool {
-    proof.charge(&(function, &function.params, &function.return_type));
-    function.explicit_id
-        && function.type_parameters.is_empty()
-        && function.yields.is_none()
-        && function.follows.is_none()
-        && plain(&function.return_type)
-        && function.params.iter().all(|p| {
-            proof.charge(&p);
-            plain(&p.ty)
-        })
-}
-fn supported(expression: &Expr, proof: &mut Proof) -> bool {
-    proof.charge(&(expression, &expression.kind));
-    // Reuse the existing constructor/statement match. No second child walk or
-    // statement iterator is formed for retention. The extra predicate value
-    // is accounted independently of the old classifier's returned boolean.
-    proof.bytes = proof.bytes.saturating_add(2 * size_of::<bool>());
-    if !matches!(
-        expression.kind,
-        ExprKind::Call { .. }
-            | ExprKind::If { .. }
-            | ExprKind::Unary { .. }
-            | ExprKind::Binary { .. }
-            | ExprKind::Var(_)
-            | ExprKind::Int(_)
-            | ExprKind::Int32(_)
-            | ExprKind::Uint8(_)
-            | ExprKind::Usize(_)
-            | ExprKind::Char(_)
-            | ExprKind::Float32(_)
-            | ExprKind::Float64(_)
-            | ExprKind::Bool(_)
-            | ExprKind::Block { .. }
-    ) {
-        proof.retention_closed = false;
-    }
-    match &expression.kind {
-        ExprKind::Call { .. }
-        | ExprKind::If { .. }
-        | ExprKind::Unary { .. }
-        | ExprKind::Binary { .. }
-        | ExprKind::Project { .. }
-        | ExprKind::Var(_)
-        | ExprKind::Int(_)
-        | ExprKind::Int32(_)
-        | ExprKind::Uint8(_)
-        | ExprKind::Usize(_)
-        | ExprKind::Char(_)
-        | ExprKind::Float32(_)
-        | ExprKind::Float64(_)
-        | ExprKind::Bool(_)
-        | ExprKind::String(_)
-        | ExprKind::BorrowedUtf8Literal(_)
-        | ExprKind::ArrayU8(_)
-        | ExprKind::RepeatArrayU8 { .. } => true,
-        ExprKind::Block { statements, .. } => statements.iter().all(|s| {
-            proof.charge(&s);
-            match s {
-                Statement::Let { declared, .. } => {
-                    // The original Option callback now carries this one lender;
-                    // its original type loan and plain-result control survive.
-                    proof.bytes = proof
-                        .bytes
-                        .saturating_add(size_of::<&mut Proof>() + 2 * size_of::<bool>());
-                    declared.as_ref().is_none_or(|ty| {
-                        proof.retention_closed &= matches!(
-                            ty,
-                            Type::I64
-                                | Type::I32
-                                | Type::U8
-                                | Type::Usize
-                                | Type::Char
-                                | Type::F32
-                                | Type::F64
-                                | Type::Bool
-                        );
-                        plain(ty)
-                    })
-                }
-                Statement::Assign { field: None, .. } | Statement::While { .. } => true,
-                _ => {
-                    proof.retention_closed = false;
-                    false
-                }
-            }
-        }),
-        _ => false,
-    }
+    super::ordinary_data_for::<true>(function, proof)
 }
 
 pub(in crate::workspace_graph::expected_projection) fn count(
@@ -636,7 +531,8 @@ pub(in crate::workspace_graph::expected_projection) fn count_with_lookup<'p, 'a,
         }
         let before = proof.roots;
         let callee_before = Session::checkpoint(&session);
-        let body_allowed = Session::eligible(program) && ordinary_data(function, &mut proof);
+        let body_allowed =
+            Session::eligible(program) && super::ordinary_data_for::<true>(function, &mut proof);
         let mut body_complete = true;
         proof.charge(&(before, callee_before, body_allowed, body_complete));
         for root in call_identity::roots(function) {
@@ -727,7 +623,7 @@ fn visit<'p, 'a, L: Lookup<'p>>(
         return Ok(false);
     }
     if body || proof.retention_closed {
-        let supported = supported(expression, proof);
+        let supported = super::supported::<true>(expression, proof);
         if body && !supported {
             *body_complete = false;
         }

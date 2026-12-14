@@ -269,305 +269,527 @@
     },
     "src/workspace_graph/expected_projection/call_carriers_joint.rs": {
       "current": {
-        "length": 55403,
-        "sha256": "9c86a40b949491ed805caee83f4f5fbb390c0947b431b716f4f86737351167e1"
+        "length": 57247,
+        "sha256": "18a1bc5732de95d7db69083a665f491fc0d4ee6da476c920b1a23dc194f85edd"
       },
       "edits": [
         {
-          "start": 301,
-          "end": 374,
-          "after": "use crate::ast::{Function, MatchPattern, RecordMatchFieldPattern, Type};\n",
-          "before": "use crate::ast::{Function, Type};\n"
+          "start": 328,
+          "end": 367,
+          "after": "MatchPattern, RecordMatchFieldPattern, ",
+          "before": ""
         },
         {
-          "start": 15017,
-          "end": 15063,
-          "after": "macro_rules! before_joint_closed_roots_body {\n",
-          "before": "macro_rules! before_closed_roots_body {\n"
+          "start": 3466,
+          "end": 3616,
+          "after": "// Only the modular census has a separate certificate for nominal records.\n// Never extend the scalar retention proof to projections or named locals.\n",
+          "before": ""
         },
         {
-          "start": 22273,
-          "end": 28966,
+          "start": 3624,
+          "end": 3645,
+          "after": "<const MODULAR: bool>",
+          "before": ""
+        },
+        {
+          "start": 3681,
+          "end": 3785,
+          "after": "        ty,\n        Type::Named { arguments, .. } if MODULAR && arguments.is_empty()\n    ) || matches!(\n",
+          "before": ""
+        },
+        {
+          "start": 4102,
+          "end": 4140,
+          "after": "ordinary_data_for<const MODULAR: bool>",
+          "before": "ordinary_data"
+        },
+        {
+          "start": 4426,
+          "end": 4437,
+          "after": "::<MODULAR>",
+          "before": ""
+        },
+        {
+          "start": 4552,
+          "end": 4563,
+          "after": "::<MODULAR>",
+          "before": ""
+        },
+        {
+          "start": 4596,
+          "end": 4617,
+          "after": "<const MODULAR: bool>",
+          "before": ""
+        },
+        {
+          "start": 6155,
+          "end": 6200,
+          "after": "        ExprKind::Project { .. } => MODULAR,\n",
+          "before": ""
+        },
+        {
+          "start": 7254,
+          "end": 7265,
+          "after": "::<MODULAR>",
+          "before": ""
+        },
+        {
+          "start": 7571,
+          "end": 7777,
+          "after": "}\n\n// The complete predecessor macros still invoke this non-generic spelling.\n#[cfg(test)]\nfn ordinary_data(function: &Function, proof: &mut Proof) -> bool {\n    ordinary_data_for::<false>(function, proof)\n",
+          "before": ""
+        },
+        {
+          "start": 15635,
+          "end": 15665,
+          "after": "before_joint_closed_roots_body",
+          "before": "before_closed_roots_body"
+        },
+        {
+          "start": 22878,
+          "end": 29571,
           "after": "// The eager receiver remains the executable control for the saved census\n// bodies. The live joint census uses the original name slots and a lazy\n// negative filter. The name spelling always owns the final comparison.\ntrait NameLookup {\n    fn has_name(&self, name: &str, proof: &mut Proof) -> bool;\n}\n\n#[cfg(test)]\nimpl NameLookup for Names<'_> {\n    fn has_name(&self, name: &str, proof: &mut Proof) -> bool {\n        self.contains(name, proof)\n    }\n}\n\nstruct LazyNames<'a> {\n    entries: [Option<&'a str>; 128],\n    len: usize,\n    filter: std::cell::Cell<usize>,\n}\n\nimpl<'a> LazyNames<'a> {\n    const COUNT_BITS: usize = u8::BITS as usize;\n    const COUNT_MASK: usize = u8::MAX as usize;\n    const FILTER_BITS: usize = usize::BITS as usize - Self::COUNT_BITS;\n    const CELL_INITIALIZER: usize = size_of::<([usize; 3], [std::cell::Cell<usize>; 2])>();\n    const CELL_RESET: usize =\n        size_of::<([usize; 2], [&mut std::cell::Cell<usize>; 2], &mut usize)>();\n\n    fn insert(&mut self, name: &'a str, proof: &mut Proof) -> bool {\n        proof.charge(&(&*self, name));\n        if self.len == self.entries.len() {\n            return false;\n        }\n        self.entries[self.len] = Some(name);\n        self.len += 1;\n        true\n    }\n\n    fn pattern(&mut self, pattern: &'a MatchPattern, depth: usize, proof: &mut Proof) -> bool {\n        proof.charge(&(&*self, pattern, depth));\n        if depth == 128 {\n            return false;\n        }\n        match pattern {\n            MatchPattern::Binding { name, .. } => self.insert(name, proof),\n            MatchPattern::Variant { fields, .. } => {\n                fields.iter().all(|f| self.insert(&f.binding, proof))\n            }\n            MatchPattern::Record { fields, .. } => fields\n                .iter()\n                .all(|f| self.record(&f.pattern, depth + 1, proof)),\n            MatchPattern::Or { alternatives, .. } => alternatives\n                .iter()\n                .all(|p| self.pattern(p, depth + 1, proof)),\n            _ => true,\n        }\n    }\n    fn record(\n        &mut self,\n        pattern: &'a RecordMatchFieldPattern,\n        depth: usize,\n        proof: &mut Proof,\n    ) -> bool {\n        proof.charge(&(&*self, pattern, depth));\n        if depth == 128 {\n            return false;\n        }\n        match pattern {\n            RecordMatchFieldPattern::Binding { name, .. } => self.insert(name, proof),\n            RecordMatchFieldPattern::Record { fields, .. } => fields\n                .iter()\n                .all(|f| self.record(&f.pattern, depth + 1, proof)),\n            RecordMatchFieldPattern::Wildcard { .. } => true,\n        }\n    }\n}\n\nimpl NameLookup for LazyNames<'_> {\n    fn has_name(&self, name: &str, proof: &mut Proof) -> bool {\n        proof.charge(&(self, name));\n        // The stamp is the exact prefix already indexed. Insertion appends\n        // immutable names, and a new function resets both words.\n        proof.bytes = proof.bytes.saturating_add(size_of::<(\n            [usize; 30],\n            [&std::cell::Cell<usize>; 2],\n            [&str; 2],\n            [bool; 6],\n        )>());\n        let count = self.len;\n        let mut packed = self.filter.get();\n        let stamped = packed & Self::COUNT_MASK;\n        if stamped != count {\n            proof.bytes = proof.bytes.saturating_add(size_of::<(\n                [usize; 12],\n                [&std::cell::Cell<usize>; 2],\n                [bool; 2],\n            )>());\n            packed = (packed & !Self::COUNT_MASK) | count;\n            let mut index = stamped;\n            while index < count {\n                proof.bytes = proof.bytes.saturating_add(size_of::<(\n                    [usize; 22],\n                    [&[Option<&str>; 128]; 2],\n                    &Option<&str>,\n                    &&str,\n                    [&str; 2],\n                    [bool; 2],\n                )>());\n                let Some(item) = &self.entries[index] else {\n                    unreachable!(\"the active name prefix contains only inserted slots\");\n                };\n                packed |= 1usize << (Self::COUNT_BITS + item.len() % Self::FILTER_BITS);\n                index += 1;\n            }\n            self.filter.set(packed);\n        }\n        let residue = name.len() % Self::FILTER_BITS;\n        let bit = 1usize << (Self::COUNT_BITS + residue);\n        if packed & bit == 0 {\n            proof.charge(&false);\n            return false;\n        }\n        // One scalar cursor. No iterator, closure environment, Some(name)\n        // construction or Option equality pipeline is formed by this search.\n        proof.bytes = proof.bytes.saturating_add(std::mem::size_of::<usize>());\n        let mut index = 0;\n        loop {\n            // Actual cursor/length comparison values and its boolean result,\n            // including the terminal probe on an absent spelling.\n            proof.bytes = proof\n                .bytes\n                .saturating_add(2 * std::mem::size_of::<usize>() + std::mem::size_of::<bool>());\n            if index == count {\n                proof.charge(&false);\n                return false;\n            }\n            // Array Index actual/formal receivers and indices, returned option\n            // loan. Matching a borrowed place forms no Option<&str> value.\n            proof.bytes = proof.bytes.saturating_add(\n                2 * std::mem::size_of::<&[Option<&str>; 128]>()\n                    + 2 * std::mem::size_of::<usize>()\n                    + std::mem::size_of::<&Option<&str>>(),\n            );\n            if let Some(item) = &self.entries[index] {\n                // The &&str pattern binding, str::eq's actual/formal fat loans,\n                // and its returned boolean all belong to this reached probe.\n                proof.bytes = proof.bytes.saturating_add(\n                    std::mem::size_of::<&&str>()\n                        + 4 * std::mem::size_of::<&str>()\n                        + std::mem::size_of::<bool>(),\n                );\n                if str::eq(*item, name) {\n                    proof.charge(&true);\n                    return true;\n                }\n            }\n            proof.bytes = proof.bytes.saturating_add(std::mem::size_of::<usize>());\n            index += 1;\n        }\n    }\n}\n\n#[cfg(test)]\nthread_local! {\n    static EAGER_NAMES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };\n}\n\n#[cfg(test)]\npub(super) fn with_eager_names<T>(body: impl FnOnce() -> T) -> T {\n    struct Restore(bool);\n    impl Drop for Restore {\n        fn drop(&mut self) {\n            EAGER_NAMES.with(|flag| flag.set(self.0));\n        }\n    }\n    let _restore = Restore(EAGER_NAMES.with(|flag| flag.replace(true)));\n    body()\n}\n\n",
           "before": ""
         },
         {
-          "start": 29268,
-          "end": 29349,
-          "after": "        return before_joint_closed_roots_body!(context, imports, proof, lookup);\n",
-          "before": "        return before_closed_roots_body!(context,imports,proof,lookup);\n"
+          "start": 29888,
+          "end": 29918,
+          "after": "before_joint_closed_roots_body",
+          "before": "before_closed_roots_body"
         },
         {
-          "start": 29544,
-          "end": 37563,
-          "after": "    #[cfg(test)]\n    if super::tests::before_names_selected() || EAGER_NAMES.with(std::cell::Cell::get) {\n        return count_with_eager_names(context, imports, proof, lookup);\n    }\n    let program = context.program;\n    proof.charge(&(program, context.authored, imports));\n    proof.bytes = proof.bytes.saturating_add(size_of::<Proof>());\n    proof.charge(&(context, &mut *lookup, Option::<Session<'_, '_>>::None));\n    let mut session = None;\n    // The complete array/aggregate is constructed once in this invocation.\n    // Its immutable Program loans can outlive a function iteration; only the\n    // packed active prefix is read, so stale tail slots grant no name authority.\n    proof.bytes = proof.bytes.saturating_add(\n        std::mem::size_of::<LazyNames<'_>>()\n            + std::mem::size_of::<&mut Proof>()\n            + std::mem::size_of::<&LazyNames<'_>>(),\n    );\n    proof.bytes = proof.bytes.saturating_add(LazyNames::CELL_INITIALIZER);\n    let mut names = LazyNames {\n        entries: [None; 128],\n        len: 0,\n        filter: std::cell::Cell::new(0),\n    };\n    for function in &program.functions {\n        proof.charge(&function);\n        if !function.type_parameters.is_empty() {\n            continue;\n        }\n        // Reset scalar/actual-formal mutable and shared scope loans are paid\n        // before the first write. All existing per-node visit/insert/contains\n        // invoices remain complete; no old aggregate credit survives here.\n        proof.bytes = proof.bytes.saturating_add(std::mem::size_of::<(\n            [usize; 4],\n            [&mut LazyNames<'_>; 2],\n            [&LazyNames<'_>; 2],\n            [bool; 2],\n        )>());\n        names.len = 0;\n        proof.bytes = proof.bytes.saturating_add(LazyNames::CELL_RESET);\n        *names.filter.get_mut() = 0;\n        proof.current_retained = 0;\n        proof.retention_closed = match function.yields {\n            Some(_) => false,\n            None => match function.follows {\n                Some(_) => false,\n                None => matches!(\n                    function.return_type,\n                    Type::I64\n                        | Type::I32\n                        | Type::U8\n                        | Type::Usize\n                        | Type::Char\n                        | Type::F32\n                        | Type::F64\n                        | Type::Bool\n                ),\n            },\n        };\n        proof.charge(&(proof.current_retained, proof.retention_closed));\n        let mut complete = function.params.iter().all(|p| {\n            proof.charge(&p);\n            let scalar = matches!(p.mode, crate::ast::ParamMode::Value)\n                && matches!(\n                    p.ty,\n                    Type::I64\n                        | Type::I32\n                        | Type::U8\n                        | Type::Usize\n                        | Type::Char\n                        | Type::F32\n                        | Type::F64\n                        | Type::Bool\n                );\n            proof.charge(&scalar);\n            proof.retention_closed &= scalar;\n            names.insert(&p.name, &mut proof)\n        });\n        for root in call_identity::roots(function) {\n            // New selector actual/formal/return and every bounded branch role\n            // are paid before the helper arguments or predicates are formed.\n            proof.bytes = proof.bytes.saturating_add(\n                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,\n            );\n            if crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(\n                root, &mut proof,\n            ) {\n                continue;\n            }\n            proof.bytes = proof\n                .bytes\n                .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());\n            complete &= call_identity::walk(root, &mut |expression| {\n                proof.charge(&expression);\n                match &expression.kind {\n                    ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {\n                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {\n                            names.insert(name, &mut proof)\n                        }\n                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {\n                            names.insert(item, &mut proof)\n                        }\n                        Statement::ForBorrow { item, index, .. } => {\n                            names.insert(item, &mut proof)\n                                && index\n                                    .as_ref()\n                                    .is_none_or(|i| names.insert(&i.name, &mut proof))\n                        }\n                        _ => true,\n                    }),\n                    ExprKind::Closure { params, .. } => params.iter().all(|p| {\n                        proof.charge(&p);\n                        names.insert(&p.name, &mut proof)\n                    }),\n                    ExprKind::Match { arms, .. } => arms\n                        .iter()\n                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),\n                    _ => true,\n                }\n            });\n        }\n        proof.charge(&complete);\n        if !complete {\n            continue;\n        }\n        let before = proof.roots;\n        let callee_before = Session::checkpoint(&session);\n        let body_allowed = Session::eligible(program) && ordinary_data(function, &mut proof);\n        let mut body_complete = true;\n        proof.charge(&(before, callee_before, body_allowed, body_complete));\n        for root in call_identity::roots(function) {\n            if !visit(\n                root,\n                false,\n                true,\n                0,\n                &names,\n                lookup,\n                context,\n                function,\n                body_allowed && std::ptr::eq(root, &function.body),\n                &mut body_complete,\n                &mut session,\n                &mut proof,\n            )? {\n                proof.roots = before;\n                body_complete = false;\n                proof.retention_closed = false;\n                break;\n            }\n        }\n        // No partial function can authorize an exclusion. Generic functions\n        // were rejected before this existing traversal; runtime trees never enter.\n        if proof.retention_closed {\n            // Prepay the physical u16 source plus widening result/local before\n            // forming them. Aggregate Counts and MAX remain full usize values.\n            proof.bytes = proof.bytes.saturating_add(size_of::<(u16, usize, usize)>());\n            let completed = proof.current_retained as usize;\n            proof.charge(&(proof.current_retained, proof.retained));\n            // Two checked aggregate additions (actual/formal operands and\n            // returned/receiving Options), plus the MAX operand/result bank.\n            proof.bytes =\n                proof\n                    .bytes\n                    .saturating_add(size_of::<([usize; 12], [Option<usize>; 4], [bool; 4])>());\n            proof.retained.expressions = proof\n                .retained\n                .expressions\n                .checked_add(completed)\n                .ok_or(Error::Arithmetic)?;\n            proof.retained.maximum_function = proof.retained.maximum_function.max(completed);\n            proof.retained.functions = proof\n                .retained\n                .functions\n                .checked_add(1)\n                .ok_or(Error::Arithmetic)?;\n        }\n        if !body_complete {\n            Session::rollback(&mut session, callee_before)?;\n        }\n    }\n    let costs = Session::finish(session, context)?;\n    Ok((proof, costs))\n}\n\n#[cfg(test)]\nfn count_with_eager_names<'p, 'a, L: Lookup<'p>>(\n    context: Context<'p, 'a>,\n    imports: bool,\n    mut proof: Proof,\n    lookup: &mut L,\n) -> Result<(Proof, Costs), Error> {\n",
+          "start": 29928,
+          "end": 29929,
+          "after": " ",
           "before": ""
         },
         {
-          "start": 40661,
-          "end": 40811,
-          "after": "            if crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(\n                root, &mut proof,\n            ) {\n",
-          "before": "            if crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(root, &mut proof) {\n"
+          "start": 29937,
+          "end": 29938,
+          "after": " ",
+          "before": ""
         },
         {
-          "start": 44998,
-          "end": 45046,
-          "after": "fn visit<'p, 'a, L: Lookup<'p>, N: NameLookup>(\n",
-          "before": "fn visit<'p, 'a, L: Lookup<'p>>(\n"
+          "start": 29944,
+          "end": 29945,
+          "after": " ",
+          "before": ""
         },
         {
-          "start": 45122,
-          "end": 45137,
-          "after": "    names: &N,\n",
-          "before": "    names: &Names<'_>,\n"
+          "start": 30149,
+          "end": 38193,
+          "after": "    #[cfg(test)]\n    if super::tests::before_names_selected() || EAGER_NAMES.with(std::cell::Cell::get) {\n        return count_with_eager_names(context, imports, proof, lookup);\n    }\n    let program = context.program;\n    proof.charge(&(program, context.authored, imports));\n    proof.bytes = proof.bytes.saturating_add(size_of::<Proof>());\n    proof.charge(&(context, &mut *lookup, Option::<Session<'_, '_>>::None));\n    let mut session = None;\n    // The complete array/aggregate is constructed once in this invocation.\n    // Its immutable Program loans can outlive a function iteration; only the\n    // packed active prefix is read, so stale tail slots grant no name authority.\n    proof.bytes = proof.bytes.saturating_add(\n        std::mem::size_of::<LazyNames<'_>>()\n            + std::mem::size_of::<&mut Proof>()\n            + std::mem::size_of::<&LazyNames<'_>>(),\n    );\n    proof.bytes = proof.bytes.saturating_add(LazyNames::CELL_INITIALIZER);\n    let mut names = LazyNames {\n        entries: [None; 128],\n        len: 0,\n        filter: std::cell::Cell::new(0),\n    };\n    for function in &program.functions {\n        proof.charge(&function);\n        if !function.type_parameters.is_empty() {\n            continue;\n        }\n        // Reset scalar/actual-formal mutable and shared scope loans are paid\n        // before the first write. All existing per-node visit/insert/contains\n        // invoices remain complete; no old aggregate credit survives here.\n        proof.bytes = proof.bytes.saturating_add(std::mem::size_of::<(\n            [usize; 4],\n            [&mut LazyNames<'_>; 2],\n            [&LazyNames<'_>; 2],\n            [bool; 2],\n        )>());\n        names.len = 0;\n        proof.bytes = proof.bytes.saturating_add(LazyNames::CELL_RESET);\n        *names.filter.get_mut() = 0;\n        proof.current_retained = 0;\n        proof.retention_closed = match function.yields {\n            Some(_) => false,\n            None => match function.follows {\n                Some(_) => false,\n                None => matches!(\n                    function.return_type,\n                    Type::I64\n                        | Type::I32\n                        | Type::U8\n                        | Type::Usize\n                        | Type::Char\n                        | Type::F32\n                        | Type::F64\n                        | Type::Bool\n                ),\n            },\n        };\n        proof.charge(&(proof.current_retained, proof.retention_closed));\n        let mut complete = function.params.iter().all(|p| {\n            proof.charge(&p);\n            let scalar = matches!(p.mode, crate::ast::ParamMode::Value)\n                && matches!(\n                    p.ty,\n                    Type::I64\n                        | Type::I32\n                        | Type::U8\n                        | Type::Usize\n                        | Type::Char\n                        | Type::F32\n                        | Type::F64\n                        | Type::Bool\n                );\n            proof.charge(&scalar);\n            proof.retention_closed &= scalar;\n            names.insert(&p.name, &mut proof)\n        });\n        for root in call_identity::roots(function) {\n            // New selector actual/formal/return and every bounded branch role\n            // are paid before the helper arguments or predicates are formed.\n            proof.bytes = proof.bytes.saturating_add(\n                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,\n            );\n            if crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(\n                root, &mut proof,\n            ) {\n                continue;\n            }\n            proof.bytes = proof\n                .bytes\n                .saturating_add(size_of::<[Option<(&Expr, usize)>; 129]>());\n            complete &= call_identity::walk(root, &mut |expression| {\n                proof.charge(&expression);\n                match &expression.kind {\n                    ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {\n                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {\n                            names.insert(name, &mut proof)\n                        }\n                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {\n                            names.insert(item, &mut proof)\n                        }\n                        Statement::ForBorrow { item, index, .. } => {\n                            names.insert(item, &mut proof)\n                                && index\n                                    .as_ref()\n                                    .is_none_or(|i| names.insert(&i.name, &mut proof))\n                        }\n                        _ => true,\n                    }),\n                    ExprKind::Closure { params, .. } => params.iter().all(|p| {\n                        proof.charge(&p);\n                        names.insert(&p.name, &mut proof)\n                    }),\n                    ExprKind::Match { arms, .. } => arms\n                        .iter()\n                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),\n                    _ => true,\n                }\n            });\n        }\n        proof.charge(&complete);\n        if !complete {\n            continue;\n        }\n        let before = proof.roots;\n        let callee_before = Session::checkpoint(&session);\n        let body_allowed =\n            Session::eligible(program) && ordinary_data_for::<false>(function, &mut proof);\n        let mut body_complete = true;\n        proof.charge(&(before, callee_before, body_allowed, body_complete));\n        for root in call_identity::roots(function) {\n            if !visit(\n                root,\n                false,\n                true,\n                0,\n                &names,\n                lookup,\n                context,\n                function,\n                body_allowed && std::ptr::eq(root, &function.body),\n                &mut body_complete,\n                &mut session,\n                &mut proof,\n            )? {\n                proof.roots = before;\n                body_complete = false;\n                proof.retention_closed = false;\n                break;\n            }\n        }\n        // No partial function can authorize an exclusion. Generic functions\n        // were rejected before this existing traversal; runtime trees never enter.\n        if proof.retention_closed {\n            // Prepay the physical u16 source plus widening result/local before\n            // forming them. Aggregate Counts and MAX remain full usize values.\n            proof.bytes = proof.bytes.saturating_add(size_of::<(u16, usize, usize)>());\n            let completed = proof.current_retained as usize;\n            proof.charge(&(proof.current_retained, proof.retained));\n            // Two checked aggregate additions (actual/formal operands and\n            // returned/receiving Options), plus the MAX operand/result bank.\n            proof.bytes =\n                proof\n                    .bytes\n                    .saturating_add(size_of::<([usize; 12], [Option<usize>; 4], [bool; 4])>());\n            proof.retained.expressions = proof\n                .retained\n                .expressions\n                .checked_add(completed)\n                .ok_or(Error::Arithmetic)?;\n            proof.retained.maximum_function = proof.retained.maximum_function.max(completed);\n            proof.retained.functions = proof\n                .retained\n                .functions\n                .checked_add(1)\n                .ok_or(Error::Arithmetic)?;\n        }\n        if !body_complete {\n            Session::rollback(&mut session, callee_before)?;\n        }\n    }\n    let costs = Session::finish(session, context)?;\n    Ok((proof, costs))\n}\n\n#[cfg(test)]\nfn count_with_eager_names<'p, 'a, L: Lookup<'p>>(\n    context: Context<'p, 'a>,\n    imports: bool,\n    mut proof: Proof,\n    lookup: &mut L,\n) -> Result<(Proof, Costs), Error> {\n",
+          "before": ""
         },
         {
-          "start": 47219,
-          "end": 47263,
-          "after": "            && !names.has_name(name, proof)\n",
-          "before": "            && !names.contains(name, proof)\n"
+          "start": 41390,
+          "end": 41407,
+          "after": "\n                ",
+          "before": ""
         },
         {
-          "start": 51521,
-          "end": 55207,
-          "after": "#[test]\nfn deferred_filter_preserves_joint_census_on_linear_and_indexed_paths() {\n    use std::fmt::Write as _;\n    for declarations in [2, 64, 129] {\n        for calls in [0u32, 64] {\n            let mut text = String::from(\"module lazy; @id(\\\"target\\\") fn target()->i64{1}\");\n            for index in 0..declarations - 2 {\n                write!(text, \" @id(\\\"pad{index}\\\") fn pad{index}()->i64{{0}}\").unwrap();\n            }\n            text.push_str(\" @id(\\\"main\\\") fn main()->i64{let mut value=0;\");\n            for _ in 0..96 {\n                text.push_str(\"value=value+1;\");\n            }\n            if calls > 0 {\n                let mut sum = \"target()\".to_owned();\n                for _ in 0..calls.ilog2() {\n                    sum = format!(\"({sum}+{sum})\");\n                }\n                text.push_str(&sum);\n                text.push('+');\n            }\n            text.push_str(\"value}\");\n            let programs = [crate::parse(&text, \"lazy.spx\").unwrap()];\n            let authored = crate::workspace_graph::index_authored(&programs).unwrap();\n            let context = Context {\n                program: &programs[0],\n                authored: &authored,\n                programs: &programs,\n            };\n            let observe =\n                || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n            let (old, old_allocation) = with_eager_names(observe);\n            let (current, current_allocation) = observe();\n            assert_eq!(current.0.roots, old.0.roots);\n            assert_eq!(current.0.roots, calls as usize);\n            assert_eq!(current.0.retained, old.0.retained);\n            assert_eq!(\n                (current.1.slots, current.1.bytes),\n                (old.1.slots, old.1.bytes)\n            );\n            assert_eq!(current_allocation, old_allocation);\n            assert_eq!(current_allocation.live, 0);\n            if calls == 0 {\n                assert!(current.0.bytes < old.0.bytes);\n            }\n            eprintln!(\n                \"joint name census declarations={declarations} calls={calls} old={} current={}\",\n                old.0.bytes, current.0.bytes\n            );\n        }\n    }\n}\n\n#[test]\nfn deferred_filter_pays_exact_cold_overhead_without_bindings_or_calls() {\n    let mut program =\n        crate::parse(\"module lazy; @id(\\\"main\\\") fn main()->i64{1}\", \"lazy.spx\").unwrap();\n    for functions in [1, 0] {\n        assert_eq!(program.functions.len(), functions);\n        let programs = std::slice::from_ref(&program);\n        let authored = crate::workspace_graph::index_authored(programs).unwrap();\n        let context = Context {\n            program: &program,\n            authored: &authored,\n            programs,\n        };\n        let observe = || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n        let ((eager, eager_costs), eager_allocations) = with_eager_names(observe);\n        let ((lazy, lazy_costs), lazy_allocations) = observe();\n        assert_eq!(eager.roots, 0);\n        assert_eq!(lazy.roots, eager.roots);\n        assert_eq!(lazy.retained, eager.retained);\n        assert_eq!(\n            (lazy_costs.slots, lazy_costs.bytes),\n            (eager_costs.slots, eager_costs.bytes)\n        );\n        assert_eq!(lazy_allocations, eager_allocations);\n        assert_eq!(lazy_allocations.live, 0);\n        assert_eq!(\n            lazy.bytes.checked_sub(eager.bytes),\n            Some(\n                size_of::<LazyNames<'_>>() - size_of::<Names<'_>>()\n                    + LazyNames::CELL_INITIALIZER\n                    + functions * LazyNames::CELL_RESET\n            )\n        );\n        program.functions.clear();\n    }\n}\n\n",
+          "start": 41423,
+          "end": 41437,
+          "after": ",\n            ",
+          "before": ""
+        },
+        {
+          "start": 43250,
+          "end": 43263,
+          "after": "\n            ",
+          "before": " "
+        },
+        {
+          "start": 43293,
+          "end": 43319,
+          "after": "ordinary_data_for::<false>",
+          "before": "ordinary_data"
+        },
+        {
+          "start": 45683,
+          "end": 45698,
+          "after": ", N: NameLookup",
+          "before": ""
+        },
+        {
+          "start": 45789,
+          "end": 45790,
+          "after": "N",
+          "before": "Names<'_>"
+        },
+        {
+          "start": 46442,
+          "end": 46451,
+          "after": "::<false>",
+          "before": ""
+        },
+        {
+          "start": 47905,
+          "end": 47913,
+          "after": "has_name",
+          "before": "contains"
+        },
+        {
+          "start": 52185,
+          "end": 57051,
+          "after": "#[test]\nfn nominal_projections_require_modular_authority_and_never_grant_scalar_retention() {\n    let source = r#\"module census;\n@id(\"row\") record Row { @id(\"value\") value:i64, }\n@id(\"read\") fn read(row:Row)->i64 { row.value }\n\"#;\n    let program = crate::parse(source, \"census.spx\").unwrap();\n    let function = &program.functions[0];\n    let mut local = Proof {\n        retention_closed: true,\n        ..Proof::default()\n    };\n    let mut modular = Proof {\n        retention_closed: true,\n        ..Proof::default()\n    };\n    assert!(!ordinary_data_for::<false>(function, &mut local));\n    assert!(ordinary_data_for::<true>(function, &mut modular));\n    assert_eq!(local.bytes, modular.bytes);\n    let ExprKind::Block { tail, .. } = &function.body.kind else {\n        panic!()\n    };\n    assert!(matches!(tail.kind, ExprKind::Project { .. }));\n    assert!(!supported::<false>(tail, &mut local));\n    assert!(supported::<true>(tail, &mut modular));\n    assert!(!local.retention_closed && !modular.retention_closed);\n    assert_eq!(local.bytes, modular.bytes);\n    assert!(!plain::<true>(&Type::Named {\n        name: \"Row\".into(),\n        arguments: vec![Type::I64]\n    }));\n}\n\n#[test]\nfn deferred_filter_preserves_joint_census_on_linear_and_indexed_paths() {\n    use std::fmt::Write as _;\n    for declarations in [2, 64, 129] {\n        for calls in [0u32, 64] {\n            let mut text = String::from(\"module lazy; @id(\\\"target\\\") fn target()->i64{1}\");\n            for index in 0..declarations - 2 {\n                write!(text, \" @id(\\\"pad{index}\\\") fn pad{index}()->i64{{0}}\").unwrap();\n            }\n            text.push_str(\" @id(\\\"main\\\") fn main()->i64{let mut value=0;\");\n            for _ in 0..96 {\n                text.push_str(\"value=value+1;\");\n            }\n            if calls > 0 {\n                let mut sum = \"target()\".to_owned();\n                for _ in 0..calls.ilog2() {\n                    sum = format!(\"({sum}+{sum})\");\n                }\n                text.push_str(&sum);\n                text.push('+');\n            }\n            text.push_str(\"value}\");\n            let programs = [crate::parse(&text, \"lazy.spx\").unwrap()];\n            let authored = crate::workspace_graph::index_authored(&programs).unwrap();\n            let context = Context {\n                program: &programs[0],\n                authored: &authored,\n                programs: &programs,\n            };\n            let observe =\n                || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n            let (old, old_allocation) = with_eager_names(observe);\n            let (current, current_allocation) = observe();\n            assert_eq!(current.0.roots, old.0.roots);\n            assert_eq!(current.0.roots, calls as usize);\n            assert_eq!(current.0.retained, old.0.retained);\n            assert_eq!(\n                (current.1.slots, current.1.bytes),\n                (old.1.slots, old.1.bytes)\n            );\n            assert_eq!(current_allocation, old_allocation);\n            assert_eq!(current_allocation.live, 0);\n            if calls == 0 {\n                assert!(current.0.bytes < old.0.bytes);\n            }\n            eprintln!(\n                \"joint name census declarations={declarations} calls={calls} old={} current={}\",\n                old.0.bytes, current.0.bytes\n            );\n        }\n    }\n}\n\n#[test]\nfn deferred_filter_pays_exact_cold_overhead_without_bindings_or_calls() {\n    let mut program =\n        crate::parse(\"module lazy; @id(\\\"main\\\") fn main()->i64{1}\", \"lazy.spx\").unwrap();\n    for functions in [1, 0] {\n        assert_eq!(program.functions.len(), functions);\n        let programs = std::slice::from_ref(&program);\n        let authored = crate::workspace_graph::index_authored(programs).unwrap();\n        let context = Context {\n            program: &program,\n            authored: &authored,\n            programs,\n        };\n        let observe = || crate::test_allocation_observer::measure(|| count(context, true).unwrap());\n        let ((eager, eager_costs), eager_allocations) = with_eager_names(observe);\n        let ((lazy, lazy_costs), lazy_allocations) = observe();\n        assert_eq!(eager.roots, 0);\n        assert_eq!(lazy.roots, eager.roots);\n        assert_eq!(lazy.retained, eager.retained);\n        assert_eq!(\n            (lazy_costs.slots, lazy_costs.bytes),\n            (eager_costs.slots, eager_costs.bytes)\n        );\n        assert_eq!(lazy_allocations, eager_allocations);\n        assert_eq!(lazy_allocations.live, 0);\n        assert_eq!(\n            lazy.bytes.checked_sub(eager.bytes),\n            Some(\n                size_of::<LazyNames<'_>>() - size_of::<Names<'_>>()\n                    + LazyNames::CELL_INITIALIZER\n                    + functions * LazyNames::CELL_RESET\n            )\n        );\n        program.functions.clear();\n    }\n}\n\n",
           "before": ""
         }
       ]
     },
     "src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs": {
       "current": {
-        "length": 35173,
-        "sha256": "80e2f7a730d604f617596f8aa7afbc79692925a043e280f7e80d27d624b099e1"
+        "length": 31594,
+        "sha256": "a030300762235d4c3f690275628d819b9f2a85c9b9bceca4880bfcf75516f5c8"
       },
       "edits": [
         {
-          "start": 12054,
-          "end": 12086,
+          "start": 298,
+          "end": 300,
+          "after": "//",
+          "before": "fn"
+        },
+        {
+          "start": 301,
+          "end": 304,
+          "after": "The",
+          "before": "plain(ty:"
+        },
+        {
+          "start": 305,
+          "end": 313,
+          "after": "complete",
+          "before": "&Type)"
+        },
+        {
+          "start": 314,
+          "end": 325,
+          "after": "predecessor",
+          "before": "->"
+        },
+        {
+          "start": 326,
+          "end": 332,
+          "after": "macros",
+          "before": "bool"
+        },
+        {
+          "start": 333,
+          "end": 338,
+          "after": "still",
+          "before": "{\n    matches!(\n        ty,\n        Type::Named"
+        },
+        {
+          "start": 339,
+          "end": 345,
+          "after": "invoke",
+          "before": "{"
+        },
+        {
+          "start": 346,
+          "end": 350,
+          "after": "this",
+          "before": "arguments,"
+        },
+        {
+          "start": 351,
+          "end": 362,
+          "after": "non-generic",
+          "before": ".."
+        },
+        {
+          "start": 363,
+          "end": 371,
+          "after": "spelling",
+          "before": "} if arguments"
+        },
+        {
+          "start": 372,
+          "end": 372,
+          "after": "",
+          "before": "is_empty()\n    ) || matches!(\n        ty,\n        Type::I64\n            | Type::I32\n            | Type::U8\n            | Type::Usize\n            | Type::Char\n            | Type::F32\n            | Type::F64\n            | Type::Bool\n            | Type::String\n            | Type::Bytes\n            | Type::Str\n            | Type::SliceU8\n    )"
+        },
+        {
+          "start": 373,
+          "end": 385,
+          "after": "#[cfg(test)]",
+          "before": "}"
+        },
+        {
+          "start": 457,
+          "end": 489,
+          "after": "super::ordinary_data_for::<true>",
+          "before": "proof.charge(&"
+        },
+        {
+          "start": 500,
+          "end": 500,
+          "after": "",
+          "before": "&function.params, &function.return_type));\n    function.explicit_id\n        && function.type_parameters.is_empty()\n        && function.yields.is_none()\n        && function.follows.is_none()\n        && plain(&function.return_type)\n        && function.params.iter().all(|p| {\n            "
+        },
+        {
+          "start": 505,
+          "end": 505,
+          "after": "",
+          "before": ".charge(&p);\n            plain(&p.ty)\n        }"
+        },
+        {
+          "start": 507,
+          "end": 507,
+          "after": "",
+          "before": "}\nfn supported(expression: &Expr, proof: &mut Proof) -> bool {\n    proof.charge(&(expression, &expression.kind));\n    // Reuse the existing constructor/statement match. No second child walk or\n    // statement iterator is formed for retention. The extra predicate value\n    // is accounted independently of the old classifier's returned boolean.\n    proof.bytes = proof.bytes.saturating_add(2 * size_of::<bool>());\n    if !matches!(\n        expression.kind,\n        ExprKind::Call { .. }\n            | ExprKind::If { .. }\n            | ExprKind::Unary { .. }\n            | ExprKind::Binary { .. }\n            | ExprKind::Var(_)\n            | ExprKind::Int(_)\n            | ExprKind::Int32(_)\n            | ExprKind::Uint8(_)\n            | ExprKind::Usize(_)\n            | ExprKind::Char(_)\n            | ExprKind::Float32(_)\n            | ExprKind::Float64(_)\n            | ExprKind::Bool(_)\n            | ExprKind::Block { .. }\n    ) {\n        proof.retention_closed = false;\n    }\n    match &expression.kind {\n        ExprKind::Call { .. }\n        | ExprKind::If { .. }\n        | ExprKind::Unary { .. }\n        | ExprKind::Binary { .. }\n        | ExprKind::Project { .. }\n        | ExprKind::Var(_)\n        | ExprKind::Int(_)\n        | ExprKind::Int32(_)\n        | ExprKind::Uint8(_)\n        | ExprKind::Usize(_)\n        | ExprKind::Char(_)\n        | ExprKind::Float32(_)\n        | ExprKind::Float64(_)\n        | ExprKind::Bool(_)\n        | ExprKind::String(_)\n        | ExprKind::BorrowedUtf8Literal(_)\n        | ExprKind::ArrayU8(_)\n        | ExprKind::RepeatArrayU8 { .. } => true,\n        ExprKind::Block { statements, .. } => statements.iter().all(|s| {\n            proof.charge(&s);\n            match s {\n                Statement::Let { declared, .. } => {\n                    // The original Option callback now carries this one lender;\n                    // its original type loan and plain-result control survive.\n                    proof.bytes = proof\n                        .bytes\n                        .saturating_add(size_of::<&mut Proof>() + 2 * size_of::<bool>());\n                    declared.as_ref().is_none_or(|ty| {\n                        proof.retention_closed &= matches!(\n                            ty,\n                            Type::I64\n                                | Type::I32\n                                | Type::U8\n                                | Type::Usize\n                                | Type::Char\n                                | Type::F32\n                                | Type::F64\n                                | Type::Bool\n                        );\n                        plain(ty)\n                    })\n                }\n                Statement::Assign { field: None, .. } | Statement::While { .. } => true,\n                _ => {\n                    proof.retention_closed = false;\n                    false\n                }\n            }\n        }),\n        _ => false,\n    }\n"
+        },
+        {
+          "start": 8429,
+          "end": 8461,
           "after": "before_modular_closed_roots_body",
           "before": "before_closed_roots_body"
         },
         {
-          "start": 19299,
-          "end": 19419,
+          "start": 15674,
+          "end": 15794,
           "after": "#[allow(\n    clippy::while_let_on_iterator,\n    reason = \"continue the same root iterator after the first open root\"\n)]\n",
           "before": ""
         },
         {
-          "start": 19777,
-          "end": 19809,
+          "start": 16152,
+          "end": 16184,
           "after": "before_modular_closed_roots_body",
           "before": "before_closed_roots_body"
         },
         {
-          "start": 19819,
-          "end": 19820,
+          "start": 16194,
+          "end": 16195,
           "after": " ",
           "before": ""
         },
         {
-          "start": 19828,
-          "end": 19829,
+          "start": 16203,
+          "end": 16204,
           "after": " ",
           "before": ""
         },
         {
-          "start": 19835,
-          "end": 19836,
+          "start": 16210,
+          "end": 16211,
           "after": " ",
           "before": ""
         },
         {
-          "start": 20811,
-          "end": 22884,
+          "start": 17186,
+          "end": 19259,
           "after": "    macro_rules! walk_names {\n        ($root:ident, $stack:ident) => {{\n            let mut record = |expression: &'p Expr| {\n                proof.charge(&expression);\n                match &expression.kind {\n                    ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {\n                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {\n                            names.insert(name, &mut proof)\n                        }\n                        Statement::For { item, .. } | Statement::ForOwn { item, .. } => {\n                            names.insert(item, &mut proof)\n                        }\n                        Statement::ForBorrow { item, index, .. } => {\n                            names.insert(item, &mut proof)\n                                && index\n                                    .as_ref()\n                                    .is_none_or(|i| names.insert(&i.name, &mut proof))\n                        }\n                        _ => true,\n                    }),\n                    ExprKind::Closure { params, .. } => params.iter().all(|p| {\n                        proof.charge(&p);\n                        names.insert(&p.name, &mut proof)\n                    }),\n                    ExprKind::Match { arms, .. } => arms\n                        .iter()\n                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),\n                    _ => true,\n                }\n            };\n            call_identity::walk_nodes!($root, $stack, record)\n        }};\n    }\n    macro_rules! closed_root {\n        ($root:ident) => {{\n            // Pay selector actual/formal/return and bounded branch roles\n            // before forming the helper arguments.\n            proof.bytes = proof.bytes.saturating_add(\n                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,\n            );\n            crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted(\n                $root, &mut proof,\n            )\n        }};\n    }\n",
           "before": ""
         },
         {
-          "start": 24840,
-          "end": 24843,
+          "start": 21215,
+          "end": 21218,
           "after": "let",
           "before": "for"
         },
         {
-          "start": 24844,
-          "end": 24847,
+          "start": 21219,
+          "end": 21222,
           "after": "mut",
           "before": "root"
         },
         {
-          "start": 24848,
-          "end": 24855,
+          "start": 21223,
+          "end": 21230,
           "after": "roots =",
           "before": "in"
         },
         {
-          "start": 24886,
-          "end": 24896,
+          "start": 21261,
+          "end": 21271,
           "after": ";\n        ",
           "before": " {\n            "
         },
         {
-          "start": 24899,
-          "end": 24903,
+          "start": 21274,
+          "end": 21278,
           "after": "Keep",
           "before": "New selector actual/formal/return and every bounded branch role\n            // are paid before"
         },
         {
-          "start": 24908,
-          "end": 24916,
+          "start": 21283,
+          "end": 21291,
           "after": "original",
           "before": "helper"
         },
         {
-          "start": 24917,
-          "end": 24921,
+          "start": 21292,
+          "end": 21296,
           "after": "root",
           "before": "arguments"
         },
         {
-          "start": 24922,
-          "end": 24927,
+          "start": 21297,
+          "end": 21302,
           "after": "order",
           "before": "or"
         },
         {
-          "start": 24928,
-          "end": 24931,
+          "start": 21303,
+          "end": 21306,
           "after": "and",
           "before": "predicates"
         },
         {
-          "start": 24932,
-          "end": 24940,
+          "start": 21307,
+          "end": 21315,
           "after": "terminal",
           "before": "are"
         },
         {
-          "start": 24941,
-          "end": 24947,
+          "start": 21316,
+          "end": 21322,
           "after": "next()",
           "before": "formed"
         },
         {
-          "start": 24948,
-          "end": 25058,
+          "start": 21323,
+          "end": 21433,
           "after": " An all-closed\n        // function forms no walker; its first open root owns the original full\n        // bank",
           "before": "\n            proof"
         },
         {
-          "start": 25059,
-          "end": 25144,
+          "start": 21434,
+          "end": 21519,
           "after": " The same entering frame scans each remaining open root.\n        while let Some(root)",
           "before": "bytes"
         },
         {
-          "start": 25147,
-          "end": 25152,
+          "start": 21522,
+          "end": 21527,
           "after": "roots",
           "before": "proof"
         },
         {
-          "start": 25153,
-          "end": 25157,
+          "start": 21528,
+          "end": 21532,
           "after": "next",
           "before": "bytes.saturating_add"
         },
         {
-          "start": 25158,
-          "end": 25158,
+          "start": 21533,
+          "end": 21533,
           "after": "",
           "before": "\n                crate::workspace_graph::expected_projection::call_carriers::closed_roots::SELECTOR,\n            "
         },
         {
-          "start": 25159,
-          "end": 25161,
+          "start": 21534,
+          "end": 21536,
           "after": " {",
           "before": ";"
         },
         {
-          "start": 25177,
-          "end": 25189,
+          "start": 21552,
+          "end": 21564,
           "after": "closed_root!",
           "before": "crate::workspace_graph::expected_projection::call_carriers::closed_roots::accounted"
         },
         {
-          "start": 25194,
-          "end": 25194,
+          "start": 21569,
+          "end": 21569,
           "after": "",
           "before": ", &mut proof"
         },
         {
-          "start": 25382,
-          "end": 25423,
+          "start": 21757,
+          "end": 21798,
           "after": "let mut stack = [None; 129];\n            ",
           "before": ""
         },
         {
-          "start": 25435,
-          "end": 25446,
+          "start": 21810,
+          "end": 21821,
           "after": "walk_names!",
           "before": "call_identity::walk"
         },
         {
-          "start": 25453,
-          "end": 25478,
+          "start": 21828,
+          "end": 21853,
           "after": "stack);\n            while",
           "before": "&mut"
         },
         {
-          "start": 25479,
-          "end": 25508,
+          "start": 21854,
+          "end": 21883,
           "after": "let Some(root) = roots.next()",
           "before": "|expression|"
         },
         {
-          "start": 25527,
-          "end": 25529,
+          "start": 21902,
+          "end": 21904,
           "after": "if",
           "before": "proof.charge(&expression);\n                match"
         },
         {
-          "start": 25530,
-          "end": 25549,
+          "start": 21905,
+          "end": 21924,
           "after": "!closed_root!(root)",
           "before": "&expression.kind"
         },
         {
-          "start": 25572,
-          "end": 25580,
+          "start": 21947,
+          "end": 21955,
           "after": "complete",
           "before": "ExprKind::Block { statements, .. } => statements.iter().all(|s| match s {\n                        Statement::Let { name, .. } | Statement::Assign { name, .. } => {\n                            names.insert(name,"
         },
         {
-          "start": 25582,
-          "end": 25583,
+          "start": 21957,
+          "end": 21958,
           "after": "=",
           "before": "mut"
         },
         {
-          "start": 25584,
-          "end": 25600,
+          "start": 21959,
+          "end": 21975,
           "after": "walk_names!(root",
           "before": "proof)\n                        }\n                        Statement::For { item"
         },
         {
-          "start": 25602,
-          "end": 25607,
+          "start": 21977,
+          "end": 21982,
           "after": "stack",
           "before": ".. } | Statement::ForOwn { item, .. } => {\n                            names.insert(item, &mut proof)\n                        }\n                        Statement::ForBorrow { item, index, .. } => {\n                            names.insert(item, &mut proof)\n                                && index\n                                    .as_ref()\n                                    .is_none_or(|i| names.insert(&i.name, &mut proof))\n                        }\n                        _ => true,\n                    }),\n                    ExprKind::Closure { params, .. } => params.iter().all(|p| {\n                        proof.charge(&p"
         },
         {
-          "start": 25609,
-          "end": 25609,
+          "start": 21984,
+          "end": 21984,
           "after": "",
           "before": "\n                        names.insert(&p.name, &mut proof)\n                    }),\n                    ExprKind::Match { arms, .. } => arms\n                        .iter()\n                        .all(|a| names.pattern(&a.pattern, 0, &mut proof)),\n                    _ => true,"
         },
         {
-          "start": 25641,
-          "end": 25659,
+          "start": 22016,
+          "end": 22034,
           "after": "\n            break",
           "before": ")"
+        },
+        {
+          "start": 22253,
+          "end": 22266,
+          "after": "\n            ",
+          "before": " "
+        },
+        {
+          "start": 22296,
+          "end": 22328,
+          "after": "super::ordinary_data_for::<true>",
+          "before": "ordinary_data"
+        },
+        {
+          "start": 25435,
+          "end": 25442,
+          "after": "super::",
+          "before": ""
+        },
+        {
+          "start": 25451,
+          "end": 25459,
+          "after": "::<true>",
+          "before": ""
         }
       ]
     },

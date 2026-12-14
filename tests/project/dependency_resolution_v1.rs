@@ -5,6 +5,7 @@
 //! the envelope resolver uses.
 
 use crate::cli_fixture::cli;
+use crate::standalone_cli::stdout;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -87,8 +88,7 @@ fn resolve_selects_the_transitive_closure_from_the_cache_deterministically() {
         ],
     );
     assert!(output.status.success(), "{}", stderr(&output));
-    let evidence: Value =
-        serde_json::from_str(&String::from_utf8(output.stdout.clone()).unwrap()).unwrap();
+    let evidence: Value = serde_json::from_str(stdout(&output)).unwrap();
     assert_eq!(
         evidence["schema"],
         "semaprax.offline-package-resolution-evidence.v2"
@@ -359,7 +359,7 @@ fn write_pins_the_resolution_and_verify_fails_closed_on_cache_drift() {
     let written = cli(&primary.root, &[base.as_slice(), &["--write"]].concat());
     assert!(written.status.success(), "{}", stderr(&written));
     assert_eq!(
-        String::from_utf8(written.stdout.clone()).unwrap(),
+        stdout(&written),
         "wrote semaprax.resolution-native64.json for consumer (native64)\n"
     );
     let pinned = primary.root.join("semaprax.resolution-native64.json");
@@ -382,7 +382,7 @@ fn write_pins_the_resolution_and_verify_fails_closed_on_cache_drift() {
     let verified = cli(&primary.root, &[base.as_slice(), &["--verify"]].concat());
     assert!(verified.status.success(), "{}", stderr(&verified));
     assert_eq!(
-        String::from_utf8(verified.stdout.clone()).unwrap(),
+        stdout(&verified),
         "verified semaprax.resolution-native64.json for consumer (native64)\n"
     );
 

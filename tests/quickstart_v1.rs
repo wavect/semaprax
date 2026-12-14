@@ -1,7 +1,10 @@
+use crate::standalone_cli::cli;
 #[path = "quickstart_v1/installed_journey.rs"]
 mod installed_journey;
 #[path = "support/project_directory_link.rs"]
 mod project_directory_link;
+#[path = "support/standalone_cli.rs"]
+mod standalone_cli;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
@@ -48,19 +51,6 @@ impl Fixture {
             root: temp_dir::TempDir::new_canonical(&format!("quickstart-v1-{label}")),
         }
     }
-}
-
-/// The published standalone compiler, never the unpublished full toolchain.
-fn standalone_binary() -> &'static Path {
-    Path::new(env!("CARGO_BIN_EXE_semaprax"))
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(standalone_binary())
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
 }
 
 fn success(root: &Path, arguments: &[&str]) -> Output {
@@ -321,8 +311,10 @@ fn post_publication_parent_substitution_rejects_retain_and_preserves_both_trees(
 /// produces. Nothing here builds or installs the unpublished full toolchain;
 /// the private route is gated only through the standalone refusal it documents.
 mod install_guide {
+    use crate::standalone_cli::{cli as standalone, stderr, stdout};
     use std::path::Path;
-    use std::process::{Command, Output};
+    #[cfg(unix)]
+    use std::process::Command;
 
     /// Commands the standalone compiler hides behind its capability boundary.
     /// `doctor` moved into the root crate, so none remains.
@@ -370,22 +362,6 @@ hint: run `semaprax project-scaffold --help` for usage\n";
 
     fn document() -> String {
         std::fs::read_to_string(checkout().join("docs/INSTALL.md")).unwrap()
-    }
-
-    fn standalone(directory: &Path, arguments: &[&str]) -> Output {
-        Command::new(super::standalone_binary())
-            .args(arguments)
-            .current_dir(directory)
-            .output()
-            .unwrap()
-    }
-
-    fn stderr(output: &Output) -> String {
-        String::from_utf8(output.stderr.clone()).unwrap()
-    }
-
-    fn stdout(output: &Output) -> String {
-        String::from_utf8(output.stdout.clone()).unwrap()
     }
 
     /// Every `semaprax`/`semaprax-full` command line the document shows inside a
@@ -519,7 +495,7 @@ use the unpublished semaprax-full toolchain CLI\n"
         }
 
         // An empty invocation: global help on stdout, nothing on stderr.
-        let empty = standalone(&fixture.root, &[]);
+        let empty = standalone(&fixture.root, &[] as &[&str]);
         assert_eq!(empty.status.code(), Some(2));
         assert!(empty.stderr.is_empty());
         assert!(stdout(&empty).starts_with(GLOBAL_HELP_BANNER));
@@ -592,7 +568,7 @@ use the unpublished semaprax-full toolchain CLI\n"
     #[test]
     fn documented_missing_clang_symptom_matches_the_native_lane() {
         let fixture = super::Fixture::new("install-guide-clang");
-        let output = Command::new(super::standalone_binary())
+        let output = Command::new(crate::standalone_cli::binary())
             .args(["build", "examples/meaning.spx", "--target", "native", "-o"])
             .arg(fixture.root.join("meaning-native"))
             .current_dir(checkout())

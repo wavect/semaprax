@@ -4,19 +4,11 @@
 //! differs, and these cases pin what that mechanism promises.
 
 use crate::cli_fixture::{cli, Fixture};
+use crate::standalone_cli::{stderr, stdout};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Output;
 
 use semaprax::project::{derive_project_scaffold_v1_with_layout, ScaffoldLayout};
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).unwrap()
-}
 
 fn user_spelled_absolute(path: &Path) -> String {
     let rendered = path.display().to_string();

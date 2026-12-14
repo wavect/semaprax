@@ -1,6 +1,6 @@
+use crate::standalone_cli::{cli, stderr, stdout};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::{Command, Output};
 
 use wasmparser::{ExternalKind, Parser, Payload};
 
@@ -9,6 +9,8 @@ mod native_test;
 
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
+#[path = "support/standalone_cli.rs"]
+mod standalone_cli;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
@@ -38,22 +40,6 @@ fn fixture(label: &str) -> Fixture {
     Fixture {
         root: calculator_project::calculator(&format!("project-cli-v1-{label}")).into_canonical(),
     }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
-}
-
-fn stdout(output: &Output) -> &str {
-    std::str::from_utf8(&output.stdout).unwrap()
-}
-
-fn stderr(output: &Output) -> &str {
-    std::str::from_utf8(&output.stderr).unwrap()
 }
 
 fn package_files(directory: &Path) -> BTreeMap<String, Vec<u8>> {

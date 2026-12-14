@@ -1,5 +1,5 @@
 //! The one gap SPX-AI-045 left open: every other case in this harness drives
-//! `super::standalone_binary()`, the dev-built `CARGO_BIN_EXE_semaprax` from
+//! `crate::standalone_cli::binary()`, the dev-built `CARGO_BIN_EXE_semaprax` from
 //! this checkout's own `cargo test`, and reads paths through
 //! `CARGO_MANIFEST_DIR` (this checkout). That proves the CLI grammar, not that
 //! an installed toolchain works away from this checkout.
@@ -15,6 +15,7 @@
 //! `docs/INSTALLED-JOURNEY-TEST.md`); do not add an `#[ignore]` here without
 //! keeping that runner and its documentation in sync.
 
+use crate::standalone_cli::{stderr, stdout};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -52,14 +53,6 @@ fn documented_install_argv() -> Vec<String> {
         "the documented install command must start with `cargo`"
     );
     words
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).unwrap()
 }
 
 /// Runs the installed binary with a fully scrubbed environment: only `HOME`
@@ -164,8 +157,8 @@ fn clean_installed_toolchain_walks_the_documented_journey() {
                 .iter()
                 .map(|word| word.to_string())
                 .collect::<Vec<_>>(),
-            stdout(&output),
-            stderr(&output),
+            stdout(&output).to_owned(),
+            stderr(&output).to_owned(),
         ));
         output
     };

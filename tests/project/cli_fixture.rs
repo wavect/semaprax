@@ -1,8 +1,8 @@
 //! Isolated inputs for commands that operate on a project directory.
+pub(super) use crate::standalone_cli::cli;
 use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
 
 pub(super) struct Fixture {
     pub(super) root: TempDir,
@@ -14,14 +14,6 @@ impl Fixture {
             root: TempDir::new(label),
         }
     }
-}
-
-pub(super) fn cli(root: &Path, arguments: &[impl AsRef<std::ffi::OsStr>]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
 }
 
 pub(super) fn calculator(label: &str) -> Fixture {

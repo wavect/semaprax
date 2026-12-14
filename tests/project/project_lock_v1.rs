@@ -2,6 +2,7 @@
 //! explicit `--verify` that fails closed on drift. `check` is never involved.
 
 use crate::cli_fixture::{cli, example_fixture};
+use crate::standalone_cli::stdout;
 use std::path::Path;
 use std::process::Output;
 
@@ -22,10 +23,6 @@ fn digest(domain: &[u8], bytes: &[u8]) -> String {
         hex.push_str(&format!("{byte:02x}"));
     }
     hex
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
 }
 
 fn stderr(output: &Output) -> String {
@@ -58,7 +55,7 @@ fn lock_is_deterministic_authenticated_and_binds_the_program_root() {
 
     let text = stdout(&first);
     assert!(text.ends_with("}\n"));
-    let lock: Value = serde_json::from_str(&text).unwrap();
+    let lock: Value = serde_json::from_str(text).unwrap();
     assert_eq!(lock["schema"], "semaprax.project-lock.v1");
     let payload = serde_json::to_string(&lock["payload"]).unwrap();
     assert_eq!(lock["bytes"].as_u64().unwrap() as usize, payload.len());
@@ -163,7 +160,8 @@ fn write_persists_the_lock_and_verify_fails_closed_on_drift() {
     let written = cli(&fixture.root, &["lock", "semaprax.toml", "--write"]);
     assert!(written.status.success(), "{}", stderr(&written));
     let lock = std::fs::read_to_string(&lock_path).unwrap();
-    let rendered = stdout(&cli(&fixture.root, &["lock", "semaprax.toml"]));
+    let output = cli(&fixture.root, &["lock", "semaprax.toml"]);
+    let rendered = stdout(&output);
     assert_eq!(
         lock, rendered,
         "--write persists exactly the rendered bytes"
@@ -294,7 +292,7 @@ fn lock_reports_the_interface_kind_per_profile_and_rejects_bad_usage() {
     let spxgrep = example_fixture("spxgrep", "examples/spxgrep-project", Some(SPXGREP_TABLES));
     let lock = cli(&spxgrep.root, &["lock", "semaprax.toml"]);
     assert!(lock.status.success(), "{}", stderr(&lock));
-    let lock: Value = serde_json::from_str(&stdout(&lock)).unwrap();
+    let lock: Value = serde_json::from_str(stdout(&lock)).unwrap();
     assert_eq!(lock["payload"]["interface"]["kind"], "unproven");
     assert_eq!(lock["payload"]["interface"]["digest"], Value::Null);
     assert_eq!(
@@ -313,7 +311,7 @@ fn lock_reports_the_interface_kind_per_profile_and_rejects_bad_usage() {
     let frame = example_fixture("frame-payload", "examples/frame-payload-project", None);
     let lock = cli(&frame.root, &["lock", "semaprax.toml"]);
     assert!(lock.status.success(), "{}", stderr(&lock));
-    let lock: Value = serde_json::from_str(&stdout(&lock)).unwrap();
+    let lock: Value = serde_json::from_str(stdout(&lock)).unwrap();
     assert_eq!(
         lock["payload"]["interface"]["kind"],
         "public-owned-data-api.v1"
@@ -425,7 +423,7 @@ fn compare_classifies_the_project_interface_against_a_baseline_lock() {
         &["lock", "semaprax.toml", "--compare", "base.lock"],
     );
     assert!(same.status.success(), "{}", stderr(&same));
-    let report: Value = serde_json::from_str(&stdout(&same)).unwrap();
+    let report: Value = serde_json::from_str(stdout(&same)).unwrap();
     assert_eq!(report["schema"], "semaprax.project-lock-compatibility.v1");
     assert_eq!(report["verdict"], "compatible");
     assert!(report["changes"].as_array().unwrap().is_empty());
@@ -442,7 +440,7 @@ fn compare_classifies_the_project_interface_against_a_baseline_lock() {
         &["lock", "semaprax.toml", "--compare", "base.lock"],
     );
     assert_eq!(broken.status.code(), Some(1));
-    let report: Value = serde_json::from_str(&stdout(&broken)).unwrap();
+    let report: Value = serde_json::from_str(stdout(&broken)).unwrap();
     assert_eq!(report["verdict"], "breaking");
     let change = &report["changes"][0];
     assert_eq!(change["kind"], "exports-removed");
@@ -666,7 +664,7 @@ fn emit_and_compare_interface_classify_exports_fine_grained() {
         &["lock", "semaprax.toml", "--emit-interface"],
     );
     assert!(emitted.status.success(), "{}", stderr(&emitted));
-    let descriptor: Value = serde_json::from_str(&stdout(&emitted)).unwrap();
+    let descriptor: Value = serde_json::from_str(stdout(&emitted)).unwrap();
     assert_eq!(
         descriptor["schema"],
         "semaprax.project.scalar-wit-interface.v1"
@@ -685,7 +683,7 @@ fn emit_and_compare_interface_classify_exports_fine_grained() {
         ],
     );
     assert!(same.status.success(), "{}", stderr(&same));
-    let report: Value = serde_json::from_str(&stdout(&same)).unwrap();
+    let report: Value = serde_json::from_str(stdout(&same)).unwrap();
     assert_eq!(
         report["schema"],
         "semaprax.project-scalar-wit-compatibility.v1"
@@ -711,7 +709,7 @@ fn emit_and_compare_interface_classify_exports_fine_grained() {
         ],
     );
     assert_eq!(removed.status.code(), Some(1));
-    let report: Value = serde_json::from_str(&stdout(&removed)).unwrap();
+    let report: Value = serde_json::from_str(stdout(&removed)).unwrap();
     assert_eq!(report["verdict"], "breaking");
     assert_eq!(report["changes"][0]["kind"], "export-removed");
     assert_eq!(report["changes"][0]["export"], "calculator.subtract");
@@ -741,7 +739,7 @@ fn emit_and_compare_interface_classify_exports_fine_grained() {
         ],
     );
     assert!(added.status.success(), "{}", stderr(&added));
-    let report: Value = serde_json::from_str(&stdout(&added)).unwrap();
+    let report: Value = serde_json::from_str(stdout(&added)).unwrap();
     assert_eq!(report["verdict"], "compatible");
     assert_eq!(report["changes"][0]["kind"], "export-added");
     assert_eq!(report["changes"][0]["export"], "calculator.subtract");

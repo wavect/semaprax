@@ -1,6 +1,7 @@
 //! Bounded CLI execution of the manifest-declared SourceCommand test closure.
 use super::*;
 use std::path::PathBuf;
+use std::process::Output;
 
 const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
 
@@ -86,9 +87,7 @@ impl NativeFixture {
         if let Some(directory) = std::env::var_os("SEMAPRAX_NATIVE_TEST_DIAGNOSTICS") {
             return diagnostic_capture::run(self, arguments, Path::new(&directory));
         }
-        Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .args(arguments)
-            .current_dir(&self.root)
+        standalone_cli::command(&self.root, arguments)
             .env("TMPDIR", &self.scratch)
             .output()
             .unwrap()

@@ -1,16 +1,8 @@
 use crate::cli_fixture::{calculator as fixture, cli};
 use crate::image_project::inventory;
-use std::process::Output;
+use crate::standalone_cli::{stderr, stdout};
 
 use sha2::{Digest, Sha256};
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).unwrap()
-}
 
 fn replace_exactly_once(source: &str, needle: &str, replacement: &str) -> String {
     assert_eq!(
@@ -231,7 +223,7 @@ fn named_test_cases_are_executed_and_reported_individually() {
     assert!(json.stderr.is_empty());
     let envelope = stdout(&json);
     semaprax::project::verify_execution_envelope(envelope.trim_end()).unwrap();
-    let value: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+    let value: serde_json::Value = serde_json::from_str(envelope).unwrap();
     assert_eq!(value["schema"], "semaprax.project-execution.v1");
     assert_eq!(value["stable_id"], "calculator.tests.main");
     assert_eq!(value["outcome"]["value"], "0");
@@ -324,7 +316,7 @@ fn contract_failure_names_the_function_clause_and_arguments() {
     assert!(json.stderr.is_empty());
     let envelope = stdout(&json);
     semaprax::project::verify_execution_envelope(envelope.trim_end()).unwrap();
-    let value: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+    let value: serde_json::Value = serde_json::from_str(envelope).unwrap();
     assert_eq!(value["outcome"]["kind"], "language_failure");
     assert_eq!(
         value["outcome"]["status"],

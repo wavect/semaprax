@@ -60,6 +60,8 @@ mod owned_tuple_product;
 mod refused_connection;
 #[path = "support/retained_interpreter_project.rs"]
 mod retained_interpreter_project;
+#[path = "support/standalone_cli.rs"]
+mod standalone_cli;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

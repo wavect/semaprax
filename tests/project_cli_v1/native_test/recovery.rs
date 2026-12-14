@@ -50,22 +50,35 @@ fn repair(fixture: &NativeFixture, source: &str) {
 #[test]
 #[cfg_attr(windows, ignore = "native SourceCommand adapter is Unix-only")]
 fn timeout_settles_before_next_case_and_authenticated_reentry() {
+    timeout_recovery("timeout-recovery", 100);
+}
+
+// Exercise settlement and authenticated reentry even on hosts where a cold
+// launch of a constant-zero control takes longer than the strict deadline.
+#[test]
+#[cfg_attr(windows, ignore = "native SourceCommand adapter is Unix-only")]
+fn timeout_recovery_with_cold_launch_headroom() {
+    timeout_recovery("timeout-recovery-cold", 2_000);
+}
+
+fn timeout_recovery(label: &str, timeout_ms: u64) {
     let source = r#"module decimal.tests;
 @id("decimal.tests.main") fn main()->i64 {0}
 @id("decimal.tests.test_a_refusal") fn test_a_refusal()->i64 {while true {0} 0}
 @id("decimal.tests.test_z_after") fn test_z_after()->i64 {0}
 "#;
-    let fixture = NativeFixture::new("timeout-recovery", source);
+    let fixture = NativeFixture::new(label, source);
     let original = std::fs::read(fixture.root.join("tests.spx")).unwrap();
     // Preserve the exact deadline and acceptance controls. Opt-in observations
     // distinguish per-case setup, deadline and settlement on an actual refusal;
     // these timestamps never decide whether a case passes.
+    let deadline = timeout_ms.to_string();
     let arguments = [
         "test",
         "--target",
         "native",
         "--native-timeout-ms",
-        "100",
+        &deadline,
         "--native-timing",
         "--json",
     ];
@@ -76,7 +89,7 @@ fn timeout_settles_before_next_case_and_authenticated_reentry() {
     assert!(rows[1]["outcome"]
         .as_str()
         .unwrap()
-        .contains("exceeded 100 ms"));
+        .contains(&format!("exceeded {deadline} ms")));
     assert_eq!(rows[1]["stdout"], "");
     assert_eq!(rows[2]["stdout"], "0\n");
     assert_eq!(rows[2]["stderr"], "");

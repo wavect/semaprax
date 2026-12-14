@@ -1,5 +1,6 @@
 //! Bounded CLI execution of the manifest-declared SourceCommand test closure.
 use super::*;
+use std::path::PathBuf;
 
 const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
 
@@ -59,7 +60,7 @@ fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, proces
 "#;
 
 struct NativeFixture {
-    root: PathBuf,
+    root: temp_dir::TempDir,
     scratch: PathBuf,
 }
 
@@ -69,13 +70,7 @@ impl NativeFixture {
     }
 
     fn with_project(label: &str, manifest: &str, app: &str, tests: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-native-test-cli-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = temp_dir::TempDir::new_canonical(&format!("project-native-test-cli-{label}"));
         let scratch = root.join("scratch");
         std::fs::create_dir(&scratch).unwrap();
         std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
@@ -106,12 +101,6 @@ impl NativeFixture {
             .filter(|name| name.to_string_lossy().starts_with(".semaprax-native-"))
             .collect::<Vec<_>>();
         assert!(native.is_empty(), "native test scratch leaked: {native:?}");
-    }
-}
-
-impl Drop for NativeFixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

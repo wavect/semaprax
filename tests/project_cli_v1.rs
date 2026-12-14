@@ -1,19 +1,17 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use wasmparser::{ExternalKind, Parser, Payload};
 
 #[path = "project_cli_v1/native_test.rs"]
 mod native_test;
 
-const PROJECT_FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
+#[path = "support/calculator_project.rs"]
+mod calculator_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
 const WEB_INVENTORY: &[&str] = &[
     "app.wasm",
     "index.html",
@@ -32,31 +30,13 @@ const WEB_EXPORTS: &[&str] = &[
     "calculator.subtract",
 ];
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 struct Fixture {
-    root: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
+    root: temp_dir::TempDir,
 }
 
 fn fixture(label: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-cli-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-    for file in PROJECT_FILES {
-        std::fs::copy(source.join(file), root.join(file)).unwrap();
-    }
     Fixture {
-        root: root.canonicalize().unwrap(),
+        root: calculator_project::calculator(&format!("project-cli-v1-{label}")).into_canonical(),
     }
 }
 
@@ -68,12 +48,12 @@ fn cli(root: &Path, arguments: &[&str]) -> Output {
         .unwrap()
 }
 
-fn stdout(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
+fn stdout(output: &Output) -> &str {
+    std::str::from_utf8(&output.stdout).unwrap()
 }
 
-fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).unwrap()
+fn stderr(output: &Output) -> &str {
+    std::str::from_utf8(&output.stderr).unwrap()
 }
 
 fn package_files(directory: &Path) -> BTreeMap<String, Vec<u8>> {

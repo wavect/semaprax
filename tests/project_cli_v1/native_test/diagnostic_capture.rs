@@ -1,11 +1,13 @@
 //! Explicit test-only capture; no production scratch or deadline changes.
-use super::{NativeFixture, Ordering, SERIAL};
+use super::NativeFixture;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
 
+static SERIAL: AtomicU64 = AtomicU64::new(0);
 const MAX_ARTIFACTS: usize = 64;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -142,7 +144,7 @@ pub(super) fn run(fixture: &NativeFixture, arguments: &[&str], directory: &Path)
     let manifest = json!({
         "schema":"semaprax.native-test-timeout-capture.v1",
         "scope":"test-harness diagnostic only; compiler PATH wrapper and copies outside deadline; no performance inference",
-        "command":{"executable":env!("CARGO_BIN_EXE_semaprax"),"executable_sha256":executable_hash,"arguments":arguments,"cwd":fixture.root,"tmpdir":fixture.scratch},
+        "command":{"executable":env!("CARGO_BIN_EXE_semaprax"),"executable_sha256":executable_hash,"arguments":arguments,"cwd":fixture.root.path(),"tmpdir":fixture.scratch},
         "sources":sources,"stdout_sha256":hash(&output.stdout),"stderr_sha256":hash(&output.stderr),
         "status":output.status.code(),"case_capture_limit":MAX_ARTIFACTS,"artifact_file_limit":MAX_ARTIFACTS * 3,"artifact_byte_limit":MAX_BYTES,
         "compiler_wrapper_sha256":hash(script.as_bytes()),"compiler_sha256":file_hash(&actual_compiler),

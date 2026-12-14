@@ -107,24 +107,18 @@ pub(super) fn verify(
 #[cfg(test)]
 mod tests {
     use super::verify;
+    use crate::temp_dir::reserve_in;
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
     const INPUTS: &str = "src/owner.rs\nsrc/owner/child.rs\nforeign.rs\n";
     struct Fixture(PathBuf);
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "semaprax-projection-source-inventory-{}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
+            let fixture = Self(reserve_in(
+                &std::env::temp_dir(),
+                "projection-source-inventory",
             ));
-            fs::create_dir(&root).unwrap();
+            let root = &fixture.0;
             fs::create_dir_all(root.join("src/owner")).unwrap();
             fs::write(
                 root.join("src/owner.rs"),
@@ -137,7 +131,7 @@ mod tests {
                 "use super::*;\nfn unrelated() {}\n",
             )
             .unwrap();
-            Self(root)
+            fixture
         }
         fn bytes(&self, paths: &str) -> String {
             paths

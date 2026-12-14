@@ -5,7 +5,10 @@ include!("semantic_graph/host_pins.rs");
 #[path = "semantic_graph/source_inventory_controls.rs"]
 mod source_inventory_controls;
 use super::pin_capture::sha as document_digest;
+use super::semantic_fixture::{self, inventory};
+use super::temp_dir::TempDir;
 use semaprax::semantic_workspace;
+use semaprax::workspace;
 use semaprax::workspace_analysis::{
     self, WorkspaceAnalysisDirection, WorkspaceAnalysisTargetKind, WorkspaceContextOptions,
     WorkspaceImpactOptions,
@@ -15,25 +18,17 @@ use semaprax::workspace_graph::{
     WorkspaceSemanticGraphEdge, WorkspaceSemanticGraphEntry, WorkspaceSemanticGraphLimits,
     WorkspaceSemanticGraphModule,
 };
-use semaprax::{format, parse, workspace};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct ManagedFixture {
-    root: PathBuf,
+    root: TempDir,
     path_set: PathBuf,
     revision: String,
 }
 impl ManagedFixture {
-    fn stage(label: &str) -> (PathBuf, PathBuf) {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-workspace-semantic-graph-v1-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
+    fn stage(label: &str) -> (TempDir, PathBuf) {
+        let root = TempDir::new(&format!("workspace-semantic-graph-v1-{label}"));
         let sources = [
             (
                 "z/app.spx",
@@ -70,10 +65,7 @@ fn main() -> i64 { 0 }
             ),
         ];
         for (path, source) in sources {
-            let destination = root.join(path);
-            std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
-            let program = parse(source, path).unwrap();
-            std::fs::write(destination, format::canonical(&program)).unwrap();
+            semantic_fixture::write_source(&root, path, source);
         }
         let path_set = root.join("paths.json");
         std::fs::write(
@@ -96,7 +88,7 @@ fn main() -> i64 { 0 }
         let (root, path_set) = Self::stage(label);
         let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("semantic-workspace-init")
-            .arg(&root)
+            .arg(root.path())
             .arg(&path_set)
             .output()
             .unwrap();
@@ -118,45 +110,8 @@ fn main() -> i64 { 0 }
         )
     }
     fn lock(&self) -> File {
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.root.join(".semaprax-workspace/LOCK"))
-            .unwrap()
+        semantic_fixture::lock(&self.root)
     }
-}
-impl Drop for ManagedFixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-fn inventory(root: &Path) -> Vec<(String, &'static str, Vec<u8>)> {
-    fn visit(root: &Path, current: &Path, out: &mut Vec<(String, &'static str, Vec<u8>)>) {
-        let mut entries = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        entries.sort();
-        for path in entries {
-            let relative = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
-            let metadata = std::fs::symlink_metadata(&path).unwrap();
-            if metadata.is_dir() {
-                out.push((relative, "directory", Vec::new()));
-                visit(root, &path, out);
-            } else if metadata.is_file() {
-                out.push((relative, "file", std::fs::read(&path).unwrap()));
-            } else {
-                out.push((relative, "other", Vec::new()));
-            }
-        }
-    }
-    let mut result = Vec::new();
-    visit(root, root, &mut result);
-    result
 }
 /// Optional evidence sink for the actual owning producers. Existing assertions
 /// still execute, and an existing evidence file is never replaced.
@@ -668,7 +623,7 @@ fn public_api_cli_bytes_getters_and_read_only_locking_are_exact() {
     );
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("workspace-graph")
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg("public.app")
         .output()
         .unwrap();
@@ -722,7 +677,7 @@ fn public_api_and_cli_reject_entry_and_arity_errors_exactly() {
         assert_eq!(error[0].message, message);
         let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("workspace-graph")
-            .arg(&fixture.root)
+            .arg(fixture.root.path())
             .arg(entry)
             .output()
             .unwrap();
@@ -791,7 +746,7 @@ fn semantic_and_ordinary_public_modes_remain_exactly_separate() {
         "source module imports require Workspace Semantic Graph resolution"
     );
     assert!(!root.join(".semaprax-workspace").exists());
-    std::fs::remove_dir_all(&root).unwrap();
+    root.close().unwrap();
     let (root, path_set) = ManagedFixture::stage("semantic-schema-rejection");
     std::fs::write(
         &path_set,
@@ -806,27 +761,9 @@ fn semantic_and_ordinary_public_modes_remain_exactly_separate() {
         "semantic workspace path set is not canonical semaprax.workspace-semantic-path-set.v1"
     );
     assert!(!root.join(".semaprax-workspace").exists());
-    std::fs::remove_dir_all(&root).unwrap();
+    root.close().unwrap();
     let (ordinary_root, ordinary_path_set) = ManagedFixture::stage("ordinary-preservation");
-    for (path, source) in [
-        (
-            "a/provider.spx",
-            "module ordinary.provider; @id(\"ordinary.provider.main\") fn main()->i64{0}",
-        ),
-        (
-            "z/app.spx",
-            "module ordinary.app; @id(\"ordinary.app.main\") fn main()->i64{1}",
-        ),
-    ] {
-        let program = parse(source, path).unwrap();
-        std::fs::write(ordinary_root.join(path), format::canonical(&program)).unwrap();
-    }
-    std::fs::write(
-        &ordinary_path_set,
-        "{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"z/app.spx\"}]}\n",
-    )
-    .unwrap();
-    let revision = workspace::initialize(&ordinary_root, &ordinary_path_set).unwrap();
+    let revision = semantic_fixture::initialize_ordinary(&ordinary_root, &ordinary_path_set);
     assert_eq!(
         workspace::snapshot(&ordinary_root)
             .unwrap()
@@ -842,7 +779,7 @@ fn semantic_and_ordinary_public_modes_remain_exactly_separate() {
         error[0].message,
         "managed workspace is not a semaprax.workspace-semantic-root.v1 workspace"
     );
-    std::fs::remove_dir_all(&ordinary_root).unwrap();
+    ordinary_root.close().unwrap();
 }
 fn assert_cli_artifact(arguments: &[&str], expected: &str) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -1268,25 +1205,7 @@ fn public_workspace_analysis_cli_hostiles_and_mode_separation_are_exact() {
     }
 
     let (ordinary_root, ordinary_path_set) = ManagedFixture::stage("analysis-ordinary-mode");
-    for (path, source) in [
-        (
-            "a/provider.spx",
-            "module ordinary.provider; @id(\"ordinary.provider.main\") fn main()->i64{0}",
-        ),
-        (
-            "z/app.spx",
-            "module ordinary.app; @id(\"ordinary.app.main\") fn main()->i64{1}",
-        ),
-    ] {
-        let program = parse(source, path).unwrap();
-        std::fs::write(ordinary_root.join(path), format::canonical(&program)).unwrap();
-    }
-    std::fs::write(
-        &ordinary_path_set,
-        "{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"z/app.spx\"}]}\n",
-    )
-    .unwrap();
-    workspace::initialize(&ordinary_root, &ordinary_path_set).unwrap();
+    semantic_fixture::initialize_ordinary(&ordinary_root, &ordinary_path_set);
     let expected = "managed workspace is not a semaprax.workspace-semantic-root.v1 workspace";
     for result in [
         workspace_analysis::context(
@@ -1315,7 +1234,7 @@ fn public_workspace_analysis_cli_hostiles_and_mode_separation_are_exact() {
         assert_eq!(error[0].code, "SPX-G174");
         assert_eq!(error[0].message, expected);
     }
-    std::fs::remove_dir_all(&ordinary_root).unwrap();
+    ordinary_root.close().unwrap();
 }
 
 // The historical equality remains complete and rejects any raw join drift.

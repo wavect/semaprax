@@ -25,6 +25,11 @@ pub(super) fn initialize(label: &str, sources: &[(&str, &str)]) -> (TempDir, Str
 
 pub(super) fn ordinary_workspace() -> TempDir {
     let ordinary = TempDir::new("ordinary-operations-mode");
+    initialize_ordinary(&ordinary, &ordinary.join("paths.json"));
+    ordinary
+}
+
+pub(super) fn initialize_ordinary(ordinary: &Path, path_set: &Path) -> String {
     for (path, source) in [
         (
             "a/provider.spx",
@@ -35,16 +40,14 @@ pub(super) fn ordinary_workspace() -> TempDir {
             "module ordinary.app; @id(\"ordinary.app.main\") fn main()->i64{1}",
         ),
     ] {
-        write_source(&ordinary, path, source);
+        write_source(ordinary, path, source);
     }
-    let path_set = ordinary.join("paths.json");
     std::fs::write(
-        &path_set,
+        path_set,
         "{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"z/app.spx\"}]}\n",
     )
     .unwrap();
-    workspace::initialize(&ordinary, &path_set).unwrap();
-    ordinary
+    workspace::initialize(ordinary, path_set).unwrap()
 }
 
 pub(super) fn lock(root: &Path) -> File {
@@ -55,7 +58,7 @@ pub(super) fn lock(root: &Path) -> File {
         .unwrap()
 }
 
-fn write_source(root: &Path, path: &str, source: &str) {
+pub(super) fn write_source(root: &Path, path: &str, source: &str) {
     let destination = root.join(path);
     std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
     std::fs::write(destination, canonical(source, path)).unwrap();

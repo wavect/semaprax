@@ -12,6 +12,7 @@ use super::evidence_artifact::{
 };
 use super::{DERIVATION_SCHEMA, SCHEMA, WORKSPACE_MANIFEST_SCHEMA};
 use crate::diagnostic::Diagnostic;
+use crate::digest_hex::is_sha256_wire_form as valid_digest;
 use crate::semantic_workspace_change;
 
 const TOP_KEYS: [&str; 12] = [
@@ -282,14 +283,6 @@ fn push_object(
 fn push_scalar(output: &mut String, value: &Value) -> Result<(), Vec<Diagnostic>> {
     output.push_str(&serde_json::to_string(value).map_err(|_| canonical())?);
     Ok(())
-}
-
-fn valid_digest(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn object(value: &Value) -> Result<&Map<String, Value>, Vec<Diagnostic>> {

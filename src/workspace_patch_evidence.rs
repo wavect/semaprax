@@ -1395,12 +1395,7 @@ fn digest_text(
     key: &str,
 ) -> Result<String, Vec<Diagnostic>> {
     let value = text(object, key)?;
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(&value) {
         return Err(vec![format_error(format!(
             "workspace evidence field `{key}` is not a canonical SHA-256 digest"
         ))]);

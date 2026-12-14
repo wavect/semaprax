@@ -1215,12 +1215,7 @@ fn render(value: Value, max: usize) -> Result<String> {
 }
 
 fn validate_digest(value: &str) -> Result<()> {
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(value) {
         return Err(invalid(
             "retention identity must be canonical lowercase SHA256",
         ));

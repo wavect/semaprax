@@ -598,12 +598,7 @@ fn optional_digest(object: &Map<String, Value>, key: &str) -> Result<(), Vec<Dia
 }
 
 fn validate_digest_value(value: &str) -> Result<(), Vec<Diagnostic>> {
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(value) {
         return Err(value_type_error());
     }
     Ok(())

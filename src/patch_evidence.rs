@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::bounded_output::BudgetedJoin as _;
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::is_sha256_wire_form as valid_digest;
 use crate::{patch, review, target_evidence};
 
 pub(crate) const EVIDENCE_SCHEMA: &str = "semaprax.semantic-patch-evidence.v1";
@@ -1577,14 +1578,6 @@ fn number(
                 "Semantic Patch Evidence field `{key}` must be a bounded integer"
             ))]
         })
-}
-
-fn valid_digest(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn validate_supporting(kind: &str, schema: &str) -> Result<(), Vec<Diagnostic>> {

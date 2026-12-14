@@ -533,12 +533,7 @@ fn number(object: &Map<String, Value>, key: &str) -> Result<usize, Vec<Diagnosti
 
 fn digest(object: &Map<String, Value>, key: &str) -> Result<(), Vec<Diagnostic>> {
     let value = string(object, key)?;
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(value) {
         return Err(value_type_error());
     }
     Ok(())

@@ -8,17 +8,6 @@ use semaprax::project::{
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(std::path::PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 const SOURCE: &str = r#"module nested.api;
 @id("nested.payload") record Payload {
@@ -276,12 +265,8 @@ fn excluded_nested_result_shapes_fail_before_descriptor_creation() {
 
 #[test]
 fn retained_v11_subject_replays_the_same_descriptor() {
-    let root = Fixture(std::env::temp_dir().join(format!(
-        "semaprax-nested-record-api-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    )));
-    std::fs::create_dir_all(root.0.join("src")).unwrap();
+    let root = crate::temp_dir::TempDir::new("nested-record-api");
+    std::fs::create_dir_all(root.join("src")).unwrap();
     let manifest = "schema = \"semaprax.project.v11\"\nname = \"nested-api\"\nversion = \"1.0.0\"\nprofile = \"nested-owned-record-api.v1\"\nentry = \"nested.api\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"nested.build\"]\ntests = [\"nested.tests\"]\n";
     let source =
         semaprax::format::canonical(&semaprax::parse(SOURCE, Path::new("src/app.spx")).unwrap());
@@ -292,10 +277,10 @@ fn retained_v11_subject_replays_the_same_descriptor() {
         )
         .unwrap(),
     );
-    std::fs::write(root.0.join("semaprax.toml"), manifest).unwrap();
-    std::fs::write(root.0.join("src/app.spx"), source).unwrap();
-    std::fs::write(root.0.join("src/tests.spx"), tests).unwrap();
-    let manifest_path = root.0.join("semaprax.toml").canonicalize().unwrap();
+    std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
+    std::fs::write(root.join("src/app.spx"), source).unwrap();
+    std::fs::write(root.join("src/tests.spx"), tests).unwrap();
+    let manifest_path = root.join("semaprax.toml").canonicalize().unwrap();
     let (retained, descriptor) =
         semaprax::project::with_authenticated_project(&manifest_path, |snapshot| {
             let descriptor = snapshot.nested_owned_record_api_descriptor()?;
@@ -312,12 +297,7 @@ fn retained_v11_subject_replays_the_same_descriptor() {
 
 #[test]
 fn generated_c11_header_links_nested_provider_and_settles_every_leaf_owner() {
-    let root = Fixture(std::env::temp_dir().join(format!(
-        "semaprax-nested-record-c-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    )));
-    std::fs::create_dir(&root.0).unwrap();
+    let root = crate::temp_dir::TempDir::new("nested-record-c");
     let program = resolved();
     let selected = vec!["nested.build".to_owned()];
     let descriptor =
@@ -337,10 +317,10 @@ fn generated_c11_header_links_nested_provider_and_settles_every_leaf_owner() {
     )
     .unwrap();
     let method = descriptor.exports()[0].rust_method_name();
-    std::fs::write(root.0.join("semaprax_nested_owned_record.h"), header).unwrap();
-    std::fs::write(root.0.join("provider.c"), provider.source()).unwrap();
+    std::fs::write(root.join("semaprax_nested_owned_record.h"), header).unwrap();
+    std::fs::write(root.join("provider.c"), provider.source()).unwrap();
     std::fs::write(
-        root.0.join("consumer.c"),
+        root.join("consumer.c"),
         format!(
             r#"#include "semaprax_nested_owned_record.h"
 #include <stddef.h>
@@ -371,7 +351,7 @@ int main(void) {{
         for input in ["provider.c", "consumer.c"] {
             let object = format!("{input}-{optimization}.o");
             let output = Command::new(&clang)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "-std=c11",
                     optimization,
@@ -393,7 +373,7 @@ int main(void) {{
         }
         let executable = format!("consumer-{optimization}");
         let output = Command::new(&clang)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 format!("provider.c-{optimization}.o"),
                 format!("consumer.c-{optimization}.o"),
@@ -407,7 +387,7 @@ int main(void) {{
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(Command::new(root.0.join(executable))
+        assert!(Command::new(root.join(executable))
             .status()
             .unwrap()
             .success());

@@ -4,7 +4,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{
     derive_public_api_descriptor, prepare_owned_data_npm_build, with_authenticated_project,
@@ -12,17 +11,10 @@ use semaprax::project::{
     PUBLIC_OWNED_UTF8_PROJECT_SCHEMA,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const FACT: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
 
 fn directory(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-profile-inputs-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&path).unwrap();
-    path.canonicalize().unwrap()
+    crate::temp_dir::reserve_in(&std::env::temp_dir(), &format!("profile-inputs-{label}"))
 }
 
 fn consume_package(build: &ProjectNpmBuild, label: &str, profile: serde_json::Value) {

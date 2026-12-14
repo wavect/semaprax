@@ -3,17 +3,9 @@ use semaprax::project::{
 };
 use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn invoke(arguments: &[&str]) -> (Output, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-scaffold-cli-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::reserve_in(&std::env::temp_dir(), "project-scaffold-cli");
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .args(arguments)
         .current_dir(&root)

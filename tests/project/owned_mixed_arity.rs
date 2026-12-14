@@ -74,15 +74,7 @@ fn plain_file(path: &Path) {
 
 #[test]
 fn real_project_zero_through_eight_mixed_arguments_match_native_and_npm() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-mixed-arity-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::reserve_in(&std::env::temp_dir(), "mixed-arity");
     let root = root.canonicalize().unwrap();
     eprintln!("retained mixed-arity fixture: {}", root.display());
     let manifest = subject::write_project(&root, 8);

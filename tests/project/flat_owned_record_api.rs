@@ -11,7 +11,6 @@ use semaprax::project::{
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "../project_flat_owned_record_api_v1/admission.rs"]
 mod admission;
@@ -319,13 +318,7 @@ fn generated_mappings_are_safe_and_hide_the_carrier() {
 
 #[test]
 fn generated_cpp17_adapter_returns_values_after_settling_the_actual_provider_owner() {
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-flat-record-cpp-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("flat-record-cpp");
     let program = resolve(SOURCE);
     let selected = vec!["frame.info".to_owned()];
     let descriptor =
@@ -395,7 +388,7 @@ int main() {{
     for optimization in ["-O0", "-O2"] {
         let provider_object = format!("provider.c-{optimization}.o");
         let output = Command::new(&clang)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 "-std=c11",
                 optimization,
@@ -416,7 +409,7 @@ int main() {{
         );
         let consumer_object = format!("consumer.cpp-{optimization}.o");
         let output = Command::new(&clangxx)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 "-std=c++17",
                 optimization,
@@ -437,7 +430,7 @@ int main() {{
         );
         let executable = format!("consumer-{optimization}");
         let output = Command::new(&clangxx)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 provider_object,
                 consumer_object,
@@ -456,18 +449,12 @@ int main() {{
             .unwrap()
             .success());
     }
-    fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
 fn generated_c11_header_links_the_flat_record_provider_and_settles_its_owner() {
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-flat-record-c-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("flat-record-c");
     let program = resolve(SOURCE);
     let selected = vec!["frame.info".to_owned()];
     let descriptor =
@@ -530,7 +517,7 @@ int main(void) {{
         for input in ["provider.c", "consumer.c"] {
             let object = format!("{input}-{optimization}.o");
             let output = Command::new(&clang)
-                .current_dir(&root)
+                .current_dir(root.path())
                 .args([
                     "-std=c11",
                     optimization,
@@ -552,7 +539,7 @@ int main(void) {{
         }
         let executable = format!("consumer-{optimization}");
         let output = Command::new(&clang)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 format!("provider.c-{optimization}.o"),
                 format!("consumer.c-{optimization}.o"),
@@ -571,7 +558,7 @@ int main(void) {{
             .unwrap()
             .success());
     }
-    fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]

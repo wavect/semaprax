@@ -10,7 +10,6 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "../project_owned_inactive_cleanup_v1/native.rs"]
 mod native;
@@ -25,7 +24,6 @@ const ARTIFACTS: [&str; 6] = [
     "semaprax.api.json",
     "package.json",
 ];
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn write_new(path: &Path, bytes: &[u8]) {
     OpenOptions::new()
@@ -39,16 +37,7 @@ fn write_new(path: &Path, bytes: &[u8]) {
 
 #[test]
 fn initialized_bytes_settle_before_successful_none_and_err_publication() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-inactive-cleanup-{}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::reserve_in(&std::env::temp_dir(), "inactive-cleanup");
     let root = root.canonicalize().unwrap();
     eprintln!("retained inactive-cleanup fixture: {}", root.display());
     let manifest_path = subject::write_project(&root);

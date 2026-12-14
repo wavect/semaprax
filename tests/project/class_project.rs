@@ -1,7 +1,4 @@
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn cli(root: &std::path::Path, command: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -13,13 +10,8 @@ fn cli(root: &std::path::Path, command: &str) -> Output {
 
 #[test]
 fn class_declarations_and_methods_replay_through_project_execution() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-class-project-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
+    let root = crate::temp_dir::TempDir::new("class-project");
     std::fs::create_dir_all(root.join("src")).unwrap();
-    let root = root.canonicalize().unwrap();
     std::fs::write(
         root.join("semaprax.toml"),
         "schema = \"semaprax.project.v1\"\nname = \"probe\"\nentry = \"probe.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"probe.tests.one\"]\ntests = [\"probe.tests\"]\n",
@@ -56,5 +48,5 @@ fn class_declarations_and_methods_replay_through_project_execution() {
         String::from_utf8_lossy(&test.stderr)
     );
     assert_eq!(test.stdout, b"project tests passed\n");
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }

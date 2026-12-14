@@ -13,9 +13,7 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
     root: PathBuf,
     repo: PathBuf,
@@ -28,18 +26,10 @@ impl Fixture {
         Self::with_format(corrupt_base, "sha256")
     }
     fn with_format(corrupt_base: bool, format: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-git-publication-{}-{:?}-{}-{}",
-            std::process::id(),
-            std::thread::current().id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
+        // A held repository may outlive this fixture. Reserve its path
+        // exclusively but keep the existing lifetime policy below.
+        let root = crate::temp_dir::reserve_in(&std::env::temp_dir(), "git-publication");
+        std::fs::create_dir(root.join("src")).unwrap();
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
         for path in [
             "semaprax.toml",

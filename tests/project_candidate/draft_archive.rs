@@ -210,7 +210,7 @@ fn deleted_sources_rebuild_all_three_hole_kinds_and_partially_filled_history() {
         candidate_archive["candidate_digest"],
         outer["candidate_digest"]
     );
-    std::fs::remove_dir_all(&fixture.path()).unwrap();
+    std::fs::remove_dir_all(fixture.path()).unwrap();
     same(
         &draft,
         &restore(&saved),

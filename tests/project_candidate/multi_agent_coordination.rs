@@ -8,20 +8,17 @@
 //! path a real caller uses) and adds one case the unit suite cannot: a
 //! session going stale against a *genuinely different* candidate produced by
 //! an actual applied semantic change, not a hand-tampered JSON field.
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use semaprax::project::{record_scheduling_comparison, SemanticChange};
 use semaprax::project::{
-    with_authenticated_project, AgentProposal, CoordinationParticipant, OperationClass,
-    ProjectCandidate, ProjectRevision, SchedulingObservation,
+    AgentProposal, CoordinationParticipant, OperationClass, ProjectCandidate, ProjectRevision,
+    SchedulingObservation,
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 const APP: &str = "module coordination.harness;\n\
 @id(\"coordination.harness.divide\") fn divide(left: i64, right: i64) -> i64\n\
@@ -35,15 +32,9 @@ const OTHER: &str = "module coordination.harness.tests;\n\
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-multi-agent-coordination-harness-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = ProjectFixture::new("multi-agent-coordination-harness");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "multi-agent-coordination-harness"
 version = "1.0.0"
@@ -56,23 +47,13 @@ tests = ["coordination.harness.tests"]
         )
         .unwrap();
         for (path, text) in [("src/app.spx", APP), ("src/tests.spx", OTHER)] {
-            let parsed = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
+            root.write_source(path, text);
         }
         Self(root)
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.revision()
     }
 }
 

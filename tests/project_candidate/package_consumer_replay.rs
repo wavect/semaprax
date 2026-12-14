@@ -1,13 +1,14 @@
 //! Explicit candidate-era package-consumer replay.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::package_lock_v2::{self, Coordinate};
 use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions};
 use semaprax::project::{
-    with_authenticated_project, CandidatePackageConsumerMigrationInput,
-    CandidatePackageConsumerReplayInput, CandidatePackageSignatureConflictInput, ProjectCandidate,
-    ProjectRevision, SemanticChange, MAX_PROJECT_CANDIDATE_PACKAGE_CONSUMER_MIGRATION_BYTES,
+    CandidatePackageConsumerMigrationInput, CandidatePackageConsumerReplayInput,
+    CandidatePackageSignatureConflictInput, ProjectCandidate, ProjectRevision, SemanticChange,
+    MAX_PROJECT_CANDIDATE_PACKAGE_CONSUMER_MIGRATION_BYTES,
     MAX_PROJECT_CANDIDATE_PACKAGE_CONSUMER_REPLAY_BYTES,
     MAX_PROJECT_CANDIDATE_PACKAGE_SIGNATURE_CONFLICTS_BYTES,
     PROJECT_CANDIDATE_PACKAGE_CONSUMER_MIGRATION_SCHEMA,
@@ -15,13 +16,9 @@ use semaprax::project::{
     PROJECT_CANDIDATE_PACKAGE_SIGNATURE_CONFLICTS_SCHEMA,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::path::Path;
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const PROVIDER_PATH: &str = "src/core.spx";
 const TARGET: &str = "lib.answer";
 const OWNER_VIEW_TARGET: &str = "lib.bytes-len";
@@ -35,8 +32,8 @@ fn scalar_append_proposes_canonical_consumers_only_after_candidate_capsule_repla
     let fixture = Fixture::new();
     let base = open(&fixture.revision());
     let candidate = signature_changed(&base);
-    let baseline = Corpus::candidate_era(&fixture.0, &base);
-    let mut candidate_evidence = Corpus::candidate_era(&fixture.0, &base);
+    let baseline = Corpus::candidate_era(fixture.0.path(), &base);
+    let mut candidate_evidence = Corpus::candidate_era(fixture.0.path(), &base);
     let candidate_source = candidate
         .revision()
         .sources()
@@ -45,7 +42,7 @@ fn scalar_append_proposes_canonical_consumers_only_after_candidate_capsule_repla
         .unwrap()
         .source()
         .to_owned();
-    let provider_path = fixture.0.join("migration-provider.spx");
+    let provider_path = fixture.0.path().join("migration-provider.spx");
     std::fs::write(&provider_path, &candidate_source).unwrap();
     let provider_report =
         package_report_v2::generate(&provider_path, &PackageReportV2Options::default()).unwrap();
@@ -130,9 +127,9 @@ fn whole_owned_bytes_call_proposes_borrowed_slice_and_replays_caller_cleanup() {
     let disk = fixture.bytes();
     let base = open(&fixture.revision());
     let candidate = owner_view_signature_changed(&base);
-    let baseline = Corpus::candidate_era(&fixture.0, &base);
-    let mut candidate_evidence = Corpus::candidate_era(&fixture.0, &base);
-    retarget_candidate_evidence(&fixture.0, &candidate, &mut candidate_evidence);
+    let baseline = Corpus::candidate_era(fixture.0.path(), &base);
+    let mut candidate_evidence = Corpus::candidate_era(fixture.0.path(), &base);
+    retarget_candidate_evidence(fixture.0.path(), &candidate, &mut candidate_evidence);
     let provider_report = &candidate_evidence
         .sources
         .iter()
@@ -176,7 +173,7 @@ fn owner_view_consumer_migration_refuses_temporary_owner_arguments() {
     let fixture = Fixture::new();
     let base = open(&fixture.revision());
     let candidate = owner_view_signature_changed(&base);
-    let mut baseline = Corpus::candidate_era(&fixture.0, &base);
+    let mut baseline = Corpus::candidate_era(fixture.0.path(), &base);
     baseline.sources[0].source = canonical(
         r#"module app.main;
 use function @id("lib.answer") from libmath as answer;
@@ -196,8 +193,8 @@ fn bytes_consumer(input: borrow Slice<u8>)->usize {bytes_len_owned(bytes_copy(in
         &baseline.capsule_options,
     )
     .unwrap();
-    let mut candidate_evidence = Corpus::candidate_era(&fixture.0, &base);
-    retarget_candidate_evidence(&fixture.0, &candidate, &mut candidate_evidence);
+    let mut candidate_evidence = Corpus::candidate_era(fixture.0.path(), &base);
+    retarget_candidate_evidence(fixture.0.path(), &candidate, &mut candidate_evidence);
     let provider_report = &candidate_evidence.sources[1].report;
     failed(
         candidate.package_consumer_migration(
@@ -215,17 +212,12 @@ fn bytes_consumer(input: borrow Slice<u8>)->usize {bytes_len_owned(bytes_copy(in
     );
 }
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-package-consumers-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = ProjectFixture::new("candidate-package-consumers");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "libmath"
 version = "1.0.0"
@@ -237,7 +229,7 @@ tests = ["lib.tests"]
 "#,
         )
         .unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let fixture = Self(root);
         fixture.write(
             "app",
             r#"module lib.app;
@@ -265,29 +257,18 @@ use function @id("lib.answer") from libmath as answer;
     }
     fn write(&self, module: &str, text: &str) {
         let logical = format!("src/{module}.spx");
-        std::fs::write(self.0.join(&logical), canonical(text, &logical)).unwrap();
+        std::fs::write(self.0.path().join(&logical), canonical(text, &logical)).unwrap();
     }
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
+        self.0.revision()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
+        self.0.file_bytes(&[
             "semaprax.toml",
             "src/app.spx",
             PROVIDER_PATH,
             "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        ])
     }
 }
 
@@ -534,7 +515,7 @@ fn changed_provider_signature_marks_exact_baseline_imports_and_calls_for_replay(
     let candidate = signature_changed(&base);
     let base_json = base.to_json().to_owned();
     let candidate_json = candidate.to_json().to_owned();
-    let baseline = Corpus::candidate_era(&fixture.0, &base);
+    let baseline = Corpus::candidate_era(fixture.0.path(), &base);
     let report: Value = serde_json::from_str(
         &candidate
             .package_signature_consumer_conflicts(
@@ -628,7 +609,7 @@ fn owner_to_borrowed_slice_reports_external_parameter_conflict_without_migrating
     let disk = fixture.bytes();
     let revision = fixture.revision();
     let base = open(&revision);
-    let baseline = Corpus::candidate_era(&fixture.0, &base);
+    let baseline = Corpus::candidate_era(fixture.0.path(), &base);
     let candidate = owner_view_signature_changed(&base);
     let report: Value = serde_json::from_str(
         &candidate
@@ -663,7 +644,7 @@ fn body_only_change_does_not_invent_a_package_signature_conflict() {
     let revision = fixture.revision();
     let base = open(&revision);
     let candidate = changed(&base, 42);
-    let baseline = Corpus::candidate_era(&fixture.0, &base);
+    let baseline = Corpus::candidate_era(fixture.0.path(), &base);
     let report: Value = serde_json::from_str(
         &candidate
             .package_signature_consumer_conflicts(
@@ -698,7 +679,7 @@ fn candidate_era_capsule_replays_called_and_import_only_consumers_with_exact_sou
     let candidate = changed(&base, 42);
     let base_json = base.to_json().to_owned();
     let candidate_json = candidate.to_json().to_owned();
-    let corpus = Corpus::candidate_era(&fixture.0, &candidate);
+    let corpus = Corpus::candidate_era(fixture.0.path(), &candidate);
     let called = report(&candidate, &corpus, TARGET);
 
     assert_eq!(
@@ -809,9 +790,9 @@ fn stale_foreign_and_tampered_candidate_package_inputs_fail_closed() {
     let base = open(&revision);
     let left = changed(&base, 42);
     let right = changed(&base, 43);
-    let base_corpus = Corpus::candidate_era(&fixture.0, &base);
-    let left_corpus = Corpus::candidate_era(&fixture.0, &left);
-    let right_corpus = Corpus::candidate_era(&fixture.0, &right);
+    let base_corpus = Corpus::candidate_era(fixture.0.path(), &base);
+    let left_corpus = Corpus::candidate_era(fixture.0.path(), &left);
+    let right_corpus = Corpus::candidate_era(fixture.0.path(), &right);
 
     failed(
         left.package_consumer_replay(right.candidate_digest(), &left_corpus.replay(TARGET)),
@@ -878,8 +859,8 @@ fn sibling_replay_is_deterministic_history_isolated_and_retains_nothing() {
     let right = changed(&base, 43);
     let left_json = left.to_json().to_owned();
     let right_json = right.to_json().to_owned();
-    let left_corpus = Corpus::candidate_era(&fixture.0, &left);
-    let right_corpus = Corpus::candidate_era(&fixture.0, &right);
+    let left_corpus = Corpus::candidate_era(fixture.0.path(), &left);
+    let right_corpus = Corpus::candidate_era(fixture.0.path(), &right);
     let left_first = left
         .package_consumer_replay(left.candidate_digest(), &left_corpus.replay(TARGET))
         .unwrap();

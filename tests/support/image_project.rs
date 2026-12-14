@@ -8,12 +8,11 @@ use std::sync::Arc;
 
 pub(crate) const CALCULATOR_FILES: [&str; 4] = APP_CORE_TEST_FILES;
 
-pub(crate) const APP_CORE_TEST_FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
+pub(crate) const APP_CORE_TEST_FILES: [&str; 4] = module_files("src/core.spx");
+
+pub(crate) const fn module_files(module: &str) -> [&str; 4] {
+    ["semaprax.toml", "src/app.spx", module, "src/tests.spx"]
+}
 
 pub(crate) struct ProjectFixture(TempDir);
 
@@ -41,14 +40,14 @@ impl ProjectFixture {
         let fixture = Self::new(label);
         fs::write(fixture.manifest(), manifest).unwrap();
         for &(path, source) in sources {
-            let parsed = semaprax::parse(source, path).unwrap();
-            fs::write(
-                fixture.path().join(path),
-                semaprax::format::canonical(&parsed),
-            )
-            .unwrap();
+            fixture.write_source(path, source);
         }
         fixture
+    }
+
+    pub(crate) fn write_source(&self, path: &str, source: &str) {
+        let parsed = semaprax::parse(source, path).unwrap();
+        fs::write(self.path().join(path), semaprax::format::canonical(&parsed)).unwrap();
     }
 
     pub(crate) fn new(label: &str) -> Self {

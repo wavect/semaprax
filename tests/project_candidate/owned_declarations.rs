@@ -1,33 +1,24 @@
 //! Local owning function declarations: authored tests, never executed here.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{ParamMode, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{DeclarationId, OwnershipMode, PlaceProjection, ResolvedType};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new(text: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-own-declaration-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = ProjectFixture::new("own-declaration");
+        let fixture = Self(root);
         let (schema, profile) = if text {
             ("semaprax.project.v10", "owned-utf8-api.v1")
         } else {
             ("semaprax.project.v8", "owned-data-api.v1")
         };
         std::fs::write(
-            fixture.0.join("semaprax.toml"),
+            fixture.0.manifest(),
             format!(
                 r#"schema = "{schema}"
 name = "own-declaration"
@@ -68,30 +59,14 @@ tests = ["decl.tests"]
         fixture
     }
     fn write(&self, path: &str, source: &str) {
-        let parsed = semaprax::parse(source, path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&parsed)).unwrap();
+        self.0.write_source(path, source);
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 fn source(candidate: &ProjectCandidate) -> &str {

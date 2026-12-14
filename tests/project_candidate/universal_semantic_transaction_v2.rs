@@ -1,6 +1,6 @@
+use crate::image_project::ProjectFixture;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -13,8 +13,6 @@ use semaprax::project::{
     SEMANTIC_TRANSACTION_V2_SCHEMA,
 };
 use serde_json::{json, Value};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture(crate::temp_dir::TempDir);
 
@@ -747,7 +745,7 @@ fn a_comment_outside_the_rewritten_source_is_admitted_and_preserved_verbatim() {
 /// already relies on) admits `string` on a function that is not itself
 /// scalar-exported, which is what the `//`-bearing string literal below
 /// needs.
-struct HazardFixture(PathBuf);
+struct HazardFixture(ProjectFixture);
 
 impl HazardFixture {
     /// A `hazard.core` source built for #213: multi-byte UTF-8 (a 4-byte
@@ -811,14 +809,9 @@ impl HazardFixture {
     }
 
     fn with_core_source(core_source: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-universal-semantic-transaction-v2-hazard-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = ProjectFixture::new("universal-semantic-transaction-v2-hazard");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "hazard"
 version = "1.0.0"
@@ -831,7 +824,7 @@ tests = ["hazard.tests"]
         )
         .unwrap();
         std::fs::write(
-            root.join("src/app.spx"),
+            root.path().join("src/app.spx"),
             concat!(
                 "module hazard.app;\n",
                 "use function @id(\"hazard.add\") from hazard.core as add;\n",
@@ -845,7 +838,7 @@ tests = ["hazard.tests"]
         )
         .unwrap();
         std::fs::write(
-            root.join("src/tests.spx"),
+            root.path().join("src/tests.spx"),
             concat!(
                 "module hazard.tests;\n",
                 "use function @id(\"hazard.add\") from hazard.core as add;\n",
@@ -858,21 +851,12 @@ tests = ["hazard.tests"]
             ),
         )
         .unwrap();
-        std::fs::write(root.join("src/core.spx"), core_source).unwrap();
-        Self(root.canonicalize().unwrap())
+        std::fs::write(root.path().join("src/core.spx"), core_source).unwrap();
+        Self(root)
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for HazardFixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.revision()
     }
 }
 
@@ -941,7 +925,7 @@ fn crlf_as_a_line_terminator_is_refused_before_the_splice_ever_runs() {
 fn unicode_lone_cr_and_string_literal_slashes_are_preserved_outside_the_edited_span() {
     let core_source = HazardFixture::core_source();
     let fixture = HazardFixture::with_core_source(&core_source);
-    let disk_before = inventory(&fixture.0);
+    let disk_before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let (expression_id, old) = selection(&revision, "hazard.add", "subtotal + bonus");
@@ -1010,7 +994,7 @@ fn unicode_lone_cr_and_string_literal_slashes_are_preserved_outside_the_edited_s
 
     // Every source other than the edited one, and the edited source's own
     // disk bytes, are untouched: validation never writes.
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(inventory(fixture.0.path()), disk_before);
 
     // Re-validating the same transaction against the same base is exactly
     // reproducible.

@@ -1,27 +1,18 @@
 //! Owned movement boundaries.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, ModuleUseKind, ParamMode, Program, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-owned-move-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let root = ProjectFixture::new("owned-move");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "owned-movement"
 version = "1.0.0"
@@ -33,7 +24,7 @@ tests = ["relocate.tests"]
 "#,
         )
         .unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let fixture = Self(root);
         for (module, text) in [
             (
                 "core",
@@ -94,23 +85,19 @@ use function @id("relocate.public") from relocate.core as public_value;
         fixture
     }
     fn write(&self, module: &str, text: &str) {
-        let path = format!("src/{module}.spx");
-        let program = semaprax::parse(text, &path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&program)).unwrap();
+        self.0.write_source(&format!("src/{module}.spx"), text);
     }
     fn append(&self, module: &str, text: &str) {
-        let source =
-            std::fs::read_to_string(self.0.join(format!("src/{module}.spx"))).unwrap() + text;
+        let source = std::fs::read_to_string(self.0.path().join(format!("src/{module}.spx")))
+            .unwrap()
+            + text;
         self.write(module, &source);
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
+        self.0.file_bytes(&[
             "semaprax.toml",
             "src/app.spx",
             "src/core.spx",
@@ -118,15 +105,7 @@ use function @id("relocate.public") from relocate.core as public_value;
             "src/support.spx",
             "src/tests.spx",
             "src/util.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        ])
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {
@@ -489,7 +468,7 @@ fn scalar_signature_string_operations_relocate_with_checked_callees_and_cleanup(
     fixture.write("app", "module relocate.app; use function @id(\"relocate.string-work\") from relocate.core as string_work; @id(\"relocate.main\") fn main()->i64 {string_work()}");
     let disk = fixture.bytes();
     code(
-        with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&fixture.0.manifest(), |snapshot| {
             Ok(snapshot.retain_revision())
         }),
         "SPX-W110",
@@ -500,7 +479,7 @@ fn scalar_signature_string_operations_relocate_with_checked_callees_and_cleanup(
 #[test]
 fn audited_sources_are_rejected_by_project_admission_before_movement_is_available() {
     let fixture = Fixture::new();
-    let source = std::fs::read_to_string(fixture.0.join("src/core.spx"))
+    let source = std::fs::read_to_string(fixture.0.path().join("src/core.spx"))
         .unwrap()
         .replacen(
             "use function @id(\"relocate.select\") from relocate.util as choose;",
@@ -515,7 +494,7 @@ fn audited_sources_are_rejected_by_project_admission_before_movement_is_availabl
     // The Project permit fence rejects this audit fixture before a candidate
     // exists. This does not claim that the movement audit guard was reached.
     code(
-        with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&fixture.0.manifest(), |snapshot| {
             Ok(snapshot.retain_revision())
         }),
         "SPX-G172",

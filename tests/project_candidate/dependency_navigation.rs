@@ -1,29 +1,18 @@
 //! Candidate-bound compact dependency navigation; authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
-    with_authenticated_project, ImageDependencyPageOptions, ImageDependencyView, ProjectCandidate,
-    ProjectRevision, ProjectSemanticImage, SemanticChange,
+    ImageDependencyPageOptions, ImageDependencyView, ProjectCandidate, ProjectRevision,
+    ProjectSemanticImage, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-dependency-navigation-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = ProjectFixture::new("candidate-dependency-navigation");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "candidate-dependency-navigation"
 version = "1.0.0"
@@ -70,32 +59,16 @@ use function @id("deps.evaluate") from deps.core as evaluate;
 "#,
             ),
         ] {
-            let parsed = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
+            root.write_source(path, text);
         }
         Self(root)
     }
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
+        self.0.revision()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 

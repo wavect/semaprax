@@ -2,20 +2,17 @@
 //! `semaprax.assurance-manifest.v1` evidence, and an independent acceptance
 //! boundary a candidate cannot grant to itself.
 //! See `docs/PROJECT-CANDIDATE-ASSURANCE-ACCEPTANCE-V1.md`.
+use crate::image_project::ProjectFixture;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::assurance_manifest::{self, AssuranceClass, AssuranceManifestOptions};
 use semaprax::project::{
-    with_authenticated_project, CandidateAssuranceInput, ProjectCandidate, ProjectRevision,
-    SemanticChange,
+    CandidateAssuranceInput, ProjectCandidate, ProjectRevision, SemanticChange,
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 // `assurance_manifest::generate` parses and verifies exactly the file it is
 // pointed at, standalone (no project-linked imports, and requiring its own
@@ -33,15 +30,9 @@ const APP_WITH_CONTRACTS: &str = "module assurance.app;\n\
 
 impl Fixture {
     fn new(app: &str, tests_body: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-assurance-harness-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = ProjectFixture::new("candidate-assurance-harness");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "candidate-assurance-harness"
 version = "1.0.0"
@@ -60,31 +51,21 @@ tests = ["assurance.tests"]
                 format!("module assurance.tests;\n{tests_body}\n"),
             ),
         ] {
-            let parsed = semaprax::parse(&text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
+            root.write_source(path, &text);
         }
         Self(root)
     }
 
     fn app_path(&self) -> PathBuf {
-        self.0.join("src/app.spx")
+        self.0.path().join("src/app.spx")
     }
 
     fn tests_path(&self) -> PathBuf {
-        self.0.join("src/tests.spx")
+        self.0.path().join("src/tests.spx")
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.revision()
     }
 }
 

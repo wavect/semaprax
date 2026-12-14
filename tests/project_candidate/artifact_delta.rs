@@ -1,62 +1,33 @@
 //! Pathless artifact-delta evidence, authored and intentionally unrun.
+use crate::image_project::{module_files, ProjectFixture};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, ProjectCandidate, ProjectRevision,
-    SemanticChange, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
+    ImageArtifactKind, ProjectCandidate, ProjectRevision, SemanticChange,
+    MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
-    root: PathBuf,
+    root: ProjectFixture,
     module: &'static str,
 }
 impl Fixture {
     fn new(owned: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-artifact-delta-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let module = if owned {
-            "src/frame.spx"
+        let (example, module) = if owned {
+            ("frame-payload-project", "src/frame.spx")
         } else {
-            "src/core.spx"
+            ("calculator-project", "src/core.spx")
         };
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join(if owned {
-            "examples/frame-payload-project"
-        } else {
-            "examples/calculator-project"
-        });
-        for path in ["semaprax.toml", "src/app.spx", module, "src/tests.spx"] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
+        let root = ProjectFixture::from_example("artifact-delta", example, &module_files(module));
         Self { root, module }
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.root.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        ["semaprax.toml", "src/app.spx", self.module, "src/tests.spx"]
-            .iter()
-            .map(|p| std::fs::read(self.root.join(p)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        self.root.file_bytes(&module_files(self.module))
     }
 }
 fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {

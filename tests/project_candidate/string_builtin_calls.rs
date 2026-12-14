@@ -1,29 +1,20 @@
 //! StringOp candidate evidence. No target execution is claimed.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{self, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedType};
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new(collision: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-string-builtins-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = ProjectFixture::new("string-builtins");
+        let fixture = Self(root);
         std::fs::write(
-            fixture.0.join("semaprax.toml"),
+            fixture.0.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "string-builtins"
 version = "1.0.0"
@@ -73,30 +64,14 @@ use function @id("strings.public") from strings.core as public_value;
         fixture
     }
     fn write(&self, path: &str, text: &str) {
-        let program = semaprax::parse(text, path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&program)).unwrap();
+        self.0.write_source(path, text);
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 fn source(candidate: &ProjectCandidate) -> &str {
@@ -499,21 +474,21 @@ fn arity_types_names_and_source_identity_collisions_remain_closed() {
     // candidate/catalog must never be created from this invalid source; the
     // transaction-level G225 guards above still cover disposable edits.
     code(
-        with_authenticated_project(&collision.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&collision.0.manifest(), |snapshot| {
             ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
         }),
         "SPX-S113",
     );
     assert_eq!(collision.bytes(), collision_disk);
     let reserved = Fixture::new(false);
-    let core = std::fs::read_to_string(reserved.0.join("src/core.spx")).unwrap()
+    let core = std::fs::read_to_string(reserved.0.path().join("src/core.spx")).unwrap()
         + r#"
 @id("strings.named-collision") fn string_len(value:string)->i64 {0}
 "#;
     reserved.write("src/core.spx", &core);
     let reserved_disk = reserved.bytes();
     code(
-        with_authenticated_project(&reserved.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&reserved.0.manifest(), |snapshot| {
             ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
         }),
         "SPX-S113",
@@ -526,7 +501,7 @@ fn arity_types_names_and_source_identity_collisions_remain_closed() {
 #[test]
 fn nested_char_producer_rebases_by_identity_and_new_builtin_id_cannot_take_its_place() {
     let fixture = Fixture::new(false);
-    let core = std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap()
+    let core = std::fs::read_to_string(fixture.0.path().join("src/core.spx")).unwrap()
         + "\n@id(\"strings.other-glyph\") fn other_glyph()->char {'é'}\n";
     fixture.write("src/core.spx", &core);
     let disk = fixture.bytes();

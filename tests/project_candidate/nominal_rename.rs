@@ -1,27 +1,18 @@
 //! Nominal declaration rename evidence.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{Program, Type, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-nominal-rename-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = ProjectFixture::new("nominal-rename");
+        let fixture = Self(root);
         std::fs::write(
-            fixture.0.join("semaprax.toml"),
+            fixture.0.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "nominal-rename"
 version = "1.0.0"
@@ -82,35 +73,18 @@ use function @id("rename.evaluate") from rename.core as evaluate;
         fixture
     }
     fn write(&self, module: &str, text: &str) {
-        let path = format!("src/{module}.spx");
-        let program = semaprax::parse(text, &path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&program)).unwrap();
+        self.0.write_source(&format!("src/{module}.spx"), text);
     }
     fn append(&self, text: &str) {
-        let source = std::fs::read_to_string(self.0.join("src/core.spx")).unwrap() + text;
+        let source = std::fs::read_to_string(self.0.path().join("src/core.spx")).unwrap() + text;
         self.write("core", &source);
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {

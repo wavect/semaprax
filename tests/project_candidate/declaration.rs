@@ -1,40 +1,21 @@
 //! Typed declaration evidence authored without running local compiler/test gates.
+use crate::image_project::{module_files, ProjectFixture};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new(example: &str, module_file: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-declaration-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("examples")
-            .join(example);
-        for file in ["semaprax.toml", "src/app.spx", module_file, "src/tests.spx"] {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::from_example(
+            "declaration",
+            example,
+            &module_files(module_file),
+        ))
     }
     fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.open_candidate()
     }
 }
 fn request() -> Value {
@@ -78,7 +59,7 @@ fn diagnostic<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 fn explicit_typed_addition_is_canonical_replayable_and_does_not_write_sources() {
     let fixture = Fixture::new("calculator-project", "src/core.spx");
     let root = fixture.candidate();
-    let before = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let before = std::fs::read(fixture.0.path().join("src/core.spx")).unwrap();
     let change = SemanticChange::new(root.revision().project_revision(), &request()).unwrap();
     let candidate = root.apply(root.candidate_digest(), &change).unwrap();
     let projected = source(&candidate, "src/core.spx");
@@ -101,7 +82,7 @@ fn explicit_typed_addition_is_canonical_replayable_and_does_not_write_sources() 
     .unwrap();
     assert_eq!(candidate.to_json(), replay.to_json());
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.0.path().join("src/core.spx")).unwrap(),
         before
     );
 }

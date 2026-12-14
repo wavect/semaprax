@@ -1,32 +1,22 @@
 //! Authored, unrun regressions. Source replay is not a claim of runtime proof.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, Function, ParamMode, Statement, Type};
 use semaprax::cleanup_plan::{CleanupResultSource, ExitContinuation, StorageId};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::OwnershipMode;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectExecutionOptions, ProjectExecutionOutcome,
-    SemanticChange,
+    ProjectCandidate, ProjectExecutionOptions, ProjectExecutionOutcome, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new(owner: &str, body: Option<&str>, entry_value: i64) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-owned-block-extraction-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = ProjectFixture::new("owned-block-extraction");
+        let fixture = Self(root);
         std::fs::write(
-            fixture.0.join("semaprax.toml"),
+            fixture.0.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "owned-block-extraction"
 version = "1.0.0"
@@ -94,30 +84,14 @@ use function @id("block.public") from block.core as public_value;
         fixture
     }
     fn write(&self, path: &str, source: &str) {
-        let parsed = semaprax::parse(source, path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&parsed)).unwrap();
+        self.0.write_source(path, source);
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 fn source(candidate: &ProjectCandidate) -> &str {
@@ -245,7 +219,7 @@ fn resource_free_owned_results_cross_one_authenticated_helper_boundary() {
         ),
     ] {
         let fixture = Fixture::new(owner, None, 2);
-        let core = std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap();
+        let core = std::fs::read_to_string(fixture.0.path().join("src/core.spx")).unwrap();
         fixture.write(
             "src/core.spx",
             &format!(
@@ -492,7 +466,7 @@ fn one_whole_local_bytes_or_string_owner_transfers_at_the_original_expression() 
 #[test]
 fn owning_capture_can_publish_one_existing_whole_owned_result() {
     let fixture = Fixture::new("Bytes", None, 2);
-    let core = std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap();
+    let core = std::fs::read_to_string(fixture.0.path().join("src/core.spx")).unwrap();
     fixture.write(
         "src/core.spx",
         &(core
@@ -544,7 +518,7 @@ use function @id("block.owner-return-use") from block.core as owner_return_use;
 #[test]
 fn owning_capture_rejects_parameters_projections_conditions_and_multiple_roots_atomically() {
     let fixture = Fixture::new("Bytes", None, 2);
-    let core = std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap();
+    let core = std::fs::read_to_string(fixture.0.path().join("src/core.spx")).unwrap();
     fixture.write(
         "src/core.spx",
         &(core
@@ -620,7 +594,7 @@ fn owner_boundaries_root_postconditions_and_view_subtrees_remain_rejected() {
 @id("block.non-block") fn non_block()->i64 {consume(make_bytes())}
 @id("block.view") fn view()->usize {let computed={let local=make_bytes();let view=bytes_as_slice(local);byte_len(view)};computed}
 "#;
-    let core = std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap();
+    let core = std::fs::read_to_string(fixture.0.path().join("src/core.spx")).unwrap();
     fixture.write("src/core.spx", &(core + additional));
     let disk = fixture.bytes();
     let base = fixture.candidate();

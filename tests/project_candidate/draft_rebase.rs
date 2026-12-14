@@ -343,7 +343,7 @@ fn stale_selectors_and_removed_origin_do_not_prevent_exact_selected_new_base_rec
     assert!(draft
         .rebase(draft.draft_digest(), Arc::clone(next.revision()), &wrong)
         .is_err());
-    std::fs::remove_dir_all(&fixture.path()).unwrap();
+    std::fs::remove_dir_all(fixture.path()).unwrap();
     let restored = ProjectCandidateDraftArchive::restore(
         saved.to_json().as_bytes(),
         saved.archive_digest(),

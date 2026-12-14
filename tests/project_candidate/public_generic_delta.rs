@@ -39,25 +39,13 @@ use semaprax::project::{
     MAX_PROJECT_CANDIDATE_PUBLIC_GENERIC_DELTA_BYTES,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-fn root(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "spx-public-generic-delta-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    root.canonicalize().unwrap()
+fn root(label: &str) -> crate::temp_dir::TempDir {
+    crate::temp_dir::TempDir::new(&format!("public-generic-delta-{label}"))
 }
 
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 
 impl Fixture {
     /// The shared GEN-05 project: a concrete generic record owned inside the
@@ -244,12 +232,6 @@ fn main() -> i64 {
             ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
         })
         .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

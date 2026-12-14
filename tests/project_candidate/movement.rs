@@ -1,23 +1,16 @@
 //! Relocation evidence authored without running compiler or test gates.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-movement-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        std::fs::write(fixture.0.join("semaprax.toml"), "schema = \"semaprax.project.v1\"\nname = \"mover\"\nentry = \"mover.entry\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/entry.spx\", \"src/support.spx\", \"src/tests.spx\"]\nweb_exports = [\"move.export\"]\ntests = [\"mover.tests\"]\n").unwrap();
+        let root = ProjectFixture::new("movement");
+        let fixture = Self(root);
+        std::fs::write(fixture.0.manifest(), "schema = \"semaprax.project.v1\"\nname = \"mover\"\nentry = \"mover.entry\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/entry.spx\", \"src/support.spx\", \"src/tests.spx\"]\nweb_exports = [\"move.export\"]\ntests = [\"mover.tests\"]\n").unwrap();
         fixture.write("core", "module mover.core; @id(\"move.export\") fn exported(value:i64)->i64 {value} @id(\"move.helper\") fn helper(value:i64)->i64 requires value>=0 ensures result>=0 {exported(value)}");
         fixture.write("app", "module mover.app; use function @id(\"move.helper\") from mover.core as via_helper; @id(\"move.app.main\") fn run()->i64 {via_helper(1)}");
         fixture.write("entry", "module mover.entry; use function @id(\"move.app.main\") from mover.app as run; @id(\"move.entry.main\") fn main()->i64 {run()}");
@@ -26,21 +19,10 @@ impl Fixture {
         fixture
     }
     fn write(&self, module: &str, source: &str) {
-        let path = format!("src/{module}.spx");
-        let program = semaprax::parse(source, &path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&program)).unwrap();
+        self.0.write_source(&format!("src/{module}.spx"), source);
     }
     fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.open_candidate()
     }
 }
 fn movement(destination: &str) -> Value {
@@ -103,7 +85,7 @@ fn move_rebinds_local_destination_external_callers_and_body_dependencies_without
         .map(|s| {
             (
                 s.path().to_owned(),
-                std::fs::read(fixture.0.join(s.path())).unwrap(),
+                std::fs::read(fixture.0.path().join(s.path())).unwrap(),
             )
         })
         .collect::<Vec<_>>();
@@ -129,7 +111,7 @@ fn move_rebinds_local_destination_external_callers_and_body_dependencies_without
     assert_eq!(identity["identity_origin"], "explicit");
     replay(&moved);
     for (path, bytes) in before {
-        assert_eq!(std::fs::read(fixture.0.join(path)).unwrap(), bytes);
+        assert_eq!(std::fs::read(fixture.0.path().join(path)).unwrap(), bytes);
     }
 }
 

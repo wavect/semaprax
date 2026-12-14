@@ -1,30 +1,19 @@
 //! Authored, unrun evidence for candidate-bound generic template renames.
 
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ImageFacetOptions, ProjectCandidate, ProjectRevision,
-    ProjectSemanticImage, SemanticChange,
+    ImageFacetOptions, ProjectCandidate, ProjectRevision, ProjectSemanticImage, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-generic-rename-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = ProjectFixture::new("candidate-generic-rename");
+        let fixture = Self(root);
         fixture.write(
             "semaprax.toml",
             r#"schema = "semaprax.project.v8"
@@ -64,7 +53,7 @@ use function @id("generic.public") from generic.core as check;
     }
 
     fn write(&self, path: &str, source: &str) {
-        let destination = self.0.join(path);
+        let destination = self.0.path().join(path);
         if path.ends_with(".spx") {
             let program = semaprax::parse(source, path).unwrap();
             std::fs::write(destination, semaprax::format::canonical(&program)).unwrap();
@@ -74,16 +63,7 @@ use function @id("generic.public") from generic.core as check;
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.revision()
     }
 }
 

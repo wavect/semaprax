@@ -1,34 +1,19 @@
 //! Typed lexical bindings: authored integration evidence, intentionally unrun.
+use crate::image_project::{module_files, ProjectFixture};
 use semaprax::ast::{Expr, ExprKind, Statement};
 use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
-};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, SemanticChange};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use std::sync::Arc;
 struct Fixture {
-    root: PathBuf,
+    root: ProjectFixture,
     module: &'static str,
 }
 impl Fixture {
-    fn directory() -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "spx-lexical-binding-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        root.canonicalize().unwrap()
-    }
     fn scalar() -> Self {
-        let root = Self::directory();
+        let root = ProjectFixture::new("lexical-binding");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v8"
 name = "lexical-binding"
 version = "1.0.0"
@@ -66,8 +51,7 @@ use function @id("binding.add") from binding.core as add;
 "#,
             ),
         ] {
-            let parsed = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
+            root.write_source(path, text);
         }
         Self {
             root,
@@ -75,47 +59,27 @@ use function @id("binding.add") from binding.core as add;
         }
     }
     fn owned() -> Self {
-        let root = Self::directory();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/frame-payload-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/frame.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        let path = root.join("src/frame.spx");
+        let module = "src/frame.spx";
+        let root = ProjectFixture::from_example(
+            "lexical-binding",
+            "frame-payload-project",
+            &module_files(module),
+        );
+        let path = root.path().join(module);
         let source = std::fs::read_to_string(&path).unwrap()
             + r#"
 @id("binding.owned-wrapper") fn owned_wrapper(frame: borrow Slice<u8>) -> Bytes { payload(frame) }
 @id("binding.owned-forward") fn owned_forward(bytes: own Bytes) -> Bytes { bytes }
 @id("binding.take-two") fn take_two(first: own Bytes, second: own Bytes) -> Bytes { first }
 "#;
-        let parsed = semaprax::parse(&source, "src/frame.spx").unwrap();
-        std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-        Self {
-            root,
-            module: "src/frame.spx",
-        }
+        root.write_source(module, &source);
+        Self { root, module }
     }
     fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
+        Arc::new(self.root.open_candidate())
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        ["semaprax.toml", "src/app.spx", self.module, "src/tests.spx"]
-            .iter()
-            .map(|path| std::fs::read(self.root.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        self.root.file_bytes(&module_files(self.module))
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {

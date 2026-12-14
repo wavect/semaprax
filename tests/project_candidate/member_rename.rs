@@ -1,18 +1,13 @@
 //! Stable-ID member rename evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{Program, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, CandidateTestPolicy, ProjectCandidate, SemanticChange,
-};
+use semaprax::project::{CandidateTestPolicy, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const CORE: &str = r#"module members.core;
 @id("members.pair") record Pair { @id("members.pair.value") value:i64, @id("members.pair.count") count:i64, }
 @id("members.outer") record Outer { @id("members.outer.inner") inner:Pair, }
@@ -39,16 +34,11 @@ use function @id("members.public") from members.core as public_value;
 @id("members.app-choose") fn choose(input:Signal)->i64 {match input {Signal::Some {value: extracted, flag: truth} => if truth {extracted} else {0}, Signal::None {} => 0,}}
 @id("members.main") fn main()->i64 {let value = 40; let pair = Metric {value:value, count:1}; public_value(read(update(pair))) + choose(Signal::Some {value:1, flag:true})}
 "#;
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-member-rename-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let root = ProjectFixture::new("member-rename");
+        let fixture = Self(root);
         std::fs::write(
             fixture.manifest(),
             r#"schema = "semaprax.project.v8"
@@ -74,36 +64,21 @@ use function @id("members.public") from members.core as public_value;
         fixture
     }
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
     fn write(&self, module: &str, text: &str) {
-        std::fs::write(
-            self.0.join(format!("src/{module}.spx")),
-            canonical(text, module),
-        )
-        .unwrap();
+        self.0.write_source(&format!("src/{module}.spx"), text);
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
+        self.0.file_bytes(&[
             "semaprax.toml",
             "src/core.spx",
             "src/app.spx",
             "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        ])
     }
 }
 fn canonical(text: &str, module: &str) -> String {

@@ -1,0 +1,12 @@
+module test.candidates;
+@id("zz.late") fn late(x:i64)->i64 { x+1 }
+@id("aa.early") fn early(x:i64)->i64 { x-1 }
+@id("other") fn other(x:bool)->bool { x }
+@id("main") fn main()->i64 {
+ let offset=2;
+ let first=if true {late} else {early};
+ let second=fn(x:i64)->i64 { x+offset };
+ let third=fn(x:i64)->i64 { x-offset };
+ let predicate=other;
+ if predicate(true) { third(second(first(41))) } else { 0 }
+}

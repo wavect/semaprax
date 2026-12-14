@@ -3,8 +3,14 @@ use super::*;
 
 pub const MAX_CAPTURES: usize = 8;
 
+const ID_PREFIX: &str = "semaprax.closure.v1:";
+
+pub(crate) fn identity_text(expression: &ExpressionId) -> String {
+    format!("{ID_PREFIX}{}", expression.as_str())
+}
+
 pub fn closure_id(expression: &ExpressionId) -> DeclarationId {
-    DeclarationId::new(format!("semaprax.closure.v1:{}", expression.as_str()))
+    DeclarationId::new(identity_text(expression))
 }
 
 /// The canonical body product used by checked graph and backend projections.

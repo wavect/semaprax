@@ -39,7 +39,7 @@ pub(super) fn expression_json(
                 })
                 .collect::<Result<Vec<_>, Diagnostic>>()?
                 .join(",");
-            Ok(format!("{{{header},\"kind\":\"closure\",\"target\":{},\"parameters\":[{parameters}],\"captures\":[{captures}]}}", quote_json(hir::closure::closure_id(&expression.id).as_str())))
+            Ok(format!("{{{header},\"kind\":\"closure\",\"target\":{},\"parameters\":[{parameters}],\"captures\":[{captures}]}}", quote_json(&hir::closure::identity_text(&expression.id))))
         }
         ResolvedExprKind::FunctionReference { target } => Ok(format!(
             "{{{header},\"kind\":\"function_reference\",\"target\":{}}}",
@@ -51,20 +51,12 @@ pub(super) fn expression_json(
                 .map(|a| super::expr_json(program, a))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(",");
-            let mut candidates = hir::function_value::compatible_targets(program, &callable.ty)
-                .into_iter()
-                .map(|f| f.id.clone())
-                .collect::<Vec<_>>();
-            candidates.extend(
-                hir::closure::inventory(program)
-                    .into_iter()
-                    .filter(|closure| closure.ty == callable.ty)
-                    .map(|closure| hir::closure::closure_id(&closure.id)),
-            );
+            let mut candidates =
+                hir::function_value::candidate_names(program, &callable.ty).collect::<Vec<_>>();
             candidates.sort();
             let candidates = candidates
                 .iter()
-                .map(|id| quote_json(id.as_str()))
+                .map(|id| quote_json(id))
                 .collect::<Vec<_>>()
                 .join(",");
             Ok(format!("{{{header},\"kind\":\"invoke\",\"callable\":{},\"args\":[{args}],\"candidate_targets\":[{candidates}]}}",super::expr_json(program,callable)?))
@@ -183,7 +175,7 @@ pub(super) fn append_template_closures(
                 "{{\"template\":{},\"creation\":{},\"target\":{},\"signature\":{},\"parameters\":[{parameters}],\"captures\":[{captures}],\"body\":{}}}",
                 quote_json(template.id.as_str()),
                 quote_json(expression.id.as_str()),
-                quote_json(hir::closure::closure_id(&expression.id).as_str()),
+                quote_json(&hir::closure::identity_text(&expression.id)),
                 super::type_json(&expression.ty),
                 super::expr_json(program, body)?,
             ));

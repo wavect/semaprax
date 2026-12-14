@@ -701,34 +701,16 @@ fn byte_capacity_expression_in(
                     }
                     ResolvedExprKind::Invoke { callable, args } => {
                         let alternatives =
-                            super::function_value::compatible_targets(program, &callable.ty)
-                                .into_iter()
-                                .map(|f| CapacityFlow::Call {
+                            super::function_value::candidate_names(program, &callable.ty)
+                                .map(|id| CapacityFlow::Call {
                                     site: format!(
                                         "{}:candidate:{}:{}",
                                         expression.id.as_str(),
-                                        f.id.as_str().len(),
-                                        f.id.as_str()
+                                        id.len(),
+                                        id
                                     ),
-                                    callee: f.id.as_str().to_owned(),
+                                    callee: id.into_owned(),
                                 })
-                                .chain(
-                                    super::closure::inventory(program)
-                                        .into_iter()
-                                        .filter(|closure| closure.ty == callable.ty)
-                                        .map(|closure| {
-                                            let id = super::closure::closure_id(&closure.id);
-                                            CapacityFlow::Call {
-                                                site: format!(
-                                                    "{}:candidate:{}:{}",
-                                                    expression.id.as_str(),
-                                                    id.as_str().len(),
-                                                    id.as_str()
-                                                ),
-                                                callee: id.as_str().to_owned(),
-                                            }
-                                        }),
-                                )
                                 .collect();
                         frames.push(Frame::Sequence(args.len() + 2));
                         frames.push(Frame::Emit(CapacityFlow::Alternative(alternatives)));

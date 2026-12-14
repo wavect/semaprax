@@ -190,3 +190,64 @@ module test.function_values_scope;
 
 #[path = "function_values/wasm_closures.rs"]
 mod wasm_closures;
+
+#[test]
+fn mixed_calls_sort_private_and_named_targets_by_identity_and_filter_signatures() {
+    let (ast, resolved) = checked(include_str!("../fixtures/mixed-call-targets.spx"));
+    let sites = hir::closure::inventory(&resolved);
+    assert_eq!(sites.len(), 2);
+    let mut expected = vec!["aa.early".to_owned(), "zz.late".to_owned()];
+    expected.extend(
+        sites
+            .iter()
+            .map(|site| format!("semaprax.closure.v1:{}", site.id.as_str())),
+    );
+    expected.sort();
+    let graph = semaprax::graph::to_json(&ast).unwrap();
+    semaprax::graph::verify_json(&ast, &graph).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&graph).unwrap();
+    let mut pending = vec![&document];
+    let mut integer_calls = 0;
+    let mut predicates = 0;
+    while let Some(node) = pending.pop() {
+        match node {
+            serde_json::Value::Object(fields) => {
+                if let Some(targets) = fields.get("candidate_targets") {
+                    let names = targets
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|id| id.as_str().unwrap())
+                        .collect::<Vec<_>>();
+                    if names == ["other"] {
+                        predicates += 1;
+                    } else {
+                        assert_eq!(names, expected);
+                        integer_calls += 1;
+                    }
+                }
+                pending.extend(fields.values());
+            }
+            serde_json::Value::Array(items) => pending.extend(items),
+            _ => {}
+        }
+    }
+    assert_eq!((integer_calls, predicates), (3, 1));
+}
+
+#[test]
+fn indirect_self_reference_keeps_the_cycle_diagnostic() {
+    let source = r#"
+module test.cycle;
+@id("loop") fn bounce(x:i64)->i64 { let f=bounce; f(x) }
+@id("main") fn main()->i64 { bounce(1) }
+"#;
+    let parsed = semaprax::check(source, "cycle.spx").unwrap();
+    let errors = hir::resolve(&parsed).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, "SPX-H006");
+    assert_eq!(
+        errors[0].message,
+        "function value candidate dependencies contain a cycle"
+    );
+}

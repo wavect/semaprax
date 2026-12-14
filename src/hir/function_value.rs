@@ -1,7 +1,7 @@
 //! Exact, authority-free callable identities for Function Value v1.
 use super::{
-    DeclarationId, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
-    ResolvedProgram, ResolvedType,
+    DeclarationId, FunctionExecutionId, OwnershipMode, ResolvedExpr, ResolvedExprKind,
+    ResolvedFunction, ResolvedProgram, ResolvedType,
 };
 use crate::diagnostic::Diagnostic;
 use std::collections::BTreeSet;
@@ -39,15 +39,25 @@ pub(crate) fn private_helper_signature(function: &ResolvedFunction) -> bool {
                 .iter()
                 .any(|p| p.ty.is_once_function() || p.ty.is_mut_function()))
 }
-pub fn signature(function: &ResolvedFunction) -> Option<ResolvedType> {
-    (function.effects.is_empty()
+fn eligible(function: &ResolvedFunction) -> bool {
+    function.effects.is_empty()
         && function.params.len() <= 8
         && function
             .params
             .iter()
             .all(|p| p.ownership == OwnershipMode::Value && scalar(&p.ty))
-        && scalar(&function.return_type))
-    .then(|| ResolvedType::Function {
+        && scalar(&function.return_type)
+}
+
+fn matches_signature(function: &ResolvedFunction, ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Function { parameters, result }
+        if eligible(function)
+            && function.return_type == **result
+            && function.params.iter().map(|p| &p.ty).eq(parameters))
+}
+
+pub fn signature(function: &ResolvedFunction) -> Option<ResolvedType> {
+    eligible(function).then(|| ResolvedType::Function {
         parameters: function.params.iter().map(|p| p.ty.clone()).collect(),
         result: Box::new(function.return_type.clone()),
     })
@@ -101,11 +111,29 @@ pub fn compatible_targets<'a>(
     program: &'a ResolvedProgram,
     ty: &ResolvedType,
 ) -> Vec<&'a ResolvedFunction> {
-    target_universe(program)
-        .into_iter()
-        .filter(|f| signature(f).as_ref() == Some(ty))
-        .collect()
+    let mut targets = target_universe(program);
+    targets.retain(|f| matches_signature(f, ty));
+    targets
 }
+
+/// Capacity alternatives visit named declarations before creation sites.
+/// Graph callers sort the combined spellings before serialization.
+pub(crate) fn candidate_names<'a>(
+    program: &'a ResolvedProgram,
+    ty: &'a ResolvedType,
+) -> impl Iterator<Item = std::borrow::Cow<'a, str>> {
+    use std::borrow::Cow;
+    compatible_targets(program, ty)
+        .into_iter()
+        .map(|f| Cow::Borrowed(f.id.as_str()))
+        .chain(
+            super::closure::inventory(program)
+                .into_iter()
+                .filter(move |site| site.ty == *ty)
+                .map(|site| Cow::Owned(super::closure::identity_text(&site.id))),
+        )
+}
+
 pub fn requires_function_values(program: &ResolvedProgram) -> bool {
     program
         .functions
@@ -129,7 +157,7 @@ pub(crate) fn validate_reference(
         .iter()
         .find(|f| f.id == *target)
         .ok_or_else(|| error("function reference does not name a local monomorphic declaration"))?;
-    if signature(target).as_ref() != Some(ty) {
+    if !matches_signature(target, ty) {
         return Err(error(
             "function reference has an ineligible or mismatched signature",
         ));
@@ -227,74 +255,103 @@ pub(crate) fn invocation_params(
         .collect())
 }
 
+/// One immutable program and its private bodies for a complete call graph.
+/// Keep each creation signature with its body: captures are extra parameters
+/// in the body ABI and must not participate in dispatch matching.
+pub(crate) struct CallInventory<'a> {
+    program: &'a ResolvedProgram,
+    named: Vec<&'a ResolvedFunction>,
+    closures: Vec<(&'a ResolvedType, ResolvedFunction)>,
+}
+
+impl<'a> CallInventory<'a> {
+    pub(crate) fn new(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
+        let named = target_universe(program);
+        let sites = super::closure::inventory(program);
+        if named.len() + sites.len() > 256 {
+            return Err(error(
+                "function value target universe exceeds 256 declarations",
+            ));
+        }
+        let closures = sites
+            .into_iter()
+            .map(|site| Ok((&site.ty, super::closure::closure_function(program, site)?)))
+            .collect::<Result<_, Diagnostic>>()?;
+        Ok(Self {
+            program,
+            named,
+            closures,
+        })
+    }
+
+    pub(crate) fn executions(
+        &self,
+    ) -> impl Iterator<Item = (FunctionExecutionId, &ResolvedFunction)> {
+        self.program
+            .functions
+            .iter()
+            .chain(self.closures.iter().map(|(_, body)| body))
+            .map(|f| (FunctionExecutionId::Monomorphic(f.id.clone()), f))
+            .chain(self.program.function_instances.iter().map(|instance| {
+                (
+                    FunctionExecutionId::Generic(instance.id.clone()),
+                    &instance.function,
+                )
+            }))
+    }
+
+    pub(crate) fn dependencies(
+        &self,
+        function: &ResolvedFunction,
+        include_direct: impl Fn(&FunctionExecutionId) -> bool,
+    ) -> BTreeSet<FunctionExecutionId> {
+        let mut targets = BTreeSet::new();
+        walk(function, |expression| match &expression.kind {
+            ResolvedExprKind::Call {
+                callee, instance, ..
+            } => {
+                let target = instance.as_ref().map_or_else(
+                    || FunctionExecutionId::Monomorphic(callee.clone()),
+                    |id| FunctionExecutionId::Generic(id.clone()),
+                );
+                if include_direct(&target) {
+                    targets.insert(target);
+                }
+            }
+            ResolvedExprKind::Invoke { callable, .. } => {
+                let named = self
+                    .named
+                    .iter()
+                    .copied()
+                    .filter(|f| matches_signature(f, &callable.ty));
+                let closures = self
+                    .closures
+                    .iter()
+                    .filter(|(ty, _)| **ty == callable.ty)
+                    .map(|(_, body)| body);
+                targets.extend(
+                    named
+                        .chain(closures)
+                        .map(|f| FunctionExecutionId::Monomorphic(f.id.clone())),
+                );
+            }
+            _ => {}
+        });
+        targets
+    }
+}
+
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     super::closure::mutable::validate_uses(program)?;
     super::closure::borrowed::validate_uses(program)?;
     if !paid_walk::requires(program)? {
         return Ok(());
     }
-    if target_universe(program).len() + super::closure::inventory(program).len() > 256 {
-        return Err(error(
-            "function value target universe exceeds 256 declarations",
-        ));
-    }
-    use super::FunctionExecutionId;
-    let mut edges =
-        std::collections::BTreeMap::<FunctionExecutionId, BTreeSet<FunctionExecutionId>>::new();
-    let closure_functions = super::closure::inventory(program)
-        .into_iter()
-        .map(|expression| super::closure::closure_function(program, expression))
-        .collect::<Result<Vec<_>, _>>()?;
-    let functions = program
-        .functions
-        .iter()
-        .chain(&closure_functions)
-        .map(|function| {
-            (
-                FunctionExecutionId::Monomorphic(function.id.clone()),
-                function,
-            )
-        })
-        .chain(program.function_instances.iter().map(|instance| {
-            (
-                FunctionExecutionId::Generic(instance.id.clone()),
-                &instance.function,
-            )
-        }));
-    for (execution, f) in functions {
-        let mut targets = BTreeSet::new();
-        walk(f, |e| match &e.kind {
-            ResolvedExprKind::Call {
-                callee, instance, ..
-            } => {
-                targets.insert(
-                    instance
-                        .as_ref()
-                        .map(|instance| FunctionExecutionId::Generic(instance.clone()))
-                        .unwrap_or_else(|| FunctionExecutionId::Monomorphic(callee.clone())),
-                );
-            }
-            ResolvedExprKind::Invoke { callable, .. } => {
-                targets.extend(
-                    super::closure::inventory(program)
-                        .into_iter()
-                        .filter(|closure| closure.ty == callable.ty)
-                        .map(|closure| {
-                            FunctionExecutionId::Monomorphic(super::closure::closure_id(
-                                &closure.id,
-                            ))
-                        }),
-                );
-                targets.extend(
-                    compatible_targets(program, &callable.ty)
-                        .into_iter()
-                        .map(|target| FunctionExecutionId::Monomorphic(target.id.clone())),
-                );
-            }
-            _ => {}
-        });
-        edges.insert(execution, targets);
-    }
+    let inventory = CallInventory::new(program)?;
+    let edges = inventory
+        .executions()
+        .map(|(execution, function)| (execution, inventory.dependencies(function, |_| true)))
+        .collect::<std::collections::BTreeMap<_, _>>();
     for root in edges.keys() {
         let mut visited = BTreeSet::new();
         let mut pending = edges[root].iter().collect::<Vec<_>>();

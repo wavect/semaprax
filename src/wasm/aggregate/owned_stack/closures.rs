@@ -1,7 +1,7 @@
 //! Exact closure-profile activation weights. Creation copies scalars and has
 //! no callee activation; only checked Invoke candidates enter private bodies.
 use super::*;
-use crate::hir::{self, FunctionExecutionId, ResolvedExprKind};
+use crate::hir::{self, FunctionExecutionId};
 
 pub(super) fn derive(
     program: &ResolvedProgram,
@@ -10,59 +10,11 @@ pub(super) fn derive(
     weight: impl Fn(&FunctionPlan) -> Result<u32, Diagnostic>,
 ) -> Result<BTreeMap<DeclarationId, u32>, Diagnostic> {
     hir::validate(program)?;
-    let bodies = hir::closure::inventory(program)
-        .into_iter()
-        .map(|site| hir::closure::closure_function(program, site))
-        .collect::<Result<Vec<_>, _>>()?;
-    let functions = program
-        .functions
-        .iter()
-        .chain(&bodies)
-        .map(|function| {
-            (
-                FunctionExecutionId::Monomorphic(function.id.clone()),
-                function,
-            )
-        })
-        .chain(program.function_instances.iter().map(|instance| {
-            (
-                FunctionExecutionId::Generic(instance.id.clone()),
-                &instance.function,
-            )
-        }))
-        .collect::<BTreeMap<_, _>>();
+    let inventory = hir::function_value::CallInventory::new(program)?;
+    let functions = inventory.executions().collect::<BTreeMap<_, _>>();
     let mut calls = BTreeMap::new();
     for (execution, function) in &functions {
-        let mut targets = BTreeSet::new();
-        hir::function_value::walk(function, |expression| match &expression.kind {
-            ResolvedExprKind::Call {
-                callee, instance, ..
-            } => {
-                let target = instance.as_ref().map_or_else(
-                    || FunctionExecutionId::Monomorphic(callee.clone()),
-                    |id| FunctionExecutionId::Generic(id.clone()),
-                );
-                if functions.contains_key(&target) {
-                    targets.insert(target);
-                }
-            }
-            ResolvedExprKind::Invoke { callable, .. } => {
-                targets.extend(
-                    hir::function_value::compatible_targets(program, &callable.ty)
-                        .into_iter()
-                        .map(|function| FunctionExecutionId::Monomorphic(function.id.clone())),
-                );
-                targets.extend(
-                    hir::closure::inventory(program)
-                        .into_iter()
-                        .filter(|site| site.ty == callable.ty)
-                        .map(|site| {
-                            FunctionExecutionId::Monomorphic(hir::closure::closure_id(&site.id))
-                        }),
-                );
-            }
-            _ => {}
-        });
+        let targets = inventory.dependencies(function, |target| functions.contains_key(target));
         calls.insert(execution.clone(), targets);
     }
     let mut reachable = BTreeSet::new();

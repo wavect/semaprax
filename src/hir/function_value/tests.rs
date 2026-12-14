@@ -291,3 +291,38 @@ fn function_values_references_cannot_target_templates_methods_or_imports() {
         );
     }
 }
+
+#[test]
+fn capacity_candidates_follow_named_then_creation_order_and_match_execution_edges() {
+    let ast = crate::check(
+        include_str!("../../../tests/fixtures/mixed-call-targets.spx"),
+        "mixed.spx",
+    )
+    .unwrap();
+    let program = crate::hir::resolve(&ast).unwrap();
+    let sites = super::super::closure::inventory(&program);
+    assert_eq!(sites.len(), 2);
+    let names = candidate_names(&program, &sites[0].ty).collect::<Vec<_>>();
+    let mut expected = vec!["aa.early".to_owned(), "zz.late".to_owned()];
+    expected.extend(
+        sites
+            .iter()
+            .map(|site| format!("semaprax.closure.v1:{}", site.id.as_str())),
+    );
+    assert_eq!(names, expected);
+    let inventory = CallInventory::new(&program).unwrap();
+    let main = program
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "main")
+        .unwrap();
+    expected.push("other".to_owned());
+    let edges = inventory.dependencies(main, |_| false);
+    assert_eq!(
+        edges,
+        expected
+            .into_iter()
+            .map(|name| FunctionExecutionId::Monomorphic(DeclarationId::new(name)))
+            .collect()
+    );
+}

@@ -40,7 +40,7 @@ pub(in crate::hir) fn capture_path(path: &str, index: usize) -> Result<String, D
 }
 pub(in crate::hir) fn identity(expression: &ExpressionId) -> Result<DeclarationId, Diagnostic> {
     DeclarationId::paid_owned(
-        text(format_args!("semaprax.closure.v1:{}", expression.as_str()))?,
+        text(format_args!("{ID_PREFIX}{}", expression.as_str()))?,
         |bytes| reserve(Some(bytes)),
     )
 }

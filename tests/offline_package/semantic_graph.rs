@@ -1,20 +1,18 @@
 //! Package consumer provenance regressions, authored without execution.
+use crate::{fixture::report_in, temp_dir::TempDir};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use semaprax::package_lock_v2::{self, Coordinate};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use semaprax::package_semantic_graph::PackageSemanticGraph;
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
-    root: PathBuf,
+    root: TempDir,
     sources: Vec<PackageSource>,
     input: ResolutionInput,
     resolution_options: ResolutionOptions,
@@ -85,26 +83,10 @@ impl Fixture {
         Self::build(version, PROVIDER_SOURCE_WITH_FOLLOWS)
     }
     fn build(version: &str, provider_source: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-package-graph-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("project/src")).unwrap();
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("examples/calculator-project")
-                    .join(path),
-                root.join("project").join(path),
-            )
-            .unwrap();
-        }
+        let root = TempDir::new("package-graph");
+        let project = root.join("project");
+        std::fs::create_dir(&project).unwrap();
+        crate::calculator_project::copy_into(&project);
         let app_interface = canonical(
             "module app.main;\n@id(\"app.main\") fn main()->i64 {0}\n",
             "app-interface.spx",
@@ -120,11 +102,7 @@ impl Fixture {
         let reports = [app_interface, provider_interface]
             .iter()
             .zip(["app-interface.spx", "lib-interface.spx"])
-            .map(|(source, path)| {
-                let path = root.join(path);
-                std::fs::write(&path, source).unwrap();
-                package_report_v2::generate(&path, &PackageReportV2Options::default()).unwrap()
-            })
+            .map(|(source, path)| report_in(&root, path, source))
             .collect::<Vec<_>>();
         let app = Coordinate {
             package: "app.main".into(),
@@ -168,7 +146,7 @@ impl Fixture {
         )
         .unwrap();
         Self {
-            root: root.canonicalize().unwrap(),
+            root,
             sources,
             input,
             resolution_options,
@@ -218,11 +196,7 @@ impl Fixture {
         .collect()
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
+
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
     let errors = result.err().expect("expected rejection");
     assert!(

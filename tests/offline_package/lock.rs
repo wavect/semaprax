@@ -6,56 +6,26 @@
 //! CLI. It performs no fetch, registry access, dependency compilation, script,
 //! target execution, source mutation, or lockfile publication.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::{report_support::domain_digest as digest, temp_dir::TempDir, temp_source::write_temp};
 use semaprax::diagnostic::quote_json;
 use semaprax::package_lock::{self, PackageLockOptions};
 use semaprax::package_report::{self, PackageReportOptions};
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 const SUBJECT_DOMAIN: &[u8] = b"semaprax.offline-package-subject.payload.v1\0";
 const LOCK_DOMAIN: &[u8] = b"semaprax.offline-package-lock.payload.v1\0";
 const REPORT_DOMAIN: &[u8] = b"semaprax.package-report.payload.v1\0";
 
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-fn temp_path(label: &str, extension: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-package-lock-{label}-{}-{}.{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst),
-        extension
-    ))
-}
-
 fn report(module: &str) -> String {
-    let path = temp_path(&module.replace('.', "-"), "spx");
     let stable_id = format!("{module}.value");
-    std::fs::write(
-        &path,
-        format!(
-            "module {module};\n\n@id({})\nfn main() -> i64 {{ 1 }}\n",
-            quote_json(&stable_id)
-        ),
-    )
-    .unwrap();
-    let envelope = package_report::generate(&path, &PackageReportOptions::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
-    envelope
+    let path = write_temp(&format!(
+        "module {module};\n\n@id({})\nfn main() -> i64 {{ 1 }}\n",
+        quote_json(&stable_id)
+    ));
+    package_report::generate(&path, &PackageReportOptions::default()).unwrap()
 }
 
 fn coordinate(package: &str, version: &str) -> String {
@@ -448,7 +418,8 @@ fn count_and_output_limits_fail_without_partial_artifact() {
 #[test]
 fn cli_reads_explicit_subjects_and_writes_only_stdout() {
     let subject = mint_subject(&report("lock.cli"), "1.0.0", &[], &[], &[], &[]);
-    let path = temp_path("subject", "json");
+    let root = TempDir::new("package-lock");
+    let path = root.join("subject.json");
     std::fs::write(&path, subject).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("package-lock")
@@ -468,8 +439,9 @@ fn cli_reads_explicit_subjects_and_writes_only_stdout() {
 #[test]
 fn cli_rejects_two_paths_to_the_same_held_file_identity() {
     let subject = mint_subject(&report("lock.alias"), "1.0.0", &[], &[], &[], &[]);
-    let first = temp_path("alias-first", "json");
-    let second = temp_path("alias-second", "json");
+    let root = TempDir::new("package-lock");
+    let first = root.join("alias-first.json");
+    let second = root.join("alias-second.json");
     std::fs::write(&first, subject).unwrap();
     std::fs::hard_link(&first, &second).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))

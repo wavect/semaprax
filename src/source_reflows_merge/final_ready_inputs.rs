@@ -1384,15 +1384,21 @@ fn projection344_retained_parts_reject_foreign_compiled_and_requested_tuples() {
     }
 }
 
-// Retain every current byte in the complete role audit. This independent old
-// facade is allowed only for the exact test-calibration successor below; its
-// complete production prefix must remain identical to the preserved module.
+// Authenticate the borrowing successor in full. Preserve the independent
+// production-prefix comparison between the two earlier calibration stages.
 pub(super) fn projection_call_sites_facade(supplied: &str) -> String {
-    assert_eq!(supplied.len(), 10899, "whole current call-site source");
+    assert_eq!(supplied.len(), 13337, "whole current call-site source");
     assert_eq!(
         digest(supplied),
-        "b349cbfa3c51b46a7203a1051ca27c716df885fcec805ee1ed9f15c0d5de4c8e",
+        "f78dddaa32e54eecdfa13d9a0459cb7570b905c02ab542a680ee380d6df1e721",
         "whole current call-site source"
+    );
+    let calibrated =
+        include_str!("../../e/b349cbfa3c51b46a7203a1051ca27c716df885fcec805ee1ed9f15c0d5de4c8e");
+    assert_eq!(calibrated.len(), 10899);
+    assert_eq!(
+        digest(calibrated),
+        "b349cbfa3c51b46a7203a1051ca27c716df885fcec805ee1ed9f15c0d5de4c8e"
     );
     let mut invocation =
         crate::source_reflows_merge::main_e177_final_inputs::ProjectionInvocation::new();
@@ -1408,9 +1414,13 @@ pub(super) fn projection_call_sites_facade(supplied: &str) -> String {
     );
     let marker = "\n#[cfg(test)]\nmod tests {";
     assert_eq!(supplied.matches(marker).count(), 1);
+    assert_eq!(calibrated.matches(marker).count(), 1);
+    let production = supplied.split_once(marker).unwrap().0;
+    assert_eq!(production.matches("pub(").count(), 1);
+    assert!(production.contains("pub(super) fn imported_call_sites<'a>("));
     assert_eq!(before.matches(marker).count(), 1);
     assert_eq!(
-        supplied.split_once(marker).unwrap().0,
+        calibrated.split_once(marker).unwrap().0,
         before.split_once(marker).unwrap().0,
         "every actual production declaration and body precedes the unchanged test-only module"
     );

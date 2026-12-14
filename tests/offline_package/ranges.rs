@@ -1,26 +1,7 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::fixture::report;
 
 use semaprax::package_lock_v3::{self, Coordinate, DependencyRequirement, LockOptions};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver_v2::{self, Requirement, ResolutionInput, ResolutionOptions};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn report(package: &str) -> String {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-range-v3-{}-{}.spx",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(
-        &path,
-        format!("module {package};\n@id(\"{package}.main\")\nfn main() -> i64 {{ 42 }}\n"),
-    )
-    .unwrap();
-    let result = package_report_v2::generate(&path, &PackageReportV2Options::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
-    result
-}
 
 fn subject(package: &str, version: &str, dependencies: &[(&str, &str)]) -> String {
     package_lock_v3::create_subject(

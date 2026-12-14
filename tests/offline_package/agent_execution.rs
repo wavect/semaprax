@@ -1,18 +1,15 @@
 //! Scalar package Agent facts remain descriptive, not a runtime/owned ABI.
 #[path = "../workspace/agent_execution_fixture.rs"]
 mod fixture;
+use crate::{fixture::report_in, temp_dir::TempDir};
 use semaprax::package_lock_v2::{self, Coordinate};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use semaprax::package_semantic_graph::PackageSemanticGraph;
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions};
 use serde_json::Value;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 struct Package {
-    root: PathBuf,
+    _root: TempDir,
     sources: Vec<PackageSource>,
     input: ResolutionInput,
     resolution: ResolutionOptions,
@@ -21,21 +18,13 @@ struct Package {
 }
 impl Package {
     fn new(source: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-agent-package-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = TempDir::new("agent-package");
         let interface =
             semaprax::format::canonical(&semaprax::check(source, "interface.spx").unwrap());
         let source = source.replace("module fixture.app;", "module fixture.app; use function @id(\"fixture.lib.support\") from fixture.lib as support;")
             .replace("{observe(41)}", "{observe(41) + support()}");
         let source = semaprax::format::canonical(&semaprax::parse(&source, "fixture.spx").unwrap());
-        let path = root.join("interface.spx");
-        std::fs::write(&path, &interface).unwrap();
-        let report =
-            package_report_v2::generate(&path, &PackageReportV2Options::default()).unwrap();
+        let report = report_in(&root, "interface.spx", &interface);
         let coordinate = Coordinate {
             package: "fixture.app".into(),
             version: "1.0.0".into(),
@@ -51,10 +40,7 @@ impl Package {
             )
             .unwrap(),
         );
-        let library_path = root.join("library.spx");
-        std::fs::write(&library_path, &library_source).unwrap();
-        let library_report =
-            package_report_v2::generate(&library_path, &PackageReportV2Options::default()).unwrap();
+        let library_report = report_in(&root, "library.spx", &library_source);
         let library_subject =
             package_lock_v2::create_subject(&library_coordinate, &library_report, &[], &[])
                 .unwrap();
@@ -74,7 +60,7 @@ impl Package {
         let evidence = package_resolver::generate(&input, &resolution).unwrap();
         let options = SourceCapsuleOptions::new("fixture.app".into(), 32 * 1024 * 1024).unwrap();
         Self {
-            root,
+            _root: root,
             sources: vec![
                 PackageSource {
                     package: "fixture.app".into(),
@@ -103,12 +89,6 @@ impl Package {
         )
     }
 }
-impl Drop for Package {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 #[test]
 fn scalar_agent_package_v4_qualifies_checked_rows_over_all_dynamic_bases() {
     for version in 1..=3 {

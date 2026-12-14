@@ -1748,7 +1748,7 @@ pub(super) fn verify_resolved_call_edges(
         .map(|(owner, expression, target)| (*owner, expression.as_str(), *target))
         .ne(actual
             .iter()
-            .map(|(owner, expression, target)| (owner.as_str(), *expression, *target)))
+            .map(|(owner, expression, target)| (owner.as_ref(), *expression, *target)))
         || expected
             .iter()
             .any(|(_, _, target)| !authored.contains_key(target))

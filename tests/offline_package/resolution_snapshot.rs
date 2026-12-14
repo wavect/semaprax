@@ -1,32 +1,11 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::fixture::{report, report_from_source};
 
 use semaprax::package_lock_v2::{self, Coordinate};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolution_snapshot::{self, ResolutionSnapshot};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use sha2::{Digest as _, Sha256};
 
 const INPUT_DOMAIN: &[u8] = b"semaprax.offline-package-resolution-input.v1\0";
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
-
-fn report(package: &str) -> String {
-    report_from_source(
-        package,
-        &format!("module {package};\n@id(\"{package}.main\")\nfn main() -> i64 {{ 42 }}\n"),
-    )
-}
-
-fn report_from_source(package: &str, source: &str) -> String {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-lock-snapshot-{}-{}-{package}.spx",
-        std::process::id(),
-        NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, source).unwrap();
-    let report = package_report_v2::generate(&path, &PackageReportV2Options::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
-    report
-}
 
 fn coordinate(package: &str, version: &str) -> Coordinate {
     Coordinate {

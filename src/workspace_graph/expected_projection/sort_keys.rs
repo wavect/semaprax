@@ -195,7 +195,7 @@ pub(super) fn verify_descriptor(
                     + expression.len()
                     + target.as_str().len(),
             )?;
-            actual.push((owner.as_str().to_owned(), expression, target.as_str()));
+            actual.push((owner.projected_text(), expression, target.as_str()));
         }
         Ok::<(), Vec<Diagnostic>>(())
     })?;
@@ -206,7 +206,7 @@ pub(super) fn verify_descriptor(
         .map(|(owner, expr, target)| (*owner, expr.as_str(), target.as_str()));
     let resolved_rows = actual
         .iter()
-        .map(|(owner, expr, target)| (owner.as_str(), *expr, *target));
+        .map(|(owner, expr, target)| (owner.as_ref(), *expr, *target));
     if !source_rows.eq(resolved_rows) {
         return Err(fail());
     }

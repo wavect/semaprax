@@ -141,7 +141,7 @@ pub(super) fn verify(
                 owner.as_str().len() + expression.len() + target.as_str().len(),
             )?;
             actual.push((
-                Cow::Owned(owner.as_str().to_owned()),
+                owner.projected_text(),
                 Cow::Borrowed(expression),
                 Cow::Borrowed(target.as_str()),
             ));

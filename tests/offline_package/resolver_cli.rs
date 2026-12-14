@@ -1,19 +1,9 @@
+use crate::temp_dir::TempDir;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::package_lock_v2::{self, Coordinate};
 use semaprax::package_report_v2::{self, PackageReportV2Options};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn temp_path(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-package-resolver-cli-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ))
-}
 
 fn command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
@@ -509,6 +499,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 
 #[test]
 fn exact_subject_resolves_to_one_canonical_stdout_line() {
+    let root = TempDir::new("package-resolver-cli");
     let report = package_report_v2::generate(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/meaning.spx"),
         &PackageReportV2Options::default(),
@@ -519,7 +510,7 @@ fn exact_subject_resolves_to_one_canonical_stdout_line() {
         version: "1.0.0".to_owned(),
     };
     let subject = package_lock_v2::create_subject(&coordinate, &report, &[], &[]).unwrap();
-    let path = temp_path("valid-subject");
+    let path = root.join("valid-subject");
     std::fs::write(&path, subject).unwrap();
     let output = command()
         .arg(&path)
@@ -548,7 +539,8 @@ fn exact_subject_resolves_to_one_canonical_stdout_line() {
 
 #[test]
 fn relative_subject_is_resolved_from_one_captured_current_directory() {
-    let directory = temp_path("relative-root");
+    let root = TempDir::new("package-resolver-cli");
+    let directory = root.join("relative-root");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("subject.json"), b"{}").unwrap();
     let output = minimally_shaped(std::path::Path::new("subject.json"))
@@ -563,6 +555,7 @@ fn relative_subject_is_resolved_from_one_captured_current_directory() {
 
 #[test]
 fn stdout_write_failure_is_io_failure_even_after_resolution() {
+    let root = TempDir::new("package-resolver-cli");
     let report = package_report_v2::generate(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/meaning.spx"),
         &PackageReportV2Options::default(),
@@ -573,8 +566,8 @@ fn stdout_write_failure_is_io_failure_even_after_resolution() {
         version: "1.0.0".to_owned(),
     };
     let subject = package_lock_v2::create_subject(&coordinate, &report, &[], &[]).unwrap();
-    let subject_path = temp_path("stdout-failure-subject");
-    let sink_path = temp_path("readonly-stdout");
+    let subject_path = root.join("stdout-failure-subject");
+    let sink_path = root.join("readonly-stdout");
     std::fs::write(&subject_path, subject).unwrap();
     std::fs::write(&sink_path, b"frozen").unwrap();
     let sink = std::fs::File::open(&sink_path).unwrap();
@@ -602,7 +595,8 @@ fn stdout_write_failure_is_io_failure_even_after_resolution() {
 
 #[test]
 fn grouped_grammar_rejects_before_opening_any_subject() {
-    let absent = temp_path("absent");
+    let root = TempDir::new("package-resolver-cli");
+    let absent = root.join("absent");
     for arguments in [
         vec![absent.display().to_string()],
         vec![
@@ -675,7 +669,8 @@ fn grouped_grammar_rejects_before_opening_any_subject() {
 
 #[test]
 fn exact_group_cardinalities_are_enforced_before_open() {
-    let absent = temp_path("cardinality-absent");
+    let root = TempDir::new("package-resolver-cli");
+    let absent = root.join("cardinality-absent");
     let mut four = vec![absent.display().to_string()];
     for index in 0..4 {
         four.extend(["--require".into(), format!("package{index}:=1.0.0")]);
@@ -716,7 +711,8 @@ fn exact_group_cardinalities_are_enforced_before_open() {
 
 #[test]
 fn malformed_ranges_targets_names_and_order_reject_before_open() {
-    let absent = temp_path("grammar-absent");
+    let root = TempDir::new("package-resolver-cli");
+    let absent = root.join("grammar-absent");
     for (requirement, target) in [
         ("bad:name:=1.0.0", "native64"),
         ("example.package:1.0.0", "native64"),
@@ -739,14 +735,15 @@ fn malformed_ranges_targets_names_and_order_reject_before_open() {
 
 #[test]
 fn non_regular_and_invalid_utf8_inputs_fail_with_io_diagnostic() {
-    let directory = temp_path("directory");
+    let root = TempDir::new("package-resolver-cli");
+    let directory = root.join("directory");
     std::fs::create_dir(&directory).unwrap();
     let output = minimally_shaped(&directory).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-I215"));
     std::fs::remove_dir(&directory).unwrap();
 
-    let invalid = temp_path("invalid-utf8");
+    let invalid = root.join("invalid-utf8");
     std::fs::write(&invalid, [0xff]).unwrap();
     let output = minimally_shaped(&invalid).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
@@ -756,8 +753,9 @@ fn non_regular_and_invalid_utf8_inputs_fail_with_io_diagnostic() {
 
 #[test]
 fn declared_per_file_and_cumulative_bounds_reject_before_reads() {
+    let root = TempDir::new("package-resolver-cli");
     const MAX_SUBJECT_BYTES: u64 = 17 * 1024 * 1024;
-    let oversized = temp_path("oversized");
+    let oversized = root.join("oversized");
     std::fs::File::create(&oversized)
         .unwrap()
         .set_len(MAX_SUBJECT_BYTES + 1)
@@ -769,7 +767,7 @@ fn declared_per_file_and_cumulative_bounds_reject_before_reads() {
 
     let paths = (0..8)
         .map(|index| {
-            let path = temp_path(&format!("cumulative-{index}"));
+            let path = root.join(format!("cumulative-{index}"));
             std::fs::File::create(&path)
                 .unwrap()
                 .set_len(MAX_SUBJECT_BYTES)
@@ -794,9 +792,10 @@ fn declared_per_file_and_cumulative_bounds_reject_before_reads() {
 
 #[test]
 fn exact_per_file_and_cumulative_read_bounds_reach_content_validation() {
+    let root = TempDir::new("package-resolver-cli");
     const MAX_SUBJECT_BYTES: u64 = 17 * 1024 * 1024;
     const CUMULATIVE_PART_BYTES: u64 = 16 * 1024 * 1024;
-    let exact = temp_path("exact-per-file");
+    let exact = root.join("exact-per-file");
     std::fs::File::create(&exact)
         .unwrap()
         .set_len(MAX_SUBJECT_BYTES)
@@ -808,7 +807,7 @@ fn exact_per_file_and_cumulative_read_bounds_reach_content_validation() {
 
     let paths = (0..8)
         .map(|index| {
-            let path = temp_path(&format!("exact-cumulative-{index}"));
+            let path = root.join(format!("exact-cumulative-{index}"));
             std::fs::File::create(&path)
                 .unwrap()
                 .set_len(CUMULATIVE_PART_BYTES)
@@ -834,10 +833,11 @@ fn exact_per_file_and_cumulative_read_bounds_reach_content_validation() {
 #[cfg(unix)]
 #[test]
 fn symlink_leaf_fails_closed() {
+    let root = TempDir::new("package-resolver-cli");
     use std::os::unix::fs::symlink;
 
-    let source = temp_path("source");
-    let alias = temp_path("alias");
+    let source = root.join("source");
+    let alias = root.join("alias");
     std::fs::write(&source, b"{}").unwrap();
     symlink(&source, &alias).unwrap();
     let output = minimally_shaped(&alias).output().unwrap();
@@ -850,8 +850,9 @@ fn symlink_leaf_fails_closed() {
 
 #[test]
 fn same_file_aliases_fail_closed() {
-    let source = temp_path("hardlink-source");
-    let alias = temp_path("hardlink-alias");
+    let root = TempDir::new("package-resolver-cli");
+    let source = root.join("hardlink-source");
+    let alias = root.join("hardlink-alias");
     std::fs::write(&source, b"{}").unwrap();
     std::fs::hard_link(&source, &alias).unwrap();
     let output = command()

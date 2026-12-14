@@ -1,15 +1,22 @@
-//! Borrow immutable HIR identities and copy only selected call owners.
+//! Borrow retained HIR identities and copy only temporary closure owners.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::{diagnostic::Diagnostic, hir};
 
 use super::{checked_builder_sum, reserve_builder_structure};
 
+type Site<'a> = (Cow<'a, str>, &'a str, &'a str);
+
+// Preserve the original storage tariff, including the complete owner text.
+const _: () =
+    assert!(std::mem::size_of::<Site<'_>>() <= std::mem::size_of::<(String, &str, &str)>());
+
 pub(super) fn imported_call_sites<'a>(
     resolved: &'a hir::ResolvedProgram,
     target_ids: &BTreeSet<&str>,
-) -> Result<Vec<(String, &'a str, &'a str)>, Vec<Diagnostic>> {
+) -> Result<Vec<Site<'a>>, Vec<Diagnostic>> {
     let mut actual = Vec::new();
     hir::visit_workspace_call_sites(resolved, &mut |owner, expression, target| {
         if target_ids.contains(target.as_str()) {
@@ -19,7 +26,7 @@ pub(super) fn imported_call_sites<'a>(
             )?;
             // Charge before copying: closure owners are temporary walker values.
             reserve_builder_structure(bytes)?;
-            actual.push((owner.as_str().to_owned(), expression, target.as_str()));
+            actual.push((owner.projected_text(), expression, target.as_str()));
         }
         Ok::<(), Vec<Diagnostic>>(())
     })?;
@@ -28,6 +35,7 @@ pub(super) fn imported_call_sites<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
     use std::collections::BTreeSet;
     use std::path::Path;
 
@@ -51,6 +59,9 @@ mod tests {
         assert!(sites
             .iter()
             .all(|(owner, _, target)| owner == "app.main" && *target == "lib.imported"));
+        assert!(sites
+            .iter()
+            .all(|(owner, _, _)| matches!(owner, Cow::Borrowed(_))));
         assert_ne!(sites[0].1, sites[1].1);
         let retained = hir::workspace_call_sites(&program);
         let selected = retained
@@ -60,7 +71,7 @@ mod tests {
         assert_eq!(
             sites
                 .iter()
-                .map(|(owner, expression, target)| (owner.as_str(), *expression, *target))
+                .map(|(owner, expression, target)| (owner.as_ref(), *expression, *target))
                 .collect::<Vec<_>>(),
             selected
                 .iter()
@@ -111,6 +122,9 @@ mod tests {
         assert!(sites
             .iter()
             .all(|(caller, _, target)| caller == owner.as_str() && *target == "lib.imported"));
+        assert!(sites
+            .iter()
+            .all(|(owner, _, _)| matches!(owner, Cow::Owned(_))));
         assert_ne!(sites[0].1, sites[1].1);
         let selected = hir::workspace_call_sites(&program)
             .into_iter()
@@ -119,7 +133,7 @@ mod tests {
         assert_eq!(
             sites
                 .iter()
-                .map(|(caller, expression, target)| (caller.as_str(), *expression, *target))
+                .map(|(caller, expression, target)| (caller.as_ref(), *expression, *target))
                 .collect::<Vec<_>>(),
             selected
                 .iter()
@@ -130,6 +144,47 @@ mod tests {
                 ))
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn mixed_call_owners_preserve_refusals_and_only_allocate_temporary_spellings() {
+        use crate::bounded_output::with_limit_usage_refusal;
+        use crate::test_allocation_observer::measure;
+        let program = resolved("let callback = fn(value:i64)->i64 { imported(value) }; imported(1) + callback(2) + imported(3)");
+        let targets = BTreeSet::from(["lib.imported"]);
+        let selected = || imported_call_sites(&program, &targets);
+        let copied = || {
+            let mut rows = Vec::new();
+            hir::visit_workspace_call_sites(&program, &mut |owner, expression, target| {
+                if targets.contains(target.as_str()) {
+                    super::reserve_builder_structure(super::checked_builder_sum(
+                        std::mem::size_of::<(String, &str, &str)>(),
+                        owner.as_str().len(),
+                    )?)?;
+                    rows.push((
+                        Cow::Owned(owner.as_str().to_owned()),
+                        expression,
+                        target.as_str(),
+                    ));
+                }
+                Ok::<(), Vec<crate::diagnostic::Diagnostic>>(())
+            })?;
+            Ok::<Vec<super::Site<'_>>, Vec<crate::diagnostic::Diagnostic>>(rows)
+        };
+        let (_, _, exact, _) = with_limit_usage_refusal(usize::MAX, copied);
+        for limit in 0..=exact + 1 {
+            assert_eq!(
+                with_limit_usage_refusal(limit, selected),
+                with_limit_usage_refusal(limit, copied),
+                "limit {limit}"
+            );
+        }
+        let (_, old) = measure(|| drop(copied().unwrap()));
+        let (_, new) = measure(|| drop(selected().unwrap()));
+        assert!(!old.invalid && !new.invalid);
+        assert_eq!((old.live, new.live), (0, 0));
+        assert_eq!(old.allocations, new.allocations + 2);
+        assert_eq!(old.allocated, new.allocated + 2 * "app.main".len());
     }
 
     #[test]

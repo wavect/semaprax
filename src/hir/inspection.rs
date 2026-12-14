@@ -1144,11 +1144,20 @@ pub(crate) enum WorkspaceCallOwner<'a> {
     },
 }
 
-impl WorkspaceCallOwner<'_> {
+impl<'hir> WorkspaceCallOwner<'hir> {
     pub(crate) fn as_str(&self) -> &str {
         match self {
             Self::Declared(id) => id.as_str(),
             Self::Closure { text, .. } => text,
+        }
+    }
+
+    /// Keep a projection beyond this callback. Only closure spellings are
+    /// temporary, so copy those after the caller reserves its existing charge.
+    pub(crate) fn projected_text(&self) -> std::borrow::Cow<'hir, str> {
+        match self {
+            Self::Declared(id) => std::borrow::Cow::Borrowed(id.as_str()),
+            Self::Closure { text, .. } => std::borrow::Cow::Owned(text.clone()),
         }
     }
 
@@ -1166,12 +1175,12 @@ impl WorkspaceCallOwner<'_> {
 /// The owner may be a temporary closure identity; expression and target borrow HIR.
 pub(crate) fn visit_workspace_call_sites<'a, E>(
     program: &'a ResolvedProgram,
-    visit: &mut impl FnMut(&WorkspaceCallOwner<'_>, &'a str, &'a DeclarationId) -> Result<(), E>,
+    visit: &mut impl FnMut(&WorkspaceCallOwner<'a>, &'a str, &'a DeclarationId) -> Result<(), E>,
 ) -> Result<(), E> {
     fn walk<'a, E>(
-        owner: &WorkspaceCallOwner<'_>,
+        owner: &WorkspaceCallOwner<'a>,
         expression: &'a ResolvedExpr,
-        visit: &mut impl FnMut(&WorkspaceCallOwner<'_>, &'a str, &'a DeclarationId) -> Result<(), E>,
+        visit: &mut impl FnMut(&WorkspaceCallOwner<'a>, &'a str, &'a DeclarationId) -> Result<(), E>,
     ) -> Result<(), E> {
         match &expression.kind {
             ResolvedExprKind::Closure { body, captures, .. } => {

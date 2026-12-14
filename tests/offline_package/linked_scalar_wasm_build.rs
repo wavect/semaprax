@@ -1,20 +1,17 @@
+use crate::fixture::report_from_source as report;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::package_build_v2::{
     self, LinkedOfflinePackageBuild, LinkedOfflinePackageBuildOptions, MAX_ARTIFACT_BYTES,
     MAX_EVIDENCE_BYTES,
 };
 use semaprax::package_lock_v2::{self, Coordinate};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions};
 use sha2::{Digest as _, Sha256};
 
 const ROOT: &str = "app.main";
 const PROVIDER: &str = "lib.math";
-static NEXT_PATH: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     sources: Vec<PackageSource>,
@@ -447,24 +444,6 @@ fn linked_lane_admits_the_widened_copy_scalar_surface() {
         &build_options,
     )
     .expect("widened linked build replays exactly");
-}
-
-fn report(package: &str, source: &str) -> String {
-    let path = fixture_path(package);
-    std::fs::write(&path, source).expect("write Report v2 source fixture");
-    let report = package_report_v2::generate(&path, &PackageReportV2Options::default())
-        .expect("source-authenticated Report v2");
-    std::fs::remove_file(path).expect("remove Report v2 source fixture");
-    report
-}
-
-fn fixture_path(package: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-linked-package-build-{}-{}-{}.spx",
-        std::process::id(),
-        NEXT_PATH.fetch_add(1, Ordering::Relaxed),
-        package.replace('.', "_")
-    ))
 }
 
 fn coordinate(package: &str) -> Coordinate {

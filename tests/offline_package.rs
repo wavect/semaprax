@@ -9,12 +9,17 @@ mod agent_execution;
 mod build;
 #[path = "offline_package/c_header_emission.rs"]
 mod c_header_emission;
+#[path = "support/calculator_project.rs"]
+#[allow(dead_code)]
+mod calculator_project;
 #[path = "offline_package/ci_release_gate.rs"]
 mod ci_release_gate;
 #[path = "support/ci_workflow.rs"]
 mod ci_workflow;
 #[path = "offline_package/effect_free_wasm_build.rs"]
 mod effect_free_wasm_build;
+#[path = "offline_package/fixture.rs"]
+mod fixture;
 #[path = "offline_package/linked_scalar_wasm_build.rs"]
 mod linked_scalar_wasm_build;
 #[path = "offline_package/lock.rs"]

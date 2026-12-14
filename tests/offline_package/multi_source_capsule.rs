@@ -1,37 +1,23 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::{fixture::report_in, temp_dir::TempDir};
+use std::path::Path;
 
 use semaprax::package_lock_v2::{self, Coordinate};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions, SCHEMA};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn canonical(source: &str, path: &str) -> String {
     let program = semaprax::parse(source, Path::new(path)).expect("fixture parses");
     semaprax::format::canonical(&program)
 }
 
-fn report(root: &Path, name: &str, source: &str) -> String {
-    let path = root.join(name);
-    std::fs::write(&path, source).expect("write report fixture");
-    package_report_v2::generate(&path, &PackageReportV2Options::default()).expect("generate report")
-}
-
 fn fixture() -> (
-    PathBuf,
+    TempDir,
     Vec<PackageSource>,
     ResolutionInput,
     ResolutionOptions,
     String,
 ) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-package-source-capsule-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&root).expect("create fixture root");
+    let root = TempDir::new("package-source-capsule");
     let app_interface = canonical(
         r#"
 module app.main;
@@ -50,8 +36,8 @@ fn main() -> i64 { 0 }
 "#,
         "lib-interface.spx",
     );
-    let app_report = report(&root, "app-interface.spx", &app_interface);
-    let library_report = report(&root, "lib-interface.spx", &library_interface);
+    let app_report = report_in(&root, "app-interface.spx", &app_interface);
+    let library_report = report_in(&root, "lib-interface.spx", &library_interface);
     let app_coordinate = Coordinate {
         package: "app.main".to_owned(),
         version: "1.0.0".to_owned(),
@@ -148,7 +134,7 @@ fn capsule_replays_linked_sources_and_exposes_only_root_exports() {
     assert_eq!(receipt.packages().len(), 2);
     assert_eq!(receipt.exports(), ["app.main"]);
     assert!(!receipt.exports().iter().any(|id| id == "lib.answer"));
-    std::fs::remove_dir_all(root).expect("remove exact fixture root");
+    root.close().expect("remove exact fixture root");
 }
 
 #[test]
@@ -174,7 +160,7 @@ fn main() -> i64 { 42 }
     )
     .unwrap_err();
     assert_eq!(error[0].code, "SPX-PS503");
-    std::fs::remove_dir_all(root).expect("remove exact fixture root");
+    root.close().expect("remove exact fixture root");
 }
 
 #[test]
@@ -205,7 +191,7 @@ fn main() -> i64
     )
     .unwrap_err();
     assert_eq!(error[0].code, "SPX-PS503");
-    std::fs::remove_dir_all(root).expect("remove exact fixture root");
+    root.close().expect("remove exact fixture root");
 }
 
 #[test]
@@ -240,5 +226,5 @@ fn answer() -> i64 { 42 }
     )
     .unwrap_err();
     assert_eq!(error.code, "SPX-PS507");
-    std::fs::remove_dir_all(root).expect("remove exact fixture root");
+    root.close().expect("remove exact fixture root");
 }

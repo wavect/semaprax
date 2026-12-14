@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         134767,
-        "36dea4ea65415d73d9ad067b41caae81838e64e765997cf74f33b880dfc2d438",
+        "7b897f52d6aa1e510ccfb9d43749f1185b0770cd9d35c2fdf8c4c84df5775009",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",
@@ -174,8 +174,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-17.json"
         )),
-        680443,
-        "fb1441b58375afd4bc0db368f595274aa4955b6216604aa808071e260a9bc1c1",
+        681313,
+        "efc74b2651a5004c4f2ec5c8445ce1aebbac62247678d92a4090b27a7e7281cb",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-18.json",
@@ -273,8 +273,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-28.json"
         )),
-        1349155,
-        "947495d9ba27a56fa3fff6dcae650a148505979d325ed896e9133bcf2bd3ec1a",
+        1350145,
+        "ca08fde5ebefe4bd0a6c0ed15587cf23ad2f659ff98545fdb4d9fc09c2f64fe0",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-29.json",
@@ -291,8 +291,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-30.json"
         )),
-        984,
-        "108f2a688c789359115ae7c5f0b23cc04cb540c4fa9f2d3e8953751cd9447534",
+        28800,
+        "0e6f8494f87bf3e0d95fc4afb02630a735403bcebb0e6ca8ce3b673a44268c6e",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-31.json",
@@ -381,8 +381,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-40.json"
         )),
-        536497,
-        "3c013d013c78ab1baa309796dff039426320e2b6f2afb11f1a2ca3377dfb7c4e",
+        537367,
+        "4b44b9b6687912e8e5e21f6edc0342ee1014e019f0c958088da68b51c8ac1776",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-41.json",
@@ -448,26 +448,6 @@ pub(crate) fn records(part: usize) -> &'static serde_json::Value {
 }
 pub(crate) fn slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source,expected) {
-("src/workspace_graph/validation.rs", "fdd173857f64d3dd870c5517e32c7eaff9ceb9a29fbf3b284f6ffda23fbb7899") => Some((45,258)),
-("src/wasm/aggregate.rs", "6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47") => Some((45,255)),
-("src/wasm/aggregate/vec_owned_leaf.rs", "30824f71b023aedcfde7f1f4d24a6d3bd087615396d21cb0ea3b282b789dca43") => Some((45,256)),
-("tests/support/record_copy_field_update.rs", "f75fbeea437603377600976330b36f8b578550265e828578f2eae22b5f59d517") => Some((45,257)),
-("tests/native_string_settlement_v1/contents.rs", "50932c018d529892b2c2df287c338323a01c7e68c29f8c4c464a3dbee9d074c6") => Some((45,251)),
-("tests/native/string_settlement/codec_allocation.rs", "82b7368428178f592d1de52dd17b175b75b5dfd7ca1543dca9bacbdcb5dc7200") => Some((45,249)),
-("src/loop_calls/byte_writer/resolved/funded.rs", "e6eab15f9b6228435190df01b8b8a088427473e0c35d905873406f385861bf1d") => Some((45,247)),
-("src/cleanup_plan/replay/paid_type_facts/inventory_tests.rs", "52550e27fa5c03c61537ee703b4bc5f830695c3a5eecff027c920b6cc518c358") => Some((45,246)),
-("src/cleanup_plan/replay.rs", "027903ce7f76fd0a9883e2736adfa1214bdb1e687303d939c0e40751c6130320") => Some((45,245)),
-("src/cleanup_plan/replay/skeleton_work/oracle_entry.rs", "9ccc81b3f79c93b7330f3cbe8013c05424e95b2808b51dc06bbb18f9bfa6f7b7") => Some((45,244)),
-("tests/native/string_settlement/codec_allocation/string_vectors.rs", "d9bc839d8ac046551361cde60039525ff9bbc0e70080769dd5f7f3403e809fed") => Some((45,243)),
-("src/cleanup_plan/replay/path_join/frontier_tests/custody.rs", "7ff8a657d3aa720a8285752dadd221b272fcf27ef443a78344f0eb4181381290") => Some((45,242)),
-("src/cleanup_plan/replay/factored.rs", "809181e23ff2dd185ba0f28504fa05eea592aa40e94144714c884d997d00d8cc") => Some((45,241)),
-("src/hir.rs", "432395d875a954de8aee03c3fcbd827ecbb5066e0c6fa9fd0cc0ec2c2a36db7f") => Some((45,240)),
-("docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md", "349c2e0f628d84a2df24e21e7b27b784ea7d3287792a47fad5fe27374c7e82c5") => Some((45,239)),
-("src/cleanup_plan/replay/path_join/compact_failure_tests.rs", "bc40b871deaf4780c60e56d66099086f72fa23be398ab9d17853fbf84f5b6258") => Some((45,229)),
-("src/cleanup_plan/replay/skeleton_work/enumerated_prefix/receiving_sort/lexical_advance.rs", "47d6effa8b6b3b2f7596e7dc596af03723c5a83a76708052041ea5186ec74c0f") => Some((10,1)),
-("src/cli_driver/source_execution.rs", "9cae813b1bc2c083231074c4e1bf7c1b9c733c05013dc0e83a20dd69ed2e8567") => Some((45,228)),
-("src/cleanup_plan/replay/expression_facts/receiving.rs", "a179fa71398494ef6f96fdf14713d17a563c0649c883197dbc9c1840eb2cadde") => Some((45,222)),
-("src/cleanup_plan/replay.rs", "1ee09bd6f221d0eb3e272016f243a00c67815d56fcc246b794975c9ee00a5220") => Some((45,223)),
 ("src/graph.rs", "fe9f0d212f1a771f671ecfda9ab7c9d621022ab24846699f656b62611fc1a49c") => Some((45,224)),
 ("src/workspace_graph/source_schema/static_text/tests/retained_lexical_composition.rs", "a3e0ce93da0450228c86e09f351830e8c4ee105a01b2fb769374e5c1b8b074e2") => Some((45,225)),
 ("src/cleanup_plan/replay/schema/paid_summary/tests.rs", "102d836482524609816b9cd71c4ecc979fde179a040e9b76dd0e7d75eade3557") => Some((45,226)),

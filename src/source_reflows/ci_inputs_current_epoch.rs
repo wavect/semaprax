@@ -224,23 +224,22 @@ fn replay_inverse(actual: &str, edits: &Value) -> String {
     before
 }
 
-fn physical_before(actual: &str) -> (String, Value) {
+// Keep the last hand-written inverse fixed. New source revisions are
+// authenticated and transported by the shared declared-history reader.
+fn live_checkpoint(actual: &str) -> (String, &'static Value) {
+    use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
+
     assert_eq!(actual, PHYSICAL_CURRENT);
+    let (part, index) = history::slot(SOURCE, LIVE_SHA).unwrap();
+    let row = &history::records(part)[index];
+    let checkpoint = history::expected_value(SOURCE, LIVE_SHA, actual).unwrap();
+    assert_eq!(super::digest(&checkpoint), LIVE_SHA);
+    assert_eq!(replay_inverse(actual, &row["inverse"]), checkpoint);
+    (checkpoint, &row["inverse"])
+}
+
+fn physical_before(checkpoint: &str) -> (String, Value) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert_eq!(
-        super::reader::read(&root.join(SOURCE), actual.len(), LIVE_SHA, 2_097_152).unwrap(),
-        actual
-    );
-    assert_eq!(
-        super::reader::read(
-            &root.join("e").join(LIVE_SHA),
-            actual.len(),
-            LIVE_SHA,
-            2_097_152
-        )
-        .unwrap(),
-        actual
-    );
     let previous = super::reader::read(
         &root.join("e").join(PHYSICAL_SHA),
         325862,
@@ -249,7 +248,7 @@ fn physical_before(actual: &str) -> (String, Value) {
     )
     .unwrap();
     let live_edits: Value = serde_json::from_str(LIVE_PREFIX).unwrap();
-    assert_eq!(replay_inverse(actual, &live_edits), previous);
+    assert_eq!(replay_inverse(checkpoint, &live_edits), previous);
 
     let edits: Value = serde_json::from_str(PHYSICAL_PREFIX).unwrap();
     let before = replay_inverse(&previous, &edits);
@@ -259,7 +258,8 @@ fn physical_before(actual: &str) -> (String, Value) {
 }
 
 pub(crate) fn next_before(actual: &str) -> (String, Value) {
-    let (physical, edits) = physical_before(actual);
+    let (checkpoint, current) = live_checkpoint(actual);
+    let (physical, edits) = physical_before(&checkpoint);
     let (immediate, mut prefix) = next_before_943(&physical);
     prefix
         .as_array_mut()
@@ -270,6 +270,10 @@ pub(crate) fn next_before(actual: &str) -> (String, Value) {
         .as_array_mut()
         .unwrap()
         .extend(live.as_array().unwrap().iter().cloned());
+    prefix
+        .as_array_mut()
+        .unwrap()
+        .extend(current.as_array().unwrap().iter().cloned());
     (immediate, prefix)
 }
 
@@ -284,7 +288,8 @@ pub(super) fn before_probe(actual: &str) -> (String, Value) {
     (prior, prefix)
 }
 pub(super) fn finish_probe(probe: &mut Value, actual: &str, prefix: Value) {
-    let (physical_before, physical) = physical_before(actual);
+    let (checkpoint, current) = live_checkpoint(actual);
+    let (physical_before, physical) = physical_before(&checkpoint);
     let (immediate, extra) = next_before_943(&physical_before);
     let original: Value = serde_json::from_str(PREFIX).unwrap();
     let mut combined = original.as_array().unwrap().clone();
@@ -292,10 +297,11 @@ pub(super) fn finish_probe(probe: &mut Value, actual: &str, prefix: Value) {
     combined.extend(physical.as_array().unwrap().iter().cloned());
     let live: Value = serde_json::from_str(LIVE_PREFIX).unwrap();
     combined.extend(live.as_array().unwrap().iter().cloned());
+    combined.extend(current.as_array().unwrap().iter().cloned());
     assert_eq!(
         prefix,
         Value::Array(combined),
-        "exact four complete source transports only"
+        "exact ordered source transports"
     );
     finish_probe_before_943(probe, &immediate, original);
     let entire_immediate_probe = probe.clone();
@@ -321,10 +327,19 @@ pub(super) fn finish_probe(probe: &mut Value, actual: &str, prefix: Value) {
         .as_array_mut()
         .unwrap()
         .extend(live.as_array().unwrap().iter().cloned());
-    probe["length"] = actual.len().into();
+    probe["length"] = checkpoint.len().into();
     probe["sha256"] = LIVE_SHA.into();
     assert!(probe.get("retained_pre_live_probe").is_none());
     probe["retained_pre_live_probe"] = complete_previous_probe;
+    let previous = probe.clone();
+    probe["inverse"]
+        .as_array_mut()
+        .unwrap()
+        .extend(current.as_array().unwrap().iter().cloned());
+    probe["length"] = actual.len().into();
+    probe["sha256"] = super::digest(actual).into();
+    assert!(probe.get("retained_pre_declared_probe").is_none());
+    probe["retained_pre_declared_probe"] = previous;
     authenticate_next();
 }
 // New numeric banks append to allocation.rs; every old CI source byte and its

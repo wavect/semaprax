@@ -24,12 +24,7 @@ const SOURCE: &str = r#"module law.structured;
 "#;
 
 fn observe(source: &str, expected: i64, label: &str) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-law-runtime-structured-{label}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new(&format!("law-runtime-structured-{label}"));
     let source_path = root.join("case.spx");
     let wasm_path = root.join("case.wasm");
     std::fs::write(&source_path, source).unwrap();
@@ -75,7 +70,6 @@ assert.equal(instance.exports.semaprax_main(), BigInt(process.argv[2]));
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

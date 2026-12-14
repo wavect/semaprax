@@ -14,6 +14,8 @@
 
 #[path = "support/backend_tools.rs"]
 mod backend_tools;
+#[path = "support/calculator_project.rs"]
+mod calculator_project;
 #[path = "wasm/core_probe.rs"]
 mod core_probe;
 #[path = "wasm/legacy_web.rs"]

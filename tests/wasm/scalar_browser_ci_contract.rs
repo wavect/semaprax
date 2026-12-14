@@ -74,28 +74,7 @@ fn browser_known_answers_match_authenticated_baseline_and_rename_graphs() {
         );
         values
     });
-    struct Fixture(std::path::PathBuf);
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let fixture = Fixture(std::env::temp_dir().join(format!(
-        "spx-browser-graph-known-answers-{}",
-        std::process::id()
-    )));
-    fs::create_dir(&fixture.0).unwrap();
-    fs::create_dir(fixture.0.join("src")).unwrap();
-    let fixture_root = fixture.0.canonicalize().unwrap();
-    let source_root = root.join("examples/calculator-project");
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/tests.spx",
-    ] {
-        fs::copy(source_root.join(path), fixture_root.join(path)).unwrap();
-    }
+    let fixture_root = crate::calculator_project::calculator("browser-graph-known-answers");
     let mut previous_digests = Vec::new();
     for (index, name) in ["baseline", "renamed"].into_iter().enumerate() {
         if index == 1 {

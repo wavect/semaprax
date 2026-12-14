@@ -883,18 +883,114 @@ fn next_emission_before(owner: &str, source: &str, supplied: &str, actual: &str)
 }
 
 // Exact full physical source and named pre-903 view; every old route stays strict.
-#[rustfmt::skip]
 pub(super) fn constructor903_before(source: &str, supplied: &str) -> Option<String> {
     const FRONT: &str = include_str!("../next_custody_fronts.json");
     let packet = front_pool::decode_physical(FRONT);
     let row = packet["constructor_retention_903"]["records"].get(source)?;
-    assert_eq!(packet["constructor_retention_903"]["schema"], "semaprax.constructor-retention-903-source-fronts.v1");
+    assert_eq!(
+        packet["constructor_retention_903"]["schema"],
+        "semaprax.constructor-retention-903-source-fronts.v1"
+    );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let acquire = |path: &str, length: usize, sha: &str| reader::read(&root.join(path), length, sha, 2_097_152).unwrap();
-    let actual = acquire(source, row["current"]["length"].as_u64().unwrap().try_into().unwrap(), row["current"]["sha256"].as_str().unwrap());
-    let mut previous = 0; for e in row["edits"].as_array().unwrap() { let a: usize = e["start"].as_u64().unwrap().try_into().unwrap(); let b: usize = e["end"].as_u64().unwrap().try_into().unwrap(); assert!(previous <= a && a <= b && b <= actual.len() && actual.is_char_boundary(a) && actual.is_char_boundary(b)); assert_eq!(&actual[a..b], e["after"].as_str().unwrap()); previous = b; }
-    let mut restored = actual.clone(); for e in row["edits"].as_array().unwrap().iter().rev() { restored.replace_range::<std::ops::Range<usize>>(e["start"].as_u64().unwrap().try_into().unwrap()..e["end"].as_u64().unwrap().try_into().unwrap(), e["before"].as_str().unwrap()); }
-    assert_eq!(restored, row["before_text"].as_str().unwrap()); assert_eq!(restored.len() as u64, row["target"]["length"]); assert_eq!(digest(&restored), row["target"]["sha256"]);
-    assert!(supplied == actual || supplied == restored, "only complete physical or exact named pre-903 input view: {source}");
-    assert_eq!(acquire(source, actual.len(), &digest(&actual)), actual); assert_eq!(acquire("src/source_reflows/next_custody_fronts.json", FRONT.len(), &digest(FRONT)), FRONT); Some(restored)
+    let acquire = |path: &str, length: usize, sha: &str| {
+        reader::read(&root.join(path), length, sha, 2_097_152).unwrap()
+    };
+    use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
+    let length = row["current"]["length"]
+        .as_u64()
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let sha = row["current"]["sha256"].as_str().unwrap();
+    let checkpoint = history::slot(source, sha)
+        .map(|(part, index)| history::restore(source, &history::records(part)[index]));
+    let physical = if checkpoint.is_some() {
+        history::compiled(source)
+    } else {
+        &acquire(source, length, sha)
+    };
+    let actual = checkpoint.as_deref().unwrap_or(physical);
+    assert_eq!(actual.len(), length);
+    assert_eq!(digest(actual), sha);
+    let mut previous = 0;
+    for e in row["edits"].as_array().unwrap() {
+        let a: usize = e["start"].as_u64().unwrap().try_into().unwrap();
+        let b: usize = e["end"].as_u64().unwrap().try_into().unwrap();
+        assert!(
+            previous <= a
+                && a <= b
+                && b <= actual.len()
+                && actual.is_char_boundary(a)
+                && actual.is_char_boundary(b)
+        );
+        assert_eq!(&actual[a..b], e["after"].as_str().unwrap());
+        previous = b;
+    }
+    let mut restored = actual.to_owned();
+    for e in row["edits"].as_array().unwrap().iter().rev() {
+        restored.replace_range::<std::ops::Range<usize>>(
+            e["start"].as_u64().unwrap().try_into().unwrap()
+                ..e["end"].as_u64().unwrap().try_into().unwrap(),
+            e["before"].as_str().unwrap(),
+        );
+    }
+    assert_eq!(restored, row["before_text"].as_str().unwrap());
+    assert_eq!(restored.len() as u64, row["target"]["length"]);
+    assert_eq!(digest(&restored), row["target"]["sha256"]);
+    assert!(
+        supplied == physical || supplied == restored,
+        "only complete physical or exact named pre-903 input view: {source}"
+    );
+    assert_eq!(acquire(source, physical.len(), &digest(physical)), physical);
+    assert_eq!(
+        acquire(
+            "src/source_reflows/next_custody_fronts.json",
+            FRONT.len(),
+            &digest(FRONT)
+        ),
+        FRONT
+    );
+    Some(restored)
+}
+
+#[test]
+fn constructor903_history_only_admits_physical_and_named_predecessor_bytes() {
+    use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
+
+    let packet = front_pool::decode_physical(include_str!("../next_custody_fronts.json"));
+    let records = packet["constructor_retention_903"]["records"]
+        .as_object()
+        .unwrap();
+    assert_eq!(records.len(), 31);
+    for (source, row) in records {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
+        let sha = row["current"]["sha256"].as_str().unwrap();
+        let physical = if history::slot(source, sha).is_some() {
+            history::compiled(source).to_owned()
+        } else {
+            reader::read(
+                &path,
+                row["current"]["length"].as_u64().unwrap() as usize,
+                sha,
+                2_097_152,
+            )
+            .unwrap()
+        };
+        let before = row["before_text"].as_str().unwrap();
+        for input in [physical.as_str(), before] {
+            assert_eq!(
+                constructor903_before(source, input).as_deref(),
+                Some(before),
+                "{source}"
+            );
+        }
+        if let Some((part, index)) = history::slot(source, sha) {
+            let intermediate = history::restore(source, &history::records(part)[index]);
+            assert_ne!(intermediate, physical);
+            assert_ne!(intermediate, before);
+            assert!(
+                std::panic::catch_unwind(|| constructor903_before(source, &intermediate)).is_err()
+            );
+        }
+    }
 }

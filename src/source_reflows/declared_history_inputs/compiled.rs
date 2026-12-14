@@ -1,6 +1,8 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "src/source_reflows/ci_inputs.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/source_reflows/ci_inputs.rs")),
+        "tests/workspace/semantic_operations.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/workspace/semantic_operations.rs")),
         "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs")),
         "tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs")),
         "tests/owned_data/owned_leaf_vec/copy_field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/owned_data/owned_leaf_vec/copy_field_update.rs")),
@@ -673,6 +675,34 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("src/source_verify/iterative/enter.rs", "271df9b6184e4c97f2628a850a9c974b0a14fe1190a6bb5b26fc433c3889b134") => Some((30, 8)),
+        ("src/hir.rs", "17ab28e9af6d1510d3252f7eefbdfaf3a364b217181b786636743054397a6074") => Some((30, 3)),
+        ("src/workspace_graph/expected_projection.rs", "45e8ab3271d3d113f3fa58c334a7aefee014561ed0b8417d412d29f7afd76848") => Some((30, 4)),
+        ("src/workspace_graph/expected_projection/call_carriers_joint.rs", "9c86a40b949491ed805caee83f4f5fbb390c0947b431b716f4f86737351167e1") => Some((30, 5)),
+        ("src/workspace_graph/expected_projection/shared_local_callees/modular_census.rs", "1c2967940ddf7b70de2631feb5d1d443745651b0d47447649618c340c81b8964") => Some((30, 6)),
+        ("src/source_reflows/ci_inputs.rs", "ccf71fedd85bc3ea237f6e7b6c6b3cddf07a296b7bcbcc4caba878f59ce793d9") => Some((30, 7)),
+        ("src/cleanup_plan/replay.rs", "3e89300daede8b284157cb5c24765fec66a76abd37487a89188cf64af66a1702") => Some((30, 1)),
+        ("tests/workspace/semantic_operations.rs", "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863") => Some((30, 2)),
+        ("src/workspace_graph/validation.rs", "fdd173857f64d3dd870c5517e32c7eaff9ceb9a29fbf3b284f6ffda23fbb7899") => Some((45,258)),
+        ("src/wasm/aggregate.rs", "6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47") => Some((45,255)),
+        ("src/wasm/aggregate/vec_owned_leaf.rs", "30824f71b023aedcfde7f1f4d24a6d3bd087615396d21cb0ea3b282b789dca43") => Some((45,256)),
+        ("tests/support/record_copy_field_update.rs", "f75fbeea437603377600976330b36f8b578550265e828578f2eae22b5f59d517") => Some((45,257)),
+        ("tests/native_string_settlement_v1/contents.rs", "50932c018d529892b2c2df287c338323a01c7e68c29f8c4c464a3dbee9d074c6") => Some((45,251)),
+        ("tests/native/string_settlement/codec_allocation.rs", "82b7368428178f592d1de52dd17b175b75b5dfd7ca1543dca9bacbdcb5dc7200") => Some((45,249)),
+        ("src/loop_calls/byte_writer/resolved/funded.rs", "e6eab15f9b6228435190df01b8b8a088427473e0c35d905873406f385861bf1d") => Some((45,247)),
+        ("src/cleanup_plan/replay/paid_type_facts/inventory_tests.rs", "52550e27fa5c03c61537ee703b4bc5f830695c3a5eecff027c920b6cc518c358") => Some((45,246)),
+        ("src/cleanup_plan/replay.rs", "027903ce7f76fd0a9883e2736adfa1214bdb1e687303d939c0e40751c6130320") => Some((45,245)),
+        ("src/cleanup_plan/replay/skeleton_work/oracle_entry.rs", "9ccc81b3f79c93b7330f3cbe8013c05424e95b2808b51dc06bbb18f9bfa6f7b7") => Some((45,244)),
+        ("tests/native/string_settlement/codec_allocation/string_vectors.rs", "d9bc839d8ac046551361cde60039525ff9bbc0e70080769dd5f7f3403e809fed") => Some((45,243)),
+        ("src/cleanup_plan/replay/path_join/frontier_tests/custody.rs", "7ff8a657d3aa720a8285752dadd221b272fcf27ef443a78344f0eb4181381290") => Some((45,242)),
+        ("src/cleanup_plan/replay/factored.rs", "809181e23ff2dd185ba0f28504fa05eea592aa40e94144714c884d997d00d8cc") => Some((45,241)),
+        ("src/hir.rs", "432395d875a954de8aee03c3fcbd827ecbb5066e0c6fa9fd0cc0ec2c2a36db7f") => Some((45,240)),
+        ("docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md", "349c2e0f628d84a2df24e21e7b27b784ea7d3287792a47fad5fe27374c7e82c5") => Some((45,239)),
+        ("src/cleanup_plan/replay/path_join/compact_failure_tests.rs", "bc40b871deaf4780c60e56d66099086f72fa23be398ab9d17853fbf84f5b6258") => Some((45,229)),
+        ("src/cleanup_plan/replay/skeleton_work/enumerated_prefix/receiving_sort/lexical_advance.rs", "47d6effa8b6b3b2f7596e7dc596af03723c5a83a76708052041ea5186ec74c0f") => Some((10,1)),
+        ("src/cli_driver/source_execution.rs", "9cae813b1bc2c083231074c4e1bf7c1b9c733c05013dc0e83a20dd69ed2e8567") => Some((45,228)),
+        ("src/cleanup_plan/replay/expression_facts/receiving.rs", "a179fa71398494ef6f96fdf14713d17a563c0649c883197dbc9c1840eb2cadde") => Some((45,222)),
+        ("src/cleanup_plan/replay.rs", "1ee09bd6f221d0eb3e272016f243a00c67815d56fcc246b794975c9ee00a5220") => Some((45,223)),
         ("tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs", "796162aa312f4c726c2350629590df1617de7bc891bc6c5db3e5bd3f13043fab") => Some((44, 47)),
         ("tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs", "88762ccfbd670b8aadfba5aaf6a50620519774140fc8b1596ebcb694a39a6233") => Some((44, 46)),
         ("tests/owned_data/owned_leaf_vec/copy_field_update.rs", "3e87c8e02332e62b7f2ba3798540f0cae16105a2e6a0bf3d05fa7382ead747b3") => Some((45, 260)),

@@ -881,13 +881,15 @@ fn current_source_predecessor<'a>(source: &str, compiled: &'a str) -> std::borro
     let Some(row) = data.get(source) else {
         return std::borrow::Cow::Borrowed(compiled);
     };
-    assert_eq!(compiled.len() as u64, row["length"]);
+    use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
     let current_sha = row["sha256"].as_str().unwrap();
+    let checkpoint = history::expected_value(source, current_sha, compiled);
+    if checkpoint.is_none() {
+        assert_eq!(read(&root.join(source), compiled.len(), current_sha), compiled);
+    }
+    let compiled = checkpoint.as_deref().unwrap_or(compiled);
+    assert_eq!(compiled.len() as u64, row["length"]);
     assert_eq!(digest(compiled), current_sha);
-    assert_eq!(
-        read(&root.join(source), compiled.len(), current_sha),
-        compiled
-    );
     let mut prior = compiled.to_owned();
     for edit in row["inverse"].as_array().unwrap().iter().rev() {
         let at = edit[0].as_u64().unwrap() as usize;

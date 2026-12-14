@@ -556,14 +556,21 @@ fn decode_native_hex(hex: &str, field: &str) -> Result<Vec<u8>, Diagnostic> {
     Ok(bytes)
 }
 
-fn decode_hex_payload(hex: &str) -> Result<DeclarationId, Diagnostic> {
+fn decode_hex_payload(
+    declarations: &hir::DeclarationIndex,
+    hex: &str,
+) -> Result<DeclarationId, Diagnostic> {
     const FIELD: &str = "native_executor.decode.hex";
     if hex.is_empty() {
         return Err(invariant(FIELD));
     }
     let bytes = decode_native_hex(hex, FIELD)?;
     let text = String::from_utf8(bytes).map_err(|_| invariant(FIELD))?;
-    Ok(DeclarationId::new(text))
+    // Unknown spellings still reach the ordinary result validation.
+    Ok(declarations
+        .identity_by_text(&text)
+        .cloned()
+        .unwrap_or_else(|| DeclarationId::new(text)))
 }
 
 fn c_i64(value: i64) -> String {
@@ -928,10 +935,11 @@ fn run(
     let outcome = compile_and_run(&generated, &body, &root, host, optimization, cancellation);
     root.cleanup();
     let stdout = outcome?;
-    let result_declaration = nominal_declaration(&entry.return_type)?.clone();
+    let result_declaration = nominal_declaration(&entry.return_type)?;
     decode(
+        &program.declarations,
         entry.id.clone(),
-        &result_declaration,
+        result_declaration,
         &stdout,
         max_steps,
         borrowed_count,
@@ -1028,6 +1036,7 @@ fn compile_and_run(
 }
 
 fn decode(
+    declarations: &hir::DeclarationIndex,
     function_id: DeclarationId,
     result_declaration: &DeclarationId,
     stdout: &str,
@@ -1055,11 +1064,13 @@ fn decode(
     }
     let outcome = if let Some(rest) = line.strip_prefix("RECORD") {
         RetainedCallOutcome::Returned(RetainedValue::Record(decode_record(
+            declarations,
             result_declaration,
             rest,
         )?))
     } else if let Some(rest) = line.strip_prefix("VARIANT ") {
         RetainedCallOutcome::Returned(RetainedValue::Variant(decode_variant(
+            declarations,
             result_declaration,
             rest,
         )?))
@@ -1224,8 +1235,15 @@ static void test_free(void *p) {{
                 if mutation == "none" {
                     let stdout = result.unwrap();
                     let declaration = nominal_declaration(&entry.return_type).unwrap();
-                    let evaluation =
-                        decode(entry.id.clone(), declaration, &stdout, 1000, borrowed).unwrap();
+                    let evaluation = decode(
+                        &program.declarations,
+                        entry.id.clone(),
+                        declaration,
+                        &stdout,
+                        1000,
+                        borrowed,
+                    )
+                    .unwrap();
                     assert_eq!(
                         evaluation.cleanup_events,
                         [OwnedDataCleanupEvent::CopyOutAndSettleBytes]
@@ -1236,9 +1254,15 @@ static void test_free(void *p) {{
                         stdout.replace(" 1 1\n", " 0 1\n"),
                         stdout.replace(" 1 1\n", " 1 0\n"),
                     ] {
-                        assert!(
-                            decode(entry.id.clone(), declaration, &forged, 1000, borrowed).is_err()
-                        );
+                        assert!(decode(
+                            &program.declarations,
+                            entry.id.clone(),
+                            declaration,
+                            &forged,
+                            1000,
+                            borrowed
+                        )
+                        .is_err());
                     }
                 } else if mutation == "primary-failure" {
                     let stdout =
@@ -1251,6 +1275,7 @@ static void test_free(void *p) {{
                         )
                     );
                     let error = decode(
+                        &program.declarations,
                         entry.id.clone(),
                         nominal_declaration(&entry.return_type).unwrap(),
                         &stdout,
@@ -1271,11 +1296,14 @@ static void test_free(void *p) {{
     }
 }
 
-fn decode_field(token: &str) -> Result<RetainedField, Diagnostic> {
+fn decode_field(
+    declarations: &hir::DeclarationIndex,
+    token: &str,
+) -> Result<RetainedField, Diagnostic> {
     let (hex, value) = token
         .split_once('=')
         .ok_or_else(|| invariant("native_executor.decode.field"))?;
-    let field = decode_hex_payload(hex)?;
+    let field = decode_hex_payload(declarations, hex)?;
     let value = if let Some(bytes_hex) = value.strip_prefix("B:") {
         RetainedValue::Bytes(decode_bytes_hex(bytes_hex)?)
     } else if let Some(scalar) = value.strip_prefix("I:") {
@@ -1312,12 +1340,13 @@ fn decode_bytes_hex(hex: &str) -> Result<Vec<u8>, Diagnostic> {
 }
 
 fn decode_record(
+    declarations: &hir::DeclarationIndex,
     record_declaration: &DeclarationId,
     rest: &str,
 ) -> Result<RetainedRecord, Diagnostic> {
     let mut fields = Vec::new();
     for token in rest.split_whitespace() {
-        fields.push(decode_field(token)?);
+        fields.push(decode_field(declarations, token)?);
     }
     Ok(RetainedRecord {
         record: record_declaration.clone(),
@@ -1326,6 +1355,7 @@ fn decode_record(
 }
 
 fn decode_variant(
+    declarations: &hir::DeclarationIndex,
     variant_declaration: &DeclarationId,
     rest: &str,
 ) -> Result<RetainedVariant, Diagnostic> {
@@ -1333,10 +1363,10 @@ fn decode_variant(
     let case_hex = parts
         .next()
         .ok_or_else(|| invariant("native_executor.decode.case"))?;
-    let case = decode_hex_payload(case_hex)?;
+    let case = decode_hex_payload(declarations, case_hex)?;
     let mut fields = Vec::new();
     for token in parts {
-        fields.push(decode_field(token)?);
+        fields.push(decode_field(declarations, token)?);
     }
     Ok(RetainedVariant {
         variant: variant_declaration.clone(),
@@ -1357,7 +1387,8 @@ mod native_hex_tests {
     fn native_pairs_preserve_byte_and_identity_boundaries() {
         assert_eq!(decode_bytes_hex("").unwrap(), Vec::<u8>::new());
         assert_eq!(decode_bytes_hex("00AfFF").unwrap(), [0, 175, 255]);
-        let id = decode_hex_payload("612EC3A9").unwrap();
+        let declarations = hir::DeclarationIndex::default();
+        let id = decode_hex_payload(&declarations, "612EC3A9").unwrap();
         assert_eq!(id.as_str(), "a.é");
         assert_eq!(hex_payload(&id), "612ec3a9");
         assert_eq!(field_symbol(&id), "spx_field_612ec3a9");
@@ -1367,16 +1398,55 @@ mod native_hex_tests {
                 invariant("native_executor.decode.bytes")
             );
             assert_eq!(
-                decode_hex_payload(bad).unwrap_err(),
+                decode_hex_payload(&declarations, bad).unwrap_err(),
                 invariant("native_executor.decode.hex")
             );
         }
         for bad in ["", "ff"] {
             assert_eq!(
-                decode_hex_payload(bad).unwrap_err(),
+                decode_hex_payload(&declarations, bad).unwrap_err(),
                 invariant("native_executor.decode.hex")
             );
         }
+    }
+
+    #[test]
+    fn native_results_reuse_only_exact_held_spellings() {
+        let checked = crate::check(
+            crate::agent_lifecycle::tests::MODULE,
+            Path::new("native-ids.spx"),
+        )
+        .unwrap();
+        let program = hir::resolve(&checked).unwrap();
+        let index = &program.declarations;
+        let held = |text| &index.declaration_by_text(text).unwrap().id;
+        let record = held("fixture.agent.type.state");
+        let epoch = held("fixture.agent.type.state.epoch");
+        let decision = held("fixture.agent.type.decision");
+        let refused = held("fixture.agent.type.decision.refused");
+        let code = held("fixture.agent.type.decision.refused.code");
+        let row = decode_record(index, record, &format!("{}=I:7", hex_payload(epoch))).unwrap();
+        let choice = decode_variant(
+            index,
+            decision,
+            &format!("{} {}=I:8", hex_payload(refused), hex_payload(code)),
+        )
+        .unwrap();
+        for (actual, expected) in [
+            (&row.fields[0].field, epoch),
+            (&choice.case, refused),
+            (&choice.fields[0].field, code),
+        ] {
+            assert_eq!(actual, expected);
+            assert!(std::ptr::eq(actual.as_str(), expected.as_str()));
+        }
+        let unknown = DeclarationId::new("fixture.agent.type.state.Epoch");
+        let token = format!("{}=I:7", hex_payload(&unknown));
+        assert_eq!(decode_field(index, &token).unwrap().field, unknown);
+        assert_eq!(
+            decode_field(index, &format!("{}=I:x", hex_payload(&unknown))).unwrap_err(),
+            invariant("native_executor.decode.i64")
+        );
     }
 
     #[test]

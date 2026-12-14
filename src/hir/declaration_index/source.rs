@@ -6,6 +6,14 @@ impl DeclarationIndex {
         self.declarations.get(id)
     }
 
+    /// Reuse an exact spelling from a wire value without authorizing the
+    /// declaration's kind, position, or membership in the decoded result.
+    pub(crate) fn identity_by_text(&self, text: &str) -> Option<&DeclarationId> {
+        self.declaration_by_text(text)
+            .map(|declaration| &declaration.id)
+            .filter(|id| id.as_str() == text)
+    }
+
     /// Only construction's later passes use this: the same index has already
     /// inserted every top-level subject (or the immediately preceding method).
     /// Borrow text for lookup and share its exact existing valid carrier. This

@@ -255,8 +255,15 @@ static void test_free(void *p) {{
             if mutation == "none" {
                 let stdout = result.unwrap();
                 let declaration = nominal_declaration(&entry.return_type).unwrap();
-                let evaluation =
-                    decode(entry.id.clone(), declaration, &stdout, 1000, borrowed_count).unwrap();
+                let evaluation = decode(
+                    &program.declarations,
+                    entry.id.clone(),
+                    declaration,
+                    &stdout,
+                    1000,
+                    borrowed_count,
+                )
+                .unwrap();
                 assert_eq!(
                     evaluation.outcome,
                     RetainedCallOutcome::Returned(expected_result())
@@ -429,8 +436,15 @@ static void test_free(void *p) {{
             if mutation == "none" {
                 let stdout = result.unwrap();
                 let declaration = nominal_declaration(&entry.return_type).unwrap();
-                let evaluation =
-                    decode(entry.id.clone(), declaration, &stdout, 1000, borrowed_count).unwrap();
+                let evaluation = decode(
+                    &program.declarations,
+                    entry.id.clone(),
+                    declaration,
+                    &stdout,
+                    1000,
+                    borrowed_count,
+                )
+                .unwrap();
                 assert_eq!(
                     evaluation.outcome,
                     RetainedCallOutcome::Returned(RetainedValue::Variant(RetainedVariant {
@@ -484,6 +498,7 @@ static void test_free(void *p) {{
         root.cleanup();
         let declaration = nominal_declaration(&empty_entry.return_type).unwrap();
         let evaluation = decode(
+            &program.declarations,
             empty_entry.id.clone(),
             declaration,
             &stdout,

@@ -109,12 +109,9 @@ pub(super) fn input(plan: &CheckedOwnedFramePlan, input: &OwnedFrameInput) -> Re
 fn input_identity(program: &crate::hir::ResolvedProgram, text: &str) -> DeclarationId {
     program
         .declarations
-        .declaration_by_text(text)
-        .filter(|declaration| declaration.id.as_str() == text)
-        .map_or_else(
-            || DeclarationId::new(text),
-            |declaration| declaration.id.clone(),
-        )
+        .identity_by_text(text)
+        .cloned()
+        .unwrap_or_else(|| DeclarationId::new(text))
 }
 
 #[derive(Clone, Copy)]

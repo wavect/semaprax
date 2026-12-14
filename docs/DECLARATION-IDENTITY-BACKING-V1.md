@@ -584,3 +584,29 @@ Both canonical documents and twenty diagnostics for missing role identities
 matched byte for byte. The lifecycle integration tests also compare the
 proposal schema, digest and source binding with independent compilation.
 These fixtures do not establish application cap or initial funding coverage.
+
+## Native stage result identities
+
+Ordinary and metered native calls reuse field and variant case IDs by exact
+text from the checked program. Owned-frame inputs share the same lookup.
+A hit supplies immutable bytes only. Unknown text still reaches the existing
+binding checks, and malformed scalar values keep their decoding diagnostics.
+
+A local allocation probe compared the decoders from `7e0f176ee` and this
+change in one process. It held the resolved lifecycle test module, nominal
+result IDs and hex strings outside each observation. The record carried
+objective bytes 00ff, epoch 7 and budget 5. The variant carried Refused with
+code 8. Both paths retained their result through measurement and made zero
+reallocations.
+
+| Decoder | Allocations | Requested bytes | Peak live bytes |
+| --- | ---: | ---: | ---: |
+| State record | 8 → 5 | 537 → 385 | 473 → 321 |
+| Decision variant | 5 → 3 | 475 → 363 | 400 → 288 |
+
+Both results matched. Inserting `é` at each byte boundary of both ASCII
+inputs and passing each mutation to both decoders gave 728 matching debug
+representations of values or errors. The physical native cleanup tests also
+passed for record and active variant results. These measurements cover local
+decoding only. Initial funding, cumulative reservations and application caps
+remain separate obligations under #785.

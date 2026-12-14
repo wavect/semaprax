@@ -98,10 +98,11 @@ pub(super) fn run_metered(
     if receipt.status.is_some() || receipt.work.exhausted {
         return Err(invariant("native_executor.semantic.status"));
     }
-    let result_declaration = nominal_declaration(&entry.return_type)?.clone();
+    let result_declaration = nominal_declaration(&entry.return_type)?;
     let mut evaluation = decode(
+        &program.declarations,
         entry.id.clone(),
-        &result_declaration,
+        result_declaration,
         &format!("{boundary}\n"),
         max_steps,
         borrowed_count,

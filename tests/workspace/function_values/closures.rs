@@ -35,12 +35,7 @@ fn capturing_closures_bind_semantic_program_v5_graph_v37_and_exact_roots() {
         .unwrap(),
         root
     );
-    let source = std::fs::read_to_string(fixture.root.join("src/app.spx")).unwrap();
-    std::fs::write(
-        fixture.root.join("src/app.spx"),
-        format!("// source projection only\n{source}"),
-    )
-    .unwrap();
+    fixture.comment_original("source projection only");
     let commented_revision = fixture.revision();
     let commented = commented_revision.canonical_workspace_revision().unwrap();
     assert_eq!(semantic.digest(), commented.semantic_program().digest());
@@ -87,10 +82,7 @@ fn capturing_closures_bind_semantic_program_v5_graph_v37_and_exact_roots() {
 fn capturing_closures_private_signature_does_not_become_public_export() {
     let fixture = Fixture::capturing_closure();
     let manifest = fixture.root.join("semaprax.toml");
-    let text = std::fs::read_to_string(&manifest)
-        .unwrap()
-        .replace("web = [\"fixture.public\"]", "web = [\"fixture.make\"]");
-    std::fs::write(&manifest, text).unwrap();
+    fixture.export("fixture.make");
     let errors = with_authenticated_project(&manifest, |_| Ok(())).unwrap_err();
     assert!(
         errors
@@ -108,9 +100,7 @@ module fixture.tests;
 use function @id("fixture.make") from fixture.app as imported_make;
 @id("fixture.tests.main") fn main()->i64 { let callback=imported_make(40); callback(2) }
 "#;
-    let path = fixture.root.join("src/tests.spx");
-    let parsed = semaprax::parse(source, &path).unwrap();
-    std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
+    fixture.write_tests(source);
     let errors =
         with_authenticated_project(&fixture.root.join("semaprax.toml"), |_| Ok(())).unwrap_err();
     assert!(

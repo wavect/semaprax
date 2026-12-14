@@ -146,18 +146,12 @@ fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
     );
     // The external generator has no dependencies and does not emit a lockfile.
     // Materialize that lock offline before enforcing --locked execution.
+    let target = workspace.join("target");
+    crate::native_fixture::lock_generated(workspace.path(), &target);
     run(
-        Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(workspace.path())
-            .args(["generate-lockfile", "--offline"]),
-    );
-    run(
-        Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(workspace.path())
+        crate::native_fixture::generated_cargo(workspace.path(), &target)
             .env("SPX_PG_PROVIDER_LIB_DIR", workspace.path())
             .env("SPX_PG_PROVIDER_LIB_NAME", "spx_pg_reference_provider")
-            .env("CARGO_TARGET_DIR", workspace.join("target"))
-            .env_remove("RUSTC_WRAPPER")
             .args([
                 "test",
                 "--locked",

@@ -7,7 +7,7 @@
 //! (`checked_nested_moves`), never a flattened stand-in. Private,
 //! native-only evidence: no Core Wasm, sanitizer, hosted or public claim.
 use super::caller_hostility::{self, replace_once, Recipe, Shift};
-use super::rust::{cargo, compile_provider, write_consumer};
+use super::rust::{compile_provider, write_consumer};
 use super::*;
 use semaprax::public_generic_abi::{
     descriptor::verify::VerifiedPublicGenericDescriptor,
@@ -205,19 +205,11 @@ fn run_case(
     }
     fs::create_dir_all(directory.join("src/bin")).unwrap();
     fs::write(directory.join("src/bin/profile.rs"), driver).unwrap();
-    let locked = cargo(&directory, target)
-        .args(["generate-lockfile", "--offline"])
-        .output()
-        .unwrap();
-    assert!(
-        locked.status.success(),
-        "offline consumer lock: {}",
-        String::from_utf8_lossy(&locked.stderr)
-    );
+    crate::native_fixture::lock_generated(&directory, target);
     let mut processes = 0;
     for opt in ["-O0", "-O2"] {
         let provider_dir = compile_provider(&directory, opt);
-        let run = cargo(&directory, target)
+        let run = crate::native_fixture::generated_cargo(&directory, target)
             .env("SPX_PG_PROVIDER_LIB_DIR", provider_dir)
             .env("SPX_PG_PROVIDER_LIB_NAME", "spx_pg_reference_provider")
             .args([

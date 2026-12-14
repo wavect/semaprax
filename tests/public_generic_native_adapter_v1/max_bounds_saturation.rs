@@ -615,18 +615,7 @@ fn exercise_rust_route(label: &str, mutation: Option<Mutation>, expected: &str) 
     );
 
     let target_dir = workspace.join("rust-cargo-target");
-    let lockfile = run(
-        Command::new(tool("CARGO", "cargo"))
-            .current_dir(&root)
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .arg("generate-lockfile"),
-        "cargo generate-lockfile",
-    );
-    assert!(
-        lockfile.status.success(),
-        "generate-lockfile: {}",
-        String::from_utf8_lossy(&lockfile.stderr)
-    );
+    crate::native_fixture::lock_generated(&root, &target_dir);
     let tested = run(
         Command::new(tool("CARGO", "cargo"))
             .current_dir(&root)

@@ -308,9 +308,14 @@ fn run_with_role(command: &mut Command, label: &str, role: Option<&str>) -> Vec<
         result.unwrap_or_else(|error| panic!("{label}: required toolchain is missing: {error}"));
     assert!(
         output.status.success(),
-        "{label}: {}\n{}",
+        "{label}: {}\n{}{}",
         String::from_utf8_lossy(&output.stderr),
-        String::from_utf8_lossy(&output.stdout)
+        String::from_utf8_lossy(&output.stdout),
+        if role == Some("cargo") && command.get_args().eq(crate::native_fixture::LOCK_ARGS) {
+            crate::native_fixture::LOCK_HINT
+        } else {
+            ""
+        }
     );
     output.stdout
 }
@@ -551,21 +556,14 @@ fn generated_rust(built: &Built, cases: &[usize], root: &Path) -> Vec<u8> {
         .join("generated-rust")
         .join(format!("settlement-matrix-{:?}", built.subject));
     let cargo = || {
-        let mut command = tool("CARGO", "cargo");
+        let mut command = crate::native_fixture::generated_cargo(&directory, &target);
         command
-            .current_dir(&directory)
-            .env("CARGO_TARGET_DIR", &target)
-            .env("CARGO_BUILD_JOBS", "1")
-            .env("CARGO_INCREMENTAL", "0")
-            .env("RUSTFLAGS", "-C debuginfo=0 -D warnings")
             .env("SPX_PG_PROVIDER_LIB_DIR", &library)
-            .env("SPX_PG_PROVIDER_LIB_NAME", "spx_pg_reference_provider")
-            .env_remove("RUSTC_WRAPPER")
-            .env_remove("RUSTC_WORKSPACE_WRAPPER");
+            .env("SPX_PG_PROVIDER_LIB_NAME", "spx_pg_reference_provider");
         command
     };
     run_tool(
-        cargo().args(["generate-lockfile", "--offline"]),
+        cargo().args(crate::native_fixture::LOCK_ARGS),
         "generated Rust lock",
         "cargo",
     );

@@ -78,18 +78,10 @@ pub(super) fn observe(
         )
         .unwrap();
         write_driver(&directory, &input, &output, mode, guard);
-        let locked = cargo(&directory, &target)
-            .args(["generate-lockfile", "--offline"])
-            .output()
-            .unwrap();
-        assert!(
-            locked.status.success(),
-            "offline consumer lock: {}",
-            String::from_utf8_lossy(&locked.stderr)
-        );
+        crate::native_fixture::lock_generated(&directory, &target);
         for opt in ["-O0", "-O2"] {
             let library = compile_provider(&directory, opt);
-            let run = cargo(&directory, &target)
+            let run = crate::native_fixture::generated_cargo(&directory, &target)
                 .env("SPX_PG_PROVIDER_LIB_DIR", library)
                 .env("SPX_PG_PROVIDER_LIB_NAME", "spx_pg_reference_provider")
                 .args([
@@ -183,19 +175,6 @@ fn write_driver(root: &Path, input: &RecordShape, output: &RecordShape, mode: u8
     }
     fs::create_dir_all(root.join("src/bin")).unwrap();
     fs::write(root.join("src/bin/same_subject.rs"), driver).unwrap();
-}
-
-pub(super) fn cargo(root: &Path, target: &Path) -> Command {
-    let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    command
-        .current_dir(root)
-        .env("CARGO_TARGET_DIR", target)
-        .env("CARGO_BUILD_JOBS", "1")
-        .env("CARGO_INCREMENTAL", "0")
-        .env("RUSTFLAGS", "-C debuginfo=0 -D warnings")
-        .env_remove("RUSTC_WRAPPER")
-        .env_remove("RUSTC_WORKSPACE_WRAPPER");
-    command
 }
 
 pub(super) fn compile_provider(root: &Path, opt: &str) -> PathBuf {

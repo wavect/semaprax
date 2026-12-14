@@ -1265,18 +1265,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
         lib_dir
     };
     let rust_target_dir = workspace.join("rust-cargo-target");
-    let lockfile = run(
-        Command::new(tool("CARGO", "cargo"))
-            .current_dir(&rust_root)
-            .env("CARGO_TARGET_DIR", &rust_target_dir)
-            .arg("generate-lockfile"),
-        "cargo generate-lockfile",
-    );
-    assert!(
-        lockfile.status.success(),
-        "generate-lockfile: {}",
-        String::from_utf8_lossy(&lockfile.stderr)
-    );
+    crate::native_fixture::lock_generated(&rust_root, &rust_target_dir);
     let rust_test = run(
         Command::new(tool("CARGO", "cargo"))
             .current_dir(&rust_root)

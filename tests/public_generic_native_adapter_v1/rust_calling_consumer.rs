@@ -241,22 +241,7 @@ fn generated_rust_calling_consumer_executes_against_the_real_native_provider() {
     write_generated_crate(&crate_root, &consumer);
     let target_dir = workspace.join("cargo-target");
 
-    let lockfile = run(
-        Command::new(tool("CARGO", "cargo"))
-            .current_dir(&crate_root)
-            .env("CARGO_TARGET_DIR", &target_dir)
-            .arg("generate-lockfile"),
-        "cargo generate-lockfile",
-    );
-    assert!(
-        lockfile.status.success(),
-        "generate-lockfile: {}",
-        String::from_utf8_lossy(&lockfile.stderr)
-    );
-    assert!(
-        crate_root.join("Cargo.lock").is_file(),
-        "cargo generate-lockfile must produce Cargo.lock"
-    );
+    crate::native_fixture::lock_generated(&crate_root, &target_dir);
 
     // Clippy-clean and warning-free as a standalone crate -- required tests
     // "warning-free build and clippy where applicable" -- built once here so

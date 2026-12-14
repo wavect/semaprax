@@ -59,3 +59,39 @@ pub(crate) fn run_label(label: &str) -> String {
         .as_nanos();
     format!("{label}-{stamp}")
 }
+
+pub(crate) fn generated_cargo(root: &Path, target: &Path) -> Command {
+    let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command
+        .current_dir(root)
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_JOBS", "1")
+        .env("CARGO_INCREMENTAL", "0")
+        .env("RUSTFLAGS", "-C debuginfo=0 -D warnings")
+        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER");
+    command
+}
+
+pub(crate) const LOCK_ARGS: [&str; 2] = ["generate-lockfile", "--offline"];
+
+pub(crate) fn lock_generated(root: &Path, target: &Path) {
+    let output = run(
+        generated_cargo(root, target).args(LOCK_ARGS),
+        "offline consumer lock",
+    );
+    assert!(
+        output.status.success(),
+        "offline consumer lock in {}: stdout={} stderr={}{}",
+        root.display(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+        LOCK_HINT
+    );
+    assert!(
+        root.join("Cargo.lock").is_file(),
+        "cargo generate-lockfile must produce Cargo.lock"
+    );
+}
+
+pub(crate) const LOCK_HINT: &str = "\nCheck the generated consumer cache with `cargo fetch --offline --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml` from the repository root.";

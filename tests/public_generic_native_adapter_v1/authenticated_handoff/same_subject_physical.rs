@@ -97,10 +97,7 @@ fn checked_identity_c_and_rust_share_physical_export_cleanup_receipt() {
         )
         .join("generated-rust")
         .join(root.file_name().unwrap());
-    run(
-        super::rust::cargo(&rust_root, &target).args(["generate-lockfile", "--offline"]),
-        "offline generated package lock",
-    );
+    crate::native_fixture::lock_generated(&rust_root, &target);
     let mut previous = None;
     for opt in ["-O0", "-O2"] {
         let executable = c_root.join(format!("probe{opt}{}", env::consts::EXE_SUFFIX));
@@ -116,7 +113,7 @@ fn checked_identity_c_and_rust_share_physical_export_cleanup_receipt() {
         let c_receipt = run(&mut Command::new(executable), "C11 physical caller");
         let library = super::rust::compile_provider(&rust_root, opt);
         let rust_receipt = run(
-            super::rust::cargo(&rust_root, &target)
+            crate::native_fixture::generated_cargo(&rust_root, &target)
                 .env("SPX_PG_PROVIDER_LIB_DIR", library)
                 .env("SPX_PG_PROVIDER_LIB_NAME", "spx_pg_reference_provider")
                 .args([

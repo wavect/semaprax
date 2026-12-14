@@ -10,6 +10,18 @@ pub(super) fn write_corpus(source: &str) -> (TempDir, PathBuf) {
     (dir, path)
 }
 
+pub(super) fn interpret_canonical(
+    source: &str,
+    function: &str,
+) -> semaprax::interpreter::Interpretation {
+    use semaprax::interpreter::{interpret, InterpreterOptions};
+    let dir = TempDir::new("language-interpreter");
+    let path = dir.join("corpus.spx");
+    let program = semaprax::parse(source, &path).unwrap();
+    std::fs::write(&path, semaprax::format::canonical(&program)).unwrap();
+    interpret(&path, function, &[], &InterpreterOptions::default()).unwrap()
+}
+
 pub(super) fn run_native(program: &Program) -> Output {
     let dir = TempDir::new("language-native");
     let binary = dir.join(format!("program{}", std::env::consts::EXE_SUFFIX));

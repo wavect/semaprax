@@ -15,14 +15,11 @@
 //! `scripts/verify-wasm-scalar-widening.mjs`; it is skipped when no `node` is
 //! on the path, exactly as the profile's own package evidence skips it.
 
-use std::path::PathBuf;
+use crate::temp_dir::TempDir;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::{hir, parse, verify, wasm};
 use wasmparser::{ExternalKind, Parser, Payload, ValType};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 const CALCULATOR: &str = include_str!("../../examples/calculator.spx");
 
@@ -107,14 +104,6 @@ fn resolved(source: &str) -> hir::ResolvedProgram {
         "widening fixture must verify: {diagnostics:?}"
     );
     hir::resolve(&program).expect("widening fixture resolves")
-}
-
-fn temporary(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-wasm-scalar-widen-{label}-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ))
 }
 
 struct Module {
@@ -249,7 +238,8 @@ fn every_admitted_scalar_exports_the_callee_value_type_exactly() {
 #[test]
 fn i64_and_bool_packages_render_the_frozen_v1_facade() {
     let program = parse(CALCULATOR, std::path::Path::new("calculator.spx")).unwrap();
-    let output = temporary("frozen");
+    let fixture = TempDir::new("wasm-scalar-widen");
+    let output = fixture.join("frozen");
     wasm::build_web_with_scalar_exports(&program, &output, &selection(CALCULATOR_IDS)).unwrap();
 
     let bindings = std::fs::read_to_string(output.join("semaprax.bindings.js")).unwrap();
@@ -279,8 +269,6 @@ fn i64_and_bool_packages_render_the_frozen_v1_facade() {
             "an i64/bool manifest must not name {widened}"
         );
     }
-
-    let _ = std::fs::remove_dir_all(output);
 }
 
 /// The manifest ABI, the TypeScript call signatures, and the JavaScript guards
@@ -289,7 +277,8 @@ fn i64_and_bool_packages_render_the_frozen_v1_facade() {
 #[test]
 fn generated_package_projects_the_widened_surface_consistently() {
     let program = parse(WIDENED_SOURCE, std::path::Path::new("widen.spx")).unwrap();
-    let output = temporary("package");
+    let fixture = TempDir::new("wasm-scalar-widen");
+    let output = fixture.join("package");
     wasm::build_web_with_scalar_exports(&program, &output, &selection(WIDENED_IDS)).unwrap();
 
     let manifest: serde_json::Value = serde_json::from_slice(
@@ -326,8 +315,6 @@ fn generated_package_projects_the_widened_surface_consistently() {
     assert!(bindings.contains(FROZEN_ARGUMENT_GUARD));
     assert!(bindings.contains(FROZEN_BOOL_ARGUMENT_GUARD));
     assert!(bindings.contains(FROZEN_BOOL_RESULT_GUARD));
-
-    let _ = std::fs::remove_dir_all(output);
 }
 
 /// A package renders only the guards for the scalars it actually projects, so
@@ -335,7 +322,8 @@ fn generated_package_projects_the_widened_surface_consistently() {
 #[test]
 fn guards_are_rendered_only_for_projected_scalars() {
     let program = parse(WIDENED_SOURCE, std::path::Path::new("widen.spx")).unwrap();
-    let output = temporary("subset");
+    let fixture = TempDir::new("wasm-scalar-widen");
+    let output = fixture.join("subset");
     wasm::build_web_with_scalar_exports(&program, &output, &selection(&["widen.f64", "widen.i64"]))
         .unwrap();
 
@@ -349,8 +337,6 @@ fn guards_are_rendered_only_for_projected_scalars() {
     ] {
         assert!(!bindings.contains(absent), "unused guard {absent} rendered");
     }
-
-    let _ = std::fs::remove_dir_all(output);
 }
 
 /// Widened emission stays deterministic.
@@ -412,11 +398,12 @@ fn excluded_shapes_still_fail_closed() {
 /// evidence here that the emitted traps actually fire.
 #[test]
 fn node_executes_the_widened_boundary() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let program = parse(WIDENED_SOURCE, std::path::Path::new("widen.spx")).unwrap();
-    let output = temporary("node");
+    let fixture = TempDir::new("wasm-scalar-widen");
+    let output = fixture.join("node");
     wasm::build_web_with_scalar_exports(&program, &output, &selection(WIDENED_IDS)).unwrap();
 
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -436,6 +423,4 @@ fn node_executes_the_widened_boundary() {
         String::from_utf8_lossy(&result.stdout).trim(),
         "scalar-widening-v1-ok"
     );
-
-    let _ = std::fs::remove_dir_all(output);
 }

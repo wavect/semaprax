@@ -244,10 +244,8 @@ fn checked_literal_format_aggregate_wasm_host_failure_reenters() {
     string_len(rendered)
 }"#;
     let scalar = parse(source, Path::new("format-wasm-scalar-refusal.spx")).unwrap();
-    let scalar_web = std::env::temp_dir().join(format!(
-        "semaprax-format-scalar-refusal-{}",
-        std::process::id()
-    ));
+    let refusal = crate::temp_dir::TempDir::new("format-scalar-refusal");
+    let scalar_web = refusal.join("web");
     assert_eq!(
         wasm::build_web(&scalar, &scalar_web).unwrap_err().code,
         "SPX-W116"

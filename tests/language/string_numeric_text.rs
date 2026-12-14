@@ -2,13 +2,8 @@
 
 use crate::backend_tools::command_available;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.numeric_text;
@@ -27,14 +22,6 @@ fn main() -> i64
     check()
 }
 "#;
-
-fn fixture_path(suffix: &str) -> std::path::PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-numeric-text-{}-{id}.{suffix}",
-        std::process::id()
-    ))
-}
 
 #[test]
 fn numeric_text_calls_round_trip_and_bind_reserved_identities() {
@@ -80,16 +67,7 @@ fn numeric_text_argument_types_are_exact_and_names_are_reserved() {
 
 #[test]
 fn reference_interpreter_renders_signed_and_portable_size_values() {
-    let path = fixture_path("spx");
-    std::fs::write(&path, format::canonical(&parse(SOURCE, &path).unwrap())).unwrap();
-    let interpreted = interpreter::interpret(
-        &path,
-        "numeric_text.check",
-        &[],
-        &InterpreterOptions::default(),
-    )
-    .unwrap();
-    let _ = std::fs::remove_file(&path);
+    let interpreted = crate::probes::interpret_canonical(SOURCE, "numeric_text.check");
     assert!(
         interpreted.envelope.contains("\"kind\":\"returned\"")
             && interpreted.envelope.contains("\"value\":\"7\""),
@@ -115,10 +93,7 @@ fn native_numeric_text_helpers_are_gated_and_execute() {
     assert!(!plain.contains("spx_string_from_usize(uint64_t value)"));
 
     if command_available("clang") {
-        let executable = fixture_path(std::env::consts::EXE_EXTENSION);
-        codegen::build(&program, &executable).unwrap();
-        let output = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&executable);
+        let output = crate::probes::run_native(&program);
         assert!(
             output.status.success(),
             "{}",
@@ -140,11 +115,8 @@ fn core_wasm_numeric_text_operations_execute_in_node() {
     assert!(text.contains("spx_string_from_i64"));
     assert!(text.contains("spx_string_from_usize"));
 
-    let wasm_path = fixture_path("wasm");
-    let script_path = fixture_path("mjs");
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const strings = new Map(); let next = 1;
@@ -167,15 +139,8 @@ const result=instance.exports.semaprax_main();
 if(result!==7n)throw Error(`unexpected result ${result}`);
 console.log(result.toString());
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "{}",

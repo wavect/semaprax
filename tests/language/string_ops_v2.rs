@@ -12,15 +12,11 @@
 use crate::backend_tools::command_available;
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 use serde_json::Value;
 
 use super::string_ops_v1::string_call_nodes;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Success corpus: borrowed v2 reads, a consuming user call after them,
 /// multi-byte content (2-byte `é`, 3-byte snowman, 4-byte emoji), empty
@@ -393,7 +389,6 @@ fn main() -> i64 {
 
 #[test]
 fn interpreter_evaluates_breadth_v2_operations_like_the_backends() {
-    use semaprax::interpreter::{self, InterpreterOptions};
     // The scalar interpreter profile admits only i64/bool signatures, so this
     // program reaches the operations through literals and locals only; the
     // compiled-backend suites cover user functions taking strings.
@@ -422,18 +417,7 @@ fn main() -> i64 {
     }
 }
 "#;
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-string-ops-v2-interp-{}.spx",
-        std::process::id()
-    ));
-    std::fs::write(
-        &path,
-        format::canonical(&parse(INTERPRETED, &path).unwrap()),
-    )
-    .unwrap();
-    let interpretation =
-        interpreter::interpret(&path, "test.main", &[], &InterpreterOptions::default()).unwrap();
-    let _ = std::fs::remove_file(&path);
+    let interpretation = crate::probes::interpret_canonical(INTERPRETED, "test.main");
     let text = interpretation.envelope;
     assert!(
         text.contains("\"kind\":\"returned\"") && text.contains("\"value\":\"7\""),
@@ -540,13 +524,8 @@ fn wasm_breadth_v2_operations_match_native_results_in_node() {
         );
     }
 
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-string-ops-v2-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -587,16 +566,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("string-ops-v2-wasm-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .arg("7")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &["7".to_owned()],
+    );
     assert!(
         output.status.success(),
         "Node string ops v2 program failed: {}",

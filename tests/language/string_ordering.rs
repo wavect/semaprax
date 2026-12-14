@@ -15,8 +15,7 @@ fn utf8_ordering_handles_prefix_nul_and_supplementary_scalars() {
     assert_eq!(canonical, format::canonical(&round));
     hir::validate(&hir::resolve(&ast).unwrap()).unwrap();
     graph::verify_json(&ast, &graph::to_json(&ast).unwrap()).unwrap();
-    let dir = std::env::temp_dir().join(format!("semaprax-string-ordering-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::temp_dir::TempDir::new("string-ordering");
     let path = dir.join("ordering.spx");
     std::fs::write(&path, SOURCE).unwrap();
     let result = interpreter::interpret(
@@ -51,7 +50,7 @@ fn utf8_ordering_handles_prefix_nul_and_supplementary_scalars() {
         assert!(output.status.success());
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    dir.close().unwrap();
 }
 #[test]
 fn string_ordering_requires_matching_operand_types_and_keeps_arithmetic_closed() {

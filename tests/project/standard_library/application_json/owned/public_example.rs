@@ -170,13 +170,7 @@ fn capture_native_failure(
     c: &str,
     output: &std::process::Output,
 ) {
-    use sha2::Digest as _;
-    let digest = |bytes: &[u8]| {
-        sha2::Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
+    use crate::bare_sha256 as digest;
     let sources = ["src/app.spx", "src/schema.spx", "fixtures/request.json"]
         .into_iter()
         .map(|name| {

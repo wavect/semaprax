@@ -1,3 +1,4 @@
+use crate::labeled_sha256 as sha256;
 use crate::report_digest::domain_digest;
 use semaprax::assurance_manifest::project::{generate_from_snapshot, ProjectAssuranceOptions};
 use semaprax::project::{
@@ -7,7 +8,6 @@ use semaprax::project::{
     PROJECT_SCAFFOLD_TEMPLATE_STDIN_STREAM_COLLECTION_RECORD,
     PROJECT_SCAFFOLD_TEMPLATE_STDIN_STREAM_DATA,
 };
-use sha2::{Digest, Sha256};
 
 fn materialize_template(template: &str) -> crate::temp_dir::TempDir {
     let layout = if matches!(
@@ -185,10 +185,6 @@ fn assert_digest(value: &str) {
     assert!(value["sha256:".len()..]
         .bytes()
         .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    crate::report_digest::sha256_text(Sha256::digest(bytes).into())
 }
 
 fn artifact_digest(bytes_without_digest: &[u8]) -> String {

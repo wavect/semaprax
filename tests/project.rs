@@ -254,3 +254,20 @@ mod v9_recipe_identity;
 
 #[path = "project/source_command.rs"]
 mod source_command;
+
+fn bare_sha256(bytes: &[u8]) -> String {
+    use report_digest::sha256::{hash_parts, hex_text};
+    hex_text("", hash_parts(&[bytes]))
+}
+
+fn labeled_sha256(bytes: &[u8]) -> String {
+    use report_digest::sha256::{hash_parts, sha256_text};
+    sha256_text(hash_parts(&[bytes]))
+}
+
+#[test]
+fn sha256_reference_distinguishes_artifact_hex_from_labeled_digests() {
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    assert_eq!(bare_sha256(b"abc"), abc);
+    assert_eq!(labeled_sha256(b"abc"), format!("sha256:{abc}"));
+}

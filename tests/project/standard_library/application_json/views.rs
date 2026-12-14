@@ -98,19 +98,11 @@ fn request_identifier_views_revalidate_spans_and_encode_exact_arrays_on_three_ba
         }
         let bytes =
             wasm::emit_resolved_module(snapshot.entry_program()).map_err(|error| vec![error])?;
-        let digest = format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(&bytes))
-        );
+        let digest = crate::bare_sha256(&bytes);
         std::fs::write(root.join("app.wasm"), bytes).unwrap();
         assert_eq!(
             digest,
-            format!(
-                "{:x}",
-                semaprax::digest_hex::LowerHex(Sha256::digest(
-                    std::fs::read(root.join("app.wasm")).unwrap()
-                ))
-            )
+            crate::bare_sha256(&std::fs::read(root.join("app.wasm")).unwrap())
         );
         // This complete program owns private Copy-record Vec imports. The
         // public browser adapter has no such grant; use their owning strict

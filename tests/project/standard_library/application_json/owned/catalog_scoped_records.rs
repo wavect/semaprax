@@ -167,7 +167,7 @@ fn stage(root: &Path) {
 fn typed_catalog_derives_codecs_and_preserves_all_23_functional_cases() {
     let corpus: serde_json::Value = serde_json::from_str(CORPUS).unwrap();
     assert_eq!(corpus["schema"], "catalog.frozen-manual-corpus.v1");
-    let digest = format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(SPEC)));
+    let digest = crate::bare_sha256(SPEC);
     assert_eq!(corpus["spec_sha256"], digest);
     let cases = corpus["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 23);

@@ -1,6 +1,6 @@
 //! Independent length-framed SHA-256 reference for report tests.
 #[path = "sha256.rs"]
-mod sha256;
+pub(crate) mod sha256;
 pub(crate) use sha256::sha256_text;
 
 pub(crate) fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {

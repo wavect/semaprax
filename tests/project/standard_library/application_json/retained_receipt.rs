@@ -1,20 +1,12 @@
 //! Exact original inputs and repeated compiler output are separate inventories.
 use super::*;
+use crate::labeled_sha256 as digest;
 fn entries() -> Vec<project::JsonCodecPlanEntry> {
     vec![project::JsonCodecPlanEntry {
         source_path: "src/schema.spx".into(),
         record_id: "application.patient".into(),
         profile: project::JsonCodecProfile::FlatScalars,
     }]
-}
-fn digest(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut encoded = String::with_capacity(7 + 64);
-    encoded.push_str("sha256:");
-    for byte in Sha256::digest(bytes) {
-        write!(&mut encoded, "{byte:02x}").unwrap();
-    }
-    encoded
 }
 #[test]
 fn retained_receipt_contains_complete_originals_resolved_closure_and_two_actual_equal_derivations()

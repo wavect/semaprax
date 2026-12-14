@@ -121,10 +121,7 @@ fn paired_plan_is_one_checked_revision_with_order_independent_exact_replay() {
             }
             assert_eq!(
                 source.sha256,
-                format!(
-                    "sha256:{:x}",
-                    semaprax::digest_hex::LowerHex(Sha256::digest(source.source.as_bytes()))
-                )
+                crate::labeled_sha256(source.source.as_bytes())
             );
         }
         assert_eq!(covered.len(), bundle.authored_sources.len());
@@ -136,10 +133,7 @@ fn paired_plan_is_one_checked_revision_with_order_independent_exact_replay() {
             assert_eq!(&original.source, physical_original);
             assert_eq!(
                 original.sha256,
-                format!(
-                    "sha256:{:x}",
-                    semaprax::digest_hex::LowerHex(Sha256::digest(physical_original.as_bytes()))
-                )
+                crate::labeled_sha256(physical_original.as_bytes())
             );
         }
         Ok(bundle)

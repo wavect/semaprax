@@ -105,21 +105,15 @@ fn source(root: &std::path::Path) -> String {
             let sources = revision
                 .sources()
                 .iter()
-                .map(|s| {
-                    format!(
-                        "{}={:x}",
-                        s.path(),
-                        semaprax::digest_hex::LowerHex(Sha256::digest(s.source().as_bytes()))
-                    )
-                })
+                .map(|s| format!("{}={}", s.path(), crate::bare_sha256(s.source().as_bytes())))
                 .collect::<Vec<_>>()
                 .join(",");
             eprintln!(
-                "stream-nested-audit project={} hir={} sources={} c={:x}",
+                "stream-nested-audit project={} hir={} sources={} c={}",
                 revision.project_revision(),
                 revision.semantic_graph_digest(),
                 sources,
-                semaprax::digest_hex::LowerHex(Sha256::digest(c.as_bytes()))
+                crate::bare_sha256(c.as_bytes())
             );
         })
         .map_err(|error| vec![error])
@@ -272,9 +266,9 @@ fn streamed_nested_orders_observe_real_provider_splits_and_refuse_unauthorized_o
         &format!("{READ}\n    fprintf(stderr, \"observed-chunk:%zu\\n\", count);"),
     );
     eprintln!(
-        "stream-nested-observation original={:x} instrumented={:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(c.as_bytes())),
-        semaprax::digest_hex::LowerHex(Sha256::digest(observed.as_bytes()))
+        "stream-nested-observation original={} instrumented={}",
+        crate::bare_sha256(c.as_bytes()),
+        crate::bare_sha256(observed.as_bytes())
     );
     let binary = compile(&observed, &root, "observed", "-O0");
     let fixture = std::fs::read(

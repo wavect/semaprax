@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use semaprax::{codegen, project};
-use sha2::{Digest, Sha256};
 use wasmparser::{ExternalKind, Parser, Payload};
 
 use crate::temp_dir::TempDir;
@@ -117,9 +116,9 @@ fn replay_project_manifest(
     .iter()
     .map(|path| {
         format!(
-            "{{\"path\":{},\"sha256\":\"{:x}\"}}",
+            "{{\"path\":{},\"sha256\":\"{}\"}}",
             quote_json(path),
-            semaprax::digest_hex::LowerHex(Sha256::digest(&files[*path])),
+            crate::bare_sha256(&files[*path]),
         )
     })
     .collect::<Vec<_>>()
@@ -258,10 +257,7 @@ fn project_web_package_is_deterministic_exact_and_node_executable() {
             let path = artifact["path"].as_str().unwrap();
             assert_eq!(
                 artifact["sha256"].as_str().unwrap(),
-                format!(
-                    "{:x}",
-                    semaprax::digest_hex::LowerHex(Sha256::digest(&files[path]))
-                )
+                crate::bare_sha256(&files[path])
             );
         }
         replay_project_manifest(
@@ -277,9 +273,9 @@ fn project_web_package_is_deterministic_exact_and_node_executable() {
         let artifact_rows = ["app.wasm", "index.html"]
             .map(|path| {
                 format!(
-                    "{{\"path\":{},\"sha256\":\"{:x}\"}}",
+                    "{{\"path\":{},\"sha256\":\"{}\"}}",
                     quote_json(path),
-                    semaprax::digest_hex::LowerHex(Sha256::digest(&files[path])),
+                    crate::bare_sha256(&files[path]),
                 )
             });
         let function_rows = expected_project_function_rows();

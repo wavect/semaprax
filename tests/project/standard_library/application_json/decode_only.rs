@@ -400,12 +400,7 @@ fn decode_only_plan_replay_rejects_full_profile_forged_source_and_live_drift() {
                             .find(|s| s.path == "src/schema.spx")
                             .unwrap();
                         source.source.push('\n');
-                        source.sha256 = format!(
-                            "sha256:{:x}",
-                            semaprax::digest_hex::LowerHex(Sha256::digest(
-                                source.source.as_bytes()
-                            ))
-                        );
+                        source.sha256 = crate::labeled_sha256(source.source.as_bytes());
                     }
                     _ => unreachable!(),
                 }

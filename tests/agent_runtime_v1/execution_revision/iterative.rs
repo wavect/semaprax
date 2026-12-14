@@ -5,21 +5,17 @@ use semaprax::agent_lifecycle::iterative::{
 use semaprax::execution_revision::iterative::bind_iterative_execution_revision;
 
 pub(super) fn fixture() -> Fixture {
-    fixture_with_epoch_limit(3)
+    fixture_with_profile(3, crate::FixtureProfile::Iterative)
 }
 
-pub(super) fn fixture_with_epoch_limit(limit: u32) -> Fixture {
+pub(super) fn fixture_with_profile(limit: u32, profile: crate::FixtureProfile) -> Fixture {
     let fixture = Fixture::new();
     let path = fixture.0.join("src/app.spx");
     let source = std::fs::read_to_string(&path).unwrap();
-    // Explicit source ceilings admit the three-turn success fixture.
-    let source = source
-        .replace(r#"\"max_turns\":2"#, r#"\"max_turns\":3"#)
-        .replace(
-            r#"\"max_provider_attempts\":2"#,
-            r#"\"max_provider_attempts\":3"#,
-        )
-        .replace(r#"\"max_tool_calls\":1"#, r#"\"max_tool_calls\":3"#);
+    let source = match profile {
+        crate::FixtureProfile::Typed => source.replace("sequence > 0usize", "sequence <= 1usize"),
+        _ => source,
+    };
 
     let reducer = r#"
 @id("fixture.agent.type.step")
@@ -51,12 +47,13 @@ fn reduce(state: own State, budget: i64, urgent: bool, sequence: usize, outcome:
 }
 "#.replace("EPOCH_LIMIT", &limit.to_string());
     let mut program = semaprax::parse(&source, "src/app.spx").unwrap();
+    program.agents[0].runtime_v1_json = crate::source_agent_lowering::runtime_v1(&profile.render());
     let mut addition = semaprax::parse(
         &format!("module fixture.agent.lifecycle;\n{reducer}"),
         "src/app.spx",
     )
     .unwrap();
-    program.types.extend(addition.types.clone());
+    program.types.append(&mut addition.types);
     let position = program
         .functions
         .iter()

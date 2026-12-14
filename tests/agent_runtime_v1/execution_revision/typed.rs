@@ -57,30 +57,7 @@ pub(super) fn typed_fixture() -> Fixture {
 }
 
 fn typed_fixture_with_epoch_limit(limit: u32) -> Fixture {
-    let fixture = super::iterative::fixture_with_epoch_limit(limit);
-    let path = fixture.0.join("src/app.spx");
-    let source = std::fs::read_to_string(&path)
-        .unwrap()
-        .replace("sequence > 0usize", "sequence <= 1usize");
-    let mut program = semaprax::parse(&source, &path).unwrap();
-    let runtime = &mut program.agents[0].runtime_v1_json;
-    *runtime = runtime.replace(
-        "\"type\":\"string\",\"required\":true,\"max_bytes\":64",
-        "\"type\":\"integer\",\"required\":true,\"max_bytes\":20",
-    );
-    let start = runtime.find("\"tools\":[").unwrap() + "\"tools\":[".len();
-    let end = runtime.find("],\"policy\":").unwrap();
-    let second = runtime[start..end].replace(
-        "\"tool_id\":\"fixture.read\"",
-        "\"tool_id\":\"fixture.read.second\"",
-    );
-    runtime.insert_str(end, &format!(",{second}"));
-    *runtime = runtime.replace(
-        "\"allowed_tool_ids\":[\"fixture.read\"]",
-        "\"allowed_tool_ids\":[\"fixture.read\",\"fixture.read.second\"]",
-    );
-    std::fs::write(&path, semaprax::format::canonical(&program)).unwrap();
-    fixture
+    super::iterative::fixture_with_profile(limit, crate::FixtureProfile::Typed)
 }
 
 #[test]

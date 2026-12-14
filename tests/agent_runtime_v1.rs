@@ -34,32 +34,85 @@ fn nonclaims() -> &'static str {
 }
 
 fn profile() -> String {
-    concat!(
-            "{\"schema\":\"semaprax.agent-runtime-profile.v1\",\"agent_id\":\"fixture.agent\",",
-            "\"models\":[{\"provider_id\":\"fake.local\",\"model_id\":\"fake-basic\",",
-            "\"locality\":\"local\",\"quality_tier\":\"basic\",\"tokenizer_id\":\"fake.bytes-v1\",",
-            "\"max_context_tokens\":4096,\"input_usd_microunits_per_million_tokens\":0,",
-            "\"output_usd_microunits_per_million_tokens\":0,\"capabilities\":[\"text\"]}],",
-            "\"tools\":[{\"tool_id\":\"fixture.read\",\"description\":\"Return one bounded fixture value.\",",
-            "\"arguments_schema\":{\"type\":\"object\",\"fields\":[{\"name\":\"query\",\"type\":\"string\",\"required\":true,\"max_bytes\":64}],\"additional_properties\":false},",
-            "\"result_schema\":{\"type\":\"object\",\"fields\":[{\"name\":\"value\",\"type\":\"string\",\"required\":true,\"max_bytes\":64}],\"additional_properties\":false},",
-            "\"effects\":[\"read\"],\"required_capabilities\":[\"tool.read\"]}],",
-            "\"policy\":{\"allowed_provider_ids\":[\"fake.local\"],\"allowed_model_ids\":[\"fake-basic\"],",
-            "\"required_locality\":\"local_only\",\"minimum_quality_tier\":\"basic\",",
-            "\"required_model_capabilities\":[\"text\"],\"granted_capabilities\":[\"tool.read\"],",
-            "\"allowed_tool_ids\":[\"fixture.read\"]},",
-            "\"limits\":{\"max_turns\":2,\"max_provider_attempts\":2,\"max_retries_per_turn\":1,",
-            "\"max_concurrency\":1,\"max_elapsed_ms\":1000,\"max_provider_request_bytes\":65536,",
-            "\"max_provider_response_bytes\":4096,\"max_stream_chunks\":64,",
-            "\"max_total_provider_input_bytes\":131072,\"max_total_provider_output_bytes\":8192,",
-            "\"max_reported_model_input_tokens\":131072,\"max_reported_model_output_tokens\":8192,",
-            "\"max_usd_microunits\":0,\"max_tool_calls\":1,\"max_tool_arguments_bytes\":4096,",
-            "\"max_tool_result_bytes\":4096,\"max_total_tool_bytes\":8192,",
-            "\"max_retained_state_bytes\":131072,\"max_trace_events\":64,\"max_trace_bytes\":131072,",
-            "\"max_evidence_bytes\":262144,\"max_builder_bytes\":1048576},\"nonclaims\":NONCLAIMS",
-            "}\n"
-    )
-    .replace("NONCLAIMS", nonclaims())
+    FixtureProfile::Basic.render()
+}
+
+#[derive(Clone, Copy)]
+enum FixtureProfile {
+    Basic,
+    Iterative,
+    Typed,
+}
+
+impl FixtureProfile {
+    // The wire order is part of the fixture. Generate the tools and policy from
+    // the same IDs so adding a tool cannot silently leave it unauthorized.
+    fn render(self) -> String {
+        let (turns, calls, kind, max_bytes, ids): (_, _, _, _, &[&str]) = match self {
+            Self::Basic => (2, 1, "string", 64, &["fixture.read"]),
+            Self::Iterative => (3, 3, "string", 64, &["fixture.read"]),
+            Self::Typed => (
+                3,
+                3,
+                "integer",
+                20,
+                &["fixture.read", "fixture.read.second"],
+            ),
+        };
+        let schema = |name| {
+            format!(
+                r#"{{"type":"object","fields":[{{"name":"{name}","type":"{kind}","required":true,"max_bytes":{max_bytes}}}],"additional_properties":false}}"#
+            )
+        };
+        let arguments = schema("query");
+        let result = schema("value");
+        let tools = ids
+            .iter()
+            .map(|id| {
+                format!(
+                    concat!(
+                        r#"{{"tool_id":"{id}","description":"Return one bounded fixture value.","#,
+                        r#""arguments_schema":{arguments},"result_schema":{result},"#,
+                        r#""effects":["read"],"required_capabilities":["tool.read"]}}"#
+                    ),
+                    id = id,
+                    arguments = arguments,
+                    result = result
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let allowed = serde_json::to_string(ids).unwrap();
+        format!(
+            concat!(
+                r#"{{"schema":"semaprax.agent-runtime-profile.v1","agent_id":"fixture.agent","#,
+                r#""models":[{{"provider_id":"fake.local","model_id":"fake-basic","#,
+                r#""locality":"local","quality_tier":"basic","tokenizer_id":"fake.bytes-v1","#,
+                r#""max_context_tokens":4096,"input_usd_microunits_per_million_tokens":0,"#,
+                r#""output_usd_microunits_per_million_tokens":0,"capabilities":["text"]}}],"#,
+                r#""tools":[{tools}],"#,
+                r#""policy":{{"allowed_provider_ids":["fake.local"],"allowed_model_ids":["fake-basic"],"#,
+                r#""required_locality":"local_only","minimum_quality_tier":"basic","#,
+                r#""required_model_capabilities":["text"],"granted_capabilities":["tool.read"],"#,
+                r#""allowed_tool_ids":{allowed}}},"#,
+                r#""limits":{{"max_turns":{turns},"max_provider_attempts":{turns},"max_retries_per_turn":1,"#,
+                r#""max_concurrency":1,"max_elapsed_ms":1000,"max_provider_request_bytes":65536,"#,
+                r#""max_provider_response_bytes":4096,"max_stream_chunks":64,"#,
+                r#""max_total_provider_input_bytes":131072,"max_total_provider_output_bytes":8192,"#,
+                r#""max_reported_model_input_tokens":131072,"max_reported_model_output_tokens":8192,"#,
+                r#""max_usd_microunits":0,"max_tool_calls":{calls},"max_tool_arguments_bytes":4096,"#,
+                r#""max_tool_result_bytes":4096,"max_total_tool_bytes":8192,"#,
+                r#""max_retained_state_bytes":131072,"max_trace_events":64,"max_trace_bytes":131072,"#,
+                r#""max_evidence_bytes":262144,"max_builder_bytes":1048576}},"nonclaims":{claims}"#,
+                "}}\n"
+            ),
+            tools = tools,
+            allowed = allowed,
+            turns = turns,
+            calls = calls,
+            claims = nonclaims()
+        )
+    }
 }
 
 fn task() -> String {

@@ -85,7 +85,7 @@ struct Subject {
     lowered: Lowered,
     certificate: Certificate,
     query: String,
-    domain_query: Option<String>,
+    domain_query: Option<(String, smt::FunctionEncoding)>,
     lean_theorems: Vec<String>,
 }
 
@@ -166,9 +166,9 @@ fn subject(
             (
                 Backend::Z3,
                 script.to_owned(),
-                Some(smt::render_domain_witness_script(
-                    &encoding,
-                    tool.proof_timeout_ms(),
+                Some((
+                    smt::render_domain_witness_script(&encoding, tool.proof_timeout_ms()),
+                    encoding,
                 )),
                 Vec::new(),
                 SMT_PROFILE,
@@ -229,7 +229,9 @@ fn subject(
         toolchain: tool.expected_version().into(),
         profile: profile.into(),
         query_digest: digest(query.as_bytes()),
-        domain_query_digest: domain_query.as_ref().map(|query| digest(query.as_bytes())),
+        domain_query_digest: domain_query
+            .as_ref()
+            .map(|(query, _)| digest(query.as_bytes())),
         domain_witness: match tool.kind() {
             ToolKind::Z3 => "installed_z3_model_checked_against_scalar_requires",
             ToolKind::Lean => "bounded_checked_scalar_requires_witness",
@@ -255,12 +257,11 @@ fn subject(
 fn confirm(subject: &Subject, tool: &InstalledProofTool) -> Result<(), Vec<Diagnostic>> {
     match subject.certificate.backend {
         Backend::Z3 => {
-            let model = tool
-                .smt_domain_model(subject.domain_query.as_deref().expect("Z3 domain query"))
-                .map_err(|error| vec![error])?;
-            smt::validate_domain_witness(&subject.lowered.scalar, &model).map_err(|reason| {
-                refused(format!("domain model failed checked replay: {reason}"))
-            })?;
+            let (query, encoding) = subject.domain_query.as_ref().expect("Z3 domain query");
+            let model = tool.smt_domain_model(query).map_err(|error| vec![error])?;
+            smt::checked_domain_model(&subject.lowered.scalar, encoding, model).map_err(
+                |reason| refused(format!("domain model failed checked replay: {reason}")),
+            )?;
             tool.confirm_smt(&subject.query)
                 .map_err(|error| vec![error])
         }

@@ -15,13 +15,14 @@ impl Fixture {
     }
 
     fn new(label: &str, core: &str, extra: &str) -> Self {
-        let main_body = if extra.contains("fn repeat(") {
-            "total(1) + repeat(1)"
-        } else if extra.contains("fn lazy(") {
-            "if lazy(1) { total(1) } else { 0 }"
-        } else {
-            "total(1)"
-        };
+        Self::with_main(label, core, extra, "total(1)")
+    }
+
+    fn with_repeat(label: &str, core: &str, extra: &str) -> Self {
+        Self::with_main(label, core, extra, "total(1) + repeat(1)")
+    }
+
+    fn with_main(label: &str, core: &str, extra: &str, main_body: &str) -> Self {
         let app = format!(
             "module accounting.app;\nuse function @id(\"accounting.base\") from accounting.core as base;\nuse function @id(\"accounting.tax\") from accounting.core as tax;\n@id(\"accounting.total\")\nfn total(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + 3\n{{ tax(base(value)) }}\n@id(\"accounting.main\") fn main() -> i64 {{ {main_body} }}\n{extra}"
         );
@@ -53,6 +54,8 @@ impl Fixture {
         self.project.write_source("src/app.spx", &changed);
     }
 }
+
+const REPEATED_CALLS: &str = "@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ base(value) + base(value) }\n";
 
 const CORE: &str = "module accounting.core;\n@id(\"accounting.base\")\nfn base(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + 1\n{ value + 1 }\n@id(\"accounting.tax\")\nfn tax(value: i64) -> i64\n requires value >= 1\n requires value <= 101\n ensures result == value + 2\n{ value + 2 }\n";
 
@@ -118,8 +121,7 @@ fn callee_precondition_and_summary_contract_changes_stale_caller_identity() {
 
 #[test]
 fn repeated_calls_have_distinct_resolved_occurrence_identities() {
-    let extra = "@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ base(value) + base(value) }\n";
-    let fixture = Fixture::new("repeated", CORE, extra);
+    let fixture = Fixture::with_repeat("repeated", CORE, REPEATED_CALLS);
     let revision = fixture.project.revision();
     let plan = plan(&revision, "accounting.repeat").unwrap();
     let calls = &plan.summaries.last().unwrap().calls;
@@ -258,8 +260,7 @@ fn real_z3_repeated_calls_and_shadowed_value_are_capture_free() {
         "fn base(input: i64) -> i64\n requires input >= 0\n requires input <= 100\n ensures result == input + 1\n{ let value = input + 1; value }",
         1,
     );
-    let extra = "@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ value + value + 2 }\n";
-    let fixture = Fixture::new("z3-shadow", &core, extra);
+    let fixture = Fixture::with_repeat("z3-shadow", &core, REPEATED_CALLS);
     let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     let proof = prove_postconditions(
@@ -298,8 +299,7 @@ fn real_z3_repeated_summary_calls_have_distinct_stable_obligations() {
     use semaprax::assurance_manifest::modular_law::summary::prove_straight_line;
     use semaprax::assurance_manifest::smt_discharge::{provision_from_env, RunLimits};
     use std::collections::BTreeSet;
-    let extra = "@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ base(value) + base(value) }\n";
-    let fixture = Fixture::new("summary-ids", CORE, extra);
+    let fixture = Fixture::with_repeat("summary-ids", CORE, REPEATED_CALLS);
     let revision = fixture.project.revision();
     let solver = provision_from_env().expect("explicit installed Z3");
     let proof = prove_straight_line(
@@ -437,7 +437,12 @@ fn lazy_summary_profile_refuses_before_solver_invocation() {
     use semaprax::assurance_manifest::modular_law::summary::{prove_straight_line, ModularFailure};
     use semaprax::assurance_manifest::smt_discharge::RunLimits;
     let extra = "@id(\"accounting.lazy\")\nfn lazy(value: i64) -> bool\n requires value >= 0\n requires value <= 100\n ensures result == true\n{ value >= 0 && base(value) >= 1 }\n";
-    let fixture = Fixture::new("lazy-refusal", CORE, extra);
+    let fixture = Fixture::with_main(
+        "lazy-refusal",
+        CORE,
+        extra,
+        "if lazy(1) { total(1) } else { 0 }",
+    );
     let revision = fixture.project.revision();
     match prove_straight_line(&revision, "accounting.lazy", None, &RunLimits::default()) {
         Err(ModularFailure::Refused(Refusal::LazySummary { .. })) => {}
@@ -695,7 +700,7 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     use std::os::unix::fs::PermissionsExt;
 
     let extra = "@id(\"accounting.twice\")\nfn twice(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ value + value + 2 }\n@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ twice(value) }\n";
-    let fixture = Fixture::new("cache", CORE, extra);
+    let fixture = Fixture::with_repeat("cache", CORE, extra);
     let revision = fixture.project.revision();
     let path = PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").expect("installed Z3 path"));
     let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").expect("installed Z3 version");

@@ -37,6 +37,29 @@ fn alpha_renamed_parameters_render_the_same_solver_script() {
 }
 
 #[test]
+fn domain_replay_accepts_only_solver_bindings_that_satisfy_requires() {
+    let f = function(
+        "module app.t;\n@id(\"app.t.f\")\nfn f(amount: i64) -> i64\n requires amount > 0\n ensures result == amount\n{ amount }\n",
+    );
+    let encoding = translate_function(&f).unwrap();
+    let symbol = &encoding.parameter_symbols[0].symbol;
+    let authored = Model::from([("amount".to_owned(), ModelValue::Int(7))]);
+    let solver = |n| Model::from([(symbol.clone(), ModelValue::Int(n))]);
+    assert_eq!(
+        checked_domain_model(&f, &encoding, solver(7)).unwrap(),
+        authored
+    );
+    assert_eq!(
+        checked_domain_model(&f, &encoding, authored).unwrap_err(),
+        "witness omits parameter `amount`"
+    );
+    assert_eq!(
+        checked_domain_model(&f, &encoding, solver(0)).unwrap_err(),
+        "requires[0] is false"
+    );
+}
+
+#[test]
 fn solver_model_symbols_replay_as_authored_parameter_names() {
     let f = function(
         "module app.t;\n@id(\"app.t.f\")\nfn f(semaprax_smt_binding_1_1: i64) -> i64\n    ensures result != semaprax_smt_binding_1_1\n{ semaprax_smt_binding_1_1 }\n",

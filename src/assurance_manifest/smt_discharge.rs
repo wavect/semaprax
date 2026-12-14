@@ -225,6 +225,17 @@ pub fn render_domain_witness_script(encoding: &FunctionEncoding, timeout_ms: u64
     script
 }
 
+/// Solver models use fresh symbols. Only replay and return the authored bindings.
+pub(crate) fn checked_domain_model(
+    function: &Function,
+    encoding: &FunctionEncoding,
+    model: Model,
+) -> Result<Model, String> {
+    let model = replay_model_to_source(encoding, model)?;
+    validate_domain_witness(function, &model)?;
+    Ok(model)
+}
+
 #[must_use]
 pub fn check_domain(
     function: &Function,
@@ -235,10 +246,9 @@ pub fn check_domain(
     let timeout_ms = u64::try_from(limits.timeout.as_millis()).unwrap_or(u64::MAX);
     let script = render_domain_witness_script(encoding, timeout_ms);
     match run(provisioning, &script, limits) {
-        Verdict::Sat(raw) => match parse_model(&raw).and_then(|model| {
-            let model = replay_model_to_source(encoding, model)?;
-            validate_domain_witness(function, &model).map(|()| model)
-        }) {
+        Verdict::Sat(raw) => match parse_model(&raw)
+            .and_then(|model| checked_domain_model(function, encoding, model))
+        {
             Ok(model) => DomainStatus::Witness {
                 model,
                 source: "bounded_z3_checked_replay",

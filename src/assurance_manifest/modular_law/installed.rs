@@ -23,7 +23,7 @@ pub(super) fn discharge(
     let model = tool
         .smt_domain_model(&domain_script)
         .map_err(|error| error.message.into_owned())?;
-    smt::validate_domain_witness(function, &model)
+    smt::checked_domain_model(function, &encoding, model)
         .map_err(|reason| format!("domain witness failed checked replay: {reason}"))?;
     let rendered = smt::render_postcondition_script(&encoding, index, tool.proof_timeout_ms());
     let script = rendered

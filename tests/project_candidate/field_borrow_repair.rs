@@ -1,8 +1,8 @@
 //! Compiler-derived field-borrow repairs.
 use crate::candidate_helpers::place;
+use crate::candidate_helpers::{binding, builtin, try_apply as apply};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ProjectCandidate, ProjectCandidateAttempt, ProjectCandidateAttemptOutcome, SemanticChange,
 };
@@ -61,14 +61,8 @@ fn field(target: &str, root: &str) -> Value {
 fn project(target: &str, base: Value) -> Value {
     json!({"kind":"project","target":target,"base":base})
 }
-fn builtin(target: &str, args: Vec<Value>) -> Value {
-    json!({"kind":"builtin_call","target":target,"arguments":args})
-}
 fn call(target: &str, args: Vec<Value>) -> Value {
     json!({"kind":"call","target":target,"arguments":args})
-}
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
 }
 fn view(value: Value) -> Value {
     builtin("core.bytes.as-slice", vec![value])
@@ -96,12 +90,6 @@ fn nested(repaired: bool) -> Value {
             ),
             length(place("view")),
         ),
-    )
-}
-fn apply(base: &ProjectCandidate, intent: &Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), intent)?,
     )
 }
 fn rejected(base: &Arc<ProjectCandidate>, intent: &Value) -> Arc<ProjectCandidateAttempt> {

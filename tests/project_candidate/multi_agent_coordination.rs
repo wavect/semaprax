@@ -8,13 +8,13 @@
 //! path a real caller uses) and adds one case the unit suite cannot: a
 //! session going stale against a *genuinely different* candidate produced by
 //! an actual applied semantic change, not a hand-tampered JSON field.
+use crate::candidate_helpers::open;
 use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use semaprax::project::{record_scheduling_comparison, SemanticChange};
 use semaprax::project::{
-    AgentProposal, CoordinationParticipant, OperationClass, ProjectCandidate, ProjectRevision,
-    SchedulingObservation,
+    AgentProposal, CoordinationParticipant, OperationClass, ProjectRevision, SchedulingObservation,
 };
 use serde_json::{json, Value};
 
@@ -55,10 +55,6 @@ tests = ["coordination.harness.tests"]
     fn revision(&self) -> Arc<ProjectRevision> {
         self.0.revision()
     }
-}
-
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
 }
 
 #[test]

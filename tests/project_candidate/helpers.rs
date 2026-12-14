@@ -1,6 +1,7 @@
 //! Common candidate projections and expression constructors for this harness.
 use semaprax::ast::{Expr, ExprKind, Function, Program};
-use semaprax::project::{ProjectCandidate, SemanticChange};
+use semaprax::diagnostic::Diagnostic;
+use semaprax::project::{ProjectCandidate, ProjectRevision, SemanticChange};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -86,4 +87,48 @@ pub(crate) fn replay(
     )
     .unwrap();
     assert_eq!(restored.to_json(), candidate.to_json());
+}
+
+#[track_caller]
+pub(crate) fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
+    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
+}
+
+pub(crate) fn binding(name: &str, value: Value, body: Value) -> Value {
+    json!({"kind":"let","name":name,"value":value,"body":body})
+}
+
+pub(crate) fn builtin(target: &str, arguments: Vec<Value>) -> Value {
+    json!({"kind":"builtin_call","target":target,"arguments":arguments})
+}
+
+pub(crate) fn apply_with_change(
+    base: &ProjectCandidate,
+    intent: impl std::borrow::Borrow<Value>,
+) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
+    let change = SemanticChange::new(base.revision().project_revision(), intent.borrow())?;
+    Ok((base.apply(base.candidate_digest(), &change)?, change))
+}
+
+pub(crate) fn replace_body(
+    base: &ProjectCandidate,
+    target: &str,
+    body: Value,
+) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
+    apply_with_change(
+        base,
+        json!({"kind":"replace_function_body","target":target,"body":body}),
+    )
+}
+
+pub(crate) fn try_apply(
+    base: &ProjectCandidate,
+    intent: impl std::borrow::Borrow<Value>,
+) -> Result<ProjectCandidate, Vec<Diagnostic>> {
+    apply_with_change(base, intent).map(|(candidate, _)| candidate)
+}
+
+#[track_caller]
+pub(crate) fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
+    try_apply(base, intent).unwrap()
 }

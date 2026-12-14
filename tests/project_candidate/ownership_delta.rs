@@ -1,10 +1,10 @@
 //! Ownership changes across a candidate.
 use crate::candidate_helpers::place;
+use crate::candidate_helpers::try_apply as apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use crate::report_json::canonical;
-use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{ProjectCandidate, SemanticChange};
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -66,12 +66,6 @@ use function @id("ownership.evaluate") from ownership.core as evaluate;
     )
 }
 
-fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent)?,
-    )
-}
 fn body(target: &str, body: Value) -> Value {
     json!({"kind":"replace_function_body","target":target,"body":body})
 }

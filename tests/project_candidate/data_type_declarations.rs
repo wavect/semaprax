@@ -1,9 +1,9 @@
 //! Data-bearing type additions: authored regression sources, deliberately unrun.
+use crate::candidate_helpers::{apply_with_change as apply, binding, builtin};
 use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{Type, TypeDeclarationKind};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{DeclarationId, PlaceProjection};
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
@@ -87,13 +87,6 @@ fn variant(fields: Vec<Value>) -> Value {
 fn addition(declaration: Value) -> Value {
     json!({"kind":"add_declaration","target":"data.public","declaration":declaration})
 }
-fn apply(
-    base: &ProjectCandidate,
-    intent: Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(base.revision().project_revision(), &intent)?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
 fn fact(candidate: &ProjectCandidate, id: &str, kind: &str, owner: Option<&str>) {
     let graph: Value = serde_json::from_str(candidate.revision().semantic_graph()).unwrap();
     let row = graph["declarations"]
@@ -147,12 +140,6 @@ fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, changes: &[Sema
         };
         assert_eq!(text(candidate), text(base));
     }
-}
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
-}
-fn builtin(target: &str, arguments: Vec<Value>) -> Value {
-    json!({"kind":"builtin_call","target":target,"arguments":arguments})
 }
 
 #[test]

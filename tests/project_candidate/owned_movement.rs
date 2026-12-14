@@ -1,9 +1,9 @@
 //! Owned movement boundaries.
+use crate::candidate_helpers::try_apply as apply;
 use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, ModuleUseKind, ParamMode, Type};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -141,12 +141,6 @@ fn checked_function(
 }
 fn movement(target: &str) -> Value {
     json!({"kind":"move_declaration","target":target,"destination":"relocate.destination"})
-}
-fn apply(base: &ProjectCandidate, intent: &Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), intent)?,
-    )
 }
 fn replay(candidate: &ProjectCandidate) {
     let report: Value = serde_json::from_str(candidate.to_json()).unwrap();

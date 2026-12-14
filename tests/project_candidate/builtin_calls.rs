@@ -1,9 +1,10 @@
 //! Typed byte builtins and name collisions.
+use crate::candidate_helpers::{binding, builtin, try_apply as apply};
 use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, SemanticChange};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -50,20 +51,8 @@ tests = ["builtin.tests"]
     )
 }
 
-fn builtin(target: &str, arguments: Vec<Value>) -> Value {
-    json!({"kind":"builtin_call","target":target,"arguments":arguments})
-}
 fn size(value: u64) -> Value {
     json!({"kind":"usize","value":value})
-}
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
-}
-fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent)?,
-    )
 }
 fn body(
     base: &ProjectCandidate,

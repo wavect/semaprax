@@ -1,10 +1,11 @@
 //! Candidate test execution.
+use crate::candidate_helpers::apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::project::{
     verify_execution_envelope, CandidateTestPolicy, ProjectCandidate,
     ProjectCandidateTestTaskOutcome, ProjectExecutionCancellation, ProjectExecutionOutcome,
-    SemanticChange, MAX_CANDIDATE_TEST_STEPS,
+    MAX_CANDIDATE_TEST_STEPS,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -21,14 +22,6 @@ fn new_fixture() -> ProjectFixture {
     )
 }
 
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    candidate
-        .apply(
-            candidate.candidate_digest(),
-            &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
-        )
-        .unwrap()
-}
 fn rename(target: &str, name: &str) -> Value {
     json!({"kind":"rename_declaration","target":target,"name":name})
 }

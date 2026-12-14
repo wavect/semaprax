@@ -1,4 +1,5 @@
 //! Candidate-bound semantic-impact navigation; authored and intentionally unrun.
+use crate::candidate_helpers::open;
 use semaprax::project::{
     with_authenticated_project, CandidateImpactPageOptions, CandidateImpactView, ProjectCandidate,
     ProjectRevision, SemanticChange, MAX_PROJECT_CANDIDATE_IMPACT_PAGE_BYTES,
@@ -37,10 +38,6 @@ impl Fixture {
             .map(|path| std::fs::read(self.0.join(path)).unwrap())
             .collect()
     }
-}
-
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
 }
 
 fn introduce(candidate: &ProjectCandidate, id: &str) -> ProjectCandidate {

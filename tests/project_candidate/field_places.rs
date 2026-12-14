@@ -1,12 +1,11 @@
 //! Direct field-place evidence, authored without running compiler/test gates.
+use crate::candidate_helpers::{binding, builtin, try_apply as apply};
 use crate::candidate_helpers::{place, source_at as source};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{DeclarationId, PlaceProjection};
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -108,20 +107,8 @@ fn write(fixture: &ProjectFixture, path: &str, source: &str) {
 fn field(target: &str, root: &str) -> Value {
     json!({"kind":"field_place","target":target,"root":root})
 }
-fn builtin(target: &str, arguments: Vec<Value>) -> Value {
-    json!({"kind":"builtin_call","target":target,"arguments":arguments})
-}
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
-}
 fn call(target: &str, arguments: Vec<Value>) -> Value {
     json!({"kind":"call","target":target,"arguments":arguments})
-}
-fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent)?,
-    )
 }
 fn body(
     base: &ProjectCandidate,

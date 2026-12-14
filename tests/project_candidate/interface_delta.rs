@@ -1,9 +1,9 @@
 //! Candidate-wide static-conformance evidence, authored and intentionally unrun.
+use crate::candidate_helpers::try_apply as apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use crate::report_json::canonical;
-use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{ProjectCandidate, SemanticChange};
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -74,12 +74,6 @@ fn implementation() -> Value {
         {"method":"iface.readable.read","implementation":"iface.read"},
         {"method":"iface.readable.positive","implementation":"iface.positive"}
     ]})
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    candidate.apply(
-        candidate.candidate_digest(),
-        &SemanticChange::new(candidate.revision().project_revision(), &intent)?,
-    )
 }
 fn report(candidate: &ProjectCandidate) -> Value {
     serde_json::from_str(

@@ -1,7 +1,8 @@
+use crate::candidate_helpers::apply;
 use crate::report_json::canonical_bytes as canonical;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectPatchReceiptComparisonInput,
-    ProjectPatchReceiptEvidencePageOptions, SemanticChange,
+    ProjectPatchReceiptEvidencePageOptions,
 };
 use serde_json::{json, Value};
 
@@ -18,15 +19,6 @@ impl Fixture {
         })
         .unwrap()
     }
-}
-
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    candidate
-        .apply(
-            candidate.candidate_digest(),
-            &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
-        )
-        .unwrap()
 }
 
 fn receipt_digest(content: &Value) -> String {

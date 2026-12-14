@@ -2,6 +2,7 @@
 //! `semaprax.assurance-manifest.v1` evidence, and an independent acceptance
 //! boundary a candidate cannot grant to itself.
 //! See `docs/PROJECT-CANDIDATE-ASSURANCE-ACCEPTANCE-V1.md`.
+use crate::candidate_helpers::open;
 use crate::image_project::ProjectFixture;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -67,10 +68,6 @@ tests = ["assurance.tests"]
     fn revision(&self) -> Arc<ProjectRevision> {
         self.0.revision()
     }
-}
-
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
 }
 
 fn manifest_for(path: &std::path::Path) -> String {

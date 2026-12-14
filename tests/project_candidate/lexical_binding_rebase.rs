@@ -1,6 +1,7 @@
 //! Scoped binding rebase/recovery regressions, authored and intentionally unrun.
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
-use serde_json::{json, Value};
+use crate::candidate_helpers::apply;
+use semaprax::project::{with_authenticated_project, ProjectCandidate};
+use serde_json::json;
 use std::sync::Arc;
 
 struct Fixture(crate::temp_dir::TempDir);
@@ -26,12 +27,6 @@ impl Fixture {
         .map(|path| std::fs::read(self.0.join(path)).unwrap())
         .collect()
     }
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    let change = SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap();
-    candidate
-        .apply(candidate.candidate_digest(), &change)
-        .unwrap()
 }
 fn binding(candidate: &ProjectCandidate) -> ProjectCandidate {
     apply(

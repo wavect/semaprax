@@ -1,4 +1,5 @@
 //! Stable-ID member rename evidence, authored and intentionally unrun.
+use crate::candidate_helpers::try_apply as apply;
 use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::image_project::ProjectFixture;
 use semaprax::ast::TypeDeclarationKind;
@@ -87,12 +88,6 @@ fn canonical(text: &str, module: &str) -> String {
 }
 fn rename(target: &str, name: &str) -> Value {
     json!({"kind":"rename_declaration","target":target,"name":name})
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    candidate.apply(
-        candidate.candidate_digest(),
-        &SemanticChange::new(candidate.revision().project_revision(), &intent)?,
-    )
 }
 fn error<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
     match result {

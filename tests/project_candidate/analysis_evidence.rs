@@ -1,4 +1,5 @@
 //! Candidate analysis evidence with one explicit package corpus.
+use crate::candidate_helpers::open;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::package_lock_v2::{self, Coordinate};
@@ -6,12 +7,11 @@ use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions};
 use semaprax::project::{
-    CandidatePackageConsumerReplayInput, ProjectCandidate, ProjectRevision, SemanticChange,
+    CandidatePackageConsumerReplayInput, ProjectCandidate, SemanticChange,
     MAX_PROJECT_CANDIDATE_ANALYSIS_EVIDENCE_BYTES, PROJECT_CANDIDATE_ANALYSIS_EVIDENCE_SCHEMA,
 };
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::Arc;
 
 const PROVIDER_PATH: &str = "src/core.spx";
 const TARGET: &str = "lib.answer";
@@ -67,9 +67,6 @@ use function @id("lib.answer") from libmath as answer;
     )
 }
 
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
-}
 fn changed(base: &ProjectCandidate, value: i64) -> ProjectCandidate {
     let change = SemanticChange::new(
         base.revision().project_revision(),

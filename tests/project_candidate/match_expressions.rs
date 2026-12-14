@@ -1,13 +1,12 @@
 //! Exhaustive stable-ID match constructors: authored, intentionally unrun.
+use crate::candidate_helpers::replace_body as apply;
 use crate::candidate_helpers::{
     integer, place, program_at as program, replay, source_at as source, unwrapped,
 };
 use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, MatchArm, MatchMode, MatchPattern, Program, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -177,17 +176,6 @@ fn choice_for(owner: &str, value: Value) -> Value {
             ),
         ],
     )
-}
-fn apply(
-    base: &ProjectCandidate,
-    target: &str,
-    body: Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(
-        base.revision().project_revision(),
-        &json!({"kind":"replace_function_body","target":target,"body":body}),
-    )?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn grammar<T>(result: Result<T, Vec<Diagnostic>>) {
     let errors = result.err().expect("unsupported match accepted");

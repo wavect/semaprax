@@ -1,9 +1,10 @@
 //! Candidate-bound analysis-boundary inventory.
+use crate::candidate_helpers::open;
 use crate::image_project::ProjectFixture;
 use semaprax::project::{
     with_authenticated_project, CandidateAnalysisCoverageBoundaryInput,
-    CandidateAnalysisCoverageChangeInput, ProjectCandidate, ProjectRevision, ProjectSemanticImage,
-    SemanticChange, IMAGE_ANALYSIS_COVERAGE_SCHEMA, MAX_IMAGE_ANALYSIS_COVERAGE_BYTES,
+    CandidateAnalysisCoverageChangeInput, ProjectCandidate, ProjectSemanticImage, SemanticChange,
+    IMAGE_ANALYSIS_COVERAGE_SCHEMA, MAX_IMAGE_ANALYSIS_COVERAGE_BYTES,
     MAX_PROJECT_CANDIDATE_ANALYSIS_COVERAGE_BYTES,
     MAX_PROJECT_CANDIDATE_ANALYSIS_COVERAGE_CHANGE_BYTES,
     PROJECT_CANDIDATE_ANALYSIS_COVERAGE_CHANGE_SCHEMA, PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA,
@@ -79,10 +80,6 @@ tests = ["coverage.tests"]
             ),
         ],
     )
-}
-
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
 }
 
 fn introduce(candidate: &ProjectCandidate, id: &str, name: &str) -> ProjectCandidate {

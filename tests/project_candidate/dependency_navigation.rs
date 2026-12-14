@@ -1,8 +1,9 @@
 //! Candidate-bound compact dependency navigation; authored and intentionally unrun.
+use crate::candidate_helpers::{apply, open};
 use crate::image_project::ProjectFixture;
 use semaprax::project::{
     ImageDependencyPageOptions, ImageDependencyView, ProjectCandidate, ProjectRevision,
-    ProjectSemanticImage, SemanticChange,
+    ProjectSemanticImage,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -72,15 +73,6 @@ use function @id("deps.evaluate") from deps.core as evaluate;
     }
 }
 
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    let change = SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap();
-    candidate
-        .apply(candidate.candidate_digest(), &change)
-        .unwrap()
-}
 fn introduced(candidate: &ProjectCandidate, id: &str) -> ProjectCandidate {
     apply(
         candidate,

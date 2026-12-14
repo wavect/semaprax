@@ -1,4 +1,5 @@
 //! Authored extraction evidence. This change did not run tests or compilers.
+use crate::candidate_helpers::open;
 use crate::image_project::inventory;
 use std::sync::Arc;
 
@@ -27,9 +28,6 @@ impl Fixture {
         })
         .unwrap()
     }
-}
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
 }
 fn core(revision: &ProjectRevision) -> &str {
     revision

@@ -1,5 +1,6 @@
 //! Adding cases to owned variants.
 
+use crate::candidate_helpers::try_apply as apply;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
@@ -66,16 +67,6 @@ fn request(case_id: &str, case_name: &str) -> Value {
             "field":{"id":format!("{case_id}.bytes"),"name":"payload","type":"Bytes"}
         }
     })
-}
-
-fn apply(
-    candidate: &ProjectCandidate,
-    intent: &Value,
-) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    candidate.apply(
-        candidate.candidate_digest(),
-        &SemanticChange::new(candidate.revision().project_revision(), intent)?,
-    )
 }
 
 fn core(candidate: &ProjectCandidate) -> &str {

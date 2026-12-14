@@ -1,4 +1,5 @@
 //! Adding record and variant declarations.
+use crate::candidate_helpers::apply_with_change as apply;
 use crate::candidate_helpers::source_at as source;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Type, TypeDeclarationKind};
@@ -61,13 +62,6 @@ fn variant() -> Value {
 }
 fn intent(anchor: &str, declaration: Value) -> Value {
     json!({"kind":"add_declaration","target":anchor,"declaration":declaration})
-}
-fn apply(
-    base: &ProjectCandidate,
-    request: &Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(base.revision().project_revision(), request)?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn graph_fact(candidate: &ProjectCandidate, id: &str) -> Value {
     let graph: Value = serde_json::from_str(candidate.revision().semantic_graph()).unwrap();

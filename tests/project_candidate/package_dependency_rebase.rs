@@ -1,9 +1,8 @@
 //! Cross-module callable-contract reconciliation.
+use crate::candidate_helpers::apply;
 use crate::candidate_helpers::source_at as source;
 use crate::diagnostic::assert_code as code;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectRevision};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -26,15 +25,6 @@ impl Fixture {
         let revision = self.revision();
         ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
     }
-}
-
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    candidate
-        .apply(
-            candidate.candidate_digest(),
-            &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
-        )
-        .unwrap()
 }
 
 /// `calculator.app.main` is a main function, so the candidate catalogue exposes

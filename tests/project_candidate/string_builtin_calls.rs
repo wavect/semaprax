@@ -1,4 +1,5 @@
 //! StringOp candidate evidence. No target execution is claimed.
+use crate::candidate_helpers::{apply_with_change as apply, binding, builtin};
 use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
@@ -130,21 +131,8 @@ fn calls<'a>(program: &'a hir::ResolvedProgram, target: &str) -> Vec<&'a Resolve
 fn string(value: &str) -> Value {
     json!({"kind":"string","value":value})
 }
-fn builtin(target: &str, args: Vec<Value>) -> Value {
-    json!({"kind":"builtin_call","target":target,"arguments":args})
-}
 fn call(target: &str, args: Vec<Value>) -> Value {
     json!({"kind":"call","target":target,"arguments":args})
-}
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
-}
-fn apply(
-    base: &ProjectCandidate,
-    intent: Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(base.revision().project_revision(), &intent)?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn replace(
     base: &ProjectCandidate,

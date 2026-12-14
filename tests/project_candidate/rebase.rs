@@ -1,8 +1,7 @@
 //! Conservative semantic rebase evidence, authored and intentionally unrun.
+use crate::candidate_helpers::apply;
 use crate::diagnostic::assert_code as code;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectRevision};
 use serde_json::{json, Value};
 use std::sync::Arc;
 struct Fixture(crate::temp_dir::TempDir);
@@ -31,14 +30,6 @@ impl Fixture {
         )
         .unwrap();
     }
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    candidate
-        .apply(
-            candidate.candidate_digest(),
-            &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
-        )
-        .unwrap()
 }
 fn body(target: &str, value: i64) -> Value {
     json!({"kind":"replace_function_body","target":target,"body":{"kind":"i64","value":value}})

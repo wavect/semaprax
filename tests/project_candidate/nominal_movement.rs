@@ -1,4 +1,5 @@
 //! Nominal movement evidence: authored regressions, intentionally unrun.
+use crate::candidate_helpers::try_apply as apply;
 use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, ModuleUseKind, Program, Statement, Type};
@@ -93,12 +94,6 @@ use function @id("movement.evaluate") from movement.core as evaluate;
             "src/types.spx",
         ])
     }
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    candidate.apply(
-        candidate.candidate_digest(),
-        &SemanticChange::new(candidate.revision().project_revision(), &intent)?,
-    )
 }
 fn movement(target: &str) -> Value {
     json!({"kind":"move_declaration","target":target,"destination":"movement.destination"})

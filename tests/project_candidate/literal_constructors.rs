@@ -1,4 +1,5 @@
 //! Literal construction in candidate edits.
+use crate::candidate_helpers::{apply_with_change as apply, binding, builtin};
 use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
@@ -81,21 +82,8 @@ fn string(value: &str) -> Value {
 fn array(values: Vec<u8>) -> Value {
     json!({"kind":"array_u8","values":values})
 }
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
-}
-fn builtin(target: &str, arguments: Vec<Value>) -> Value {
-    json!({"kind":"builtin_call","target":target,"arguments":arguments})
-}
 fn call(target: &str, arguments: Vec<Value>) -> Value {
     json!({"kind":"call","target":target,"arguments":arguments})
-}
-fn apply(
-    base: &ProjectCandidate,
-    intent: Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(base.revision().project_revision(), &intent)?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn replace(
     base: &ProjectCandidate,

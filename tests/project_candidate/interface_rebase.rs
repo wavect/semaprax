@@ -1,8 +1,9 @@
 //! Conservative interface-intention rebase evidence, authored and intentionally unrun.
+use crate::candidate_helpers::apply;
 use crate::candidate_helpers::core_source as source;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::project::{ProjectCandidate, ProjectRevision, SemanticChange};
+use semaprax::project::ProjectRevision;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -72,15 +73,6 @@ fn interface_intent(id: &str) -> Value {
         {"method":"iface.readable.read","implementation":"iface.read"},
         {"method":"iface.readable.positive","implementation":"iface.positive"}
     ]})
-}
-
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    candidate
-        .apply(
-            candidate.candidate_digest(),
-            &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
-        )
-        .unwrap()
 }
 
 #[test]

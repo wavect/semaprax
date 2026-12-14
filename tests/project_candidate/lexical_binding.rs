@@ -1,4 +1,5 @@
 //! Typed lexical bindings: authored integration evidence, intentionally unrun.
+use crate::candidate_helpers::binding;
 use crate::candidate_helpers::{integer, place, replay, source_at as source, unwrapped};
 use crate::image_project::{module_files, ProjectFixture};
 use semaprax::ast::{Expr, ExprKind, Statement};
@@ -82,9 +83,6 @@ use function @id("binding.add") from binding.core as add;
     fn bytes(&self) -> Vec<Vec<u8>> {
         self.root.file_bytes(&module_files(self.module))
     }
-}
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
 }
 fn plus(left: Value, right: Value) -> Value {
     json!({"kind":"binary","op":"+","left":left,"right":right})

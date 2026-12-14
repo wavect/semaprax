@@ -1,7 +1,7 @@
 //! Source-backed interface changes.
+use crate::candidate_helpers::try_apply as apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -69,12 +69,6 @@ fn cross_module_request() -> Value {
     request["id"] = json!("iface.counter.readable.sidecar");
     request["destination"] = json!("iface.sidecar");
     request
-}
-fn apply(base: &ProjectCandidate, intent: &Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), intent)?,
-    )
 }
 #[test]
 fn discovers_real_signatures_and_records_replayable_source_conformance_without_writes() {

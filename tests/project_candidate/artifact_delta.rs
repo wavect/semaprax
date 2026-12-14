@@ -1,10 +1,10 @@
 //! Pathless artifact-delta evidence, authored and intentionally unrun.
+use crate::candidate_helpers::apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{module_files, ProjectFixture};
 use crate::report_json::canonical;
 use semaprax::project::{
-    ImageArtifactKind, ProjectCandidate, ProjectRevision, SemanticChange,
-    MAX_IMAGE_ARTIFACT_BUILD_BYTES,
+    ImageArtifactKind, ProjectCandidate, ProjectRevision, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -30,13 +30,6 @@ impl Fixture {
     fn bytes(&self) -> Vec<Vec<u8>> {
         self.root.file_bytes(&module_files(self.module))
     }
-}
-fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent).unwrap(),
-    )
-    .unwrap()
 }
 fn report(candidate: &ProjectCandidate, kind: ImageArtifactKind) -> Value {
     serde_json::from_str(

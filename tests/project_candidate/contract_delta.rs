@@ -1,10 +1,10 @@
 //! Contract changes across a candidate.
 use crate::candidate_helpers::place;
+use crate::candidate_helpers::try_apply as apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use crate::report_json::canonical;
-use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{ProjectCandidate, SemanticChange};
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -64,12 +64,6 @@ const FILES: &[&str] = &[
     "src/tests.spx",
 ];
 
-fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent)?,
-    )
-}
 fn add(phase: &str, predicate: Value) -> Value {
     json!({"kind":"add_contract","target":"contracts.checked","phase":phase,"predicate":predicate})
 }

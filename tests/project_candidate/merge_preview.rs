@@ -1,8 +1,9 @@
 //! Merge previews in both application orders.
+use crate::candidate_helpers::apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{ProjectCandidate, SemanticChange};
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -45,13 +46,6 @@ use function @id("preview.public") from preview.core as public_value;
     )
 }
 
-fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent).unwrap(),
-    )
-    .unwrap()
-}
 fn body(target: &str, value: i64) -> Value {
     json!({"kind":"replace_function_body","target":target,"body":{"kind":"i64","value":value}})
 }

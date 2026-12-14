@@ -1,10 +1,9 @@
 //! Typed draft rebasing.
+use crate::candidate_helpers::apply;
 use crate::candidate_helpers::integer;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
-use semaprax::project::{
-    ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
-};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -51,12 +50,6 @@ use function @id("draft.checked") from draft_rebase.core as checked;
     )
 }
 
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    let change = SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap();
-    candidate
-        .apply(candidate.candidate_digest(), &change)
-        .unwrap()
-}
 fn body(target: &str, value: i64) -> Value {
     json!({"kind":"replace_function_body","target":target,"body":integer(value)})
 }

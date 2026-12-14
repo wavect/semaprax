@@ -1,7 +1,8 @@
 //! Candidate ABI changes.
+use crate::candidate_helpers::apply;
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::project::{ProjectCandidate, SemanticChange};
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -41,13 +42,6 @@ tests = ["abi.tests"]
     )
 }
 
-fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent).unwrap(),
-    )
-    .unwrap()
-}
 #[test]
 fn exported_record_shape_and_retained_targets_are_exact_and_replayable() {
     let fixture = new_fixture();

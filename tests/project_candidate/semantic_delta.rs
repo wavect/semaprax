@@ -1,4 +1,5 @@
 //! Semantic delta regressions authored without running tests or compilers.
+use crate::candidate_helpers::apply;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -60,14 +61,6 @@ impl Fixture {
         }
         fixture
     }
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    candidate
-        .apply(
-            candidate.candidate_digest(),
-            &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
-        )
-        .unwrap()
 }
 fn delta(candidate: &ProjectCandidate, target: &str) -> Value {
     serde_json::from_str(

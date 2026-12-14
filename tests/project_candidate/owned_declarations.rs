@@ -1,9 +1,9 @@
 //! Local owning function declarations: authored tests, never executed here.
+use crate::candidate_helpers::{apply_with_change as apply, binding, builtin};
 use crate::candidate_helpers::{core_source as source, place};
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ParamMode, Type};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{DeclarationId, OwnershipMode, PlaceProjection, ResolvedType};
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
@@ -77,12 +77,6 @@ fn nominal(target: &str) -> Value {
 fn call(target: &str, arguments: Vec<Value>) -> Value {
     json!({"kind":"call","target":target,"arguments":arguments})
 }
-fn builtin(target: &str, arguments: Vec<Value>) -> Value {
-    json!({"kind":"builtin_call","target":target,"arguments":arguments})
-}
-fn binding(name: &str, value: Value, body: Value) -> Value {
-    json!({"kind":"let","name":name,"value":value,"body":body})
-}
 fn parameter(ty: Value, mode: &str) -> Value {
     json!({"name":"value","type":ty,"mode":mode})
 }
@@ -100,13 +94,6 @@ fn add_type(variant: bool) -> Value {
 }
 fn constructor(variant: bool) -> Value {
     json!({"kind":if variant {"variant"} else {"record"},"target":if variant {"decl.packet.full"} else {"decl.packet"},"fields":[{"target":"decl.packet.bytes","value":call("decl.make-bytes",vec![])}]})
-}
-fn apply(
-    base: &ProjectCandidate,
-    intent: Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(base.revision().project_revision(), &intent)?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, changes: &[SemanticChange]) {
     let rebuilt = ProjectCandidate::replay(

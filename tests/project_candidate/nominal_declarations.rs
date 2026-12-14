@@ -1,4 +1,5 @@
 //! Named Copy types in declaration signatures.
+use crate::candidate_helpers::apply_with_change as apply;
 use crate::candidate_helpers::{place, source_at as source};
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{ExprKind, ParamMode, Type};
@@ -57,13 +58,6 @@ fn request(target: &str, parameters: Vec<Value>, returns: Value, body: Value) ->
 }
 fn parameter(ty: Value) -> Value {
     json!({"name":"value","type":ty,"mode":"value"})
-}
-fn apply(
-    base: &ProjectCandidate,
-    request: &Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(base.revision().project_revision(), request)?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: SemanticChange) {
     let replayed = ProjectCandidate::replay(

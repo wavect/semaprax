@@ -1,9 +1,9 @@
 //! Candidate-bound pathless artifact evidence, authored and intentionally unrun.
+use crate::candidate_helpers::apply;
 use crate::image_project::{ProjectFixture, CALCULATOR_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    ImageArtifactKind, ProjectCandidate, SemanticChange,
-    MAX_PROJECT_CANDIDATE_ANALYSIS_ARTIFACT_EVIDENCE_BYTES,
+    ImageArtifactKind, ProjectCandidate, MAX_PROJECT_CANDIDATE_ANALYSIS_ARTIFACT_EVIDENCE_BYTES,
     PROJECT_CANDIDATE_ANALYSIS_ARTIFACT_EVIDENCE_SCHEMA,
 };
 use serde_json::{json, Value};
@@ -95,15 +95,6 @@ use function @id("api.add") from api.core as add;
     fn bytes(&self) -> Vec<Vec<u8>> {
         self.project.file_bytes(self.paths)
     }
-}
-
-fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    candidate
-        .apply(
-            candidate.candidate_digest(),
-            &SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap(),
-        )
-        .unwrap()
 }
 
 fn report(candidate: &ProjectCandidate, kind: ImageArtifactKind) -> (String, Value) {

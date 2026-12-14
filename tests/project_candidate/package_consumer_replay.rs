@@ -1,4 +1,5 @@
 //! Explicit candidate-era package-consumer replay.
+use crate::candidate_helpers::open;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::package_lock_v2::{self, Coordinate};
@@ -272,9 +273,6 @@ use function @id("lib.answer") from libmath as answer;
     }
 }
 
-fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
-    ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()
-}
 fn changed(base: &ProjectCandidate, value: i64) -> ProjectCandidate {
     let intent = json!({"kind":"replace_function_body","target":TARGET,
         "body":{"kind":"i64","value":value}});

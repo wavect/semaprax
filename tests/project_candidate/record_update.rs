@@ -1,13 +1,12 @@
 //! Stable-ID record updates: authored regressions, intentionally unrun.
+use crate::candidate_helpers::replace_body as apply;
 use crate::candidate_helpers::{
     integer, place, program_at as program, replay, source_at as source, unwrapped,
 };
 use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, FieldInitializer, MatchPattern, Program, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -164,17 +163,6 @@ fn call(target: &str, value: Value) -> Value {
 }
 fn update(target: &str, base: Value, args: &[&str], fields: &[(&str, Value)]) -> Value {
     json!({"kind":"update","target":target,"base":base,"type_arguments":args,"fields":fields.iter().map(|(target,value)|json!({"target":target,"value":value})).collect::<Vec<_>>()})
-}
-fn apply(
-    base: &ProjectCandidate,
-    target: &str,
-    body: Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(
-        base.revision().project_revision(),
-        &json!({"kind":"replace_function_body","target":target,"body":body}),
-    )?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn grammar<T>(result: Result<T, Vec<Diagnostic>>) {
     let errors = result.err().expect("invalid record update accepted");

@@ -33,10 +33,10 @@
 //! template identity, ordered arguments, and substituted owned fields on a
 //! genuinely admitted generic export, alongside a real descriptor digest.
 
+use crate::candidate_helpers::apply;
 use crate::diagnostic::assert_code as code;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, SemanticChange,
-    MAX_PROJECT_CANDIDATE_PUBLIC_GENERIC_DELTA_BYTES,
+    with_authenticated_project, ProjectCandidate, MAX_PROJECT_CANDIDATE_PUBLIC_GENERIC_DELTA_BYTES,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -233,14 +233,6 @@ fn main() -> i64 {
         })
         .unwrap()
     }
-}
-
-fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent).unwrap(),
-    )
-    .unwrap()
 }
 
 fn delta(candidate: &ProjectCandidate) -> (String, Value) {

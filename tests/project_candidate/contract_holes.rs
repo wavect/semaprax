@@ -1,5 +1,6 @@
 //! Contract-region hole context, editing and recovery regressions.
 use super::temp_dir::TempDir;
+use crate::candidate_helpers::try_apply as apply;
 use crate::candidate_helpers::{core_source as source, integer, place};
 use crate::diagnostic::assert_code as code;
 use semaprax::diagnostic::Diagnostic;
@@ -127,12 +128,6 @@ fn open(
 }
 fn context(draft: &ProjectCandidateDraft, hole: &str) -> Value {
     serde_json::from_str(&draft.hole_context(draft.draft_digest(), hole).unwrap()).unwrap()
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    candidate.apply(
-        candidate.candidate_digest(),
-        &SemanticChange::new(candidate.revision().project_revision(), &intent)?,
-    )
 }
 fn restore(
     base: &ProjectCandidate,

@@ -1,4 +1,5 @@
 //! Generic aggregate expressions.
+use crate::candidate_helpers::replace_body as apply;
 use crate::candidate_helpers::{
     empty_block_tail as tail, function, integer, place, program_at as program, replay,
     source_at as source,
@@ -114,17 +115,6 @@ fn boxed() -> Value {
         &["i64"],
         &[("generic.box.value", place("value"))],
     )
-}
-fn apply(
-    base: &ProjectCandidate,
-    target: &str,
-    body: Value,
-) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
-    let change = SemanticChange::new(
-        base.revision().project_revision(),
-        &json!({"kind":"replace_function_body","target":target,"body":body}),
-    )?;
-    Ok((base.apply(base.candidate_digest(), &change)?, change))
 }
 fn selection(base: &ProjectCandidate, target: &str, path: &str, snippet: &str) -> String {
     let catalog: Value = serde_json::from_str(&base.expression_catalog(target).unwrap()).unwrap();

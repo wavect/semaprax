@@ -1,4 +1,5 @@
 //! Nominal declaration rename evidence.
+use crate::candidate_helpers::try_apply as apply;
 use crate::candidate_helpers::{module_program as program, module_source as source};
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{Type, TypeDeclarationKind};
@@ -87,12 +88,6 @@ use function @id("rename.evaluate") from rename.core as evaluate;
         self.0
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
-}
-fn apply(candidate: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
-    candidate.apply(
-        candidate.candidate_digest(),
-        &SemanticChange::new(candidate.revision().project_revision(), &intent)?,
-    )
 }
 fn rename(target: &str, name: &str) -> Value {
     json!({"kind":"rename_declaration","target":target,"name":name})

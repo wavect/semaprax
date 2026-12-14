@@ -34,6 +34,9 @@ pub(crate) fn only_compiler_types(program: &ResolvedProgram) -> bool {
         .all(|ty| compiler_owned(program, ty.id.as_str()))
 }
 
+#[cfg(test)]
+pub(crate) mod node_fixture;
+
 mod generic_function_v9;
 mod generic_record_v7;
 mod nested_record_v6;

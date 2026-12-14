@@ -769,6 +769,48 @@ module test.channel_checkpoint_variant_bytes;
         );
     }
 
+    // Authenticate the same mutation twice. A stale digest must stop the
+    // first attempt, while the second must reach typed admission.
+    fn assert_corruption(
+        document: &Value,
+        mut corrupted: Value,
+        decode: impl Fn(&[u8]) -> Result<ResumableChannelContinuation, SourceCheckpointError>,
+    ) {
+        use sha2::Digest;
+        let schema = document["schema"].as_str().unwrap();
+        let domain = match schema {
+            SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V5 => AUTHENTICATION_DOMAIN_V5,
+            SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V6 => AUTHENTICATION_DOMAIN_V6,
+            _ => panic!("unexpected channel schema"),
+        };
+        let signed = |inner| {
+            let outer = payload(
+                schema,
+                &scope(),
+                "app.ask",
+                document["signature"].clone(),
+                inner,
+            );
+            render(&key(), outer, domain).unwrap()
+        };
+        assert_eq!(
+            decode(&signed(corrupted.clone())),
+            Err(SourceCheckpointError::DigestMismatch)
+        );
+        corrupted.as_object_mut().unwrap().remove("digest").unwrap();
+        let mut hash = Sha256::new();
+        hash.update(b"semaprax.source-resumable-sequential-checkpoint-digest.v1\0");
+        hash.update(corrupted.to_string().as_bytes());
+        corrupted["digest"] = json!(format!(
+            "sha256:{:x}",
+            crate::digest_hex::LowerHex(hash.finalize())
+        ));
+        assert_eq!(
+            decode(&signed(corrupted)),
+            Err(SourceCheckpointError::SuspensionMismatch)
+        );
+    }
+
     #[test]
     fn authenticated_v6_bytes_request_corruption_is_refused() {
         let program = program(BYTES_SOURCE);
@@ -788,27 +830,16 @@ module test.channel_checkpoint_variant_bytes;
             .as_array_mut()
             .unwrap()
             .clear();
-        let forged = render(
-            &key(),
-            payload(
-                SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V6,
+        assert_corruption(&document, corrupted, |forged| {
+            decode_source_checkpoint_v6(
+                &program,
+                &key(),
                 &scope(),
                 "app.ask",
-                document["signature"].clone(),
-                corrupted,
-            ),
-            AUTHENTICATION_DOMAIN_V6,
-        )
-        .unwrap();
-        assert!(decode_source_checkpoint_v6(
-            &program,
-            &key(),
-            &scope(),
-            "app.ask",
-            &[ArgumentValue::Int(4)],
-            &forged
-        )
-        .is_err());
+                &[ArgumentValue::Int(4)],
+                forged,
+            )
+        });
     }
 
     #[test]
@@ -915,21 +946,33 @@ fn main() -> i64 { 0 }
             .as_array_mut()
             .unwrap()
             .remove(0);
-        let forged = render(
-            &key(),
-            payload(
-                SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V5,
-                &scope(),
-                "app.ask",
-                document["signature"].clone(),
-                corrupted,
-            ),
-            AUTHENTICATION_DOMAIN_V5,
-        )
-        .unwrap();
-        // A freshly, validly signed corrupted document still fails: the
-        // outer HMAC alone is not what is catching this.
-        assert!(decode(&program, &forged).is_err());
+        assert_corruption(&document, corrupted, |bytes| decode(&program, bytes));
+    }
+
+    #[test]
+    fn exact_checkpoint_ids_share_backing_but_the_index_grants_no_type_authority() {
+        let program = program(SOURCE);
+        let bytes = encode(&program, &first(&program));
+        let recovered = decode(&program, &bytes).unwrap();
+        let ResumableChannelValue::Record { declaration, .. } = recovered.request() else {
+            panic!("expected prompt record")
+        };
+        let prompt = program
+            .declarations
+            .declaration_by_text("app.prompt")
+            .unwrap();
+        assert_eq!(declaration, &prompt.id);
+        let backing = prompt.id.shared_allocation_key().unwrap();
+        assert_eq!(declaration.shared_allocation_key(), Some(backing));
+
+        // Answer has the same field types as Prompt. An existing declaration
+        // with that shape and an unknown identity must both be refused.
+        let document: Value = serde_json::from_slice(&bytes).unwrap();
+        for wrong in ["app.answer", "app.absent"] {
+            let mut corrupted = document["continuation"].clone();
+            corrupted["request"]["declaration"] = json!(wrong);
+            assert_corruption(&document, corrupted, |bytes| decode(&program, bytes));
+        }
     }
 }
 

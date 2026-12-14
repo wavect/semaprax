@@ -87,12 +87,7 @@ pub(crate) fn encode(
         continuation
             .history
             .iter()
-            .map(|record| {
-                json!({
-                    "request": scalar_json(&record.request),
-                    "answer": scalar_json(&record.answer),
-                })
-            })
+            .map(|record| history_entry(scalar_json(&record.request), scalar_json(&record.answer)))
             .collect(),
     );
     let payload = payload_json(
@@ -103,27 +98,7 @@ pub(crate) fn encode(
         scalar_json(&continuation.request),
         history,
     );
-    let digest = checkpoint_digest(&payload);
-    let bytes = format!(
-        "{}\n",
-        json!({
-            "schema": SEQUENTIAL_CHECKPOINT_SCHEMA,
-            "function": function_id,
-            "state": continuation.state.as_str(),
-            "binding": binding_hex(continuation.binding.as_bytes()),
-            "request": scalar_json(&continuation.request),
-            "history": continuation.history.iter().map(|record| json!({
-                "request": scalar_json(&record.request),
-                "answer": scalar_json(&record.answer),
-            })).collect::<Vec<_>>(),
-            "digest": digest,
-        })
-    )
-    .into_bytes();
-    if bytes.len() > MAX_CHECKPOINT_BYTES {
-        return Err(CheckpointError::TooLarge);
-    }
-    Ok(bytes)
+    seal(payload, MAX_CHECKPOINT_BYTES)
 }
 
 /// Recover a sequential continuation from untrusted bytes. `program`,
@@ -139,50 +114,12 @@ pub(crate) fn decode(
     arguments: &[ArgumentValue],
     bytes: &[u8],
 ) -> Result<ResumableContinuation, CheckpointError> {
-    if bytes.len() > MAX_CHECKPOINT_BYTES {
-        return Err(CheckpointError::TooLarge);
-    }
-    let text = std::str::from_utf8(bytes)
-        .map_err(|error| CheckpointError::Malformed(error.to_string()))?;
-    let document: Value = serde_json::from_str(text)
-        .map_err(|error| CheckpointError::Malformed(error.to_string()))?;
-    keys(
-        &document,
-        &[
-            "schema", "function", "state", "binding", "request", "history", "digest",
-        ],
-    )?;
-    let schema = required_str(&document, "schema")?;
-    if schema != SEQUENTIAL_CHECKPOINT_SCHEMA {
-        return Err(CheckpointError::SchemaMismatch);
-    }
-    let encoded_function = required_str(&document, "function")?;
-    if encoded_function != function_id {
-        return Err(CheckpointError::FunctionMismatch);
-    }
-    let state = required_str(&document, "state")?;
-    let claimed_binding = binding_from_hex(required_str(&document, "binding")?)?;
-    let request_value = document["request"].clone();
-    let history_value = document["history"].clone();
-    let history = history_value
-        .as_array()
-        .ok_or_else(|| CheckpointError::Malformed("history".to_owned()))?;
-    if history.len() > MAX_HISTORY {
-        return Err(CheckpointError::SuspensionMismatch);
-    }
-    let payload = payload_json(
-        schema,
-        encoded_function,
+    let CheckedPayload {
         state,
-        binding_hex(&claimed_binding),
-        request_value.clone(),
-        history_value.clone(),
-    );
-    let claimed_digest = required_str(&document, "digest")?;
-    if claimed_digest != checkpoint_digest(&payload) {
-        return Err(CheckpointError::DigestMismatch);
-    }
-
+        binding: claimed_binding,
+        request: request_value,
+        history,
+    } = read_payload(bytes, function_id, SEQUENTIAL_CHECKPOINT_SCHEMA)?;
     let (plan, scalar_arguments) = checked_plan(program, function_id, arguments)?;
     let index = plan
         .suspensions
@@ -206,7 +143,7 @@ pub(crate) fn decode(
         typed_resume_value(&site.response_type, &answer, "historical answer")
             .map_err(|_| CheckpointError::SuspensionMismatch)?;
         answer_scalars.push(
-            resumable_scalars(&[answer.clone()])
+            resumable_scalars(std::slice::from_ref(&answer))
                 .expect("decoded scalar answer")
                 .pop()
                 .expect("one decoded scalar answer"),
@@ -316,49 +253,22 @@ fn encode_channel_schema(
     {
         return Err(CheckpointError::TooLarge);
     }
-    let history: Vec<Value> = continuation
-        .history()
-        .map(|(request, answer)| {
-            json!({
-                "request": channel_json(request),
-                "answer": channel_json(answer),
-            })
-        })
-        .collect();
-    if history.len() > MAX_HISTORY {
+    if continuation.history().len() > MAX_HISTORY {
         return Err(CheckpointError::SuspensionMismatch);
     }
+    let history = continuation
+        .history()
+        .map(|(request, answer)| history_entry(channel_json(request), channel_json(answer)))
+        .collect();
     let payload = payload_json(
         schema,
         function_id,
         continuation.state().as_str(),
         binding_hex(continuation.binding().as_bytes()),
         channel_json(continuation.request()),
-        Value::Array(history.clone()),
+        Value::Array(history),
     );
-    let digest = checkpoint_digest(&payload);
-    let bytes = format!(
-        "{}\n",
-        json!({
-            "schema": schema,
-            "function": function_id,
-            "state": continuation.state().as_str(),
-            "binding": binding_hex(continuation.binding().as_bytes()),
-            "request": channel_json(continuation.request()),
-            "history": history,
-            "digest": digest,
-        })
-    )
-    .into_bytes();
-    let limit = if schema == SEQUENTIAL_CHANNEL_BYTES_CHECKPOINT_SCHEMA {
-        MAX_BYTES_CHANNEL_CHECKPOINT_BYTES
-    } else {
-        MAX_CHECKPOINT_BYTES
-    };
-    if bytes.len() > limit {
-        return Err(CheckpointError::TooLarge);
-    }
-    Ok(bytes)
+    seal(payload, checkpoint_limit(schema))
 }
 
 /// [`decode`] widened to [`encode_channel`]'s schema. Recovery re-lowers the
@@ -405,55 +315,12 @@ fn decode_channel_schema(
     expected_schema: &str,
     channel_arguments: Option<&[ResumableChannelValue]>,
 ) -> Result<super::ResumableChannelContinuation, CheckpointError> {
-    let limit = if expected_schema == SEQUENTIAL_CHANNEL_BYTES_CHECKPOINT_SCHEMA {
-        MAX_BYTES_CHANNEL_CHECKPOINT_BYTES
-    } else {
-        MAX_CHECKPOINT_BYTES
-    };
-    if bytes.len() > limit {
-        return Err(CheckpointError::TooLarge);
-    }
-    let text = std::str::from_utf8(bytes)
-        .map_err(|error| CheckpointError::Malformed(error.to_string()))?;
-    let document: Value = serde_json::from_str(text)
-        .map_err(|error| CheckpointError::Malformed(error.to_string()))?;
-    keys(
-        &document,
-        &[
-            "schema", "function", "state", "binding", "request", "history", "digest",
-        ],
-    )?;
-    let schema = required_str(&document, "schema")?;
-    if schema != expected_schema {
-        return Err(CheckpointError::SchemaMismatch);
-    }
-    let encoded_function = required_str(&document, "function")?;
-    if encoded_function != function_id {
-        return Err(CheckpointError::FunctionMismatch);
-    }
-    let state = required_str(&document, "state")?;
-    let claimed_binding = binding_from_hex(required_str(&document, "binding")?)?;
-    let request_value = document["request"].clone();
-    let history_value = document["history"].clone();
-    let history = history_value
-        .as_array()
-        .ok_or_else(|| CheckpointError::Malformed("history".to_owned()))?;
-    if history.len() > MAX_HISTORY {
-        return Err(CheckpointError::SuspensionMismatch);
-    }
-    let payload = payload_json(
-        schema,
-        encoded_function,
+    let CheckedPayload {
         state,
-        binding_hex(&claimed_binding),
-        request_value.clone(),
-        history_value.clone(),
-    );
-    let claimed_digest = required_str(&document, "digest")?;
-    if claimed_digest != checkpoint_digest(&payload) {
-        return Err(CheckpointError::DigestMismatch);
-    }
-
+        binding: claimed_binding,
+        request: request_value,
+        history,
+    } = read_payload(bytes, function_id, expected_schema)?;
     let (plan, scalar_arguments) = if let Some(arguments) = channel_arguments {
         checked_channel_arguments_plan(program, function_id, arguments)?
     } else {
@@ -469,13 +336,14 @@ fn decode_channel_schema(
     }
 
     let declarations = &program.declarations;
+    let decode_value = |value: &Value| channel_from_json_with(value, Some(declarations));
     let mut records = Vec::with_capacity(history.len());
     let mut answer_scalars = Vec::with_capacity(history.len());
     let mut injected_allocations = 0_u32;
     for (index, raw) in history.iter().enumerate() {
         keys(raw, &["request", "answer"])?;
-        let request = channel_from_json(&raw["request"])?;
-        let answer = channel_from_json(&raw["answer"])?;
+        let request = decode_value(&raw["request"])?;
+        let answer = decode_value(&raw["answer"])?;
         let site = &plan.suspensions[index];
         typed_resume_channel_value(
             declarations,
@@ -497,7 +365,7 @@ fn decode_channel_schema(
             .push(channel_to_resumable_scalar(&answer).ok_or(CheckpointError::SuspensionMismatch)?);
         records.push(super::ChannelYieldRecord { request, answer });
     }
-    let request = channel_from_json(&request_value)?;
+    let request = decode_value(&request_value)?;
     let current = &plan.suspensions[index];
     typed_resume_channel_value(
         declarations,
@@ -732,11 +600,30 @@ pub(crate) fn channel_json(value: &ResumableChannelValue) -> Value {
 }
 
 pub(crate) fn channel_from_json(value: &Value) -> Result<ResumableChannelValue, CheckpointError> {
+    channel_from_json_with(value, None)
+}
+
+fn channel_from_json_with(
+    value: &Value,
+    declarations: Option<&hir::DeclarationIndex>,
+) -> Result<ResumableChannelValue, CheckpointError> {
+    // Reuse only an exact identity. Missing IDs still pass through the same
+    // field decoding and typed validation, preserving diagnostic order.
+    let identity = |field: &str| -> Result<hir::DeclarationId, CheckpointError> {
+        let text = required_str(value, field)?;
+        Ok(declarations
+            .and_then(|index| index.declaration_by_text(text))
+            .filter(|declaration| declaration.id.as_str() == text)
+            .map_or_else(
+                || hir::DeclarationId::new(text),
+                |declaration| declaration.id.clone(),
+            ))
+    };
     let tag = required_str(value, "tag")?;
     match tag {
         "record" => {
             keys(value, &["tag", "declaration", "fields"])?;
-            let declaration = hir::DeclarationId::new(required_str(value, "declaration")?);
+            let declaration = identity("declaration")?;
             let fields = value["fields"]
                 .as_array()
                 .ok_or_else(|| CheckpointError::Malformed("record.fields".to_owned()))?
@@ -750,8 +637,8 @@ pub(crate) fn channel_from_json(value: &Value) -> Result<ResumableChannelValue, 
         }
         "variant" => {
             keys(value, &["tag", "declaration", "case", "fields"])?;
-            let declaration = hir::DeclarationId::new(required_str(value, "declaration")?);
-            let case = hir::DeclarationId::new(required_str(value, "case")?);
+            let declaration = identity("declaration")?;
+            let case = identity("case")?;
             let fields = value["fields"]
                 .as_array()
                 .ok_or_else(|| CheckpointError::Malformed("variant.fields".to_owned()))?
@@ -767,15 +654,15 @@ pub(crate) fn channel_from_json(value: &Value) -> Result<ResumableChannelValue, 
         "record-bytes" => {
             keys(value, &["tag", "declaration", "fields"])?;
             Ok(ResumableChannelValue::RecordBytes {
-                declaration: hir::DeclarationId::new(required_str(value, "declaration")?),
+                declaration: identity("declaration")?,
                 fields: channel_fields(&value["fields"])?,
             })
         }
         "variant-bytes" => {
             keys(value, &["tag", "declaration", "case", "fields"])?;
             Ok(ResumableChannelValue::VariantBytes {
-                declaration: hir::DeclarationId::new(required_str(value, "declaration")?),
-                case: hir::DeclarationId::new(required_str(value, "case")?),
+                declaration: identity("declaration")?,
+                case: identity("case")?,
                 fields: channel_fields(&value["fields"])?,
             })
         }
@@ -830,6 +717,100 @@ fn parse_bits(text: &str, width: usize) -> Result<u64, CheckpointError> {
     u64::from_str_radix(text, 16).map_err(|_| CheckpointError::Malformed("scalar.bits".to_owned()))
 }
 
+fn checkpoint_limit(schema: &str) -> usize {
+    if schema == SEQUENTIAL_CHANNEL_BYTES_CHECKPOINT_SCHEMA {
+        MAX_BYTES_CHANNEL_CHECKPOINT_BYTES
+    } else {
+        MAX_CHECKPOINT_BYTES
+    }
+}
+
+fn history_entry(request: Value, answer: Value) -> Value {
+    Value::Object(
+        [("request".into(), request), ("answer".into(), answer)]
+            .into_iter()
+            .collect(),
+    )
+}
+
+fn seal(mut payload: Value, limit: usize) -> Result<Vec<u8>, CheckpointError> {
+    let digest = checkpoint_digest(&payload);
+    payload["digest"] = Value::String(digest);
+    let bytes = format!("{payload}\n").into_bytes();
+    if bytes.len() > limit {
+        return Err(CheckpointError::TooLarge);
+    }
+    Ok(bytes)
+}
+
+struct CheckedPayload {
+    state: String,
+    binding: [u8; 32],
+    request: Value,
+    history: Vec<Value>,
+}
+
+fn read_payload(
+    bytes: &[u8],
+    function_id: &str,
+    expected_schema: &str,
+) -> Result<CheckedPayload, CheckpointError> {
+    if bytes.len() > checkpoint_limit(expected_schema) {
+        return Err(CheckpointError::TooLarge);
+    }
+    let text = std::str::from_utf8(bytes)
+        .map_err(|error| CheckpointError::Malformed(error.to_string()))?;
+    let mut document: Value = serde_json::from_str(text)
+        .map_err(|error| CheckpointError::Malformed(error.to_string()))?;
+    keys(
+        &document,
+        &[
+            "schema", "function", "state", "binding", "request", "history", "digest",
+        ],
+    )?;
+    // Move the nested values once. Rebuild the digest input in wire order,
+    // including the normalized binding, even for noncanonical input.
+    let request = document["request"].take();
+    let history = document["history"].take();
+    let schema = required_str(&document, "schema")?;
+    if schema != expected_schema {
+        return Err(CheckpointError::SchemaMismatch);
+    }
+    let encoded_function = required_str(&document, "function")?;
+    if encoded_function != function_id {
+        return Err(CheckpointError::FunctionMismatch);
+    }
+    let state = required_str(&document, "state")?;
+    let claimed_binding = binding_from_hex(required_str(&document, "binding")?)?;
+    let history_len = history
+        .as_array()
+        .ok_or_else(|| CheckpointError::Malformed("history".to_owned()))?
+        .len();
+    if history_len > MAX_HISTORY {
+        return Err(CheckpointError::SuspensionMismatch);
+    }
+    let mut payload = payload_json(
+        schema,
+        encoded_function,
+        state,
+        binding_hex(&claimed_binding),
+        request,
+        history,
+    );
+    if required_str(&document, "digest")? != checkpoint_digest(&payload) {
+        return Err(CheckpointError::DigestMismatch);
+    }
+    let Value::Array(history) = payload["history"].take() else {
+        unreachable!("history checked above")
+    };
+    Ok(CheckedPayload {
+        state: state.to_owned(),
+        binding: claimed_binding,
+        request: payload["request"].take(),
+        history,
+    })
+}
+
 fn payload_json(
     schema: &str,
     function: &str,
@@ -838,18 +819,22 @@ fn payload_json(
     request: Value,
     history: Value,
 ) -> Value {
-    json!({
-        "schema": schema,
-        "function": function,
-        "state": state,
-        "binding": binding,
-        "request": request,
-        "history": history,
-    })
+    Value::Object(
+        [
+            ("schema".into(), Value::from(schema)),
+            ("function".into(), Value::from(function)),
+            ("state".into(), Value::from(state)),
+            ("binding".into(), Value::String(binding)),
+            ("request".into(), request),
+            ("history".into(), history),
+        ]
+        .into_iter()
+        .collect(),
+    )
 }
 
 fn binding_hex(bytes: &[u8; 32]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    format!("{:x}", crate::digest_hex::LowerHex(bytes))
 }
 
 fn binding_from_hex(text: &str) -> Result<[u8; 32], CheckpointError> {

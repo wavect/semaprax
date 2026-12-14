@@ -28,3 +28,28 @@ pub(super) fn verify_web(program: &Program, args: &[&str]) -> Output {
         .output()
         .unwrap()
 }
+
+pub(super) fn assert_native_main_exit_at_o0_o2(generated: &str, label: &str, expected: i32) {
+    let main_symbol = crate::native_names::declaration("app.main");
+    let probe = format!(
+        r#"
+int main(void) {{
+    struct spx_status_entry entries[UINT32_C(32)];
+    struct spx_context context = {{0}};
+    if (!spx_context_init(&context, UINT64_C(64), entries, UINT32_C(32), NULL, NULL, NULL)) return 10;
+    int64_t result = 0;
+    if ({main_symbol}(&context, &result) != SPX_STATUS_SUCCESS) return 11;
+    return (int)result;
+}}
+"#,
+    );
+    crate::native_probe::with_native_probe(generated, &probe, label, |executable, optimization| {
+        let executed = Command::new(executable).output().unwrap();
+        assert_eq!(
+            executed.status.code(),
+            Some(expected),
+            "{label} program exited unexpectedly at {optimization}: {}",
+            String::from_utf8_lossy(&executed.stderr)
+        );
+    });
+}

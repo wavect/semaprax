@@ -1,9 +1,8 @@
 use crate::backend_tools::command_available;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::cleanup_plan::CleanupTransition;
-use semaprax::{format, graph, hir, parse, verify, wasm};
+use semaprax::{format, graph, hir, parse, verify};
 
 const CORPUS: &str = r#"module test.inheritance.v1;
 
@@ -211,7 +210,7 @@ fn native_inheritance_executes_identically_at_o0_and_o2() {
     }
     let program = parse_ok(CORPUS);
     let generated = semaprax::codegen::emit_c(&program).unwrap();
-    assert_native_main_exit_at_o0_o2(&generated, "inheritance", 6);
+    crate::probes::assert_native_main_exit_at_o0_o2(&generated, "inheritance", 6);
 }
 
 #[test]
@@ -279,7 +278,7 @@ fn main() -> i64 {
         2,
         "all-zero record construction and ancestor upcast must each initialize a C carrier"
     );
-    assert_native_main_exit_at_o0_o2(&generated, "zero-sized-inheritance", 42);
+    crate::probes::assert_native_main_exit_at_o0_o2(&generated, "zero-sized-inheritance", 42);
 }
 
 #[test]
@@ -331,20 +330,10 @@ fn main() -> i64 {
         "place, rvalue, and pattern projection must each materialize the exact nominal carrier"
     );
     if command_available("clang") {
-        assert_native_main_exit_at_o0_o2(&generated, "zero-sized-projection", 24);
+        crate::probes::assert_native_main_exit_at_o0_o2(&generated, "zero-sized-projection", 24);
     }
     if command_available("node") {
-        let id = unique_id();
-        let output = std::env::temp_dir().join(format!("semaprax-zero-sized-web-{id}"));
-        wasm::build_web(&program, &output).unwrap();
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
-        let result = Command::new("node")
-            .arg(script)
-            .arg(&output)
-            .arg("24")
-            .output();
-        let _ = std::fs::remove_dir_all(&output);
-        let result = result.unwrap();
+        let result = crate::probes::verify_web(&program, &["24"]);
         assert!(
             result.status.success(),
             "zero-sized projection node failed: {}",
@@ -411,17 +400,7 @@ fn wasm_inheritance_matches_native_results_in_node() {
     }
     let program = parse_ok(WASM_CORPUS);
     assert_eq!(format::canonical(&program), WASM_CORPUS);
-    let id = unique_id();
-    let output = std::env::temp_dir().join(format!("semaprax-inheritance-web-{id}"));
-    wasm::build_web(&program, &output).unwrap();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
-    let result = Command::new("node")
-        .arg(script)
-        .arg(&output)
-        .arg("6")
-        .output();
-    let _ = std::fs::remove_dir_all(&output);
-    let result = result.unwrap();
+    let result = crate::probes::verify_web(&program, &["6"]);
     assert!(
         result.status.success(),
         "node failed: {}",
@@ -789,66 +768,4 @@ fn inherited_methods_upcast_drop_free_suffixes_through_calls() {
     let program = parse_ok(calls);
     assert!(verify::verify(&program).is_empty());
     hir::resolve(&program).expect("drop-free inherited call resolves");
-}
-
-fn assert_native_main_exit_at_o0_o2(generated: &str, label: &str, expected: i32) {
-    let main_symbol = crate::native_names::declaration("app.main");
-    let probe = format!(
-        r#"
-int main(void) {{
-    struct spx_status_entry entries[UINT32_C(32)];
-    struct spx_context context = {{0}};
-    if (!spx_context_init(&context, UINT64_C(64), entries, UINT32_C(32), NULL, NULL, NULL)) return 10;
-    int64_t result = 0;
-    if ({main_symbol}(&context, &result) != SPX_STATUS_SUCCESS) return 11;
-    return (int)result;
-}}
-"#,
-    );
-    for optimization in ["-O0", "-O2"] {
-        let id = unique_id();
-        let stem = format!("semaprax-{label}-{id}");
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        if !compiled.status.success() {
-            let _ = std::fs::remove_file(&source);
-            let _ = std::fs::remove_file(&executable);
-            panic!(
-                "{label} C failed at {optimization}: {}",
-                String::from_utf8_lossy(&compiled.stderr)
-            );
-        }
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert_eq!(
-            executed.status.code(),
-            Some(expected),
-            "{label} program exited unexpectedly at {optimization}: {}",
-            String::from_utf8_lossy(&executed.stderr)
-        );
-    }
-}
-
-fn unique_id() -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    (std::process::id() as u64) << 8 | id
 }

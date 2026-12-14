@@ -78,8 +78,7 @@ fn bounded_native_allocation_checks_before_allocator_and_preserves_poisoned_resu
     let source = format!(
         "#define FIXTURE_TRACK_CALLOC\n{observer}\n#define main fixture_generated_main\n{generated}\n#undef main\n#undef malloc\n#undef calloc\n#undef free\n#define ALLOCATE {symbol}\n#define AFTER {after}\n{probe}"
     );
-    let root = std::env::temp_dir().join(format!("bounded-native-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("bounded-native");
     for optimization in ["-O0", "-O2"] {
         let c = root.join("probe.c");
         let binary = root.join(format!("probe{optimization}"));
@@ -103,5 +102,4 @@ fn bounded_native_allocation_checks_before_allocator_and_preserves_poisoned_resu
             String::from_utf8_lossy(&result.stderr)
         );
     }
-    std::fs::remove_dir_all(root).unwrap();
 }

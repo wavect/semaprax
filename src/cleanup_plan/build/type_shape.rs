@@ -24,6 +24,40 @@ impl PlanBuilder<'_> {
         }
     }
 
+    fn register_leaf(
+        &mut self,
+        storage: &StorageId,
+        projections: &[DeclarationId],
+        variant: Option<(&DeclarationId, &DeclarationId)>,
+        lifecycle: DeclarationId,
+    ) -> Result<FieldLivenessShape, Diagnostic> {
+        let flag = LivenessFlagId(self.next_flag);
+        self.next_flag = self
+            .next_flag
+            .checked_add(1)
+            .ok_or_else(|| plan_error("too many cleanup liveness flags"))?;
+        let projections = if let Some((case, field)) = variant {
+            let mut path = Vec::with_capacity(projections.len() + 2);
+            path.extend_from_slice(projections);
+            path.push(case.clone());
+            path.push(field.clone());
+            path
+        } else {
+            projections.to_vec()
+        };
+        self.leaves.insert(
+            flag,
+            LeafMetadata {
+                place: CleanupPlace {
+                    storage: storage.clone(),
+                    projections,
+                },
+                lifecycle: lifecycle.clone(),
+            },
+        );
+        Ok(FieldLivenessShape::Leaf { flag, lifecycle })
+    }
+
     pub(super) fn shape_for_type(
         &mut self,
         ty: &ResolvedType,
@@ -34,23 +68,7 @@ impl PlanBuilder<'_> {
             return Ok(FieldLivenessShape::NoDrop);
         }
         if let Some(id) = self.leaf_lifecycle(ty) {
-            let flag = LivenessFlagId(self.next_flag);
-            self.next_flag = self
-                .next_flag
-                .checked_add(1)
-                .ok_or_else(|| plan_error("too many cleanup liveness flags"))?;
-            let lifecycle = DeclarationId::compiler(id);
-            self.leaves.insert(
-                flag,
-                LeafMetadata {
-                    place: CleanupPlace {
-                        storage: storage.clone(),
-                        projections: projections.clone(),
-                    },
-                    lifecycle: lifecycle.clone(),
-                },
-            );
-            return Ok(FieldLivenessShape::Leaf { flag, lifecycle });
+            return self.register_leaf(storage, projections, None, DeclarationId::compiler(id));
         }
         let ResolvedType::Nominal {
             declaration,
@@ -70,25 +88,7 @@ impl PlanBuilder<'_> {
                 if !arguments.is_empty() {
                     return Err(plan_error("generic cleanup-plan storage is unsupported"));
                 }
-                let flag = LivenessFlagId(self.next_flag);
-                self.next_flag = self
-                    .next_flag
-                    .checked_add(1)
-                    .ok_or_else(|| plan_error("too many cleanup liveness flags"))?;
-                self.leaves.insert(
-                    flag,
-                    LeafMetadata {
-                        place: CleanupPlace {
-                            storage: storage.clone(),
-                            projections: projections.clone(),
-                        },
-                        lifecycle: drop.id.clone(),
-                    },
-                );
-                Ok(FieldLivenessShape::Leaf {
-                    flag,
-                    lifecycle: drop.id.clone(),
-                })
+                self.register_leaf(storage, projections, None, drop.id.clone())
             }
             ResolvedTypeDeclarationKind::Record { fields }
             | ResolvedTypeDeclarationKind::Class { fields, .. } => {
@@ -135,28 +135,17 @@ impl PlanBuilder<'_> {
                             projections.pop();
                             shape
                         } else if self.needs_drop(&field_ty)? {
-                            let leaf_lifecycle = crate::cleanup::variant_leaf_lifecycle(self.program, ty, &case.id, &field.id, &field_ty)
-                                .ok_or_else(|| plan_error("droppable variant field is outside its admitted cleanup profile"))?;
-                            let flag = LivenessFlagId(self.next_flag);
-                            self.next_flag = self
-                                .next_flag
-                                .checked_add(1)
-                                .ok_or_else(|| plan_error("too many cleanup liveness flags"))?;
-                            let lifecycle = DeclarationId::new(leaf_lifecycle);
-                            let mut leaf_projections = projections.clone();
-                            leaf_projections.push(case.id.clone());
-                            leaf_projections.push(field.id.clone());
-                            self.leaves.insert(
-                                flag,
-                                LeafMetadata {
-                                    place: CleanupPlace {
-                                        storage: storage.clone(),
-                                        projections: leaf_projections,
-                                    },
-                                    lifecycle: lifecycle.clone(),
-                                },
-                            );
-                            FieldLivenessShape::Leaf { flag, lifecycle }
+                            let lifecycle = crate::cleanup::variant_leaf_identity(
+                                self.program, ty, &case.id, &field.id, &field_ty,
+                            )
+                            .ok_or_else(|| plan_error("droppable variant field is outside its admitted cleanup profile"))?
+                            .into_id();
+                            self.register_leaf(
+                                storage,
+                                projections,
+                                Some((&case.id, &field.id)),
+                                lifecycle,
+                            )?
                         } else {
                             FieldLivenessShape::NoDrop
                         };

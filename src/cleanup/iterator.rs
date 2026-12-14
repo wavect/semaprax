@@ -29,8 +29,37 @@ pub(crate) fn variant_leaf_lifecycle<'a>(
     field: &DeclarationId,
     ty: &ResolvedType,
 ) -> Option<&'a str> {
-    if let Some(lifecycle) = primitive_leaf_lifecycle(ty) {
-        return Some(lifecycle);
+    variant_leaf_identity(program, container, case, field, ty).map(|id| match id {
+        LeafIdentity::Compiler(tag) => tag.text(),
+        LeafIdentity::Resource(drop) => drop.as_str(),
+    })
+}
+
+/// Keep authored resource identities distinct from compiler tags, even when
+/// their text matches. Replay only needs the spelling, plans retain the ID.
+pub(crate) enum LeafIdentity<'a> {
+    Compiler(CompilerDeclaration),
+    Resource(&'a DeclarationId),
+}
+
+impl LeafIdentity<'_> {
+    pub(crate) fn into_id(self) -> DeclarationId {
+        match self {
+            Self::Compiler(tag) => DeclarationId::compiler(tag),
+            Self::Resource(drop) => drop.clone(),
+        }
+    }
+}
+
+pub(crate) fn variant_leaf_identity<'a>(
+    program: &'a dyn crate::cleanup::ReplayContext,
+    container: &ResolvedType,
+    case: &DeclarationId,
+    field: &DeclarationId,
+    ty: &ResolvedType,
+) -> Option<LeafIdentity<'a>> {
+    if let Some(lifecycle) = primitive_leaf_lifecycle_identity(ty) {
+        return Some(LeafIdentity::Compiler(lifecycle));
     }
     if crate::hir::collection_outcome::runtime_admitted(program.declarations(), container)
         && crate::hir::collection_outcome::field_admitted(program.declarations(), ty)
@@ -41,7 +70,7 @@ pub(crate) fn variant_leaf_lifecycle<'a>(
                         && candidate.fields.iter().any(|candidate|
                             &candidate.id == field && &candidate.ty == ty))))
     {
-        return Some(super::VEC_DROP_LIFECYCLE_ID);
+        return Some(LeafIdentity::Compiler(CompilerDeclaration::VecDrop));
     }
     if crate::hir::admitted_ri06_regex_result(program, container)
         && case.as_str() == crate::prelude::RESULT_OK_ID
@@ -67,7 +96,7 @@ pub(crate) fn variant_leaf_lifecycle<'a>(
             crate::hir::ResolvedTypeDeclarationKind::Resource { drop }
                 if &item.id == declaration =>
             {
-                Some(drop.id.as_str())
+                Some(LeafIdentity::Resource(&drop.id))
             }
             _ => None,
         });
@@ -77,7 +106,7 @@ pub(crate) fn variant_leaf_lifecycle<'a>(
         && field.as_str() == crate::iterator_ops::REST_ID
         && crate::iterator_ops::is_iter(ty)
         && crate::iterator_ops::element(container) == crate::iterator_ops::element(ty))
-    .then_some(super::ITER_DROP_LIFECYCLE_ID)
+    .then_some(LeafIdentity::Compiler(CompilerDeclaration::IterDrop))
 }
 
 /// Compiler-owned primitive cleanup identities, independently derived from type.

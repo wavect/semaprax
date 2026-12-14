@@ -34,8 +34,8 @@ mod iterator;
 #[cfg(test)]
 mod owned_capacity;
 pub(crate) use iterator::{
-    primitive_leaf_lifecycle, primitive_leaf_lifecycle_identity, variant_leaf_lifecycle,
-    variant_record_field,
+    primitive_leaf_lifecycle, primitive_leaf_lifecycle_identity, variant_leaf_identity,
+    variant_leaf_lifecycle, variant_record_field,
 };
 #[cfg(test)]
 use owned_capacity::resolved_type_owned_capacity;

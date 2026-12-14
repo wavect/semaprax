@@ -2,8 +2,7 @@
 //! one test per named criterion, each paired with the negative control that
 //! proves the positive test was not vacuous.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::test_source::TempSource;
 
 use super::adapter::{
     AdapterEvent, AdapterInvocationCapability, AdapterPoll, AdapterRequest, AdapterSettlement,
@@ -740,29 +739,10 @@ record Answer {
 fn main() -> i64 { 0 }
 "#;
 
-static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn write_temp_schema_source() -> PathBuf {
-    let unique = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-provider-adapter-sdk-{}-{}-{unique}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, SCHEMA_FIXTURE).unwrap();
-    path
-}
-
 fn compile_answer_schema() -> crate::agent_interaction_schema::CompiledInteractionSchema {
-    let path = write_temp_schema_source();
-    let compiled =
-        crate::agent_interaction_schema::compile_agent_interaction_schema(&path, "answer.type")
-            .expect("answer.type derivation succeeds");
-    std::fs::remove_file(&path).ok();
-    compiled
+    let path = TempSource::write(SCHEMA_FIXTURE, "provider-answer");
+    crate::agent_interaction_schema::compile_agent_interaction_schema(&path, "answer.type")
+        .expect("answer.type derivation succeeds")
 }
 
 fn answer_document(

@@ -3,9 +3,7 @@ use super::super::{
     AssuranceManifestOptions,
 };
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+use crate::test_source::TempSource;
 
 const SOURCE: &str = r#"
 module test.resumable_assurance;
@@ -50,21 +48,10 @@ fn program(source: &str) -> (crate::ast::Program, ResolvedProgram) {
     (parsed, resolved)
 }
 
-fn write_source(source: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-resumable-assurance-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
 fn envelope(source: &str) -> String {
-    let path = write_source(source);
+    let path = TempSource::write(source, "resumable-assurance");
     let result = generate(&path, &AssuranceManifestOptions::default()).unwrap();
     verify_envelope_against_source(&result, &path).unwrap();
-    std::fs::remove_file(path).unwrap();
     result
 }
 
@@ -155,7 +142,7 @@ fn nonyield_obligation_bytes_are_unchanged() {
 
 #[test]
 fn source_replay_rejects_rehashed_state_plan_tool_and_missing_binding() {
-    let path = write_source(SOURCE);
+    let path = TempSource::write(SOURCE, "resumable-assurance");
     let report = generate(&path, &AssuranceManifestOptions::default()).unwrap();
     verify_envelope_against_source(&report, &path).unwrap();
     let value: serde_json::Value = serde_json::from_str(&report).unwrap();
@@ -200,7 +187,6 @@ fn source_replay_rejects_rehashed_state_plan_tool_and_missing_binding() {
             "{field}"
         );
     }
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

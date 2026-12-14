@@ -55,7 +55,12 @@ impl AsRef<Path> for TempSource {
 
 impl Drop for TempSource {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(self.path());
+        if let Err(error) = std::fs::remove_file(self.path()) {
+            // Preserve the original failure if a test or write already panicked.
+            if !std::thread::panicking() {
+                panic!("remove {}: {error}", self.display());
+            }
+        }
     }
 }
 
@@ -74,4 +79,20 @@ fn source_collision_preserves_the_existing_file_and_cleans_up_on_unwind() {
     assert_ne!(existing.path(), created);
     assert!(!created.exists());
     assert_eq!(std::fs::read(existing.path()).unwrap(), b"keep");
+}
+
+#[test]
+fn missing_fixture_fails_cleanup_without_masking_a_test_panic() {
+    let source = TempSource::write("", "missing-fixture");
+    std::fs::remove_file(&source).unwrap();
+    assert!(std::panic::catch_unwind(|| drop(source)).is_err());
+
+    let source = TempSource::write("", "missing-fixture-unwind");
+    std::fs::remove_file(&source).unwrap();
+    let failure = std::panic::catch_unwind(move || {
+        let _source = source;
+        panic!("original failure");
+    })
+    .unwrap_err();
+    assert_eq!(failure.downcast_ref::<&str>(), Some(&"original failure"));
 }

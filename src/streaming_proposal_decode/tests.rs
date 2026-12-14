@@ -1,11 +1,8 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::test_source::TempSource;
 
 use super::*;
 use crate::agent_interaction_schema::compile_agent_interaction_schema;
 use crate::diagnostic::quote_json;
-
-static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// One record with a nested record (`Outer`/`Inner`, exercising a
 /// multi-byte-UTF-8-bearing text field) and one variant (`Choice`, exercising
@@ -43,38 +40,18 @@ variant Choice {
 fn main() -> i64 { 0 }
 "#;
 
-fn write_temp(label: &str) -> PathBuf {
-    // Tests run concurrently on multiple threads of the same process, so
-    // pid+nanos alone is not guaranteed unique (clock resolution can be
-    // coarser than the thread-scheduling interval); an atomic counter makes
-    // collisions impossible regardless of timing.
-    let unique = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-streaming-proposal-decode-{label}-{}-{}-{unique}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, FIXTURE).unwrap();
-    path
+fn compile_schema(source: &str, root: &str) -> CompiledInteractionSchema {
+    let path = TempSource::write(source, "streaming-proposal");
+    compile_agent_interaction_schema(&path, root)
+        .unwrap_or_else(|errors| panic!("deriving {root}: {errors:?}"))
 }
 
 fn compile_outer() -> CompiledInteractionSchema {
-    let path = write_temp("outer");
-    let compiled = compile_agent_interaction_schema(&path, "outer.type")
-        .expect("outer.type derivation succeeds");
-    std::fs::remove_file(&path).ok();
-    compiled
+    compile_schema(FIXTURE, "outer.type")
 }
 
 fn compile_choice() -> CompiledInteractionSchema {
-    let path = write_temp("choice");
-    let compiled = compile_agent_interaction_schema(&path, "choice.type")
-        .expect("choice.type derivation succeeds");
-    std::fs::remove_file(&path).ok();
-    compiled
+    compile_schema(FIXTURE, "choice.type")
 }
 
 /// Builds one canonical `Outer` document, in the exact zero-whitespace,
@@ -431,14 +408,11 @@ fn identical_bytes_produce_identical_outcomes_regardless_of_chunk_boundaries() {
 fn byte_bound_is_enforced_at_its_exact_limit() {
     // This actual checked type admits enough bounded text fields to reach
     // the transport bound without first violating an individual field bound.
-    let path = write_temp("large-record");
     let fields = (0..20)
         .map(|i| format!("@id(\"large.field{i}\") field{i}: string,\n"))
         .collect::<String>();
     let module = format!("module test.large;\n@id(\"large.type\") record Large {{ {fields} }}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n");
-    std::fs::write(&path, module).unwrap();
-    let outer = compile_agent_interaction_schema(&path, "large.type").unwrap();
-    std::fs::remove_file(path).unwrap();
+    let outer = compile_schema(&module, "large.type");
     let fields = (0..20)
         .map(|i| {
             format!(
@@ -891,7 +865,6 @@ fn generic_grammar_refuses_nested_identity_and_case_mutations_during_push() {
 
 #[test]
 fn shared_long_case_prefixes_remain_within_work_bound_for_admitted_documents() {
-    let path = write_temp("shared-case-prefix");
     let prefix = "case".to_owned() + &"a".repeat(512);
     let cases = (0..100)
         .map(|i| format!("@id(\"{prefix}.{i}\") C{i},\n"))
@@ -900,9 +873,7 @@ fn shared_long_case_prefixes_remain_within_work_bound_for_admitted_documents() {
         .map(|i| format!("@id(\"wide.f{i}\") f{i}: Choice,\n"))
         .collect::<String>();
     let module = format!("module test.shared_prefix;\n@id(\"choice\") variant Choice {{ {cases} }}\n@id(\"wide\") record Wide {{ {fields} }}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n");
-    std::fs::write(&path, module).unwrap();
-    let schema = compile_agent_interaction_schema(&path, "wide").unwrap();
-    std::fs::remove_file(path).unwrap();
+    let schema = compile_schema(&module, "wide");
     let value = format!(
         "{{\"case\":{},\"fields\":{{}}}}",
         quote_json(&format!("{prefix}.99"))
@@ -927,10 +898,7 @@ fn shared_long_case_prefixes_remain_within_work_bound_for_admitted_documents() {
 
 #[test]
 fn byte_arrays_use_compiled_element_bounds_and_canonical_numbers() {
-    let path = write_temp("bytes-grammar");
-    std::fs::write(&path, "module test.byte_grammar;\n@id(\"blob\") record Blob { @id(\"blob.data\") data: Bytes, }\n@id(\"app.main\") fn main() -> i64 { 0 }\n").unwrap();
-    let schema = compile_agent_interaction_schema(&path, "blob").unwrap();
-    std::fs::remove_file(path).unwrap();
+    let schema = compile_schema("module test.byte_grammar;\n@id(\"blob\") record Blob { @id(\"blob.data\") data: Bytes, }\n@id(\"app.main\") fn main() -> i64 { 0 }\n", "blob");
     for (payload, valid) in [
         ("[]".into(), true),
         ("[0,1,255]".into(), true),

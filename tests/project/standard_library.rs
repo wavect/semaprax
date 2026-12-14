@@ -22,8 +22,13 @@ fn interpret_main(source: &str, label: &str) -> semaprax::interpreter::Interpret
     let result = interpret(&path, "app.main", &[], &InterpreterOptions::default())
         .unwrap_or_else(|errors| panic!("{label} interpreter entry failed: {errors:?}"));
     verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
+    fixture.close().expect("remove checked interpreter fixture");
     result
 }
+
+#[path = "standard_library/checked_main.rs"]
+mod checked_main;
+use checked_main::CheckedMain;
 
 #[path = "standard_library/api_inventory.rs"]
 mod api_inventory;

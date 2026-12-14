@@ -2,14 +2,9 @@
 //! `std.encoding.base64` package: padded encoding is a pull-based digit
 //! accessor over a borrowed view, with no buffer and no allocation.
 
-use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{format, graph, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+use semaprax::{format, graph, parse};
 
 const ENCODING: &str = include_str!("../../../std/encoding/src/encoding.spx");
 const CURSORS: &str = include_str!("../../../std/io/src/io.spx");
@@ -32,60 +27,7 @@ fn source(main: &str) -> String {
     format!("{table}\n{cursors}\n{encoder}\n{main}\n")
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program = parse(&source(main), "std-base64.spx").expect("base64 fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "base64 fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed = parse(&canonical, "std-base64.spx").expect("canonical fixture reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked base64 fixture resolves");
-    canonical
-}
-
-fn interpretation(main: &str) -> interpreter::Interpretation {
-    let canonical = canonical_checked(main);
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path: PathBuf = std::env::temp_dir().join(format!(
-        "semaprax-std-base64-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, &canonical).expect("writes temporary checked source");
-    let result = interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default())
-        .expect("base64 interpreter entry is admitted");
-    interpreter::verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
-    std::fs::remove_file(path).expect("removes temporary checked source");
-    result
-}
-
-fn returns(main: &str, expected: &str) {
-    let result = interpretation(main);
-    assert!(
-        result.returned,
-        "expected returned {expected}: {:?}",
-        result.envelope
-    );
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
-
-fn fails(main: &str) {
-    let result = interpretation(main);
-    assert!(!result.returned, "out-of-range digit request returned");
-    let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
-    let outcome = &document["payload"]["outcome"];
-    assert_eq!(outcome["kind"], "failed", "{document}");
-    assert_eq!(outcome["status"]["class"], "contract", "{document}");
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("std-base64", source);
 
 #[test]
 fn base64_encoding_executes_on_all_three_backends() {
@@ -101,7 +43,7 @@ fn base64_encoding_executes_on_all_three_backends() {
 fn base64_digits_are_positional_and_padding_is_exact() {
     // "Man" is the canonical three-byte group, "M" the one-byte residue, and
     // digits may be pulled out of order because nothing is buffered.
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -145,13 +87,13 @@ fn main() -> i64
 }
 "#,
     ] {
-        fails(main);
+        FIXTURE.fails_contract(main);
     }
 }
 
 #[test]
 fn base64_decoder_reports_strict_faults_and_preflights_capacity() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -187,7 +129,7 @@ fn main() -> i64
 }
 "#,
     ] {
-        fails(main);
+        FIXTURE.fails_contract(main);
     }
 }
 
@@ -250,7 +192,7 @@ fn base64_decoder_matches_node_buffer_for_the_complete_corpus_and_all_bytes() {
         let capacity = expected.len();
         let encoded = array(encoded.as_bytes());
         let expected = array(expected);
-        returns(
+        FIXTURE.returns(
             &format!(
                 r#"
 @id("app.main")
@@ -284,7 +226,7 @@ fn main() -> i64
 
 #[test]
 fn base64_graph_keeps_the_borrowed_view_out_of_every_owned_inventory() {
-    let canonical = canonical_checked(
+    let canonical = FIXTURE.canonical(
         r#"
 @id("app.main")
 fn main() -> i64

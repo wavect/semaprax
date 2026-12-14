@@ -2,10 +2,8 @@
 //! package. Paths keep caller-owned Bytes and a checked logical prefix; they do
 //! not acquire filesystem authority.
 
-use std::path::PathBuf;
-
-use semaprax::interpreter;
 use semaprax::{format, graph, hir, parse, verify};
+use std::path::PathBuf;
 
 const LIBRARY: &str = include_str!("../../../std/path-value/src/path.spx");
 
@@ -16,56 +14,11 @@ fn source(main: &str) -> String {
     )
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program =
-        parse(&source(main), "std-path-value.spx").expect("std.path.value fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "std.path.value fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed =
-        parse(&canonical, "std-path-value.spx").expect("canonical std.path.value reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked std.path.value fixture resolves");
-    canonical
-}
-
-fn interpretation(main: &str) -> interpreter::Interpretation {
-    let canonical = canonical_checked(main);
-    super::interpret_main(&canonical, "std-path-value")
-}
-
-fn returns(main: &str, expected: &str) {
-    let result = interpretation(main);
-    assert!(
-        result.returned,
-        "expected returned {expected}: {:?}",
-        result.envelope
-    );
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
-
-fn fails(main: &str) {
-    let result = interpretation(main);
-    assert!(!result.returned, "invalid Path transition returned");
-    let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
-    let outcome = &document["payload"]["outcome"];
-    assert_eq!(outcome["kind"], "failed", "{document}");
-    assert_eq!(outcome["status"]["class"], "contract", "{document}");
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("std-path-value", source);
 
 #[test]
 fn typed_paths_join_parent_and_logical_prefix_observers_execute() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -138,7 +91,7 @@ fn main() -> i64
 }
 "#,
     ] {
-        fails(main);
+        FIXTURE.fails_contract(main);
     }
 }
 
@@ -155,7 +108,7 @@ fn main() -> i64
     if byte_len(bytes_as_slice(bytes)) == 12usize { 0 } else { 1 }
 }
 "#;
-    let canonical = canonical_checked(main);
+    let canonical = FIXTURE.canonical(main);
     let program = parse(&canonical, "std-path-value-graph.spx").unwrap();
     let json = graph::to_json(&program).expect("typed Path graph serializes");
     graph::verify_json(&program, &json).expect("derived Path graph independently replays");

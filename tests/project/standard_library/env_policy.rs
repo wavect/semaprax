@@ -2,14 +2,6 @@
 //! `std.env.policy` package. The package is pure policy: it reads no
 //! environment, declares no effect, and allocates nothing.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{format, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
 const LIBRARY: &str = include_str!("../../../std/env-policy/src/policy.spx");
 
 fn source(main: &str) -> String {
@@ -19,42 +11,7 @@ fn source(main: &str) -> String {
     )
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program = parse(&source(main), "std-env-policy.spx").expect("policy fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "policy fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed = parse(&canonical, "std-env-policy.spx").expect("canonical fixture reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked policy fixture resolves");
-    canonical
-}
-
-fn returns(main: &str, expected: &str) {
-    let canonical = canonical_checked(main);
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path: PathBuf = std::env::temp_dir().join(format!(
-        "semaprax-std-env-policy-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, &canonical).expect("writes temporary checked source");
-    let result = interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default())
-        .expect("policy interpreter entry is admitted");
-    interpreter::verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
-    std::fs::remove_file(path).expect("removes temporary checked source");
-    assert!(result.returned, "expected returned {expected}");
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("std-env-policy", source);
 
 #[test]
 fn env_policy_executes_on_all_three_backends() {
@@ -96,7 +53,7 @@ fn env_policy_claims_no_capability_and_allocates_nothing() {
 
 #[test]
 fn env_policy_splits_at_the_first_separator_and_rejects_nul() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64

@@ -4,8 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use semaprax::interpreter;
-use semaprax::{format, graph, hir, parse, verify};
+use semaprax::{format, graph, parse};
 
 const CURSORS: &str = include_str!("../../../std/io/src/io.spx");
 const LINES: &str = include_str!("../../../std/io-lines/src/lines.spx");
@@ -24,50 +23,7 @@ fn source(main: &str) -> String {
     format!("{cursors}\n{lines}\n{main}\n")
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program = parse(&source(main), "std-io-lines.spx").expect("std.io.lines fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "std.io.lines fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed = parse(&canonical, "std-io-lines.spx").expect("canonical fixture reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked std.io.lines fixture resolves");
-    canonical
-}
-
-fn interpretation(main: &str) -> interpreter::Interpretation {
-    let canonical = canonical_checked(main);
-    super::interpret_main(&canonical, "std-io-lines")
-}
-
-fn returns(main: &str, expected: &str) {
-    let result = interpretation(main);
-    assert!(
-        result.returned,
-        "expected returned {expected}: {:?}",
-        result.envelope
-    );
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
-
-fn fails(main: &str) {
-    let result = interpretation(main);
-    assert!(!result.returned, "invalid transition returned");
-    let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
-    let outcome = &document["payload"]["outcome"];
-    assert_eq!(outcome["kind"], "failed", "{document}");
-    assert_eq!(outcome["status"]["class"], "contract", "{document}");
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("std-io-lines", source);
 
 #[test]
 fn io_lines_execute_on_all_three_backends() {
@@ -207,13 +163,13 @@ fn main() -> i64
 }
 "#,
     ] {
-        fails(main);
+        FIXTURE.fails_contract(main);
     }
 }
 
 #[test]
 fn io_line_copy_preserves_the_borrowed_reader_and_its_bytes() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -254,7 +210,7 @@ fn main() -> i64
     if byte_len(bytes_as_slice(bytes)) == 1usize && byte_len(bytes_as_slice(retained)) == 4usize { 0 } else { 1 }
 }
 "#;
-    let canonical = canonical_checked(main);
+    let canonical = FIXTURE.canonical(main);
     let program = parse(&canonical, "std-io-lines-graph.spx").unwrap();
     let json = graph::to_json(&program).expect("line graph serializes");
     graph::verify_json(&program, &json).expect("derived line graph independently replays");

@@ -4,12 +4,8 @@
 //! involved in these transitions.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{format, graph, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+use semaprax::{format, graph, parse};
 
 const VALUE: &str = include_str!("../../../std/path-value/src/path.spx");
 const NORMALIZE: &str = include_str!("../../../std/path-normalize/src/normalize.spx");
@@ -29,66 +25,7 @@ fn source(main: &str) -> String {
     format!("{value}\n{normalize}\n{main}\n")
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program =
-        parse(&source(main), "std-path-normalize.spx").expect("std.path.normalize fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "std.path.normalize fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed = parse(&canonical, "std-path-normalize.spx").expect("canonical fixture reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked std.path.normalize fixture resolves");
-    canonical
-}
-
-fn source_file(source: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-std-path-normalize-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).expect("writes temporary checked source");
-    path
-}
-
-fn interpretation(main: &str) -> interpreter::Interpretation {
-    let canonical = canonical_checked(main);
-    let path = source_file(&canonical);
-    let result = interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default())
-        .expect("std.path.normalize interpreter entry is admitted");
-    interpreter::verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
-    std::fs::remove_file(path).expect("removes temporary checked source");
-    result
-}
-
-fn returns(main: &str, expected: &str) {
-    let result = interpretation(main);
-    assert!(
-        result.returned,
-        "expected returned {expected}: {:?}",
-        result.envelope
-    );
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
-
-fn fails(main: &str) {
-    let result = interpretation(main);
-    assert!(!result.returned, "invalid transition returned");
-    let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
-    let outcome = &document["payload"]["outcome"];
-    assert_eq!(outcome["kind"], "failed", "{document}");
-    assert_eq!(outcome["status"]["class"], "contract", "{document}");
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("std-path-normalize", source);
 
 #[test]
 fn path_normalization_executes_on_all_three_backends() {
@@ -191,13 +128,13 @@ fn main() -> i64
 }
 "#,
     ] {
-        fails(main);
+        FIXTURE.fails_contract(main);
     }
 }
 
 #[test]
 fn path_normalize_copy_preserves_the_borrowed_input_and_its_bytes() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -233,7 +170,7 @@ fn main() -> i64
     if byte_len(bytes_as_slice(bytes)) == 4usize && byte_len(bytes_as_slice(retained)) == 9usize { 0 } else { 1 }
 }
 "#;
-    let canonical = canonical_checked(main);
+    let canonical = FIXTURE.canonical(main);
     let program = parse(&canonical, "std-path-normalize-graph.spx").unwrap();
     let json = graph::to_json(&program).expect("path normalize graph serializes");
     graph::verify_json(&program, &json)

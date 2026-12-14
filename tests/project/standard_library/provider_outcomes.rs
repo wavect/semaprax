@@ -37,9 +37,6 @@
 //! `docs/FILESYSTEM-IO-V1.md`). Both remain issue #124's integration, built
 //! from these primitives plus the two adapters here.
 
-use semaprax::interpreter;
-use semaprax::{format, hir, parse, verify};
-
 const CURSORS: &str = include_str!("../../../std/io/src/io.spx");
 const DEC: &str = include_str!("../../../std/data-json-dec/src/dec.spx");
 const OVERFLOW: &str = include_str!("../../../std/num-overflow/src/overflow.spx");
@@ -94,42 +91,7 @@ fn source(main: &str) -> String {
     format!("{cursors}\n{dec}\n{overflow}\n{ADAPTERS}\n{main}\n")
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program =
-        parse(&source(main), "provider-outcomes.spx").expect("provider-outcomes fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "provider-outcomes fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed = parse(&canonical, "provider-outcomes.spx").expect("canonical fixture reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked provider-outcomes fixture resolves");
-    canonical
-}
-
-fn interpretation(main: &str) -> interpreter::Interpretation {
-    let canonical = canonical_checked(main);
-    super::interpret_main(&canonical, "provider-outcomes")
-}
-
-fn returns(main: &str, expected: &str) {
-    let result = interpretation(main);
-    assert!(
-        result.returned,
-        "expected returned {expected}: {:?}",
-        result.envelope
-    );
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("provider-outcomes", source);
 
 /// CNORM-002/003/004/011's exact requirement: a body over the declared limit
 /// is a limit error, never mistaken for a clean end-of-stream read or a
@@ -141,7 +103,7 @@ fn returns(main: &str, expected: &str) {
 /// extra byte, so the comparison is unambiguous in both directions.
 #[test]
 fn bounded_oversized_distinguishes_limit_from_clean_eof() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -175,7 +137,7 @@ fn main() -> i64
 /// composes under.
 #[test]
 fn provider_outcome_types_found_missing_and_denied() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -200,7 +162,7 @@ fn main() -> i64
 /// lookup.
 #[test]
 fn provider_outcome_defaults_unrecognized_and_timeout_replies_to_typed_categories() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -224,7 +186,7 @@ fn main() -> i64
 /// errors."
 #[test]
 fn checked_total_composes_alongside_both_adapters_with_no_collision() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -259,7 +221,7 @@ fn main() -> i64
 /// in one pass, regardless of where the chunk boundary fell.
 #[test]
 fn chunking_does_not_change_the_decoded_value_once_every_chunk_has_arrived() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -293,7 +255,7 @@ fn main() -> i64
 /// the fault, only on where the fault byte actually sits.
 #[test]
 fn chunking_does_not_change_the_zero_based_error_position() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64

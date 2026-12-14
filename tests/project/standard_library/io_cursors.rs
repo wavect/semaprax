@@ -2,13 +2,7 @@
 //! package.  The package is intentionally exercised as ordinary checked source:
 //! no host I/O authority is involved in these cursor transitions.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{format, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+use semaprax::{parse, verify};
 
 const LIBRARY: &str = include_str!("../../../std/io/src/io.spx");
 
@@ -19,65 +13,7 @@ fn source(main: &str) -> String {
     )
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program = parse(&source(main), "std-io-cursors.spx").expect("std.io fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "std.io fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed = parse(&canonical, "std-io-cursors.spx").expect("canonical std.io reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked std.io fixture resolves");
-    canonical
-}
-
-fn source_file(source: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-std-io-cursors-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).expect("writes temporary checked source");
-    path
-}
-
-fn interpretation(main: &str) -> interpreter::Interpretation {
-    let canonical = canonical_checked(main);
-    let path = source_file(&canonical);
-    let result = interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default())
-        .expect("std.io interpreter entry is admitted");
-    interpreter::verify_envelope(&result.envelope).expect("interpreter envelope is canonical");
-    std::fs::remove_file(path).expect("removes temporary checked source");
-    result
-}
-
-fn returns(main: &str, expected: &str) {
-    let result = interpretation(main);
-    assert!(
-        result.returned,
-        "expected returned {expected}: {:?}",
-        result.envelope
-    );
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
-
-fn fails(main: &str) {
-    let result = interpretation(main);
-    assert!(!result.returned, "invalid transition returned");
-    let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
-    let outcome = &document["payload"]["outcome"];
-    assert_eq!(outcome["kind"], "failed", "{document}");
-    assert_eq!(outcome["status"]["class"], "contract", "{document}");
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("std-io-cursors", source);
 
 #[test]
 fn io_cursors_execute_on_all_three_backends() {
@@ -91,7 +27,7 @@ fn io_cursors_execute_on_all_three_backends() {
 
 #[test]
 fn io_cursors_round_trip_boundaries_and_zero_length_observer_execute() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -146,7 +82,7 @@ fn main() -> i64
 }
 "#,
     ] {
-        fails(main);
+        FIXTURE.fails_contract(main);
     }
 }
 

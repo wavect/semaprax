@@ -2,8 +2,7 @@
 //! `std.bytes` span cursors: ASCII trimming and delimiter-separated fields.
 //! Every operation is a borrowed-view offset computation with no allocation.
 
-use semaprax::interpreter;
-use semaprax::{format, graph, hir, parse, verify};
+use semaprax::{format, graph, parse};
 
 const LIBRARY: &str = include_str!("../../../std/bytes/src/bytes.spx");
 
@@ -14,50 +13,7 @@ fn source(main: &str) -> String {
     )
 }
 
-fn canonical_checked(main: &str) -> String {
-    let program = parse(&source(main), "std-bytes-spans.spx").expect("std.bytes fixture parses");
-    let diagnostics = verify::verify(&program);
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| !diagnostic.severity.is_error()),
-        "std.bytes fixture source diagnostics: {diagnostics:?}"
-    );
-    let canonical = format::canonical(&program);
-    let reparsed = parse(&canonical, "std-bytes-spans.spx").expect("canonical fixture reparses");
-    assert_eq!(format::canonical(&reparsed), canonical);
-    hir::resolve(&reparsed).expect("checked std.bytes fixture resolves");
-    canonical
-}
-
-fn interpretation(main: &str) -> interpreter::Interpretation {
-    let canonical = canonical_checked(main);
-    super::interpret_main(&canonical, "std-bytes-spans")
-}
-
-fn returns(main: &str, expected: &str) {
-    let result = interpretation(main);
-    assert!(
-        result.returned,
-        "expected returned {expected}: {:?}",
-        result.envelope
-    );
-    let document: serde_json::Value =
-        serde_json::from_str(&result.envelope).expect("envelope JSON");
-    assert_eq!(
-        document["payload"]["outcome"]["value"].as_str(),
-        Some(expected)
-    );
-}
-
-fn fails(main: &str) {
-    let result = interpretation(main);
-    assert!(!result.returned, "invalid offset request returned");
-    let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
-    let outcome = &document["payload"]["outcome"];
-    assert_eq!(outcome["kind"], "failed", "{document}");
-    assert_eq!(outcome["status"]["class"], "contract", "{document}");
-}
+const FIXTURE: super::CheckedMain = super::CheckedMain::new("std-bytes-spans", source);
 
 #[test]
 fn byte_spans_execute_on_all_three_backends() {
@@ -71,7 +27,7 @@ fn byte_spans_execute_on_all_three_backends() {
 
 #[test]
 fn byte_span_walk_preserves_empty_fields_and_trims_only_ascii_space() {
-    returns(
+    FIXTURE.returns(
         r#"
 @id("app.main")
 fn main() -> i64
@@ -115,13 +71,13 @@ fn main() -> i64
 }
 "#,
     ] {
-        fails(main);
+        FIXTURE.fails_contract(main);
     }
 }
 
 #[test]
 fn byte_span_graph_keeps_borrowed_views_out_of_every_owned_inventory() {
-    let canonical = canonical_checked(
+    let canonical = FIXTURE.canonical(
         r#"
 @id("app.main")
 fn main() -> i64

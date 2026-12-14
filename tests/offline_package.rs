@@ -32,6 +32,8 @@ mod package_namespace;
 mod ranges;
 #[path = "offline_package/release_dry_run.rs"]
 mod release_dry_run;
+#[path = "offline_package/release_fixture.rs"]
+mod release_fixture;
 #[path = "offline_package/release_manifest.rs"]
 mod release_manifest;
 #[path = "offline_package/release_packaging_unix.rs"]

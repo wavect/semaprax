@@ -9,10 +9,10 @@
 //! keyless identity exists -- reports a successful run as a verification of an
 //! *unsigned* release, both with and without a signature claim present.
 
+use crate::temp_dir::TempDir;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest as _, Sha256};
 
@@ -21,8 +21,6 @@ use semaprax::release_provenance::{
     SIGSTORE_BUNDLE_MEDIA_TYPE, SLSA_PROVENANCE_V1_PREDICATE_TYPE, TRUSTED_ISSUER,
     TRUSTED_OIDC_SUBJECT_PREFIX, TRUSTED_REPOSITORY, TRUSTED_WORKFLOW_PATH,
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const TAG: &str = "v9.9.9";
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -34,16 +32,6 @@ fn sha256(bytes: &[u8]) -> String {
         "sha256:{:x}",
         semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
     )
-}
-
-fn scratch(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-release-verify-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&path).expect("scratch directory must be creatable");
-    path
 }
 
 fn archive_name(platform: &str) -> String {
@@ -245,8 +233,8 @@ fn archive_attestation_bundle(archive_name: &str, archive_bytes: &[u8]) -> Strin
 }
 
 /// A complete, self-consistent, unsigned release directory.
-fn release_directory(label: &str) -> PathBuf {
-    let directory = scratch(label);
+fn release_directory(label: &str) -> TempDir {
+    let directory = TempDir::new(&format!("release-verify-{label}"));
     let artifacts = write_archives(&directory);
     let manifest = manifest_json(&artifacts, COMMIT);
     fs::write(directory.join("release-manifest.json"), &manifest).expect("manifest must write");
@@ -340,8 +328,6 @@ fn release_verify_reports_a_verified_unsigned_release() {
     // Deterministic: the same directory renders byte-identical twice.
     let again = verify(&directory);
     assert_eq!(again.stdout, output.stdout);
-
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A single substituted byte inside one archive is rejected, because the
@@ -357,7 +343,6 @@ fn release_verify_rejects_a_substituted_artifact() {
     fs::write(&target, &bytes).unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z704");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// The actual standalone route opens manifest archives with no-follow held
@@ -374,7 +359,6 @@ fn release_verify_rejects_a_symlinked_manifest_artifact() {
     std::os::unix::fs::symlink(&target, &archive).unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z704");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A different regular file moved into a manifest name is still re-hashed
@@ -390,7 +374,6 @@ fn release_verify_rejects_a_replaced_manifest_artifact() {
     fs::rename(&replacement, &archive).unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z704");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// The unsigned CLI uses the same explicit aggregate cap as the offline
@@ -419,7 +402,6 @@ fn release_verify_rejects_an_oversized_manifest_archive_before_reading_it() {
     fs::write(directory.join("release-provenance.json"), provenance).unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z704");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A named artifact that is not in the directory at all is rejected; the
@@ -431,14 +413,13 @@ fn release_verify_rejects_a_missing_artifact() {
     fs::remove_file(directory.join(archive_name(ARCHIVE_PLATFORMS[1]))).unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z704");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A provenance statement describing a different commit no longer binds the
 /// manifest bytes beside it.
 #[test]
 fn release_verify_rejects_a_provenance_statement_for_another_commit() {
-    let directory = scratch("other-commit");
+    let directory = TempDir::new("release-verify-other-commit");
     let artifacts = write_archives(&directory);
     let manifest = manifest_json(&artifacts, COMMIT);
     fs::write(directory.join("release-manifest.json"), &manifest).unwrap();
@@ -449,7 +430,6 @@ fn release_verify_rejects_a_provenance_statement_for_another_commit() {
     fs::write(directory.join("release-provenance.json"), &provenance).unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z702");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// One edited byte in the manifest changes its digest, so the provenance
@@ -467,7 +447,6 @@ fn release_verify_rejects_a_tampered_manifest() {
     .unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z702");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A release directory that does not present a document at all fails with
@@ -484,7 +463,6 @@ fn release_verify_rejects_a_directory_without_a_provenance_document() {
         "{}",
         stderr(&output)
     );
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// An entry at the fixed claim name is not absence. In particular, a dangling
@@ -503,7 +481,6 @@ fn release_verify_rejects_a_dangling_signature_claim_link() {
         "{}",
         stderr(&output)
     );
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A claim lifted from a different release is rejected: its `subject_digest`
@@ -518,7 +495,6 @@ fn release_verify_rejects_a_replayed_signature_claim() {
     .unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z702");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A correctly bound claim naming an unapproved issuer is rejected by the
@@ -534,7 +510,6 @@ fn release_verify_rejects_a_claim_from_an_unapproved_issuer() {
     .unwrap();
 
     assert_rejected(&verify(&directory), "SPX-Z703");
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// A structurally valid, correctly bound claim still does not make a release
@@ -568,7 +543,6 @@ fn a_bound_signature_claim_is_still_reported_as_an_unsigned_release() {
         report.contains("no SEMAPRAX release is signed today"),
         "{report}"
     );
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// Any signed-material marker selects the closed aggregate route. Incomplete
@@ -595,7 +569,6 @@ fn release_verify_refuses_incomplete_offline_bundle_material() {
         "{}",
         stderr(&output)
     );
-    fs::remove_dir_all(&directory).ok();
 }
 
 /// The standalone binary's default verifier for a complete offline bundle is
@@ -623,11 +596,10 @@ fn release_verify_reaches_the_built_in_cryptographic_verifier_and_reports_spx_z7
         !message.contains("CRYPTOGRAPHICALLY VERIFIED OFFLINE"),
         "{message}"
     );
-    fs::remove_dir_all(&directory).ok();
 }
 
 // Complete structural material, deliberately not a signed SEMAPRAX release.
-fn complete_offline_directory(label: &str) -> PathBuf {
+fn complete_offline_directory(label: &str) -> TempDir {
     let directory = release_directory(label);
     let provenance = fs::read(directory.join("release-provenance.json")).unwrap();
     let subject_digest = sha256(&provenance);
@@ -729,7 +701,7 @@ fn doctor_release_real_cli_refuses_unsigned_swapped_stale_tampered_untrusted_mat
             .collect();
         let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .args(["doctor", "verify-release"])
-            .arg(&directory)
+            .arg(directory.path())
             .arg("--trusted-root-sha256")
             .arg(if case == "wrong-commitment" {
                 "0".repeat(64)
@@ -754,7 +726,7 @@ fn doctor_release_real_cli_refuses_unsigned_swapped_stale_tampered_untrusted_mat
             })
             .collect();
         assert_eq!(before, after, "doctor must not mutate {case} material");
-        fs::remove_dir_all(directory).unwrap();
+        directory.close().unwrap();
     }
 }
 

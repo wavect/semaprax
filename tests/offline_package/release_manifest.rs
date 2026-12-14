@@ -6,6 +6,7 @@
 //! Release and calls no network API.
 
 use crate::ci_release_gate::RELEASE_BLOCKERS;
+use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -200,71 +201,9 @@ fn release_manifest_cli_builds_and_checks_against_real_archives() {
     let version = env!("CARGO_PKG_VERSION");
     let tag = format!("v{version}");
     let commit = "6".repeat(40);
-    let scratch = std::env::temp_dir().join(format!(
-        "semaprax-release-manifest-cli-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&scratch).expect("scratch dir must be creatable");
+    let scratch = TempDir::new("release-manifest-cli");
 
-    let build_script = format!(
-        "import io, json, tarfile, zipfile\n\
-         from pathlib import Path\n\
-         scratch = Path({scratch:?})\n\
-         version = {version:?}\n\
-         tag = {tag:?}\n\
-         commit = {commit:?}\n\
-         def manifest_bytes(target):\n\
-         \treturn json.dumps({{'schema': 'semaprax.release-artifact.v1', 'version': version, 'commit': commit, 'target': target, 'maturity': 'beta', 'binaries': ['semaprax', 'semapraxd'], 'nonclaims': []}}).encode('utf-8')\n\
-         def write_tar(name, target):\n\
-         \twith tarfile.open(scratch / name, 'w:gz') as archive:\n\
-         \t\tdata = manifest_bytes(target)\n\
-         \t\tinfo = tarfile.TarInfo(name=f'semaprax-{{tag}}-{{target}}/release-manifest.json')\n\
-         \t\tinfo.size = len(data)\n\
-         \t\tarchive.addfile(info, io.BytesIO(data))\n\
-         def write_zip(name, target):\n\
-         \twith zipfile.ZipFile(scratch / name, 'w') as archive:\n\
-         \t\tarchive.writestr(f'semaprax-{{tag}}-{{target}}/release-manifest.json', manifest_bytes(target))\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-unknown-linux-gnu.tar.gz', 'x86_64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-unknown-linux-gnu.tar.gz', 'aarch64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-apple-darwin.tar.gz', 'aarch64-apple-darwin')\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-apple-darwin.tar.gz', 'x86_64-apple-darwin')\n\
-         write_zip(f'semaprax-{{tag}}-x86_64-pc-windows-msvc.zip', 'x86_64-pc-windows-msvc')\n"
-    );
-    let build = Command::new("python3")
-        .args(["-c", &build_script])
-        .current_dir(root)
-        .output()
-        .expect("python3 must build synthetic archives");
-    assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
-    );
-
-    let manifest_path = scratch.join("release-manifest.json");
-    let build_manifest = Command::new("python3")
-        .args([
-            "scripts/release-manifest.py",
-            "--version",
-            version,
-            "--tag",
-            &tag,
-            "--commit",
-            &commit,
-            "--archives-dir",
-        ])
-        .arg(&scratch)
-        .args(["--output"])
-        .arg(&manifest_path)
-        .current_dir(root)
-        .output()
-        .expect("release manifest CLI must run");
-    assert!(
-        build_manifest.status.success(),
-        "manifest build failed: {}",
-        String::from_utf8_lossy(&build_manifest.stderr)
-    );
-
+    let manifest_path = crate::release_fixture::build_manifest(&scratch, &tag, version, &commit);
     let manifest_text = fs::read_to_string(&manifest_path).expect("manifest must be written");
     assert!(manifest_text.contains("\"schema\": \"semaprax.release-manifest.v1\""));
     assert!(manifest_text.contains(&format!("\"version\": \"{version}\"")));
@@ -294,7 +233,7 @@ fn release_manifest_cli_builds_and_checks_against_real_archives() {
             &commit,
             "--archives-dir",
         ])
-        .arg(&scratch)
+        .arg(scratch.path())
         .args(["--check"])
         .arg(&manifest_path)
         .current_dir(root)
@@ -330,7 +269,7 @@ fn release_manifest_cli_builds_and_checks_against_real_archives() {
             &commit,
             "--archives-dir",
         ])
-        .arg(&scratch)
+        .arg(scratch.path())
         .args(["--check"])
         .arg(&altered_path)
         .current_dir(root)
@@ -345,8 +284,6 @@ fn release_manifest_cli_builds_and_checks_against_real_archives() {
         stderr.contains("commit mismatch"),
         "check must name the exact disagreeing field: {stderr}"
     );
-
-    fs::remove_dir_all(&scratch).ok();
 }
 
 /// A digest mismatch between an archive's real bytes and a sibling
@@ -356,50 +293,20 @@ fn release_manifest_cli_builds_and_checks_against_real_archives() {
 #[test]
 fn release_manifest_rejects_a_sha256sums_digest_mismatch() {
     let root = root();
-    let scratch = std::env::temp_dir().join(format!(
-        "semaprax-release-manifest-sums-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&scratch).expect("scratch dir must be creatable");
+    let scratch = TempDir::new("release-manifest-sums");
     let version = env!("CARGO_PKG_VERSION");
     let tag = format!("v{version}");
     let commit = "7".repeat(40);
 
-    let build_script = format!(
-        "import io, json, tarfile, zipfile\n\
-         from pathlib import Path\n\
-         scratch = Path({scratch:?})\n\
-         version = {version:?}\n\
-         tag = {tag:?}\n\
-         commit = {commit:?}\n\
-         def manifest_bytes(target):\n\
-         \treturn json.dumps({{'schema': 'semaprax.release-artifact.v1', 'version': version, 'commit': commit, 'target': target, 'maturity': 'beta', 'binaries': ['semaprax', 'semapraxd'], 'nonclaims': []}}).encode('utf-8')\n\
-         def write_tar(name, target):\n\
-         \twith tarfile.open(scratch / name, 'w:gz') as archive:\n\
-         \t\tdata = manifest_bytes(target)\n\
-         \t\tinfo = tarfile.TarInfo(name=f'semaprax-{{tag}}-{{target}}/release-manifest.json')\n\
-         \t\tinfo.size = len(data)\n\
-         \t\tarchive.addfile(info, io.BytesIO(data))\n\
-         def write_zip(name, target):\n\
-         \twith zipfile.ZipFile(scratch / name, 'w') as archive:\n\
-         \t\tarchive.writestr(f'semaprax-{{tag}}-{{target}}/release-manifest.json', manifest_bytes(target))\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-unknown-linux-gnu.tar.gz', 'x86_64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-unknown-linux-gnu.tar.gz', 'aarch64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-apple-darwin.tar.gz', 'aarch64-apple-darwin')\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-apple-darwin.tar.gz', 'x86_64-apple-darwin')\n\
-         write_zip(f'semaprax-{{tag}}-x86_64-pc-windows-msvc.zip', 'x86_64-pc-windows-msvc')\n\
-         (scratch / 'SHA256SUMS').write_text('{{}}  semaprax-{{}}-x86_64-unknown-linux-gnu.tar.gz\\n'.format('0' * 64, tag), encoding='utf-8')\n"
-    );
-    let build = Command::new("python3")
-        .args(["-c", &build_script])
-        .current_dir(root)
-        .output()
-        .expect("python3 must build synthetic archives and a wrong SHA256SUMS");
-    assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    crate::release_fixture::build_archives(&scratch, &tag, version, &commit);
+    fs::write(
+        scratch.join("SHA256SUMS"),
+        format!(
+            "{}  semaprax-{tag}-x86_64-unknown-linux-gnu.tar.gz\n",
+            "0".repeat(64)
+        ),
+    )
+    .unwrap();
 
     let result = Command::new("python3")
         .args([
@@ -412,12 +319,10 @@ fn release_manifest_rejects_a_sha256sums_digest_mismatch() {
             &commit,
             "--archives-dir",
         ])
-        .arg(&scratch)
+        .arg(scratch.path())
         .current_dir(root)
         .output()
         .expect("release manifest CLI must run");
     assert!(!result.status.success(), "digest mismatch must be rejected");
     assert!(String::from_utf8_lossy(&result.stderr).contains("digest mismatch"));
-
-    fs::remove_dir_all(&scratch).ok();
 }

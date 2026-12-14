@@ -1,4 +1,5 @@
 use super::ci_workflow::job;
+use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -223,11 +224,7 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
 #[test]
 fn release_notes_bounds_an_oversized_section_for_any_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let scratch = std::env::temp_dir().join(format!(
-        "semaprax-release-notes-bound-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&scratch).expect("scratch dir must be creatable");
+    let scratch = TempDir::new("release-notes-bound");
     let oversized_changelog = scratch.join("OVERSIZED-CHANGELOG.md");
     // One line repeated past the 118,000-char bound the renderer applies,
     // followed by a distinctive tail line that must NOT survive truncation.
@@ -297,8 +294,6 @@ fn release_notes_bounds_an_oversized_section_for_any_version() {
     let small = String::from_utf8(small.stdout).expect("release notes must be UTF-8");
     assert!(small.contains("small notes only"));
     assert!(!small.contains("truncated for GitHub's"));
-
-    fs::remove_dir_all(&scratch).ok();
 }
 
 #[test]
@@ -378,10 +373,8 @@ fn release_documentation_preserves_all_nonclaims() {
 #[test]
 fn unix_packager_rejects_tag_and_commit_drift_before_output() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let output = std::env::temp_dir().join(format!(
-        "semaprax-release-contract-no-output-{}",
-        std::process::id()
-    ));
+    let scratch = TempDir::new("release-contract");
+    let output = scratch.join("absent");
     assert!(!output.exists(), "hostile-test output unexpectedly exists");
     for (tag, commit) in [
         ("v9.9.9", "64aec43b52277a53cb0f18d19fce9a37ca2dccaf"),

@@ -24,105 +24,14 @@
 //! `.github/workflows/ci.yml`'s `release-gate`), which remain hosted
 //! evidence recorded in `docs/RELEASE-PROCESS.md`'s dated evidence sections.
 
+use crate::release_fixture::{archive_paths, build_manifest};
+use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn scratch_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "semaprax-release-dry-run-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).expect("scratch dir must be creatable");
-    dir
-}
-
-/// Build three synthetic archives (the exact per-archive
-/// `semaprax.release-artifact.v1` shape `scripts/package-release.sh`/`.ps1`
-/// produce) for `tag`/`version`/`commit` inside `archives_dir`.
-fn build_synthetic_archives(archives_dir: &Path, tag: &str, version: &str, commit: &str) {
-    let script = format!(
-        "import io, json, tarfile, zipfile\n\
-         from pathlib import Path\n\
-         archives_dir = Path({archives_dir:?})\n\
-         version = {version:?}\n\
-         tag = {tag:?}\n\
-         commit = {commit:?}\n\
-         def manifest_bytes(target):\n\
-         \treturn json.dumps({{'schema': 'semaprax.release-artifact.v1', 'version': version, 'commit': commit, 'target': target, 'maturity': 'beta', 'binaries': ['semaprax', 'semapraxd'], 'nonclaims': []}}).encode('utf-8')\n\
-         def write_tar(name, target):\n\
-         \twith tarfile.open(archives_dir / name, 'w:gz') as archive:\n\
-         \t\tdata = manifest_bytes(target)\n\
-         \t\tinfo = tarfile.TarInfo(name=f'semaprax-{{tag}}-{{target}}/release-manifest.json')\n\
-         \t\tinfo.size = len(data)\n\
-         \t\tarchive.addfile(info, io.BytesIO(data))\n\
-         def write_zip(name, target):\n\
-         \twith zipfile.ZipFile(archives_dir / name, 'w') as archive:\n\
-         \t\tarchive.writestr(f'semaprax-{{tag}}-{{target}}/release-manifest.json', manifest_bytes(target))\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-unknown-linux-gnu.tar.gz', 'x86_64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-unknown-linux-gnu.tar.gz', 'aarch64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-apple-darwin.tar.gz', 'aarch64-apple-darwin')\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-apple-darwin.tar.gz', 'x86_64-apple-darwin')\n\
-         write_zip(f'semaprax-{{tag}}-x86_64-pc-windows-msvc.zip', 'x86_64-pc-windows-msvc')\n"
-    );
-    let build = Command::new("python3")
-        .args(["-c", &script])
-        .current_dir(root())
-        .output()
-        .expect("python3 must build synthetic archives");
-    assert!(
-        build.status.success(),
-        "synthetic archive build failed: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
-}
-
-fn archive_paths(archives_dir: &Path, tag: &str) -> Vec<PathBuf> {
-    vec![
-        archives_dir.join(format!("semaprax-{tag}-x86_64-unknown-linux-gnu.tar.gz")),
-        archives_dir.join(format!("semaprax-{tag}-aarch64-unknown-linux-gnu.tar.gz")),
-        archives_dir.join(format!("semaprax-{tag}-aarch64-apple-darwin.tar.gz")),
-        archives_dir.join(format!("semaprax-{tag}-x86_64-apple-darwin.tar.gz")),
-        archives_dir.join(format!("semaprax-{tag}-x86_64-pc-windows-msvc.zip")),
-    ]
-}
-
-/// Stage `artifacts-built`: real `release-manifest.py` over the real
-/// repository's own `CHANGELOG.md` and `.github/workflows/ci.yml`, applied
-/// to the disposable synthetic archives. Returns the manifest path.
-fn build_manifest(archives_dir: &Path, tag: &str, version: &str, commit: &str) -> PathBuf {
-    let manifest_path = archives_dir.join("release-manifest.json");
-    let output = Command::new("python3")
-        .args([
-            "scripts/release-manifest.py",
-            "--version",
-            version,
-            "--tag",
-            tag,
-            "--commit",
-            commit,
-            "--archives-dir",
-        ])
-        .arg(archives_dir)
-        .args(["--output"])
-        .arg(&manifest_path)
-        .current_dir(root())
-        .output()
-        .expect("release-manifest.py must run");
-    assert!(
-        output.status.success(),
-        "manifest stage failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    manifest_path
 }
 
 fn view_simulated_release(store: &Path, tag: &str) -> std::process::Output {
@@ -168,11 +77,10 @@ fn dry_run_full_flow_builds_manifest_and_publishes_exactly_once() {
     let version = env!("CARGO_PKG_VERSION");
     let tag = format!("v{version}");
     let commit = "1".repeat(40);
-    let scratch = scratch_dir("full-flow");
+    let scratch = TempDir::new("release-dry-run-full-flow");
     let archives_dir = scratch.join("dist");
     fs::create_dir_all(&archives_dir).unwrap();
 
-    build_synthetic_archives(&archives_dir, &tag, version, &commit);
     let manifest_path = build_manifest(&archives_dir, &tag, version, &commit);
 
     let notes_path = scratch.join("notes.md");
@@ -242,8 +150,6 @@ fn dry_run_full_flow_builds_manifest_and_publishes_exactly_once() {
         assets.len(),
         "a refused retry must not have appended duplicate assets"
     );
-
-    fs::remove_dir_all(&scratch).ok();
 }
 
 /// Simulates a mid-release failure: artifacts are built and the manifest
@@ -259,11 +165,10 @@ fn dry_run_mid_publish_failure_recovers_without_duplicate_assets() {
     let version = env!("CARGO_PKG_VERSION");
     let tag = format!("v{version}");
     let commit = "2".repeat(40);
-    let scratch = scratch_dir("mid-failure");
+    let scratch = TempDir::new("release-dry-run-mid-failure");
     let archives_dir = scratch.join("dist");
     fs::create_dir_all(&archives_dir).unwrap();
 
-    build_synthetic_archives(&archives_dir, &tag, version, &commit);
     let manifest_path = build_manifest(&archives_dir, &tag, version, &commit);
     let notes_path = scratch.join("notes.md");
     let notes = Command::new("python3")
@@ -328,8 +233,6 @@ fn dry_run_mid_publish_failure_recovers_without_duplicate_assets() {
         create_simulated_release(&store, &tag, &commit, &manifest_path, &notes_path, &assets);
     assert!(!repeated.status.success());
     assert!(String::from_utf8_lossy(&repeated.stderr).contains("already exists"));
-
-    fs::remove_dir_all(&scratch).ok();
 }
 
 /// A release attempt whose assets do not match the manifest's own recorded
@@ -340,11 +243,10 @@ fn dry_run_publish_refuses_an_asset_that_disagrees_with_the_manifest() {
     let version = env!("CARGO_PKG_VERSION");
     let tag = format!("v{version}");
     let commit = "3".repeat(40);
-    let scratch = scratch_dir("tampered-asset");
+    let scratch = TempDir::new("release-dry-run-tampered-asset");
     let archives_dir = scratch.join("dist");
     fs::create_dir_all(&archives_dir).unwrap();
 
-    build_synthetic_archives(&archives_dir, &tag, version, &commit);
     let manifest_path = build_manifest(&archives_dir, &tag, version, &commit);
     let notes_path = scratch.join("notes.md");
     fs::write(&notes_path, "tampered-asset dry run notes\n").unwrap();
@@ -366,6 +268,4 @@ fn dry_run_publish_refuses_an_asset_that_disagrees_with_the_manifest() {
         !store.exists(),
         "a refused publish must not write a store record"
     );
-
-    fs::remove_dir_all(&scratch).ok();
 }

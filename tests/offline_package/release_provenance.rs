@@ -5,6 +5,7 @@
 //! nothing, and grants no authority -- see that module's doc comment and
 //! `docs/RELEASE-SIGNING-POLICY-V1.md`.
 
+use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -131,71 +132,9 @@ fn release_provenance_cli_builds_and_rust_module_accepts_it() {
     let version = env!("CARGO_PKG_VERSION");
     let tag = format!("v{version}");
     let commit = "6".repeat(40);
-    let scratch = std::env::temp_dir().join(format!(
-        "semaprax-release-provenance-cli-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&scratch).expect("scratch dir must be creatable");
+    let scratch = TempDir::new("release-provenance-cli");
 
-    let build_script = format!(
-        "import io, json, tarfile, zipfile\n\
-         from pathlib import Path\n\
-         scratch = Path({scratch:?})\n\
-         version = {version:?}\n\
-         tag = {tag:?}\n\
-         commit = {commit:?}\n\
-         def manifest_bytes(target):\n\
-         \treturn json.dumps({{'schema': 'semaprax.release-artifact.v1', 'version': version, 'commit': commit, 'target': target, 'maturity': 'beta', 'binaries': ['semaprax', 'semapraxd'], 'nonclaims': []}}).encode('utf-8')\n\
-         def write_tar(name, target):\n\
-         \twith tarfile.open(scratch / name, 'w:gz') as archive:\n\
-         \t\tdata = manifest_bytes(target)\n\
-         \t\tinfo = tarfile.TarInfo(name=f'semaprax-{{tag}}-{{target}}/release-manifest.json')\n\
-         \t\tinfo.size = len(data)\n\
-         \t\tarchive.addfile(info, io.BytesIO(data))\n\
-         def write_zip(name, target):\n\
-         \twith zipfile.ZipFile(scratch / name, 'w') as archive:\n\
-         \t\tarchive.writestr(f'semaprax-{{tag}}-{{target}}/release-manifest.json', manifest_bytes(target))\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-unknown-linux-gnu.tar.gz', 'x86_64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-unknown-linux-gnu.tar.gz', 'aarch64-unknown-linux-gnu')\n\
-         write_tar(f'semaprax-{{tag}}-aarch64-apple-darwin.tar.gz', 'aarch64-apple-darwin')\n\
-         write_tar(f'semaprax-{{tag}}-x86_64-apple-darwin.tar.gz', 'x86_64-apple-darwin')\n\
-         write_zip(f'semaprax-{{tag}}-x86_64-pc-windows-msvc.zip', 'x86_64-pc-windows-msvc')\n"
-    );
-    let build = Command::new("python3")
-        .args(["-c", &build_script])
-        .current_dir(root)
-        .output()
-        .expect("python3 must build synthetic archives");
-    assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
-    );
-
-    let manifest_path = scratch.join("release-manifest.json");
-    let build_manifest = Command::new("python3")
-        .args([
-            "scripts/release-manifest.py",
-            "--version",
-            version,
-            "--tag",
-            &tag,
-            "--commit",
-            &commit,
-            "--archives-dir",
-        ])
-        .arg(&scratch)
-        .args(["--output"])
-        .arg(&manifest_path)
-        .current_dir(root)
-        .output()
-        .expect("release manifest CLI must run");
-    assert!(
-        build_manifest.status.success(),
-        "manifest build failed: {}",
-        String::from_utf8_lossy(&build_manifest.stderr)
-    );
-
+    let manifest_path = crate::release_fixture::build_manifest(&scratch, &tag, version, &commit);
     let workflow_identity = format!("{TRUSTED_REPOSITORY}/{TRUSTED_WORKFLOW_PATH}@refs/tags/{tag}");
     let provenance_path = scratch.join("release-provenance.json");
     let build_provenance = Command::new("python3")
@@ -275,8 +214,6 @@ fn release_provenance_cli_builds_and_rust_module_accepts_it() {
     };
     verify_provenance_binds_manifest(&tampered, &manifest_bytes)
         .expect_err("a single mutated byte in the on-disk provenance document must be rejected");
-
-    fs::remove_dir_all(&scratch).ok();
 }
 
 /// A `--workflow-identity` that does not match the pinned trusted repository
@@ -286,11 +223,7 @@ fn release_provenance_cli_builds_and_rust_module_accepts_it() {
 #[test]
 fn release_provenance_cli_rejects_a_mismatched_workflow_identity() {
     let root = root();
-    let scratch = std::env::temp_dir().join(format!(
-        "semaprax-release-provenance-bad-identity-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&scratch).expect("scratch dir must be creatable");
+    let scratch = TempDir::new("release-provenance-bad-identity");
     let manifest_path = scratch.join("release-manifest.json");
     fs::write(
         &manifest_path,
@@ -330,8 +263,6 @@ fn release_provenance_cli_rejects_a_mismatched_workflow_identity() {
         "a mismatched workflow identity must be rejected"
     );
     assert!(String::from_utf8_lossy(&result.stderr).contains("does not match the expected"));
-
-    fs::remove_dir_all(&scratch).ok();
 }
 
 /// An unrecognized `--host-class` must be rejected by argument parsing
@@ -339,11 +270,7 @@ fn release_provenance_cli_rejects_a_mismatched_workflow_identity() {
 #[test]
 fn release_provenance_cli_rejects_an_unknown_host_class() {
     let root = root();
-    let scratch = std::env::temp_dir().join(format!(
-        "semaprax-release-provenance-bad-host-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&scratch).expect("scratch dir must be creatable");
+    let scratch = TempDir::new("release-provenance-bad-host");
     let manifest_path = scratch.join("release-manifest.json");
     fs::write(
         &manifest_path,
@@ -382,8 +309,6 @@ fn release_provenance_cli_rejects_an_unknown_host_class() {
         !result.status.success(),
         "an unrecognized host class must be rejected"
     );
-
-    fs::remove_dir_all(&scratch).ok();
 }
 
 /// The claim builder has no signing authority: it can only copy the exact
@@ -394,11 +319,7 @@ fn release_provenance_cli_rejects_an_unknown_host_class() {
 #[test]
 fn release_signature_claim_cli_derives_exact_bundle_material_and_rejects_replay() {
     let root = root();
-    let scratch = std::env::temp_dir().join(format!(
-        "semaprax-release-signature-claim-cli-{}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&scratch).expect("scratch dir must be creatable");
+    let scratch = TempDir::new("release-signature-claim-cli");
     let provenance = scratch.join("release-provenance.json");
     let tag = "v9.9.9";
     let commit = "a".repeat(40);
@@ -623,6 +544,4 @@ fn release_signature_claim_cli_derives_exact_bundle_material_and_rejects_replay(
         !oversized_check.status.success(),
         "oversized existing claim must reject before an unbounded read"
     );
-
-    fs::remove_dir_all(&scratch).ok();
 }

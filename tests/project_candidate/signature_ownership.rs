@@ -3,13 +3,11 @@
 //! The project is written here rather than copied from an example so the
 //! ownership surface these tests need stays inside the published workspace
 //! `max_builder_bytes` budget.
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use crate::image_project::ProjectFixture;
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::json;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const MANIFEST: &str = r#"schema = "semaprax.project.v8"
 name = "own-signature"
 version = "1.0.0"
@@ -110,39 +108,23 @@ requires str_len_bytes(string_as_str(text)) > 0
 }
 @id("frame.public") fn public_value(value: i64) -> i64 { value }
 "#;
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-own-signature-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-        for (path, source) in [
+
+fn fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "own-signature",
+        MANIFEST,
+        &[
             ("src/app.spx", APP),
             ("src/frame.spx", FRAME),
             ("src/tests.spx", TESTS),
-        ] {
-            let program = semaprax::parse(source, std::path::Path::new(path)).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
+        ],
+    )
 }
 
 #[test]
 fn mixed_owned_bytes_and_string_views_stage_left_to_right_then_derive_in_mapping_order() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     let change = SemanticChange::new(
         root.revision().project_revision(),
         &json!({
@@ -197,8 +179,8 @@ fn mixed_owned_bytes_and_string_views_stage_left_to_right_then_derive_in_mapping
 
 #[test]
 fn string_owner_view_rejects_contract_roots_and_mismatched_mapping_kinds() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     for (target, parameters) in [
         (
             "frame.string-owner-contract",
@@ -236,8 +218,8 @@ fn string_owner_view_rejects_contract_roots_and_mismatched_mapping_kinds() {
 
 #[test]
 fn own_bytes_replacement_derives_one_caller_view_after_left_to_right_staging_and_replays() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     let change = SemanticChange::new(
         root.revision().project_revision(),
         &json!({
@@ -282,8 +264,8 @@ fn own_bytes_replacement_derives_one_caller_view_after_left_to_right_staging_and
 
 #[test]
 fn bounded_distinct_owner_views_derive_in_mapping_order_after_all_old_stages() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     let change = SemanticChange::new(
         root.revision().project_revision(),
         &json!({
@@ -338,8 +320,8 @@ fn bounded_distinct_owner_views_derive_in_mapping_order_after_all_old_stages() {
 
 #[test]
 fn bounded_owner_view_set_rejects_duplicate_partial_mixed_and_more_than_eight() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     for (parameters, diagnostic) in [
         (
             json!([
@@ -408,8 +390,8 @@ fn bounded_owner_view_set_rejects_duplicate_partial_mixed_and_more_than_eight() 
 
 #[test]
 fn owner_to_view_rejects_transfer_duplicate_conversion_additive_alias_and_open_mapping() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     for (target, parameters, diagnostic) in [
         (
             "frame.owner-return",
@@ -461,17 +443,12 @@ fn owner_to_view_rejects_transfer_duplicate_conversion_additive_alias_and_open_m
         );
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 #[test]
 fn bytes_reorder_and_rename_replay_through_full_project_without_source_writes() {
-    let fixture = Fixture::new();
-    let source_before = std::fs::read(fixture.0.join("src/frame.spx")).unwrap();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let source_before = std::fs::read(fixture.path().join("src/frame.spx")).unwrap();
+    let root = fixture.open_candidate();
     let change = SemanticChange::new(
         root.revision().project_revision(),
         &json!({
@@ -501,15 +478,15 @@ fn bytes_reorder_and_rename_replay_through_full_project_without_source_writes() 
     .unwrap();
     assert_eq!(replay.candidate_digest(), evolved.candidate_digest());
     assert_eq!(
-        std::fs::read(fixture.0.join("src/frame.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/frame.spx")).unwrap(),
         source_before
     );
 }
 
 #[test]
 fn owned_parameter_cannot_be_dropped_and_duplicate_transfer_is_rejected() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     let before = root.to_json().to_owned();
     for (parameters, diagnostic) in [
         (json!([{"from":"left"},{"from":"flag"}]), "SPX-G260"),
@@ -535,7 +512,7 @@ fn owned_parameter_cannot_be_dropped_and_duplicate_transfer_is_rejected() {
 
 #[test]
 fn whole_owned_results_wrap_once_and_local_callers_move_the_exact_field() {
-    let fixture = Fixture::new();
+    let fixture = fixture();
     {
         let (target, record, field, provider, caller) = (
             "frame.make-owned-bytes",
@@ -544,7 +521,7 @@ fn whole_owned_results_wrap_once_and_local_callers_move_the_exact_field() {
             "fn make_owned_bytes(input: borrow Slice<u8>) -> BytesEnvelope\n{\n    BytesEnvelope { value: { bytes_copy(input) } }\n}",
             "fn forward_owned_bytes(input: borrow Slice<u8>) -> Bytes\n{\n    ({ let spx_sig_stage_0 = input; make_owned_bytes(spx_sig_stage_0) }).value\n}",
         );
-        let root = fixture.candidate();
+        let root = fixture.open_candidate();
         let parameters = json!([{"from":"input"}]);
         let change = SemanticChange::new(
             root.revision().project_revision(),
@@ -576,7 +553,7 @@ fn whole_owned_results_wrap_once_and_local_callers_move_the_exact_field() {
     // Wrapping a whole owned `string` result fails closed with SPX-G495,
     // leaving the candidate unchanged.
     for target in ["frame.make-owned-string", "frame.echo-owned-string"] {
-        let root = fixture.candidate();
+        let root = fixture.open_candidate();
         let before = root.to_json();
         let change = SemanticChange::new(
             root.revision().project_revision(),
@@ -599,8 +576,8 @@ fn whole_owned_results_wrap_once_and_local_callers_move_the_exact_field() {
 
 #[test]
 fn result_wrapper_shape_and_selector_fail_closed_without_mutating_the_candidate() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     let before = root.to_json().to_owned();
     for (record, field, diagnostic) in [
         (

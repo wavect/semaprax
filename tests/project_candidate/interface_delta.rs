@@ -1,25 +1,14 @@
 //! Candidate-wide static-conformance evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-interface-delta-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+use std::sync::Arc;
+
+fn fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "interface-delta",
+        r#"schema = "semaprax.project.v8"
 name = "interface-delta"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -28,9 +17,7 @@ sources = ["src/app.spx", "src/core.spx", "src/other.spx", "src/tests.spx"]
 web_exports = ["iface.evaluate"]
 tests = ["iface.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module iface.core;
@@ -69,36 +56,17 @@ use function @id("iface.evaluate") from iface.core as evaluate;
 @id("iface.test") fn main() -> i64 { if evaluate(42) == 42 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-    fn sources(&self) -> Vec<Vec<u8>> {
-        [
-            "src/app.spx",
-            "src/core.spx",
-            "src/other.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
+const FILES: &[&str] = &[
+    "src/app.spx",
+    "src/core.spx",
+    "src/other.spx",
+    "src/tests.spx",
+];
+
 fn implementation() -> Value {
     json!({"kind":"implement_interface","target":"iface.counter","protocol":"iface.readable","id":"iface.impl","members":[
         {"method":"iface.readable.read","implementation":"iface.read"},
@@ -147,9 +115,9 @@ fn member_row<'a>(implementation: &'a Value, method: &str) -> &'a Value {
 
 #[test]
 fn added_binding_carries_complete_members_and_exact_independent_source_origins() {
-    let fixture = Fixture::new();
-    let untouched = fixture.sources();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let untouched = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(&base, implementation()).unwrap();
     let value = report(&candidate);
     assert_eq!(
@@ -215,13 +183,13 @@ fn added_binding_carries_complete_members_and_exact_independent_source_origins()
         .verify_interface_delta(candidate.candidate_digest(), bytes.as_bytes())
         .unwrap();
     assert_eq!(report(&candidate), value);
-    assert_eq!(fixture.sources(), untouched);
+    assert_eq!(fixture.file_bytes(FILES), untouched);
 }
 
 #[test]
 fn bound_function_edits_change_conformance_facts_without_dropping_unchanged_siblings() {
-    let fixture = Fixture::new();
-    let exported = fixture.candidate();
+    let fixture = fixture();
+    let exported = fixture.open_candidate();
     code(
         apply(
             &exported,
@@ -229,14 +197,14 @@ fn bound_function_edits_change_conformance_facts_without_dropping_unchanged_sibl
         ),
         "SPX-J113",
     );
-    let manifest = fixture.0.join("semaprax.toml");
+    let manifest = fixture.manifest();
     let source = std::fs::read_to_string(&manifest).unwrap().replace(
         "web_exports = [\"iface.evaluate\"]",
         "web_exports = [\"other.identity\"]",
     );
     std::fs::write(manifest, source).unwrap();
-    let untouched = fixture.sources();
-    let added = apply(&fixture.candidate(), implementation()).unwrap();
+    let untouched = fixture.file_bytes(FILES);
+    let added = apply(&fixture.open_candidate(), implementation()).unwrap();
     // Start from an already-conforming immutable revision, so the comparison
     // isolates function changes rather than classifying the binding as added.
     let base = ProjectCandidate::open(
@@ -326,14 +294,14 @@ fn bound_function_edits_change_conformance_facts_without_dropping_unchanged_sibl
             "iface.readable.read"
         )["comparison"]["candidate_digest"]
     );
-    assert_eq!(fixture.sources(), untouched);
+    assert_eq!(fixture.file_bytes(FILES), untouched);
 }
 
 #[test]
 fn incompatible_member_changes_fail_before_a_new_delta_can_be_admitted() {
-    let fixture = Fixture::new();
-    let untouched = fixture.sources();
-    let candidate = apply(&fixture.candidate(), implementation()).unwrap();
+    let fixture = fixture();
+    let untouched = fixture.file_bytes(FILES);
+    let candidate = apply(&fixture.open_candidate(), implementation()).unwrap();
     let before = candidate
         .interface_delta(candidate.candidate_digest())
         .unwrap();
@@ -357,7 +325,7 @@ fn incompatible_member_changes_fail_before_a_new_delta_can_be_admitted() {
             .unwrap(),
         before
     );
-    assert_eq!(fixture.sources(), untouched);
+    assert_eq!(fixture.file_bytes(FILES), untouched);
 }
 fn canonical(mut value: Value) -> String {
     value.sort_all_objects();
@@ -381,9 +349,9 @@ fn fact_digest(value: &Value) -> String {
 
 #[test]
 fn exact_replay_rejects_reminted_member_facts_provenance_and_stale_candidates() {
-    let fixture = Fixture::new();
-    let untouched = fixture.sources();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let untouched = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(&base, implementation()).unwrap();
     let bytes = candidate
         .interface_delta(candidate.candidate_digest())
@@ -458,13 +426,13 @@ fn exact_replay_rejects_reminted_member_facts_provenance_and_stale_candidates() 
             .unwrap(),
         bytes
     );
-    assert_eq!(fixture.sources(), untouched);
+    assert_eq!(fixture.file_bytes(FILES), untouched);
 }
 
 #[test]
 fn imported_helper_body_change_reaches_binding_with_unchanged_local_source() {
-    let fixture = Fixture::new();
-    let added = apply(&fixture.candidate(), implementation()).unwrap();
+    let fixture = fixture();
+    let added = apply(&fixture.open_candidate(), implementation()).unwrap();
     let base = ProjectCandidate::open(
         Arc::clone(added.revision()),
         added.revision().project_revision(),

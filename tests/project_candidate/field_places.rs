@@ -1,29 +1,17 @@
 //! Direct field-place evidence, authored without running compiler/test gates.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{DeclarationId, PlaceProjection};
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-field-places-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "field-places",
+        r#"schema = "semaprax.project.v8"
 name = "field-places"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -32,10 +20,7 @@ sources = ["src/app.spx", "src/bridge.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["fields.public"]
 tests = ["fields.tests"]
 "#,
-        )
-        .unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module fields.core;
@@ -97,39 +82,27 @@ use function @id("fields.evaluate") from fields.core as evaluate;
 @id("fields.test") fn main()->i64 {if evaluate()==42 {0}else{1}}
 "#,
             ),
-        ] {
-            fixture.write(path, source);
-        }
-        fixture
-    }
-    fn write(&self, path: &str, source: &str) {
-        let program = semaprax::parse(source, path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&program)).unwrap();
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/bridge.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+
+const FILES: &[&str] = &[
+    "semaprax.toml",
+    "src/app.spx",
+    "src/core.spx",
+    "src/bridge.spx",
+    "src/tests.spx",
+];
+
+fn write(fixture: &ProjectFixture, path: &str, source: &str) {
+    let program = semaprax::parse(source, path).unwrap();
+    std::fs::write(
+        fixture.path().join(path),
+        semaprax::format::canonical(&program),
+    )
+    .unwrap();
 }
+
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
     candidate
         .revision()
@@ -265,9 +238,9 @@ fn projected_body_for(owner: &str) -> Value {
 
 #[test]
 fn direct_field_borrow_keeps_the_owned_parameter_and_exact_field_provenance_in_each_module() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     for (target, path, owner) in [
         ("fields.inspect", "src/core.spx", "fields.packet"),
         (
@@ -331,7 +304,7 @@ fn direct_field_borrow_keeps_the_owned_parameter_and_exact_field_provenance_in_e
         assert!(!source(&candidate, path).contains("spx_project_"));
         assert!(source(&candidate, path).contains("consume(packet.right)"));
         replay(&candidate);
-        let empty = ProjectCandidateDraft::open(Arc::new(fixture.candidate())).unwrap();
+        let empty = ProjectCandidateDraft::open(Arc::new(fixture.open_candidate())).unwrap();
         let draft = empty
             .with_body_hole(empty.draft_digest(), target, "projected")
             .unwrap();
@@ -342,14 +315,14 @@ fn direct_field_borrow_keeps_the_owned_parameter_and_exact_field_provenance_in_e
         let completed = filled.complete(filled.draft_digest()).unwrap();
         assert_eq!(completed.to_json(), candidate.to_json());
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn copy_type_import_aliases_keep_exact_field_owners() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate = body(
         &base,
         "fields.bridge-read",
@@ -366,7 +339,7 @@ fn copy_type_import_aliases_keep_exact_field_owners() {
         "SPX-G225",
     );
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
@@ -383,9 +356,10 @@ fn owned_type_imports_open_without_widening_owned_function_imports() {
             false,
         ),
     ] {
-        let fixture = Fixture::new();
-        let bridge = std::fs::read_to_string(fixture.0.join("src/bridge.spx")).unwrap();
-        fixture.write(
+        let fixture = fixture();
+        let bridge = std::fs::read_to_string(fixture.path().join("src/bridge.spx")).unwrap();
+        write(
+            &fixture,
             "src/bridge.spx",
             &bridge.replacen(
                 "module fields.bridge;",
@@ -393,8 +367,8 @@ fn owned_type_imports_open_without_widening_owned_function_imports() {
                 1,
             ),
         );
-        let disk = fixture.bytes();
-        let opened = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+        let disk = fixture.file_bytes(FILES);
+        let opened = with_authenticated_project(&fixture.manifest(), |snapshot| {
             Ok(snapshot.semantic_graph().to_owned())
         });
         if admitted {
@@ -404,15 +378,15 @@ fn owned_type_imports_open_without_widening_owned_function_imports() {
         } else {
             code(opened, "SPX-G172");
         }
-        assert_eq!(fixture.bytes(), disk);
+        assert_eq!(fixture.file_bytes(FILES), disk);
     }
 }
 
 #[test]
 fn immutable_and_mutable_checked_local_roots_both_allow_shared_field_borrows_in_expression_holes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = Arc::new(fixture.candidate());
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = Arc::new(fixture.open_candidate());
     for (target, mutable) in [("fields.immutable", false), ("fields.mutable", true)] {
         let (expression, row) = selected(&base, target, "byte_len(view)");
         let root = row["scope"]
@@ -445,14 +419,14 @@ fn immutable_and_mutable_checked_local_roots_both_allow_shared_field_borrows_in_
         assert_eq!(draft.to_json(), before);
         replay(&candidate);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn constructor_let_roots_and_generic_scalar_instances_use_their_actual_nominal_owners() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let record = json!({"kind":"record","target":"fields.metric","fields":[{"target":"fields.metric.value","value":{"kind":"i64","value":7}}]});
     let constructed = body(
         &base,
@@ -534,14 +508,14 @@ fn constructor_let_roots_and_generic_scalar_instances_use_their_actual_nominal_o
         ),
         "SPX-G225",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn wrong_field_owners_invalid_roots_and_live_overlaps_leave_candidate_and_source_unchanged() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     for target in ["missing.field", "fields.packet", "fields.other.left"] {
         code(
@@ -646,14 +620,14 @@ fn wrong_field_owners_invalid_roots_and_live_overlaps_leave_candidate_and_source
         "SPX-G225",
     );
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn direct_field_rebase_tracks_display_renames_but_rejects_a_reidentified_member() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate = body(&base, "fields.inspect", projected_body()).unwrap();
     let pending = body(&base, "fields.pending-inspect", projected_body()).unwrap();
     let renamed = apply(
@@ -720,7 +694,7 @@ fn direct_field_rebase_tracks_display_renames_but_rejects_a_reidentified_member(
         matches!(&args[0].kind, semaprax::ast::ExprKind::Project { field, .. } if field == "payload")
     );
     replay(rebased.candidate());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
     let before = candidate.to_json().to_owned();
     let pending_before = pending.to_json().to_owned();
     let original = source(&base, "src/core.spx");
@@ -729,8 +703,8 @@ fn direct_field_rebase_tracks_display_renames_but_rejects_a_reidentified_member(
         "@id(\"fields.packet.reidentified\")",
     );
     assert_ne!(changed, original);
-    fixture.write("src/core.spx", &changed);
-    let incoming = fixture.candidate();
+    write(&fixture, "src/core.spx", &changed);
+    let incoming = fixture.open_candidate();
     code(
         candidate.rebase(
             candidate.candidate_digest(),
@@ -751,15 +725,15 @@ fn direct_field_rebase_tracks_display_renames_but_rejects_a_reidentified_member(
     assert_eq!(pending.to_json(), pending_before);
     assert_eq!(
         source(&incoming, "src/core.spx"),
-        std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap()
+        std::fs::read_to_string(fixture.path().join("src/core.spx")).unwrap()
     );
 }
 
 #[test]
 fn new_declaration_parameters_and_nominal_result_contracts_receive_exact_field_owner_facts() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let nominal = json!({"kind":"nominal","target":"fields.metric","type_arguments":[]});
     let read = json!({"kind":"add_declaration","target":"fields.read","declaration":{
         "id":"fields.added-read","name":"added_read","parameters":[{"name":"input","type":nominal,"mode":"value"}],
@@ -783,16 +757,16 @@ fn new_declaration_parameters_and_nominal_result_contracts_receive_exact_field_o
     wrong["declaration"]["return_type"] =
         json!({"kind":"nominal","target":"fields.other-metric","type_arguments":[]});
     code(apply(&added, wrong), "SPX-G225");
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn computed_signature_field_defaults_use_original_nominal_parameters_and_staged_arguments() {
     use semaprax::ast::{ExprKind, Statement, Type};
 
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let changed = apply(
         &base,
         json!({"kind":"change_function_signature","target":"fields.read","parameters":[
@@ -867,7 +841,7 @@ fn computed_signature_field_defaults_use_original_nominal_parameters_and_staged_
     assert_eq!(args[0].kind, ExprKind::Var(original.clone()));
     assert_eq!(args[1].kind, ExprKind::Var(computed.clone()));
     replay(&changed);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
@@ -880,8 +854,8 @@ fn authenticated_field_fingerprints_preserve_real_body_edits_owner_ids_and_opera
         ("fields.read", None, Some("fields.metric.value")),
         ("fields.pair-read", None, Some("fields.pair.right")),
     ] {
-        let fixture = Fixture::new();
-        let base = fixture.candidate();
+        let fixture = fixture();
+        let base = fixture.open_candidate();
         // No field constructor dependency: the original-body fingerprint itself
         // must distinguish these checked occurrences and ordered operations.
         let candidate = body(&base, target, json!({"kind":"i64","value":7})).unwrap();
@@ -905,10 +879,10 @@ fn authenticated_field_fingerprints_preserve_real_body_edits_owner_ids_and_opera
             changed = changed.replace(&old, &format!("@id(\"{identity}.changed\")"));
         }
         assert_ne!(changed, source(&base, "src/core.spx"));
-        fixture.write("src/core.spx", &changed);
-        let incoming = fixture.candidate();
+        write(&fixture, "src/core.spx", &changed);
+        let incoming = fixture.open_candidate();
         let incoming_before = incoming.to_json().to_owned();
-        let disk = fixture.bytes();
+        let disk = fixture.file_bytes(FILES);
         code(
             candidate.rebase(
                 candidate.candidate_digest(),
@@ -919,15 +893,15 @@ fn authenticated_field_fingerprints_preserve_real_body_edits_owner_ids_and_opera
         );
         assert_eq!(candidate.to_json(), before);
         assert_eq!(incoming.to_json(), incoming_before);
-        assert_eq!(fixture.bytes(), disk);
+        assert_eq!(fixture.file_bytes(FILES), disk);
     }
 }
 
 #[test]
 fn authenticated_field_contract_fingerprints_preserve_predicates_siblings_and_clause_order() {
     for edit in ["predicate", "sibling", "order", "identity"] {
-        let fixture = Fixture::new();
-        let base = fixture.candidate();
+        let fixture = fixture();
+        let base = fixture.open_candidate();
         let original_source = source(&base, "src/core.spx");
         let expression = selected_contract(&base, "fields.constrained", "result == pair.left");
         let candidate = apply(&base, json!({"kind":"replace_contract_expression","target":"fields.constrained","expression_id":expression,"replacement":{"kind":"bool","value":true}})).unwrap();
@@ -957,10 +931,10 @@ fn authenticated_field_contract_fingerprints_preserve_predicates_siblings_and_cl
             _ => unreachable!(),
         };
         assert_ne!(changed, original_source);
-        fixture.write("src/core.spx", &changed);
-        let incoming = fixture.candidate();
+        write(&fixture, "src/core.spx", &changed);
+        let incoming = fixture.open_candidate();
         let incoming_before = incoming.to_json().to_owned();
-        let disk = fixture.bytes();
+        let disk = fixture.file_bytes(FILES);
         code(
             candidate.rebase(
                 candidate.candidate_digest(),
@@ -971,7 +945,7 @@ fn authenticated_field_contract_fingerprints_preserve_predicates_siblings_and_cl
         );
         assert_eq!(candidate.to_json(), before);
         assert_eq!(incoming.to_json(), incoming_before);
-        assert_eq!(fixture.bytes(), disk);
+        assert_eq!(fixture.file_bytes(FILES), disk);
     }
 }
 
@@ -981,9 +955,9 @@ fn authenticated_contract_occurrences_rebase_across_field_and_nominal_display_na
         ("fields.pair.left", "first"),
         ("fields.pair", "RenamedPair"),
     ] {
-        let fixture = Fixture::new();
-        let disk = fixture.bytes();
-        let base = fixture.candidate();
+        let fixture = fixture();
+        let disk = fixture.file_bytes(FILES);
+        let base = fixture.open_candidate();
         let expression = selected_contract(&base, "fields.constrained", "result == pair.left");
         let candidate = apply(&base, json!({"kind":"replace_contract_expression","target":"fields.constrained","expression_id":expression,"replacement":{"kind":"bool","value":true}})).unwrap();
         let before = candidate.to_json().to_owned();
@@ -1015,15 +989,15 @@ fn authenticated_contract_occurrences_rebase_across_field_and_nominal_display_na
         assert!(!text.contains("spx_rebase_ref_"));
         replay(rebased.candidate());
         assert_eq!(candidate.to_json(), before);
-        assert_eq!(fixture.bytes(), disk);
+        assert_eq!(fixture.file_bytes(FILES), disk);
     }
 }
 
 #[test]
 fn identical_field_ids_and_body_spelling_cannot_hide_changed_type_or_owner() {
     for edit in ["type", "owner"] {
-        let fixture = Fixture::new();
-        let base = fixture.candidate();
+        let fixture = fixture();
+        let base = fixture.open_candidate();
         let target = if edit == "type" {
             "fields.probe-read"
         } else {
@@ -1105,12 +1079,13 @@ fn identical_field_ids_and_body_spelling_cannot_hide_changed_type_or_owner() {
                 .body,
             original_body
         );
-        fixture.write(
+        write(
+            &fixture,
             "src/core.spx",
             &semaprax::format::canonical(&changed_program),
         );
-        let incoming = fixture.candidate();
-        let disk = fixture.bytes();
+        let incoming = fixture.open_candidate();
+        let disk = fixture.file_bytes(FILES);
         code(
             candidate.rebase(
                 candidate.candidate_digest(),
@@ -1120,20 +1095,20 @@ fn identical_field_ids_and_body_spelling_cannot_hide_changed_type_or_owner() {
             "SPX-G235",
         );
         assert_eq!(candidate.to_json(), before);
-        assert_eq!(fixture.bytes(), disk);
+        assert_eq!(fixture.file_bytes(FILES), disk);
     }
 }
 
 #[test]
 fn authored_identifiers_cannot_impersonate_private_rebase_markers() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = fixture();
+    let base = fixture.open_candidate();
     let candidate = body(&base, "fields.read", json!({"kind":"i64","value":7})).unwrap();
     let before = candidate.to_json().to_owned();
     let changed = format!("{}\n@id(\"fields.marker\") fn marker(spx_rebase_ref_user:i64)->i64 {{spx_rebase_ref_user}}\n", source(&base, "src/core.spx"));
-    fixture.write("src/core.spx", &changed);
-    let incoming = fixture.candidate();
-    let disk = fixture.bytes();
+    write(&fixture, "src/core.spx", &changed);
+    let incoming = fixture.open_candidate();
+    let disk = fixture.file_bytes(FILES);
     code(
         candidate.rebase(
             candidate.candidate_digest(),
@@ -1143,5 +1118,5 @@ fn authored_identifiers_cannot_impersonate_private_rebase_markers() {
         "SPX-G235",
     );
     assert_eq!(candidate.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }

@@ -1,30 +1,14 @@
 //! Conservative interface-intention rebase evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
-};
+use semaprax::project::{ProjectCandidate, ProjectRevision, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-interface-rebase-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "interface-rebase",
+        r#"schema = "semaprax.project.v8"
 name = "interface-rebase"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -33,9 +17,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["iface.evaluate"]
 tests = ["iface.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module iface.core;
@@ -69,38 +51,19 @@ use function @id("iface.evaluate") from iface.core as evaluate;
 @id("iface.test") fn main() -> i64 { if evaluate(42) == 42 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = self.revision();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-
-    fn rewrite_core(&self, edit: impl FnOnce(String) -> String) -> Arc<ProjectRevision> {
-        let path = self.0.join("src/core.spx");
-        let source = edit(std::fs::read_to_string(&path).unwrap());
-        let program = semaprax::parse(&source, "src/core.spx").unwrap();
-        std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
-        self.revision()
-    }
+        ],
+    )
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn rewrite_core(
+    fixture: &ProjectFixture,
+    edit: impl FnOnce(String) -> String,
+) -> Arc<ProjectRevision> {
+    let path = fixture.path().join("src/core.spx");
+    let source = edit(std::fs::read_to_string(&path).unwrap());
+    let program = semaprax::parse(&source, "src/core.spx").unwrap();
+    std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
+    fixture.revision()
 }
 
 fn interface_intent(id: &str) -> Value {
@@ -141,9 +104,9 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn unrelated_body_and_selected_display_changes_rebase_and_merge_without_writes() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
-    let disk = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
+    let disk = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let interface = apply(&root, interface_intent("iface.counter.readable"));
     let renamed = apply(
         &root,
@@ -191,19 +154,22 @@ fn unrelated_body_and_selected_display_changes_rebase_and_merge_without_writes()
     assert_eq!(merge_report["source_authority"], false);
     assert_eq!(interface.to_json(), interface_before);
     assert_eq!(other.to_json(), other_before);
-    assert_eq!(std::fs::read(fixture.0.join("src/core.spx")).unwrap(), disk);
+    assert_eq!(
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
+        disk
+    );
 }
 
 #[test]
 fn receiver_protocol_and_selected_function_conformance_drift_conflict() {
     for edit in ["receiver", "nominal_identity", "protocol"] {
-        let fixture = Fixture::new();
+        let fixture = fixture();
         let candidate = apply(
-            &fixture.candidate(),
+            &fixture.open_candidate(),
             interface_intent("iface.counter.readable"),
         );
         let before = candidate.to_json().to_owned();
-        let revision = fixture.rewrite_core(|source| match edit {
+        let revision = rewrite_core(&fixture, |source| match edit {
             "receiver" => source.replace("iface.counter.value", "iface.counter.changed-value"),
             "nominal_identity" => source.replace("iface.payload\")", "iface.payload.changed\")"),
             "protocol" => source.replace("protocol Readable", "protocol ReadableAgain"),
@@ -224,13 +190,13 @@ fn receiver_protocol_and_selected_function_conformance_drift_conflict() {
 #[test]
 fn occupied_pair_and_global_implementation_identity_conflict() {
     for collision in ["pair", "identity"] {
-        let fixture = Fixture::new();
+        let fixture = fixture();
         let candidate = apply(
-            &fixture.candidate(),
+            &fixture.open_candidate(),
             interface_intent("iface.counter.readable"),
         );
         let before = candidate.to_json().to_owned();
-        let revision = fixture.rewrite_core(|source| {
+        let revision = rewrite_core(&fixture, |source| {
             if collision == "pair" {
                 source
                     + r#"
@@ -261,8 +227,8 @@ impl "iface.readable" for "iface.counter" {
 
 #[test]
 fn sibling_pair_and_implementation_id_collisions_fail_closed() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = fixture();
+    let root = fixture.open_candidate();
     let left = apply(&root, interface_intent("iface.counter.readable"));
     let competing = apply(&root, interface_intent("iface.other-binding"));
     code(

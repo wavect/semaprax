@@ -1,30 +1,8 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
+use crate::backend::interpret;
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{hir, parse, verify};
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
 const SOURCE: &str = include_str!("../owned_byte_variant_v1_fixture.spx");
-
-fn source_file(source: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-owned-variant-interpreter-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn interpret(source: &str, function: &str) -> interpreter::Interpretation {
-    let path = source_file(source);
-    let result =
-        interpreter::interpret(&path, function, &[], &InterpreterOptions::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
-    result
-}
 
 fn outcome(document: &str) -> serde_json::Value {
     serde_json::from_str::<serde_json::Value>(document).unwrap()["payload"]["outcome"].clone()
@@ -95,10 +73,9 @@ fn main() -> i64 {"#,
 
 #[test]
 fn aggregate_interpreter_cli_selection_remains_closed() {
-    let path = source_file(SOURCE);
+    let path = crate::temp_source::write_temp(SOURCE);
     let diagnostic =
         interpreter::interpret(&path, "sum.make", &[], &InterpreterOptions::default()).unwrap_err();
-    std::fs::remove_file(path).unwrap();
     assert_eq!(diagnostic[0].code, "SPX-F102");
 }
 

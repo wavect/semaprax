@@ -1,79 +1,13 @@
 use crate::native_symbols::{declaration as symbol, variant as variant_symbol};
+use crate::{backend::compile_and_run, backend_tools::command_available};
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, parse};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 const SOURCE: &str = include_str!("../owned_byte_variant_v1_fixture.spx");
 
-fn compile_and_run(source: &str, probe: &str, optimization: &str) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-owned-variant-native-{}-{serial}",
-        std::process::id()
-    );
-    let c_path = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&c_path, format!("{source}\n{probe}")).unwrap();
-    let compiled = Command::new("clang")
-        .args([
-            "-std=c11",
-            optimization,
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ])
-        .arg(&c_path)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    let executed = Command::new(&executable).output().unwrap();
-    let _ = std::fs::remove_file(c_path);
-    let _ = std::fs::remove_file(executable);
-    assert!(executed.status.success(), "probe failed: {executed:?}");
-}
-
 fn compile_and_expect_failure(source: &str, probe: &str, optimization: &str) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-owned-variant-native-invalid-{}-{serial}",
-        std::process::id()
-    );
-    let c_path = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&c_path, format!("{source}\n{probe}")).unwrap();
-    let compiled = Command::new("clang")
-        .args([
-            "-std=c11",
-            optimization,
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ])
-        .arg(&c_path)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    let executed = Command::new(&executable).output().unwrap();
-    let _ = std::fs::remove_file(c_path);
-    let _ = std::fs::remove_file(executable);
+    let executed = crate::backend::execute(source, probe, optimization);
     assert!(
         !executed.status.success(),
         "invalid owned carrier returned instead of terminating"
@@ -99,7 +33,7 @@ fn variant_field_places_branches_and_blocks_follow_exact_cleanup_transfers() {
 }
 
 fn assert_native_variant_corpus(source: &str) {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !command_available("clang") {
         return;
     }
     let program = parse(source, Path::new("owned-byte-variant-native-v1.spx")).unwrap();
@@ -186,7 +120,7 @@ int main(void) {{
 
 #[test]
 fn constructed_owned_byte_cases_balance_allocation_at_o0_and_o2() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !command_available("clang") {
         return;
     }
     let source = include_str!("../owned_byte_constructed_case_fixture.spx");

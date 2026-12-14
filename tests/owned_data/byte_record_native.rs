@@ -1,11 +1,8 @@
 use crate::native_symbols::declaration as symbol;
+use crate::{backend::compile_and_run, backend_tools::command_available};
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, hir, parse};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.owned_byte_record_native;
@@ -86,40 +83,6 @@ fn main() -> i64 {
 }
 "#;
 
-fn compile_and_run(source: &str, probe: &str, optimization: &str) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-owned-record-native-{}-{serial}",
-        std::process::id()
-    );
-    let c_path = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&c_path, format!("{source}\n{probe}")).unwrap();
-    let compiled = Command::new("clang")
-        .args([
-            "-std=c11",
-            optimization,
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ])
-        .arg(&c_path)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    let executed = Command::new(&executable).output().unwrap();
-    let _ = std::fs::remove_file(c_path);
-    let _ = std::fs::remove_file(executable);
-    assert!(executed.status.success(), "probe failed: {executed:?}");
-}
-
 #[test]
 fn flat_owned_byte_records_execute_and_settle_exactly_at_o0_and_o2() {
     assert_native_record_corpus(SOURCE);
@@ -139,7 +102,7 @@ fn record_field_places_branches_and_blocks_follow_exact_cleanup_transfers() {
 }
 
 fn assert_native_record_corpus(source: &str) {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !command_available("clang") {
         return;
     }
     let program = parse(source, Path::new("owned-byte-record-native-v1.spx")).unwrap();

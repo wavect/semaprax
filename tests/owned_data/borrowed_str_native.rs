@@ -1,8 +1,8 @@
+use crate::backend::execute;
 use crate::backend_tools::command_available;
 use crate::native_symbols::declaration as symbol;
 use semaprax::{codegen, parse};
 use std::path::Path;
-use std::process::Command;
 const SOURCE: &str = r#"module text.native;
 
 @id("text.contains")
@@ -28,36 +28,6 @@ fn same(value: borrow str) -> bool {
 @id("main")
 fn main() -> i64 { 0 }
 "#;
-
-fn execute(generated: &str, probe: &str, optimization: &str) -> std::process::Output {
-    let root = crate::temp_dir::TempDir::new("borrowed-str-native");
-    let source = root.join("probe.c");
-    let executable = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-    let compiled = Command::new("clang")
-        .args([
-            "-std=c11",
-            optimization,
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    Command::new(&executable)
-        .current_dir(root.path())
-        .output()
-        .unwrap()
-}
 
 #[test]
 fn native_borrowed_str_is_length_aware_utf8_and_cleanup_inert_at_o0_o2() {

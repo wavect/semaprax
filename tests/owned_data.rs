@@ -23,6 +23,8 @@ mod temp_dir;
 #[path = "support/temp_source.rs"]
 mod temp_source;
 
+#[path = "owned_data/backend.rs"]
+mod backend;
 #[path = "owned_data/borrowed_str.rs"]
 mod borrowed_str;
 #[path = "owned_data/borrowed_str_native.rs"]

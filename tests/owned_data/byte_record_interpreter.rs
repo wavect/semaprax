@@ -1,10 +1,6 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use semaprax::interpreter::{self, InterpreterOptions};
+use crate::backend::interpret;
+use semaprax::interpreter;
 use semaprax::{hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.owned_byte_record_interpreter;
@@ -68,16 +64,6 @@ fn borrow_then_consume() -> i64 {
 fn main() -> i64 { consume() }
 "#;
 
-fn source_file() -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-owned-record-interpreter-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
-    path
-}
-
 fn returned_value(envelope: &str) -> String {
     let document: serde_json::Value = serde_json::from_str(envelope).unwrap();
     document["payload"]["outcome"]["value"]
@@ -86,21 +72,13 @@ fn returned_value(envelope: &str) -> String {
         .to_owned()
 }
 
-fn interpret(function: &str) -> interpreter::Interpretation {
-    let path = source_file();
-    let result =
-        interpreter::interpret(&path, function, &[], &InterpreterOptions::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
-    result
-}
-
 #[test]
 fn owned_record_construction_and_destructuring_execute_exact_field_ids() {
     let parsed = parse(SOURCE, "owned-byte-record-interpreter-v1.spx").unwrap();
     assert!(verify::verify(&parsed).is_empty());
     hir::validate(&hir::resolve(&parsed).unwrap()).unwrap();
 
-    let result = interpret("owned.consume");
+    let result = interpret(SOURCE, "owned.consume");
     assert!(result.returned);
     assert_eq!(returned_value(&result.envelope), "42");
     interpreter::verify_envelope(&result.envelope).unwrap();
@@ -108,7 +86,7 @@ fn owned_record_construction_and_destructuring_execute_exact_field_ids() {
 
 #[test]
 fn borrowed_alias_settles_before_the_same_owner_reenters_owned_match() {
-    let result = interpret("owned.borrow-then-consume");
+    let result = interpret(SOURCE, "owned.borrow-then-consume");
     assert!(result.returned);
     assert_eq!(returned_value(&result.envelope), "42");
     interpreter::verify_envelope(&result.envelope).unwrap();

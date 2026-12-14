@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::{hir, parse, wasm};
 
@@ -102,26 +101,7 @@ fn main() -> i64 {
 "#;
 
 fn run_node(source: &str, stem: &str, script: &str) {
-    if Command::new("node").arg("--version").output().is_err() {
-        return;
-    }
-    let program = parse(source, Path::new(stem)).unwrap();
-    let root = std::env::temp_dir().join(format!("semaprax-{stem}-{}", std::process::id()));
-    wasm::build_web(&program, &root).unwrap();
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-    std::fs::write(root.join("probe.mjs"), script).unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
-    assert!(
-        output.status.success(),
-        "stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    crate::backend::run_web(source, stem, stem, script);
 }
 
 #[test]

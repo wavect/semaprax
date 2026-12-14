@@ -1,8 +1,9 @@
+use crate::backend_tools::command_available;
+use crate::native_names::declaration as symbol;
 #[cfg(not(windows))]
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{ProjectExecutionOptions, ProjectExecutionOutcome};
 use semaprax::workspace_analysis::{
@@ -10,42 +11,12 @@ use semaprax::workspace_analysis::{
 };
 use semaprax::{codegen, project};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/binary-frame-project")
 }
 
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
-
-fn copy_fixture(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-binary-frame-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    for relative in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/frame.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(fixture().join(relative), root.join(relative)).unwrap();
-    }
-    root.canonicalize().unwrap()
+fn copy_fixture(label: &str) -> crate::temp_dir::TempDir {
+    crate::backend::copy_project(&fixture(), label, "src/frame.spx")
 }
 
 #[test]
@@ -128,40 +99,7 @@ int main(void) {{
         checksum_fn = symbol("binary-frame.checksum"),
         combined_fn = symbol("binary-frame.combine-length"),
     );
-    for optimization in ["-O0", "-O2"] {
-        let stem = format!(
-            "semaprax-binary-frame-native-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let ran = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(source);
-        let _ = std::fs::remove_file(executable);
-        assert!(ran.status.success(), "native exit {:?}", ran.status.code());
-    }
+    crate::native_probe::run_native_probe(generated, &probe, "binary-frame");
 }
 
 #[cfg(not(windows))]
@@ -270,7 +208,7 @@ assert.throws(() => runtime.functions["binary-frame.length"](detachedArg), TypeE
         .unwrap();
         let ran = Command::new("node")
             .arg("run.mjs")
-            .current_dir(&root)
+            .current_dir(root.path())
             .output()
             .unwrap();
         assert!(
@@ -298,7 +236,7 @@ assert.throws(() => runtime.functions["binary-frame.length"](detachedArg), TypeE
         .unwrap();
         let checked = Command::new("tsc")
             .args(["-p", "tsconfig.json"])
-            .current_dir(&root)
+            .current_dir(root.path())
             .output()
             .unwrap();
         assert!(
@@ -410,7 +348,6 @@ assert.equal(runtime.functions["binary-frame.checksum"](new Uint8Array()), 0n);
             );
         }
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[cfg(windows)]
@@ -432,7 +369,7 @@ fn data_carrier_replays_but_publication_fails_closed_without_windows_authority()
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, "SPX-W120");
     assert!(diagnostics[0].message.contains("handle-relative Windows"));
-    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(root.path()).unwrap();
 }
 
 #[test]
@@ -469,5 +406,4 @@ fn stable_id_exports_survive_a_display_name_change() {
     assert_ne!(baseline.1.envelope(), renamed.1.envelope());
     baseline.1.verify().unwrap();
     renamed.1.verify().unwrap();
-    let _ = std::fs::remove_dir_all(root);
 }

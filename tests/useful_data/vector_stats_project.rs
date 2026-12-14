@@ -13,10 +13,9 @@
 //! [Owned Bounded Vec v1]: ../../docs/OWNED-BOUNDED-VEC-V1.md
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{codegen, format, parse, project};
+use semaprax::{format, parse};
 
 const SOURCES: [&str; 4] = [
     "src/app.spx",
@@ -27,44 +26,6 @@ const SOURCES: [&str; 4] = [
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/vector-stats-project")
-}
-
-fn scratch(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-vector-stats-{label}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path.canonicalize().unwrap()
-}
-
-fn compile_c(source: &str, output: &Path, optimization: &str) {
-    let c_path = output.with_extension("c");
-    std::fs::write(&c_path, source).unwrap();
-    let result = Command::new("clang")
-        .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-        .arg(&c_path)
-        .arg("-o")
-        .arg(output)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "clang {optimization} failed: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-}
-
-fn run_returns_zero(path: &Path) {
-    let output = Command::new(path).output().unwrap();
-    assert!(output.status.success(), "{} failed", path.display());
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        "0",
-        "{} did not report success",
-        path.display()
-    );
 }
 
 /// Every module of the example is canonical, so `semaprax fmt --check` over the
@@ -106,7 +67,8 @@ fn the_accumulated_length_follows_the_runtime_argument() {
         }
     }
     source.push_str("\n@id(\"vector-stats.probe.main\")\nfn main() -> i64\n{\n    0\n}\n");
-    let path = scratch("prefix").join("program.spx");
+    let dir = crate::temp_dir::TempDir::new("vector-stats-prefix");
+    let path = dir.join("program.spx");
     std::fs::write(&path, &source).unwrap();
 
     for (count, expected) in [
@@ -151,59 +113,15 @@ fn the_accumulated_length_follows_the_runtime_argument() {
             outcome.envelope
         );
     }
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 /// Entry and conformance both return `0` on all three execution lanes.
 #[test]
 fn entry_and_conformance_return_zero_on_interpreter_native_and_wasm() {
-    let scratch = scratch("lanes");
-    project::with_authenticated_project(&fixture().join("semaprax.toml"), |snapshot| {
-        snapshot.check()?;
-        let options = project::ProjectExecutionOptions::default();
-        assert_eq!(
-            snapshot.execute_entry(&options)?.outcome(),
-            &project::ProjectExecutionOutcome::Returned(0),
-            "the entry failed on the interpreter"
-        );
-        assert_eq!(
-            snapshot.execute_test(&options)?.outcome(),
-            &project::ProjectExecutionOutcome::Returned(0),
-            "conformance failed on the interpreter"
-        );
-        for (role, program) in [
-            ("entry", snapshot.entry_program()),
-            ("tests", snapshot.test_program()),
-        ] {
-            let c = codegen::emit_hir_c(program).map_err(|error| vec![error])?;
-            // A vector is one owner regardless of its element count, so no
-            // shallow carrier copy may appear in the generated C.
-            assert!(!c.contains("memcpy(result, source"));
-            for optimization in ["-O0", "-O2"] {
-                let binary = scratch.join(format!("{role}{}", optimization.to_lowercase()));
-                compile_c(&c, &binary, optimization);
-                run_returns_zero(&binary);
-            }
-        }
-        let wasm = snapshot.test_wasm_module()?;
-        let wasm_path = scratch.join("tests.wasm");
-        std::fs::write(&wasm_path, wasm).unwrap();
-        let script = scratch.join("tests.mjs");
-        std::fs::write(&script, WASM_HARNESS).unwrap();
-        let node = Command::new("node")
-            .arg(script.file_name().unwrap())
-            .current_dir(&scratch)
-            .output()
-            .unwrap();
-        assert!(
-            node.status.success(),
-            "Node conformance closure failed: {}",
-            String::from_utf8_lossy(&node.stderr)
-        );
-        Ok(())
-    })
-    .unwrap();
-    let _ = std::fs::remove_dir_all(scratch);
+    crate::backend::check_project(&fixture(), WASM_HARNESS, |c| {
+        // A vector is one owner regardless of its element count.
+        assert!(!c.contains("memcpy(result, source"));
+    });
 }
 
 /// One host-side bounded-vector arena behind the frozen `env` import set,

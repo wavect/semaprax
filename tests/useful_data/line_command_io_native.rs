@@ -1,6 +1,4 @@
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hosted_interpreter::{execute_language_command, HostedCommandInput};
 use semaprax::interpreter::CommandEvaluationOutcome;
@@ -8,8 +6,6 @@ use semaprax::{codegen, hir, parse, verify};
 
 #[path = "../support/piped_command.rs"]
 mod piped_command;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.line_command;
@@ -105,7 +101,7 @@ fn interpreter_range_and_cumulative_append_have_exact_failure_domains() {
 
 #[test]
 fn native_o0_o2_accept_exact_output_capacity_and_discard_overflow() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let generated = codegen::emit_hir_c_with_line_command_io(&resolved(SOURCE), "line.run")
@@ -115,43 +111,22 @@ fn native_o0_o2_accept_exact_output_capacity_and_discard_overflow() {
     assert!(generated.contains("semaprax.command-output.v1"));
 
     for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-line-command-{}-{id}-{optimization}",
-            std::process::id()
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, &generated).unwrap();
-        let compiled = Command::new("clang")
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
+        let binary = crate::backend::Binary::program(
+            "line_command_io_native",
+            &generated,
+            Some(optimization),
         );
 
-        let (exact, written) =
-            piped_command::run(&mut Command::new(&executable), &vec![0x5a; 32_768]);
+        let (exact, written) = piped_command::run(&mut binary.command(), &vec![0x5a; 32_768]);
         written.unwrap();
         assert_eq!(exact.status.code(), Some(0));
         assert_eq!(exact.stdout, vec![0x5a; 65_536]);
         assert!(exact.stderr.is_empty());
 
-        let (overflow, written) =
-            piped_command::run(&mut Command::new(&executable), &vec![0x5a; 32_769]);
+        let (overflow, written) = piped_command::run(&mut binary.command(), &vec![0x5a; 32_769]);
         written.unwrap();
         assert_eq!(overflow.status.code(), Some(2));
         assert!(overflow.stdout.is_empty());
         assert_eq!(overflow.stderr, b"SEMAPRAX language command failed\n");
-
-        let _ = std::fs::remove_file(source);
-        let _ = std::fs::remove_file(executable);
     }
 }

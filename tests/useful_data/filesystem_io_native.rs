@@ -1,12 +1,8 @@
 //! Native C11 callback ABI coverage for Filesystem I/O v1.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use semaprax::{codegen, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.filesystem_native;
@@ -159,52 +155,9 @@ fn resolved_invalid_path() -> hir::ResolvedProgram {
     hir::resolve(&ast).unwrap()
 }
 
-fn clang_available() -> bool {
-    Command::new("clang").arg("--version").output().is_ok()
-}
-
-struct Compiled {
-    source: PathBuf,
-    executable: PathBuf,
-}
-
-impl Compiled {
-    fn build(source: &str) -> Self {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-filesystem-native-{}-{id}", std::process::id());
-        let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source_path, source).unwrap();
-        let output = Command::new("clang")
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        Self {
-            source: source_path,
-            executable,
-        }
-    }
-}
-
-impl Drop for Compiled {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.source);
-        let _ = std::fs::remove_file(&self.executable);
-    }
-}
-
 #[test]
 fn filesystem_profile_is_callback_only_and_runs_read_then_write() {
-    if !clang_available() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let generated =
@@ -225,32 +178,24 @@ fn filesystem_profile_is_callback_only_and_runs_read_then_write() {
             "ambient filesystem text: {forbidden}"
         );
     }
-    let compiled = Compiled::build(&format!("{generated}\n{HARNESS}"));
-    assert!(Command::new(&compiled.executable)
-        .status()
-        .unwrap()
-        .success());
+    crate::backend::run_callbacks(&generated, HARNESS);
 }
 
 #[test]
 fn filesystem_callback_failures_select_closed_status_and_settle_once() {
-    if !clang_available() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let generated =
         codegen::emit_hir_c_with_filesystem_io(&resolved(), "filesystem-native.run").unwrap();
     for harness in [FAILURE_HARNESS, INVALID_COUNT_HARNESS] {
-        let compiled = Compiled::build(&format!("{generated}\n{harness}"));
-        assert!(Command::new(&compiled.executable)
-            .status()
-            .unwrap()
-            .success());
+        crate::backend::run_callbacks(&generated, harness);
     }
 }
 
 #[test]
 fn filesystem_invalid_path_never_reaches_callback_and_cumulative_writes_stop() {
-    if !clang_available() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let invalid_path = codegen::emit_hir_c_with_filesystem_io(
@@ -258,19 +203,11 @@ fn filesystem_invalid_path_never_reaches_callback_and_cumulative_writes_stop() {
         "filesystem-native-invalid.run",
     )
     .unwrap();
-    let compiled = Compiled::build(&format!("{invalid_path}\n{INVALID_PATH_HARNESS}"));
-    assert!(Command::new(&compiled.executable)
-        .status()
-        .unwrap()
-        .success());
+    crate::backend::run_callbacks(&invalid_path, INVALID_PATH_HARNESS);
 
     let generated =
         codegen::emit_hir_c_with_filesystem_io(&resolved(), "filesystem-native.run").unwrap();
-    let compiled = Compiled::build(&format!("{generated}\n{CUMULATIVE_HARNESS}"));
-    assert!(Command::new(&compiled.executable)
-        .status()
-        .unwrap()
-        .success());
+    crate::backend::run_callbacks(&generated, CUMULATIVE_HARNESS);
 }
 
 #[test]
@@ -281,7 +218,7 @@ fn filesystem_profile_rejects_wrong_selected_shape() {
 
 #[test]
 fn filesystem_native_failure_priority_matches_interpreter() {
-    if !clang_available() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     for (max, expected) in [(65537, 1), (1048577, 4)] {
@@ -296,10 +233,6 @@ fn filesystem_native_failure_priority_matches_interpreter() {
             "result.status_code == UINT32_C(1)",
             &format!("result.status_code == UINT32_C({expected})"),
         );
-        let compiled = Compiled::build(&format!("{generated}\n{harness}"));
-        assert!(Command::new(&compiled.executable)
-            .status()
-            .unwrap()
-            .success());
+        crate::backend::run_callbacks(&generated, &harness);
     }
 }

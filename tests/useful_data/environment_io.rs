@@ -1,8 +1,5 @@
 //! Exact injected environment carriers across C11 and Core-Wasm.
-use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const BODY: &str = "let count=env_len(); let name=env_name_utf8(0usize); let value=env_value_utf8(1usize); count==2usize && str_len_bytes(name)==1 && str_len_bytes(value)==2";
 fn effects(body: &str) -> &'static str {
     if body.contains("stdout_append") || body.contains("stderr_append") {
@@ -15,16 +12,12 @@ fn source(body: &str) -> String {
     let effects = effects(body);
     format!("module environment.fixture;\npermit {{{effects}}}\n@id(\"environment.run\") fn run()->bool uses {{{effects}}} {{{body}}}\n@id(\"environment.main\") fn main()->i64 {{0}}\n")
 }
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-environment-carrier-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(path.join("src")).unwrap();
-        Self(path.canonicalize().unwrap())
+        let root = crate::temp_dir::TempDir::new("environment_io");
+        std::fs::create_dir(root.join("src")).unwrap();
+        Self(root)
     }
     fn emit(&self, body: &str) -> (String, Vec<u8>) {
         let parsed =
@@ -89,15 +82,10 @@ required = ["process.environment.read"]
         .unwrap()
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 #[test]
 fn environment_native_snapshots_none_empty_unicode_and_invalid_are_distinct() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let fixture = Fixture::new();
@@ -142,30 +130,14 @@ int main(void) {
     return 0;
 }
 "#;
+    let unit = format!(
+        "{generated}\n{}\n{harness}",
+        include_str!("environment_provider_fixture.c")
+    );
     for optimization in ["-O0", "-O2"] {
-        let c = fixture.0.join("fixture.c");
-        let exe = fixture.0.join(format!("fixture{optimization}"));
-        std::fs::write(
-            &c,
-            format!(
-                "{generated}\n{}\n{harness}",
-                include_str!("environment_provider_fixture.c")
-            ),
-        )
-        .unwrap();
-        let output = Command::new("clang")
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-            .arg(&c)
-            .arg("-o")
-            .arg(&exe)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let output = Command::new(&exe).output().unwrap();
+        let binary =
+            crate::backend::Binary::with_flags("environment_io", &unit, None, &[optimization]);
+        let output = binary.command().output().unwrap();
         assert!(
             output.status.success(),
             "{:?}: {}",
@@ -180,7 +152,7 @@ fn environment_wasm_success_status_and_hostile_view_results_are_checked() {
     if cfg!(windows) {
         return;
     }
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let fixture = Fixture::new();
@@ -303,7 +275,7 @@ fn environment_append_transcripts_publish_only_after_complete_success() {
             assert_eq!(result.stdout, if fail { vec![] } else { vec![65] });
             assert_eq!(result.stderr, if fail { vec![] } else { vec![65] });
         }
-        if Command::new("clang").arg("--version").output().is_ok() {
+        if crate::backend_tools::command_available("clang") {
             let harness = format!(
                 r#"
 int main(void) {{
@@ -320,33 +292,21 @@ int main(void) {{
 "#,
                 fail = u8::from(fail)
             );
-            let file = fixture.0.join("append.c");
-            std::fs::write(
-                &file,
-                format!(
-                    "{c}\n{}\n{harness}",
-                    include_str!("environment_provider_fixture.c")
-                ),
-            )
-            .unwrap();
+            let unit = format!(
+                "{c}\n{}\n{harness}",
+                include_str!("environment_provider_fixture.c")
+            );
             for optimization in ["-O0", "-O2"] {
-                let exe = fixture.0.join(format!("append{optimization}"));
-                let output = Command::new("clang")
-                    .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-                    .arg(&file)
-                    .arg("-o")
-                    .arg(&exe)
-                    .output()
-                    .unwrap();
-                assert!(
-                    output.status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&output.stderr)
+                let binary = crate::backend::Binary::with_flags(
+                    "environment_io",
+                    &unit,
+                    None,
+                    &[optimization],
                 );
-                assert!(Command::new(&exe).status().unwrap().success());
+                assert!(binary.command().status().unwrap().success());
             }
         }
-        if Command::new("node").arg("--version").output().is_ok() {
+        if crate::backend_tools::command_available("node") {
             let file = fixture.0.join("append.wasm");
             std::fs::write(&file, wasm).unwrap();
             let script = fixture.0.join("append.mjs");
@@ -379,7 +339,7 @@ fn environment_production_provider_constructs_one_checked_combined_snapshot() {
     if cfg!(windows) {
         return;
     }
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let fixture = Fixture::new();

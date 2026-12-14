@@ -1,42 +1,23 @@
+use crate::backend_tools::command_available;
+use crate::native_names::declaration as symbol;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, project};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/config-validator-project")
 }
 
-fn copy_fixture(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-config-validator-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    for relative in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/rules.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(fixture().join(relative), root.join(relative)).unwrap();
-    }
-    root.canonicalize().unwrap()
+fn copy_fixture(label: &str) -> crate::temp_dir::TempDir {
+    crate::backend::copy_project(&fixture(), label, "src/rules.spx")
 }
 
 fn interpret_source(source: &str, stable_id: &str, arguments: &[&str]) -> String {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-config-validator-interpret-{}-{}.spx",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
+    let dir = crate::temp_dir::TempDir::new("config-validator-interpret");
+    let path = dir.join("program.spx");
     std::fs::write(
         &path,
         format!(
@@ -50,7 +31,6 @@ fn interpret_source(source: &str, stable_id: &str, arguments: &[&str]) -> String
         .collect::<Vec<_>>();
     let result =
         interpreter::interpret(&path, stable_id, &arguments, &InterpreterOptions::default());
-    let _ = std::fs::remove_file(path);
     result.unwrap().envelope
 }
 
@@ -60,19 +40,6 @@ fn interpreted(stable_id: &str, arguments: &[&str]) -> String {
         stable_id,
         arguments,
     )
-}
-
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::new();
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 fn npm_inventory(root: &Path) -> BTreeSet<String> {
@@ -182,12 +149,11 @@ fn selected_stable_id_survives_a_display_rename() {
         &["\"cfg.ok\"", "\"cfg.\"", "\"!\""],
     );
     assert!(result.contains(r#""type":"i64","value":"3""#));
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn project_linked_native_rules_are_length_aware_when_clang_is_available() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let generated =
@@ -218,36 +184,9 @@ int main(void) {{
         classify = symbol("config-validator.classify"),
         length = symbol("config-validator.byte-length"),
     );
-    let ordinal = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-config-validator-native-{}-{ordinal}",
-        std::process::id()
-    );
-    let source = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-    let compiled = Command::new("clang")
-        .args([
-            "-std=c11",
-            "-O2",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    let executed = Command::new(&executable).output().unwrap();
-    let _ = std::fs::remove_file(source);
-    let _ = std::fs::remove_file(executable);
+    let binary =
+        crate::backend::Binary::probe("config-validator", &format!("{generated}\n{probe}"), "-O2");
+    let executed = binary.command().output().unwrap();
     assert!(
         executed.status.success(),
         "native exit {:?}",
@@ -377,7 +316,6 @@ assert.equal(runtime.functions["config-validator.byte-length"]("cfg.κόσμος
             );
         }
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -407,7 +345,7 @@ fn v2_api_explicit_web_and_default_cli_share_the_exact_text_package() {
     let binary = env!("CARGO_BIN_EXE_semaprax");
     let explicit = root.join("explicit-web");
     let status = Command::new(binary)
-        .current_dir(&root)
+        .current_dir(root.path())
         .args([
             "build",
             "semaprax.toml",
@@ -427,7 +365,7 @@ fn v2_api_explicit_web_and_default_cli_share_the_exact_text_package() {
 
     let wasm = root.join("explicit-wasm");
     let status = Command::new(binary)
-        .current_dir(&root)
+        .current_dir(root.path())
         .args([
             "build",
             "semaprax.toml",
@@ -447,7 +385,7 @@ fn v2_api_explicit_web_and_default_cli_share_the_exact_text_package() {
 
     let implicit = root.join("implicit-web");
     let status = Command::new(binary)
-        .current_dir(&root)
+        .current_dir(root.path())
         .args(["build", "-o", implicit.to_str().unwrap()])
         .output()
         .unwrap();
@@ -469,5 +407,4 @@ fn v2_api_explicit_web_and_default_cli_share_the_exact_text_package() {
         std::fs::read(api.join("app.wasm")).unwrap(),
         std::fs::read(wasm.join("app.wasm")).unwrap()
     );
-    let _ = std::fs::remove_dir_all(root);
 }

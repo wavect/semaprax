@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 
+use semaprax::project;
 use semaprax::project::{
     ProjectCandidate, SemanticQuery, SemanticTransaction, SemanticTransactionRenameDisplayName,
     SemanticTransactionReplaceExpression, SemanticTransactionV2, SemanticWorkspaceService,
@@ -37,8 +38,11 @@ use semaprax::project::{
 use semaprax::workspace_analysis::{
     WorkspaceAnalysisTargetKind, WorkspaceContextOptions, WorkspaceImpactOptions,
 };
-use semaprax::{codegen, project};
 use serde_json::{json, Value};
+
+fn scratch(label: &str) -> crate::temp_dir::TempDir {
+    crate::temp_dir::TempDir::new(&format!("task-service-{label}"))
+}
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/task-service-project")
@@ -48,66 +52,6 @@ fn write_comment_free_core(source: &Path, destination: &Path) {
     let text = std::fs::read_to_string(source).unwrap();
     let (program, _) = semaprax::parse_with_comments(&text, Path::new("src/core.spx")).unwrap();
     std::fs::write(destination, semaprax::format::canonical(&program)).unwrap();
-}
-
-fn scratch(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-task-service-{label}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path.canonicalize().unwrap()
-}
-
-struct ScratchTree(PathBuf);
-
-impl ScratchTree {
-    fn new(label: &str) -> Self {
-        Self(scratch(label))
-    }
-}
-
-impl std::ops::Deref for ScratchTree {
-    type Target = Path;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for ScratchTree {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn compile_c(source: &str, output: &Path, optimization: &str) {
-    let c_path = output.with_extension("c");
-    std::fs::write(&c_path, source).unwrap();
-    let result = Command::new("clang")
-        .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-        .arg(&c_path)
-        .arg("-o")
-        .arg(output)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "clang {optimization} failed: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-}
-
-fn run_returns_zero(path: &Path) {
-    let output = Command::new(path).output().unwrap();
-    assert!(output.status.success(), "{} failed", path.display());
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        "0",
-        "{} did not report success",
-        path.display()
-    );
 }
 
 /// A deliberately small JSON-RPC client for the two public, stdio-only agent
@@ -349,7 +293,6 @@ fn useful_data_service_publishes_an_oci_artifact_from_its_replayed_package() {
             "OCI config must retain `{nonclaim}`"
         );
     }
-    let _ = std::fs::remove_dir_all(scratch);
 }
 
 /// The manifest's declared `[exports].web` roots are real public functions
@@ -404,66 +347,7 @@ fn the_declared_web_exports_are_reachable_public_functions() {
 /// Wasm codegen rather than only the interpreter path the older gate ran.
 #[test]
 fn entry_and_conformance_return_zero_on_interpreter_native_and_wasm() {
-    let scratch = scratch("lanes");
-    project::with_authenticated_project(&fixture().join("semaprax.toml"), |snapshot| {
-        snapshot.check()?;
-        let options = project::ProjectExecutionOptions::default();
-        assert_eq!(
-            snapshot.execute_entry(&options)?.outcome(),
-            &project::ProjectExecutionOutcome::Returned(0),
-            "the entry failed on the interpreter"
-        );
-        assert_eq!(
-            snapshot.execute_test(&options)?.outcome(),
-            &project::ProjectExecutionOutcome::Returned(0),
-            "conformance failed on the interpreter"
-        );
-        for (role, program) in [
-            ("entry", snapshot.entry_program()),
-            ("tests", snapshot.test_program()),
-        ] {
-            let c = codegen::emit_hir_c(program).map_err(|error| vec![error])?;
-            for optimization in ["-O0", "-O2"] {
-                let binary = scratch.join(format!("{role}{}", optimization.to_lowercase()));
-                compile_c(&c, &binary, optimization);
-                run_returns_zero(&binary);
-            }
-        }
-        let wasm = snapshot.test_wasm_module()?;
-        let wasm_path = scratch.join("tests.wasm");
-        std::fs::write(&wasm_path, wasm).unwrap();
-        let script = scratch.join("tests.mjs");
-        std::fs::write(
-            &script,
-            r#"import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-const bytes = await readFile("./tests.wasm");
-const checked = (operation) => (a, b) => { const value = operation(a, b); if (value < -(1n<<63n) || value > (1n<<63n)-1n) throw new RangeError(); return value; };
-const entries = new Map(); let next = 1; let linked;
-const decode = carrier => { const word = BigInt.asUintN(64, carrier), length = Number(word & 0xffffffffn), root = Number((word >> 32n) & 0xffffffffn); return { word, length, root, tagged: (root & 0x80000000) !== 0, token: root & 0x7fffffff }; };
-const read = decoded => { if ((decoded.root & 0xc0000000) === 0x40000000) { const pointer = (decoded.root & 0xffff) * 8, key = (decoded.root >>> 16) & 0x1fff, view = new DataView((linked.instance.exports.__spx_byte_memory ?? linked.instance.exports.memory).buffer); if (pointer + 32 > view.byteLength || view.getUint32(pointer, true) !== key || view.getUint32(pointer + 4, true) !== pointer || Number(view.getBigUint64(pointer + 24, true)) !== decoded.length) throw new Error("corrupt range descriptor"); const root = view.getBigInt64(pointer + 8, true), offset = Number(view.getBigUint64(pointer + 16, true)), all = read(decode(root)); if (offset > all.length || decoded.length > all.length - offset) throw new Error("byte range"); return all.slice(offset, offset + decoded.length); } if (decoded.tagged) { const value = entries.get(decoded.token); if (!(value instanceof Uint8Array) || value.length !== decoded.length) throw new Error("stale byte token"); return value; } const memory = new Uint8Array((linked.instance.exports.__spx_byte_memory ?? linked.instance.exports.memory).buffer); if (decoded.root > memory.length - decoded.length) throw new Error("byte range"); return memory.slice(decoded.root, decoded.root + decoded.length); };
-const allocate = bytes => { const token = next++, owned = new Uint8Array(bytes); entries.set(token, owned); return BigInt.asIntN(64, ((0x80000000n | BigInt(token)) << 32n) | BigInt(owned.length)); };
-const imports = {env:{spx_add:checked((a,b)=>a+b),spx_sub:checked((a,b)=>a-b),spx_mul:checked((a,b)=>a*b),spx_div:(a,b)=>a/b,spx_rem:(a,b)=>a%b,spx_neg:(a)=>-a,spx_contract_fail:()=>{throw new Error();},
-spx_bytes_copy:c=>allocate(read(decode(c))),spx_bytes_get:(c,i)=>{ const b = read(decode(c)), u = BigInt.asUintN(64, i); return u >= BigInt(b.length) ? -1 : b[Number(u)]; },spx_bytes_drop:c=>{ const d = decode(c); read(d); entries.delete(d.token); },spx_bytes_as_slice:c=>{ const d = decode(c); read(d); return BigInt.asIntN(64, d.word); }}};
-linked = await WebAssembly.instantiate(bytes, imports);
-assert.equal(linked.instance.exports.semaprax_main(), 0n);
-"#,
-        )
-        .unwrap();
-        let node = Command::new("node")
-            .arg(script.file_name().unwrap())
-            .current_dir(&scratch)
-            .output()
-            .unwrap();
-        assert!(
-            node.status.success(),
-            "Node conformance closure failed: {}",
-            String::from_utf8_lossy(&node.stderr)
-        );
-        Ok(())
-    })
-    .unwrap();
-    let _ = std::fs::remove_dir_all(scratch);
+    crate::backend::check_byte_project(&fixture());
 }
 
 /// Issue #194 step 7's complete stable-ID workflow: inspect, context,
@@ -481,7 +365,7 @@ assert.equal(linked.instance.exports.semaprax_main(), 0n);
 #[test]
 fn stable_id_rename_inspect_preview_apply_and_retest_preserve_the_service() {
     let checked_in = fixture();
-    let working = ScratchTree::new("semantic-rename");
+    let working = scratch("semantic-rename");
     std::fs::create_dir_all(working.join("src")).unwrap();
     std::fs::copy(
         checked_in.join("semaprax.toml"),
@@ -635,7 +519,7 @@ fn stable_id_rename_inspect_preview_apply_and_retest_preserve_the_service() {
 fn coding_agent_transport_completes_service_feature_workflow_in_disposable_project() {
     let checked_in = fixture();
     let checked_in_core = std::fs::read(checked_in.join("src/core.spx")).unwrap();
-    let working = ScratchTree::new("agent-transport");
+    let working = scratch("agent-transport");
     std::fs::create_dir_all(working.join("src")).unwrap();
     std::fs::copy(
         checked_in.join("semaprax.toml"),
@@ -774,7 +658,7 @@ fn coding_agent_transport_completes_service_feature_workflow_in_disposable_proje
 #[test]
 fn semantic_workspace_service_validates_and_retests_service_expression_change() {
     let checked_in = fixture();
-    let working = ScratchTree::new("semantic-service-expression");
+    let working = scratch("semantic-service-expression");
     std::fs::create_dir_all(working.join("src")).unwrap();
     std::fs::copy(
         checked_in.join("semaprax.toml"),
@@ -1097,7 +981,7 @@ fn observability_policy_packages_fit_the_real_reference_application() {
 fn task_service_frontend_byte_audit() {
     for comment_free in [false, true] {
         let checked_in = fixture();
-        let working = ScratchTree::new(if comment_free {
+        let working = scratch(if comment_free {
             "frontend-audit-comment-free"
         } else {
             "frontend-audit-original"

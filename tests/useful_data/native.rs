@@ -1,9 +1,6 @@
+use crate::native_names::declaration as symbol;
 use semaprax::{codegen, parse};
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"module test.useful_data_native;
 
@@ -161,18 +158,9 @@ fn main() -> i64 {
 }
 "#;
 
-fn symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut hex = String::with_capacity(id.len() * 2);
-    for byte in id.bytes() {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("spx_decl_{hex}")
-}
-
 #[test]
 fn native_arrays_and_owned_bytes_are_exact_at_o0_and_o2() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let program = parse(SOURCE, Path::new("useful-data-native.spx")).unwrap();
@@ -294,127 +282,34 @@ int main(void) {{
         scope = symbol("bytes.scope_cleanup"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-useful-data-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, &generated).unwrap();
-        let compiled = Command::new("clang")
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
+    let instrumented = format!(
+            "#include <stddef.h>\n#include <stdlib.h>\nstatic void *spx_test_malloc(size_t);\nstatic void spx_test_free(void *);\n{failure_runtime}\n{failure_probe}"
         );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(source);
-        let _ = std::fs::remove_file(executable);
+    for optimization in ["-O0", "-O2"] {
+        let program =
+            crate::backend::Binary::program("useful-data", &generated, Some(optimization));
+        let executed = program.command().output().unwrap();
         assert!(
             executed.status.success(),
             "native probe failed: {executed:?}"
         );
         assert_eq!(executed.stdout, b"47\n");
 
-        let probe_source = std::env::temp_dir().join(format!("{stem}-mixed.c"));
-        let probe_executable =
-            std::env::temp_dir().join(format!("{stem}-mixed{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&probe_source, format!("{generated}\n{mixed_probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&probe_source)
-            .arg("-o")
-            .arg(&probe_executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
+        let mixed = crate::backend::Binary::probe(
+            "mixed",
+            &format!("{generated}\n{mixed_probe}"),
+            optimization,
         );
-        assert!(Command::new(&probe_executable).status().unwrap().success());
-        assert!(!Command::new(&probe_executable)
-            .arg("overflow")
-            .status()
-            .unwrap()
-            .success());
-        let _ = std::fs::remove_file(probe_source);
-        let _ = std::fs::remove_file(probe_executable);
+        assert!(mixed.command().status().unwrap().success());
+        assert!(!mixed.command().arg("overflow").status().unwrap().success());
 
-        let composed_source = std::env::temp_dir().join(format!("{stem}-composed.c"));
-        let composed_executable =
-            std::env::temp_dir().join(format!("{stem}-composed{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&composed_source, format!("{generated}\n{composed_probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&composed_source)
-            .arg("-o")
-            .arg(&composed_executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
+        let composed = crate::backend::Binary::probe(
+            "composed",
+            &format!("{generated}\n{composed_probe}"),
+            optimization,
         );
-        assert!(Command::new(&composed_executable)
-            .status()
-            .unwrap()
-            .success());
-        let _ = std::fs::remove_file(composed_source);
-        let _ = std::fs::remove_file(composed_executable);
-
-        let failure_source = std::env::temp_dir().join(format!("{stem}-failure.c"));
-        let failure_executable =
-            std::env::temp_dir().join(format!("{stem}-failure{}", std::env::consts::EXE_SUFFIX));
-        let instrumented = format!(
-            "#include <stddef.h>\n#include <stdlib.h>\nstatic void *spx_test_malloc(size_t);\nstatic void spx_test_free(void *);\n{failure_runtime}\n{failure_probe}"
-        );
-        std::fs::write(&failure_source, instrumented).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&failure_source)
-            .arg("-o")
-            .arg(&failure_executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        assert!(Command::new(&failure_executable)
-            .status()
-            .unwrap()
-            .success());
-        let _ = std::fs::remove_file(failure_source);
-        let _ = std::fs::remove_file(failure_executable);
+        assert!(composed.command().status().unwrap().success());
+        let failure = crate::backend::Binary::probe("failure", &instrumented, optimization);
+        assert!(failure.command().status().unwrap().success());
     }
 }

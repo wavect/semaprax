@@ -57,25 +57,10 @@ fn core_wasm_arrays_and_owned_bytes_are_exact_and_execute() {
     assert_eq!(first, wasm::emit_module(&program).unwrap());
     assert!(first.windows(14).any(|window| window == b"spx_bytes_copy"));
 
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
-    let root =
-        std::env::temp_dir().join(format!("semaprax-useful-data-wasm-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    wasm::build_web(&program, &root).unwrap();
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-    std::fs::write(
-        root.join("probe.mjs"),
-        "import {readFile} from 'node:fs/promises';\nimport {instantiateBytes} from './semaprax.js';\nconst bytes=await readFile('./app.wasm');\nfor(let i=0;i<2;i+=1){const {instance}=await instantiateBytes(bytes);if(instance.exports.semaprax_main()!==45n)throw Error('semantic');const memory=instance.exports.__spx_byte_memory;if(memory.buffer.byteLength!==131072)throw Error('memory');let fixed=false;try{memory.grow(1)}catch{fixed=true}if(!fixed)throw Error('grow');}\nconsole.log('useful-data-wasm-v1-ok');\n",
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let output = run_web(&program, "import {readFile} from 'node:fs/promises';\nimport {instantiateBytes} from './semaprax.js';\nconst bytes=await readFile('./app.wasm');\nfor(let i=0;i<2;i+=1){const {instance}=await instantiateBytes(bytes);if(instance.exports.semaprax_main()!==45n)throw Error('semantic');const memory=instance.exports.__spx_byte_memory;if(memory.buffer.byteLength!==131072)throw Error('memory');let fixed=false;try{memory.grow(1)}catch{fixed=true}if(!fixed)throw Error('grow');}\nconsole.log('useful-data-wasm-v1-ok');\n",);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",
@@ -107,27 +92,10 @@ fn main() -> i64 {
     let program = parse(source, Path::new("useful-data-wasm-cleanup-gate.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert!(bytes.windows(14).any(|window| window == b"spx_bytes_drop"));
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-useful-data-wasm-failure-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    wasm::build_web(&program, &root).unwrap();
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-    std::fs::write(
-        root.join("probe.mjs"),
-        "import {readFile} from 'node:fs/promises';\nimport {instantiateBytes} from './semaprax.js';\nconst {instance}=await instantiateBytes(await readFile('./app.wasm'),{maxOwnedByteEntries:1});\nfor(let i=0;i<2;i+=1){let failed=false;try{instance.exports.semaprax_main()}catch(error){if(!(error instanceof Error)||error.message!=='SEMAPRAX contract failure')throw error;failed=true}if(!failed)throw Error('missing-failure')}\nconsole.log('useful-data-wasm-failure-cleanup-ok');\n",
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let output = run_web(&program, "import {readFile} from 'node:fs/promises';\nimport {instantiateBytes} from './semaprax.js';\nconst {instance}=await instantiateBytes(await readFile('./app.wasm'),{maxOwnedByteEntries:1});\nfor(let i=0;i<2;i+=1){let failed=false;try{instance.exports.semaprax_main()}catch(error){if(!(error instanceof Error)||error.message!=='SEMAPRAX contract failure')throw error;failed=true}if(!failed)throw Error('missing-failure')}\nconsole.log('useful-data-wasm-failure-cleanup-ok');\n",);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",
@@ -135,4 +103,17 @@ fn main() -> i64 {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.stdout, b"useful-data-wasm-failure-cleanup-ok\n");
+}
+
+fn run_web(program: &semaprax::ast::Program, script: &str) -> std::process::Output {
+    let dir = crate::temp_dir::TempDir::new("useful-data-wasm");
+    let root = dir.join("web");
+    wasm::build_web(program, &root).unwrap();
+    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+    std::fs::write(root.join("probe.mjs"), script).unwrap();
+    Command::new("node")
+        .arg("probe.mjs")
+        .current_dir(&root)
+        .output()
+        .unwrap()
 }

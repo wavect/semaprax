@@ -1,7 +1,6 @@
 //! Generated C callback ABI coverage for Filesystem I/O v2.
 
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::{codegen, hir, parse, verify};
 
@@ -93,81 +92,30 @@ fn generated() -> String {
 
 #[test]
 fn filesystem_v2_generated_c_runs_all_callbacks_and_settles() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
-    let source = std::env::temp_dir().join(format!("spx-fsv2-{}.c", std::process::id()));
-    let executable = source.with_extension("bin");
-    std::fs::write(&source, format!("{}\n{}", generated(), HARNESS)).unwrap();
-    let output = Command::new("clang")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(Command::new(&executable).status().unwrap().success());
-    let _ = std::fs::remove_file(source);
-    let _ = std::fs::remove_file(executable);
+    crate::backend::run_callbacks(&generated(), HARNESS);
 }
 
 #[test]
 fn filesystem_v2_rejects_malformed_list_wire_before_publication() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let generated = generated();
     assert!(generated.contains("spx_filesystem_list_is_shaped_v2"));
     assert!(generated.contains("spx_run_filesystem_command_v2"));
     assert!(!generated.contains("openat("));
-    let source = std::env::temp_dir().join(format!("spx-fsv2-bad-{}.c", std::process::id()));
-    let executable = source.with_extension("bin");
-    std::fs::write(&source, format!("{generated}\n{MALFORMED_LIST_HARNESS}")).unwrap();
-    let output = Command::new("clang")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(Command::new(&executable).status().unwrap().success());
-    let _ = std::fs::remove_file(source);
-    let _ = std::fs::remove_file(executable);
+    crate::backend::run_callbacks(&generated, MALFORMED_LIST_HARNESS);
 }
 
 #[test]
 fn filesystem_v2_accepts_null_empty_carrier_only_for_root_list_and_stat() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
-    let source = std::env::temp_dir().join(format!("spx-fsv2-root-{}.c", std::process::id()));
-    let executable = source.with_extension("bin");
-    std::fs::write(&source, format!("{}\n{}", generated(), ROOT_NULL_HARNESS)).unwrap();
-    let output = Command::new("clang")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(Command::new(&executable).status().unwrap().success());
-    let _ = std::fs::remove_file(source);
-    let _ = std::fs::remove_file(executable);
+    crate::backend::run_callbacks(&generated(), ROOT_NULL_HARNESS);
 }
 
 /// Issue #228 regression, see `FAILING_ATOMIC_HARNESS`: a `write_atomic`
@@ -180,27 +128,9 @@ fn filesystem_v2_accepts_null_empty_carrier_only_for_root_list_and_stat() {
 /// `docs/HOST-OPERATION-OUTCOME-V1.md` records and does not yet lower.
 #[test]
 fn filesystem_v2_write_atomic_failure_collapses_into_undifferentiated_abort() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let generated = generated();
-    let source =
-        std::env::temp_dir().join(format!("spx-fsv2-atomic-fail-{}.c", std::process::id()));
-    let executable = source.with_extension("bin");
-    std::fs::write(&source, format!("{generated}\n{FAILING_ATOMIC_HARNESS}")).unwrap();
-    let output = Command::new("clang")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(Command::new(&executable).status().unwrap().success());
-    let _ = std::fs::remove_file(source);
-    let _ = std::fs::remove_file(executable);
+    crate::backend::run_callbacks(&generated, FAILING_ATOMIC_HARNESS);
 }

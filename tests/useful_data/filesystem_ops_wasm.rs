@@ -1,7 +1,7 @@
 //! Closed Wasm import surface for Filesystem I/O v1.
 
+use crate::backend::run_facade;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::{hir, parse, wasm};
 
@@ -32,7 +32,7 @@ fn main() -> i64
 
 #[test]
 fn filesystem_wasm_rejects_every_invalid_path_shape_before_dispatch() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let cases: &[(&str, &[u8], usize, u32)] = &[
@@ -78,32 +78,8 @@ fn run() -> bool uses {{ fs.write }} {{
         let bytes =
             wasm::emit_resolved_filesystem_ops_v1(&program, "test.filesystem_wasm_invalid.run")
                 .unwrap();
-        let stem = std::env::temp_dir().join(format!(
-            "semaprax-filesystem-wasm-invalid-{}-{label}",
-            std::process::id()
-        ));
-        let wasm_path = stem.with_extension("wasm");
-        let facade_path = stem.with_extension("mjs");
-        std::fs::write(&wasm_path, bytes).unwrap();
         let facade = FACADE.replace("const env={", "let writeCalls=0;const env={").replace("spx_filesystem_write_new_v1:(pathRoot,pathCarrier,pathLength,dataRoot,dataCarrier,dataLength,pointer)=>{", "spx_filesystem_write_new_v1:(pathRoot,pathCarrier,pathLength,dataRoot,dataCarrier,dataLength,pointer)=>{writeCalls++;").replace("for(let i=0;i<2;i++){const value=instance.exports[symbol]();console.log(`run ${value} ${instance.exports.__spx_data_status_v1.value} ${instance.exports.__spx_filesystem_status_v1.value} ${owned.size}`);files.clear()}", "const value=instance.exports[symbol]();console.log(`invalid ${value} ${instance.exports.__spx_filesystem_status_v1.value} ${writeCalls}`)");
-        std::fs::write(&facade_path, facade).unwrap();
-        let symbol = format!(
-            "spx_data_{}",
-            "test.filesystem_wasm_invalid.run"
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        );
-        let output = Command::new("node")
-            .args([
-                facade_path.to_str().unwrap(),
-                wasm_path.to_str().unwrap(),
-                &symbol,
-            ])
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(wasm_path);
-        let _ = std::fs::remove_file(facade_path);
+        let output = run_facade(&bytes, &facade, "test.filesystem_wasm_invalid.run");
         assert!(
             output.status.success(),
             "{label}: {}",
@@ -136,55 +112,17 @@ fn filesystem_wasm_names_only_its_closed_provider_imports_and_status_marker() {
     assert!(!contains(&bytes, b"wasi_snapshot_preview1"));
     assert!(!contains(&bytes, b"spx_network_connect_v1"));
 
-    if Command::new("node").arg("--version").output().is_ok() {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-filesystem-wasm-{}-{}.wasm",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+    if crate::backend_tools::command_available("node") {
+        let run = |script: &str| run_facade(&bytes, script, "test.filesystem_wasm.run");
+        let output = run(FACADE);
+        let mismatched_write = run(&FACADE.replace(
+            "out(pointer,BigInt(dataLength));return 0",
+            "out(pointer,BigInt(dataLength+1));return 0",
         ));
-        std::fs::write(&path, &bytes).unwrap();
-        let facade = path.with_extension("mjs");
-        std::fs::write(&facade, FACADE).unwrap();
-        let symbol = format!(
-            "spx_data_{}",
-            "test.filesystem_wasm.run"
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        );
-        let output = Command::new("node")
-            .args([facade.to_str().unwrap(), path.to_str().unwrap(), &symbol])
-            .output()
-            .unwrap();
-        std::fs::write(
-            &facade,
-            FACADE.replace(
-                "out(pointer,BigInt(dataLength));return 0",
-                "out(pointer,BigInt(dataLength+1));return 0",
-            ),
-        )
-        .unwrap();
-        let mismatched_write = Command::new("node")
-            .args([facade.to_str().unwrap(), path.to_str().unwrap(), &symbol])
-            .output()
-            .unwrap();
-        std::fs::write(
-            &facade,
-            FACADE.replace(
+        let oversized_read = run(&FACADE.replace(
                 "const data=files.get(key(pathRoot,pathCarrier,pathLength));if(!data)return 2;if(data.length>max)return 4;out(pointer,allocate(data));return 0",
                 "const data=new Uint8Array(max+1);out(pointer,allocate(data));return 0",
-            ),
-        )
-        .unwrap();
-        let oversized_read = Command::new("node")
-            .args([facade.to_str().unwrap(), path.to_str().unwrap(), &symbol])
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(path);
-        let _ = std::fs::remove_file(facade);
+            ));
         assert!(
             output.status.success(),
             "{}",
@@ -217,7 +155,7 @@ fn filesystem_wasm_names_only_its_closed_provider_imports_and_status_marker() {
 
 #[test]
 fn filesystem_wasm_enforces_cumulative_limits_per_invocation() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let cases = [
@@ -231,35 +169,11 @@ fn filesystem_wasm_enforces_cumulative_limits_per_invocation() {
         let bytes =
             wasm::emit_resolved_filesystem_ops_v1(&program, "test.filesystem_wasm_limit.run")
                 .unwrap();
-        let stem = std::env::temp_dir().join(format!(
-            "semaprax-filesystem-wasm-limit-{}-{label}",
-            std::process::id()
-        ));
-        let wasm_path = stem.with_extension("wasm");
-        let facade_path = stem.with_extension("mjs");
-        std::fs::write(&wasm_path, bytes).unwrap();
         let facade = FACADE
             .replace("const env={", "let writeCalls=0;const env={\n spx_bytes_zeroed:count=>allocate(new Uint8Array(Number(count))),spx_bytes_set:(value,index,byte)=>{const data=bytes(value);data[Number(index)]=byte;return value},")
             .replace("spx_filesystem_write_new_v1:(pathRoot,pathCarrier,pathLength,dataRoot,dataCarrier,dataLength,pointer)=>{const name=key(pathRoot,pathCarrier,pathLength);if(files.has(name))return 3;files.set(name,prefix(dataRoot,dataCarrier,dataLength));out(pointer,BigInt(dataLength));return 0}", "spx_filesystem_write_new_v1:(_pathRoot,_pathCarrier,_pathLength,_dataRoot,_dataCarrier,dataLength,pointer)=>{writeCalls++;out(pointer,BigInt(dataLength));return 0}")
             .replace("for(let i=0;i<2;i++){const value=instance.exports[symbol]();console.log(`run ${value} ${instance.exports.__spx_data_status_v1.value} ${instance.exports.__spx_filesystem_status_v1.value} ${owned.size}`);files.clear()}", "for(let i=0;i<2;i++){const value=instance.exports[symbol]();console.log(`limit ${value} ${instance.exports.__spx_filesystem_status_v1.value} ${writeCalls} ${owned.size}`);files.clear()}");
-        std::fs::write(&facade_path, facade).unwrap();
-        let symbol = format!(
-            "spx_data_{}",
-            "test.filesystem_wasm_limit.run"
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        );
-        let output = Command::new("node")
-            .args([
-                facade_path.to_str().unwrap(),
-                wasm_path.to_str().unwrap(),
-                &symbol,
-            ])
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(wasm_path);
-        let _ = std::fs::remove_file(facade_path);
+        let output = run_facade(&bytes, &facade, "test.filesystem_wasm_limit.run");
         assert!(
             output.status.success(),
             "{label}: {}",

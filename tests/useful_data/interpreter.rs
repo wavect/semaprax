@@ -1,10 +1,5 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.useful_data_interpreter;
@@ -82,16 +77,6 @@ fn main() -> i64 {
 }
 "#;
 
-fn source_file() -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-useful-data-interpreter-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
-    path
-}
-
 fn returned_value(envelope: &str) -> String {
     let document: serde_json::Value = serde_json::from_str(envelope).unwrap();
     document["payload"]["outcome"]["value"]
@@ -107,7 +92,7 @@ fn arrays_owned_bytes_and_views_execute_through_the_verified_hir() {
     let resolved = hir::resolve(&program).unwrap();
     hir::validate(&resolved).unwrap();
 
-    let path = source_file();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result =
         interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
     assert!(result.returned);
@@ -118,7 +103,7 @@ fn arrays_owned_bytes_and_views_execute_through_the_verified_hir() {
 
 #[test]
 fn str_as_bytes_preserves_utf8_bytes_including_embedded_nul() {
-    let path = source_file();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result = interpreter::interpret(
         &path,
         "bytes.text",
@@ -134,7 +119,7 @@ fn str_as_bytes_preserves_utf8_bytes_including_embedded_nul() {
 
 #[test]
 fn fused_owned_string_byte_view_executes_with_utf8_byte_length() {
-    let path = source_file();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result = interpreter::interpret(
         &path,
         "bytes.composed-owned-string",
@@ -150,7 +135,7 @@ fn fused_owned_string_byte_view_executes_with_utf8_byte_length() {
 
 #[test]
 fn text_and_slice_roots_share_one_exact_invocation_budget() {
-    let path = source_file();
+    let path = crate::temp_source::write_temp(SOURCE);
     // The canonical envelope intentionally echoes admitted arguments, so this
     // boundary test raises only the output carrier budget; it does not widen
     // the language's shared 65,536-byte external-root limit.

@@ -1,10 +1,5 @@
 //! Explicit process callback conformance, including result staging and final settlement.
-use std::{
-    path::PathBuf,
-    process::Command,
-    sync::atomic::{AtomicU64, Ordering},
-};
-static NEXT: AtomicU64 = AtomicU64::new(0);
+use std::process::Command;
 const SOURCE: &str = r#"module process.fixture;
 permit { process.execute, process.stderr.write, process.stdout.write }
 @id("process.main") fn main()->i64{0}
@@ -27,16 +22,12 @@ permit { process.execute, process.stderr.write, process.stdout.write }
     header && exit && stdout && stderr && sent==4usize && errors==4usize
 }
 "#;
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-process-carrier-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(path.join("src")).unwrap();
-        Self(path.canonicalize().unwrap())
+        let root = crate::temp_dir::TempDir::new("process_io");
+        std::fs::create_dir(root.join("src")).unwrap();
+        Self(root)
     }
     fn emit(&self) -> (String, Vec<u8>) {
         for (path, source) in [
@@ -84,54 +75,28 @@ required = ["process.execute", "process.stderr.write", "process.stdout.write"]
         .unwrap()
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 #[test]
 fn process_native_callbacks_validate_wire_and_settle_before_publication() {
-    if Command::new("clang").arg("--version").output().is_err() {
-        assert!(
-            std::env::var_os("SPX_REQUIRE_CLANG").is_none(),
-            "clang is required by SPX_REQUIRE_CLANG"
-        );
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let fixture = Fixture::new();
     let (source, _) = fixture.emit();
+    let unit = format!(
+        "{}\n{source}\n{}",
+        include_str!("process_alloc_fixture.c"),
+        include_str!("process_fixture.c")
+    );
     for optimization in ["-O0", "-O2"] {
-        let c = fixture.0.join("process.c");
-        let exe = fixture.0.join(format!("process{optimization}"));
-        std::fs::write(
-            &c,
-            format!(
-                "{}\n{source}\n{}",
-                include_str!("process_alloc_fixture.c"),
-                include_str!("process_fixture.c")
-            ),
-        )
-        .unwrap();
-        let output = Command::new("clang")
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-            .arg(&c)
-            .arg("-o")
-            .arg(&exe)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let output = Command::new(&exe).output().unwrap();
+        let binary = crate::backend::Binary::with_flags("process_io", &unit, None, &[optimization]);
+        let output = binary.command().output().unwrap();
         assert!(
             output.status.success(),
             "status {:?}: {}",
             output.status,
             String::from_utf8_lossy(&output.stderr)
         );
-        let hostile = Command::new(&exe).arg("unknown-status").output().unwrap();
+        let hostile = binary.command().arg("unknown-status").output().unwrap();
         assert!(
             !hostile.status.success(),
             "unknown callback status was accepted"
@@ -143,11 +108,7 @@ fn process_wasm_callbacks_validate_owned_wire_and_sticky_settlement() {
     if cfg!(windows) {
         return;
     }
-    if Command::new("node").arg("--version").output().is_err() {
-        assert!(
-            std::env::var_os("SPX_REQUIRE_NODE").is_none(),
-            "Node is required by SPX_REQUIRE_NODE"
-        );
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let fixture = Fixture::new();

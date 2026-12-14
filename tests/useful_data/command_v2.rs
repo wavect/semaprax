@@ -1,11 +1,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn fixture_v5() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/spxgrep-native-command-project")
@@ -75,13 +72,8 @@ fn run_node(root: &Path, args: &[&str], input: &[u8]) -> std::process::Output {
     child.wait_with_output().unwrap()
 }
 
-fn false_after_write_project() -> PathBuf {
-    let temporary = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-    let root = temporary.join(format!(
-        "semaprax-false-after-write-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
+fn false_after_write_project() -> crate::temp_dir::TempDir {
+    let root = crate::temp_dir::TempDir::new("false-after-write");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
         root.join("semaprax.toml"),
@@ -226,7 +218,7 @@ fn v5_metadata_policy_tampering_is_rejected() {
 
 #[test]
 fn v5_false_after_write_discards_transcript_and_exits_one() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let root = false_after_write_project();
@@ -271,19 +263,16 @@ process.stdout.write("guest-false-pristine\n");
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(root.path()).unwrap();
 }
 
 #[test]
 fn v5_node_adapter_flushes_binary_stdout_and_reports_input_and_output_failures() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-v5-node-hostile-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
+    let dir = crate::temp_dir::TempDir::new("v5-node-hostile");
+    let root = dir.join("package");
     let build = build(&fixture_v5());
     write_package(&root, &build);
 
@@ -327,13 +316,8 @@ await import("./semaprax.command.js");
 
 #[test]
 fn project_v5_native_build_dispatches_the_fixed_command_adapter() {
-    let suffix = if cfg!(windows) { ".exe" } else { "" };
-    let executable = std::env::temp_dir().join(format!(
-        "semaprax-spxgrep-native-{}-{}{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-        suffix,
-    ));
+    let dir = crate::temp_dir::TempDir::new("spxgrep-native");
+    let executable = dir.join(format!("program{}", std::env::consts::EXE_SUFFIX));
     project::with_authenticated_project(&fixture_v5().join("semaprax.toml"), |snapshot| {
         snapshot.check()?;
         snapshot.build_native(&executable)

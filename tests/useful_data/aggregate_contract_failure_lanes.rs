@@ -1,7 +1,6 @@
 use semaprax::cleanup_plan::{ExitContinuation, StatusLane};
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, hir, wasm};
-use std::path::PathBuf;
 use std::process::Command;
 
 const SOURCE: &str = r#"
@@ -21,13 +20,6 @@ module test.contract_lanes;
 }
 "#;
 
-struct Fixture(PathBuf);
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn contract_call_lanes_preserve_status_cleanup_and_reentry_on_all_backends() {
     for phase in ["requires", "ensures"] {
@@ -43,12 +35,8 @@ fn contract_call_lanes_preserve_status_cleanup_and_reentry_on_all_backends() {
                 ),
                 canonical
             );
-            let root = Fixture(std::env::temp_dir().join(format!(
-                "spx-contract-lanes-{}-{phase}-{mode}",
-                std::process::id()
-            )));
-            std::fs::create_dir(&root.0).unwrap();
-            let source_path = root.0.join("input.spx");
+            let root = crate::temp_dir::TempDir::new("contract-lanes");
+            let source_path = root.join("input.spx");
             std::fs::write(&source_path, &canonical).unwrap();
             let interpreted = interpreter::interpret(
                 &source_path,
@@ -100,40 +88,13 @@ int main(void) {{
 "#,
                 success = u8::from(mode == 1)
             );
-            let c_path = root.0.join("probe.c");
-            std::fs::write(&c_path, format!("{generated}\n{probe}")).unwrap();
-            for optimization in ["-O0", "-O2"] {
-                let executable = root.0.join(format!(
-                    "probe{optimization}{}",
-                    std::env::consts::EXE_SUFFIX
-                ));
-                let compiled = Command::new("clang")
-                    .args([
-                        "-std=c11",
-                        optimization,
-                        "-Wall",
-                        "-Wextra",
-                        "-Werror",
-                        "-DSPX_NO_ENTRY_WRAPPER",
-                    ])
-                    .arg(&c_path)
-                    .arg("-o")
-                    .arg(&executable)
-                    .output()
-                    .unwrap();
-                assert!(
-                    compiled.status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&compiled.stderr)
-                );
-                let executed = Command::new(&executable).output().unwrap();
-                assert!(
-                    executed.status.success(),
-                    "{phase}/{mode}/{optimization}: {executed:?}"
-                );
-            }
+            crate::native_probe::run_native_probe(
+                generated,
+                &probe,
+                &format!("contract {phase}/{mode}"),
+            );
 
-            wasm::build_web(&program, &root.0.join("web")).unwrap();
+            wasm::build_web(&program, &root.join("web")).unwrap();
             let expected = if mode == 2 {
                 "SEMAPRAX checked arithmetic failure: invalid division"
             } else {
@@ -159,10 +120,10 @@ for (let i=0; i<3; ++i) {{
 "#,
                 success = mode == 1
             );
-            std::fs::write(root.0.join("web/probe.mjs"), script).unwrap();
+            std::fs::write(root.join("web/probe.mjs"), script).unwrap();
             let node = Command::new("node")
                 .arg("probe.mjs")
-                .current_dir(root.0.join("web"))
+                .current_dir(root.join("web"))
                 .output()
                 .unwrap();
             assert!(node.status.success(), "{phase}/{mode}: {node:?}");

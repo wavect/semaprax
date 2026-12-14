@@ -97,7 +97,7 @@ const RECV_FIXTURE: &str = r#"{"schema":"semaprax.network-fixture.v1","connectio
 const WAIT_FIXTURE: &str = r#"{"schema":"semaprax.network-fixture.v1","connections":[{"host":"host","port":9,"recv":["x"],"ready":false}]}"#;
 
 fn node_available() -> bool {
-    Command::new("node").arg("--version").output().is_ok()
+    crate::backend_tools::command_available("node")
 }
 
 fn emit(source: &str, name: &str, command_id: &str) -> Vec<u8> {
@@ -126,19 +126,7 @@ fn run_facade(
     fixture: Option<&str>,
     hostile: Option<&str>,
 ) -> (bool, Vec<String>) {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "spx-network-io-wasm-{}-{:?}-{}-{}",
-        std::process::id(),
-        std::thread::current().id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("network-wasm");
     std::fs::write(root.join("app.wasm"), bytes).unwrap();
     std::fs::write(root.join("facade.mjs"), FACADE).unwrap();
     let fixture_argument = match fixture {
@@ -154,10 +142,9 @@ fn run_facade(
         .arg(export_symbol(command_id))
         .arg(fixture_argument)
         .arg(hostile.unwrap_or("-"))
-        .current_dir(&root)
+        .current_dir(root.path())
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

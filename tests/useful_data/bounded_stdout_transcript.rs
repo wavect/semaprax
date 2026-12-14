@@ -1,12 +1,8 @@
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hosted_interpreter::execute_stdout_transcript;
 use semaprax::interpreter::ResolvedEvaluationOutcome;
 use semaprax::{codegen, graph, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.stdout_transcript;
@@ -256,7 +252,7 @@ interface Host permits {} {
 
 #[test]
 fn native_o0_o2_publish_exact_bytes_and_discard_after_failure() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let success = codegen::emit_hir_c_with_stdout_transcript(&resolved(SOURCE)).unwrap();
@@ -292,27 +288,12 @@ int main(void) {
             ("success", success.as_str(), success_probe),
             ("failure", failed.as_str(), failure_probe),
         ] {
-            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            let stem = format!("semaprax-stdout-{kind}-{}-{id}", std::process::id());
-            let source = std::env::temp_dir().join(format!("{stem}.c"));
-            let executable =
-                std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-            std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-            let compiled = Command::new("clang")
-                .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-                .arg(&source)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                compiled.status.success(),
-                "{}",
-                String::from_utf8_lossy(&compiled.stderr)
+            let binary = crate::backend::Binary::program(
+                &format!("stdout-{kind}"),
+                &format!("{generated}\n{probe}"),
+                Some(optimization),
             );
-            let executed = Command::new(&executable).output().unwrap();
-            let _ = std::fs::remove_file(source);
-            let _ = std::fs::remove_file(executable);
+            let executed = binary.command().output().unwrap();
             assert!(executed.status.success(), "native transcript probe failed");
         }
     }

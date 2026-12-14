@@ -5,17 +5,24 @@
 //! One harness binary for the product-surface subject. Each module below was its
 //! own integration test binary and every one statically linked the whole
 //! compiler, so the family cost fourteen executables to express one subject. The
-//! modules stay independent: each derives its own temporary fixture root from a
-//! distinct literal prefix and asserts only over its own copy of the example
-//! project it exercises.
+//! modules stay independent: each uses a private fixture root for generated
+//! artifacts and asserts only over its own project.
 //!
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
 
+#[path = "support/backend_tools.rs"]
+mod backend_tools;
+#[path = "support/native_names.rs"]
+mod native_names;
+#[path = "support/native_probe.rs"]
+mod native_probe;
 #[path = "support/refused_connection.rs"]
 mod refused_connection;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;
 
 #[path = "useful_data/agent_response_project.rs"]
 mod agent_response_project;
@@ -23,6 +30,8 @@ mod agent_response_project;
 mod aggregate_contract_failure_lanes;
 #[path = "useful_data/arrays_bytes_frontend.rs"]
 mod arrays_bytes_frontend;
+#[path = "useful_data/backend.rs"]
+mod backend;
 #[path = "useful_data/bounded_language_command_io.rs"]
 mod bounded_language_command_io;
 #[path = "useful_data/bounded_language_network_io.rs"]

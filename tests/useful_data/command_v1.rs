@@ -2,12 +2,9 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project;
 use wasmparser::{Parser, Payload};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/spxgrep-project")
@@ -109,17 +106,12 @@ fn command_carrier_is_exact_replayable_and_adds_no_host_io_import() {
 
 #[test]
 fn compiler_free_command_matches_flushes_once_and_enforces_the_combined_bound() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let build = build();
     let value: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-spxgrep-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("spxgrep");
     for artifact in value["artifacts"].as_array().unwrap() {
         std::fs::write(
             root.join(artifact["path"].as_str().unwrap()),
@@ -131,7 +123,7 @@ fn compiler_free_command_matches_flushes_once_and_enforces_the_combined_bound() 
         let mut child = Command::new("node")
             .arg("semaprax.command.js")
             .arg(needle)
-            .current_dir(&root)
+            .current_dir(root.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -172,7 +164,7 @@ fn compiler_free_command_matches_flushes_once_and_enforces_the_combined_bound() 
         let usage = Command::new("node")
             .arg("semaprax.command.js")
             .args(args)
-            .current_dir(&root)
+            .current_dir(root.path())
             .stdin(Stdio::null())
             .output()
             .unwrap();
@@ -192,7 +184,7 @@ await import("./semaprax.command.js");
     let mut broken = Command::new("node")
         .arg("broken-stdout.mjs")
         .arg("")
-        .current_dir(&root)
+        .current_dir(root.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -237,7 +229,7 @@ process.stdout.write("settlement-fail-stop\n");
     .unwrap();
     let settlement = Command::new("node")
         .arg("settlement.mjs")
-        .current_dir(&root)
+        .current_dir(root.path())
         .output()
         .unwrap();
     assert!(
@@ -246,5 +238,5 @@ process.stdout.write("settlement-fail-stop\n");
         String::from_utf8_lossy(&settlement.stderr)
     );
     assert_eq!(settlement.stdout, b"settlement-fail-stop\n");
-    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(root.path()).unwrap();
 }

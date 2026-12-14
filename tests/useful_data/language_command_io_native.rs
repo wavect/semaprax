@@ -1,6 +1,5 @@
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Stdio;
 
 use semaprax::hosted_interpreter::{execute_language_command, HostedCommandInput};
 use semaprax::interpreter::CommandEvaluationOutcome;
@@ -8,8 +7,6 @@ use semaprax::{codegen, hir, parse, verify};
 
 #[path = "../support/piped_command.rs"]
 mod piped_command;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.language_command;
@@ -157,7 +154,7 @@ fn run() -> bool uses { process.stdin.read, process.stdout.write } {
 
 #[test]
 fn native_o0_o2_process_adapter_round_trips_exact_binary_input() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let generated =
@@ -168,53 +165,33 @@ fn native_o0_o2_process_adapter_round_trips_exact_binary_input() {
     assert!(!generated.contains("getenv("));
 
     for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-language-command-{}-{id}-{optimization}",
-            std::process::id()
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, &generated).unwrap();
-        let compiled = Command::new("clang")
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
+        let binary = crate::backend::Binary::program(
+            "language_command_io_native",
+            &generated,
+            Some(optimization),
         );
 
-        let (output, written) =
-            piped_command::run(Command::new(&executable).arg("needle"), &[0, 1, 2, 255]);
+        let (output, written) = piped_command::run(binary.command().arg("needle"), &[0, 1, 2, 255]);
         written.unwrap();
         assert_eq!(output.status.code(), Some(0));
         assert_eq!(output.stdout, [0, 1, 2, 255]);
         assert_eq!(output.stderr, b"needle");
 
-        let false_output = Command::new(&executable).output().unwrap();
+        let false_output = binary.command().output().unwrap();
         assert_eq!(false_output.status.code(), Some(1));
         assert!(false_output.stdout.is_empty());
         assert_eq!(false_output.stderr, b"usage\n");
 
-        let oversized_input = std::env::temp_dir().join(format!("{stem}.stdin"));
+        let oversized_input = binary.executable.with_extension("stdin");
         std::fs::write(&oversized_input, vec![0; 65_537]).unwrap();
         assert_eq!(std::fs::metadata(&oversized_input).unwrap().len(), 65_537);
-        let oversized = Command::new(&executable)
+        let oversized = binary
+            .command()
             .stdin(Stdio::from(std::fs::File::open(&oversized_input).unwrap()))
             .output()
             .unwrap();
         assert_eq!(oversized.status.code(), Some(2));
         assert!(oversized.stdout.is_empty());
         assert_eq!(oversized.stderr, b"SEMAPRAX language command failed\n");
-
-        let _ = std::fs::remove_file(source);
-        let _ = std::fs::remove_file(executable);
-        let _ = std::fs::remove_file(oversized_input);
     }
 }

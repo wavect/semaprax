@@ -10,15 +10,12 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use semaprax::{codegen, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const PORT_PLACEHOLDER: &str = "__PORT__";
 
@@ -164,7 +161,7 @@ fn with_port(source: &str, port: u16) -> String {
 }
 
 fn clang_available() -> bool {
-    Command::new("clang").arg("--version").output().is_ok()
+    crate::backend_tools::command_available("clang")
 }
 
 /// A Windows cross compiler, when the machine has one.
@@ -174,51 +171,11 @@ fn windows_cross_compiler() -> Option<&'static str> {
         .find(|tool| Command::new(tool).arg("--version").output().is_ok())
 }
 
-struct Compiled {
-    source: PathBuf,
-    executable: PathBuf,
-}
-
-impl Compiled {
-    fn build(generated: &str, label: &str, extra: &[&str]) -> Self {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-network-command-{}-{id}-{label}",
-            std::process::id()
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, generated).unwrap();
-        let compiled = Command::new("clang")
-            // The network profile owns a resolver worker where POSIX threads
-            // exist, so the profile's translation unit links the platform
-            // thread library.
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread"])
-            .args(extra)
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        Self { source, executable }
-    }
-
-    fn run(&self) -> std::process::Output {
-        Command::new(&self.executable).output().unwrap()
-    }
-}
-
-impl Drop for Compiled {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.source);
-        let _ = std::fs::remove_file(&self.executable);
-    }
+fn compile(generated: &str, label: &str, extra: &[&str]) -> crate::backend::Binary {
+    // The network profile links the POSIX thread library for its resolver worker.
+    let mut flags = vec!["-pthread"];
+    flags.extend_from_slice(extra);
+    crate::backend::Binary::with_flags(label, generated, None, &flags)
 }
 
 /// A C harness that bypasses the process adapter and prints the runner's
@@ -282,8 +239,8 @@ fn run_harness_with(
         "-Wno-unused-function",
     ];
     flags.extend_from_slice(extra);
-    let compiled = Compiled::build(&source, label, &flags);
-    let output = compiled.run();
+    let compiled = compile(&source, label, &flags);
+    let output = compiled.command().output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let newline = output
         .stdout
@@ -327,7 +284,7 @@ fn run_harness_with(
 fn run_probe(generated: &str, label: &str, probe: &str) -> HashMap<String, String> {
     let mut source = generated.to_owned();
     source.push_str(probe);
-    let compiled = Compiled::build(
+    let compiled = compile(
         &source,
         label,
         &[
@@ -336,7 +293,7 @@ fn run_probe(generated: &str, label: &str, probe: &str) -> HashMap<String, Strin
             "-Wno-unused-function",
         ],
     );
-    let output = compiled.run();
+    let output = compiled.command().output().unwrap();
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -782,18 +739,12 @@ fn network_profile_project_publishes_a_linked_native_executable() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("examples/network-http-project")
         .join("semaprax.toml");
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-network-project-{}-{id}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::temp_dir::TempDir::new("network-project");
     let executable = directory.join(format!("program{}", std::env::consts::EXE_SUFFIX));
     let built = semaprax::project::with_authenticated_project(&manifest, |snapshot| {
         snapshot.build_native(&executable)
     });
     let published = executable.is_file();
-    let _ = std::fs::remove_dir_all(&directory);
     built.unwrap();
     assert!(published, "the network project published no executable");
 }
@@ -811,10 +762,9 @@ fn native_win32_branch_cross_compiles_where_a_windows_toolchain_exists() {
     };
     let program = resolved(&with_port(STREAM_SOURCE, 8080), "network-stream.spx");
     let generated = codegen::emit_hir_c_with_network_io(&program, "network-stream.run").unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-network-win32-{}-{id}", std::process::id());
-    let source = std::env::temp_dir().join(format!("{stem}.c"));
-    let object = std::env::temp_dir().join(format!("{stem}.o"));
+    let root = crate::temp_dir::TempDir::new("network-win32");
+    let source = root.join("program.c");
+    let object = root.join("program.o");
     std::fs::write(&source, &generated).unwrap();
     let compiled = Command::new(compiler)
         .args([
@@ -832,8 +782,6 @@ fn native_win32_branch_cross_compiles_where_a_windows_toolchain_exists() {
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&compiled.stderr).into_owned();
-    let _ = std::fs::remove_file(&source);
-    let _ = std::fs::remove_file(&object);
     assert!(compiled.status.success(), "{compiler}: {stderr}");
 }
 
@@ -847,12 +795,12 @@ fn native_stream_stdout_round_trips_a_two_part_response() {
         let program = resolved(&with_port(STREAM_SOURCE, port), "network-stream.spx");
         let generated =
             codegen::emit_hir_c_with_network_io(&program, "network-stream.run").unwrap();
-        let compiled = Compiled::build(
+        let compiled = compile(
             &generated,
             &format!("stream{optimization}"),
             &[optimization],
         );
-        let output = compiled.run();
+        let output = compiled.command().output().unwrap();
         assert_eq!(
             output.status.code(),
             Some(0),
@@ -874,8 +822,8 @@ fn native_recv_appends_owned_bytes_after_wait_reports_readable() {
     let program = resolved(&with_port(RECV_SOURCE, port), "network-recv.spx");
     let generated = codegen::emit_hir_c_with_network_io(&program, "network-recv.run").unwrap();
     assert!(generated.contains("spx_host_net_recv_v1"));
-    let compiled = Compiled::build(&generated, "recv", &["-O0"]);
-    let output = compiled.run();
+    let compiled = compile(&generated, "recv", &["-O0"]);
+    let output = compiled.command().output().unwrap();
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -922,8 +870,8 @@ fn native_failures_normalize_to_the_network_status_domain() {
         "network-stream.spx",
     );
     let generated = codegen::emit_hir_c_with_network_io(&program, "network-stream.run").unwrap();
-    let adapter = Compiled::build(&generated, "refused-adapter", &["-O0"]);
-    let output = adapter.run();
+    let adapter = compile(&generated, "refused-adapter", &["-O0"]);
+    let output = adapter.command().output().unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     assert_eq!(output.stderr, b"SEMAPRAX language command failed\n");

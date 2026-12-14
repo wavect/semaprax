@@ -108,13 +108,9 @@ impl Resolver<'_, '_> {
             ));
         }
         let id = ExpressionId::new(parent, path);
-        let target = closure_id(&id);
-        if self.declarations.declaration(&target).is_some() {
-            return Err(hir_error(
-                "mutable closure identity collides with a declaration",
-            ));
-        }
-        let execution = FunctionExecutionId::Monomorphic(target);
+        let execution = super::validation::private_execution(&self.declarations, &id, || {
+            hir_error("mutable closure identity collides with a declaration")
+        })?;
         let binding = ResolvedBinding {
             id: ValueId::parameter(&execution, 0),
             name: state.clone(),
@@ -210,8 +206,11 @@ pub(crate) fn validate(
     }
     let invalid_bindings =
         || hir_error("mutable closure capture and parameter identities are invalid");
-    let execution =
-        super::validation::private_execution(program, &expression.id, invalid_bindings)?;
+    let execution = super::validation::private_execution(
+        &program.declarations,
+        &expression.id,
+        invalid_bindings,
+    )?;
     let capture = &captures[0];
     let parameter = &parameters[0];
     if capture.binding.id != ValueId::parameter(&execution, 0)

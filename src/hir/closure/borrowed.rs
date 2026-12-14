@@ -37,7 +37,8 @@ pub(crate) fn validate(
     if expression.ty != ty || expression.ownership != OwnershipMode::Value {
         return Err(reject());
     }
-    let execution = super::validation::private_execution(program, &expression.id, reject)?;
+    let execution =
+        super::validation::private_execution(&program.declarations, &expression.id, reject)?;
     if capture.binding.ty != ResolvedType::Str
         || capture.value.ty != ResolvedType::Str
         || capture.binding.ownership != OwnershipMode::Borrow

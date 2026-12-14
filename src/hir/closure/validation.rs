@@ -3,12 +3,12 @@ use std::collections::BTreeSet;
 
 /// Check the exact identity that will own the closure's parameters.
 pub(super) fn private_execution(
-    program: &ResolvedProgram,
+    declarations: &DeclarationIndex,
     expression: &ExpressionId,
     collision: impl FnOnce() -> Diagnostic,
 ) -> Result<FunctionExecutionId, Diagnostic> {
     let target = super::paid::identity(expression)?;
-    if program.declarations.declaration(&target).is_some() {
+    if declarations.declaration(&target).is_some() {
         return Err(collision());
     }
     Ok(FunctionExecutionId::Monomorphic(target))
@@ -87,7 +87,7 @@ pub(crate) fn validate_shape_scoped(
     {
         return Err(hir_error("closure signature or capture bound is invalid"));
     }
-    let execution = private_execution(program, &expression.id, || {
+    let execution = private_execution(&program.declarations, &expression.id, || {
         hir_error("closure identity collides with a declaration")
     })?;
     let mut names = BTreeSet::new();

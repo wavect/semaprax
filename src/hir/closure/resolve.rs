@@ -106,13 +106,9 @@ impl Resolver<'_, '_> {
         };
         names.sort_by(|a, b| outer[a].id.cmp(&outer[b].id));
         let id = ExpressionId::new(parent, path);
-        let target = closure_id(&id);
-        if self.declarations.declaration(&target).is_some() {
-            return Err(hir_error(
-                "closure identity collides with a declared identity",
-            ));
-        }
-        let execution = FunctionExecutionId::Monomorphic(target);
+        let execution = super::validation::private_execution(&self.declarations, &id, || {
+            hir_error("closure identity collides with a declared identity")
+        })?;
         let mut bindings = BTreeMap::new();
         let mut captures = Vec::new();
         for (index, name) in names.into_iter().enumerate() {

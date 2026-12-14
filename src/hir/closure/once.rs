@@ -115,13 +115,9 @@ impl Resolver<'_, '_> {
             return Err(hir_error("affine capture must own Bytes"));
         }
         let id = ExpressionId::new(parent, path);
-        let target = closure_id(&id);
-        if self.declarations.declaration(&target).is_some() {
-            return Err(hir_error(
-                "affine closure identity collides with declared identity",
-            ));
-        }
-        let execution = FunctionExecutionId::Monomorphic(target);
+        let execution = super::validation::private_execution(&self.declarations, &id, || {
+            hir_error("affine closure identity collides with declared identity")
+        })?;
         let binding = ResolvedBinding {
             id: ValueId::parameter(&execution, 0),
             name: captured.clone(),
@@ -238,9 +234,10 @@ pub(crate) fn validate(
         return Err(hir_error("affine closure capture schema mismatch"));
     }
     let capture = &captures[0];
-    let execution = super::validation::private_execution(program, &expression.id, || {
-        hir_error("affine closure identity collides with a declared function")
-    })?;
+    let execution =
+        super::validation::private_execution(&program.declarations, &expression.id, || {
+            hir_error("affine closure identity collides with a declared function")
+        })?;
     if !expression.ty.is_once_function()
         || expression.ownership != OwnershipMode::Own
         || !parameters.is_empty()

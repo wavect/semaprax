@@ -251,7 +251,9 @@ fn private_execution_checks_the_identity_used_for_captured_parameters() {
         validate_shape(&program, site).unwrap();
         let expected = closure_id(&site.id);
         let (actual, observed) = measure(|| {
-            validation::private_execution(&program, &site.id, || panic!("unexpected collision"))
+            validation::private_execution(&program.declarations, &site.id, || {
+                panic!("unexpected collision")
+            })
         });
         assert_eq!(
             actual,
@@ -259,6 +261,16 @@ fn private_execution_checks_the_identity_used_for_captured_parameters() {
         );
         let (_, baseline) = measure(|| paid::identity(&site.id).unwrap());
         assert_eq!(observed, baseline);
+
+        let collision_source = source.replace("closure.main", expected.as_str());
+        let checked = crate::check(&collision_source, "private-execution.spx").unwrap();
+        let errors = crate::hir::resolve(&checked).unwrap_err();
+        let resolution_message = match site.ty {
+            ResolvedType::OnceFunction => "affine closure identity collides with declared identity",
+            ResolvedType::MutFunctionI64 => "mutable closure identity collides with a declaration",
+            _ => "closure identity collides with a declared identity",
+        };
+        assert_eq!(errors, vec![hir_error(resolution_message)]);
 
         let collision = resolve(&format!(
             "module test.collision; @id(\"{}\") fn main() -> i64 {{ 0 }}",
@@ -293,7 +305,7 @@ fn private_execution_funds_spelling_and_shared_backing_before_use() {
     for limit in [0, spelling - 1, spelling, exact - 1, exact] {
         let ((outcome, metrics), refused, used, receipt) = with_limit_usage_refusal(limit, || {
             let acquire = || {
-                validation::private_execution(&program, expression, || {
+                validation::private_execution(&program.declarations, expression, || {
                     panic!("unexpected collision")
                 })
             };

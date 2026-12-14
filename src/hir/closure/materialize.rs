@@ -18,8 +18,9 @@ pub(in crate::hir) fn materialize(
     else {
         unreachable!()
     };
-    let body_execution =
-        FunctionExecutionId::Monomorphic(closure_id(&ExpressionId::new(execution, path)));
+    let body_execution = FunctionExecutionId::Monomorphic(super::paid::identity(
+        &ExpressionId::new(execution, path),
+    )?);
     let mut body_values = BTreeMap::new();
     let mut binding =
         |old: &ResolvedBinding, ordinal: usize| -> Result<ResolvedBinding, Diagnostic> {

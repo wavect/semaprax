@@ -6,82 +6,18 @@
 
 use super::*;
 
-const TASK: &str = "cold-chain-release-gate-v1";
-
-fn task_source() -> PathBuf {
-    root().join(SUITE).join("tasks").join(TASK)
-}
-
-fn task_inventory(directory: &Path, id: &str) -> PathBuf {
-    let tasks = serde_json::json!({
-        "schema": "benchmark.cross_language.tasks.v1",
-        "tasks": [{
-            "id": id,
-            "category": "validation",
-            "split": "held_out",
-            "summary": "cold-chain release gate candidate regression control",
-            "equivalence": "task/EQUIVALENCE.md",
-            "languages": {
-                "rust": {"public": "task/public/rust", "hidden": "task/hidden/rust"},
-                "typescript": {"public": "task/public/typescript", "hidden": "task/hidden/typescript"},
-                "semaprax-project": {"public": "task/public/semaprax", "hidden": "task/hidden/semaprax"}
-            }
-        }]
-    });
-    let path = directory.join("tasks.json");
-    write_json(&path, &tasks);
-    path
-}
-
-fn copy_task(directory: &Path) {
-    let source = task_source();
-    let task = directory.join("task");
-    for language in ["rust", "typescript", "semaprax"] {
-        copy_fixture_tree(
-            &source.join(format!("public/{language}")),
-            &task.join(format!("public/{language}")),
-        );
-        copy_fixture_tree(
-            &source.join(format!("hidden/{language}")),
-            &task.join(format!("hidden/{language}")),
-        );
-    }
-    std::fs::copy(source.join("EQUIVALENCE.md"), task.join("EQUIVALENCE.md")).unwrap();
-}
-
-fn run_all_ports(directory: &Path, tasks: &Path, id: &str) -> (std::process::Output, PathBuf) {
-    let output = directory.join("result.json");
-    let result = runner()
-        .arg("--root")
-        .arg(directory)
-        .arg("--tasks")
-        .arg(tasks)
-        .arg("--adapters")
-        .arg(root().join(SUITE).join("adapters.json"))
-        .arg("--semaprax")
-        .arg(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("--only")
-        .arg(id)
-        .arg("--language")
-        .arg("rust")
-        .arg("--language")
-        .arg("typescript")
-        .arg("--language")
-        .arg("semaprax-project")
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    (result, output)
-}
+const TASK: HeldOutTask = HeldOutTask {
+    source: "cold-chain-release-gate-v1",
+    category: "validation",
+    summary: "cold-chain release gate candidate regression control",
+};
 
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn cold_chain_release_gate_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
     let directory = scratch("cold-chain-release-correct");
-    copy_task(&directory);
-    let tasks = task_inventory(&directory, "cold-chain-release-correct");
-    let (result, output) = run_all_ports(&directory, &tasks, "cold-chain-release-correct");
+    TASK.copy_to(&directory);
+    let (result, output) = TASK.run_all_ports(&directory, "cold-chain-release-correct");
     assert!(
         result.status.success(),
         "stderr: {}",
@@ -101,7 +37,7 @@ fn cold_chain_release_gate_v1_correct_candidates_pass_public_and_hidden_in_all_p
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn disjunctive_cold_chain_candidate_passes_public_but_fails_hidden_in_all_ports() {
     let directory = scratch("cold-chain-release-disjunction");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
     for (path, wrong_candidate) in [
         (
@@ -146,8 +82,7 @@ fn release_allowed(core_temperature: i32, seal_pressure: i32) -> i32
         std::fs::write(path, candidate).unwrap();
     }
 
-    let tasks = task_inventory(&directory, "cold-chain-release-disjunction");
-    let (result, output) = run_all_ports(&directory, &tasks, "cold-chain-release-disjunction");
+    let (result, output) = TASK.run_all_ports(&directory, "cold-chain-release-disjunction");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {

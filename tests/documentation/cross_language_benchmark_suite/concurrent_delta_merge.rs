@@ -10,82 +10,18 @@
 
 use super::*;
 
-const TASK: &str = "concurrent-delta-merge-v1";
-
-fn task_source() -> PathBuf {
-    root().join(SUITE).join("tasks").join(TASK)
-}
-
-fn task_inventory(directory: &Path, id: &str) -> PathBuf {
-    let tasks = serde_json::json!({
-        "schema": "benchmark.cross_language.tasks.v1",
-        "tasks": [{
-            "id": id,
-            "category": "greenfield",
-            "split": "held_out",
-            "summary": "concurrent-delta-merge candidate regression control",
-            "equivalence": "task/EQUIVALENCE.md",
-            "languages": {
-                "rust": {"public": "task/public/rust", "hidden": "task/hidden/rust"},
-                "typescript": {"public": "task/public/typescript", "hidden": "task/hidden/typescript"},
-                "semaprax-project": {"public": "task/public/semaprax", "hidden": "task/hidden/semaprax"}
-            }
-        }]
-    });
-    let path = directory.join("tasks.json");
-    write_json(&path, &tasks);
-    path
-}
-
-fn copy_task(directory: &Path) {
-    let source = task_source();
-    let task = directory.join("task");
-    for language in ["rust", "typescript", "semaprax"] {
-        copy_fixture_tree(
-            &source.join(format!("public/{language}")),
-            &task.join(format!("public/{language}")),
-        );
-        copy_fixture_tree(
-            &source.join(format!("hidden/{language}")),
-            &task.join(format!("hidden/{language}")),
-        );
-    }
-    std::fs::copy(source.join("EQUIVALENCE.md"), task.join("EQUIVALENCE.md")).unwrap();
-}
-
-fn run_all_ports(directory: &Path, tasks: &Path, id: &str) -> (std::process::Output, PathBuf) {
-    let output = directory.join("result.json");
-    let result = runner()
-        .arg("--root")
-        .arg(directory)
-        .arg("--tasks")
-        .arg(tasks)
-        .arg("--adapters")
-        .arg(root().join(SUITE).join("adapters.json"))
-        .arg("--semaprax")
-        .arg(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("--only")
-        .arg(id)
-        .arg("--language")
-        .arg("rust")
-        .arg("--language")
-        .arg("typescript")
-        .arg("--language")
-        .arg("semaprax-project")
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    (result, output)
-}
+const TASK: HeldOutTask = HeldOutTask {
+    source: "concurrent-delta-merge-v1",
+    category: "greenfield",
+    summary: "concurrent-delta-merge candidate regression control",
+};
 
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn concurrent_delta_merge_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
     let directory = scratch("concurrent-delta-merge-correct");
-    copy_task(&directory);
-    let tasks = task_inventory(&directory, "concurrent-delta-merge-correct");
-    let (result, output) = run_all_ports(&directory, &tasks, "concurrent-delta-merge-correct");
+    TASK.copy_to(&directory);
+    let (result, output) = TASK.run_all_ports(&directory, "concurrent-delta-merge-correct");
     assert!(
         result.status.success(),
         "stderr: {}",
@@ -108,7 +44,7 @@ fn concurrent_delta_merge_v1_correct_candidates_pass_public_and_hidden_in_all_po
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn sequential_clamp_candidate_passes_public_but_fails_hidden_in_all_ports() {
     let directory = scratch("concurrent-delta-merge-sequential");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
     // The sequential-clamp bug this task is built to catch: apply `delta_a`
     // to `base` and clamp immediately, then apply `delta_b` to that
@@ -172,8 +108,7 @@ fn merge_concurrent_deltas(base: i64, delta_a: i64, delta_b: i64) -> i64
         std::fs::write(path, candidate).unwrap();
     }
 
-    let tasks = task_inventory(&directory, "concurrent-delta-merge-sequential");
-    let (result, output) = run_all_ports(&directory, &tasks, "concurrent-delta-merge-sequential");
+    let (result, output) = TASK.run_all_ports(&directory, "concurrent-delta-merge-sequential");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {

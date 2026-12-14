@@ -32,6 +32,9 @@ mod clean_install_calculator;
 mod cold_chain_release_gate;
 #[path = "cross_language_benchmark_suite/concurrent_delta_merge.rs"]
 mod concurrent_delta_merge;
+#[path = "cross_language_benchmark_suite/held_out.rs"]
+mod held_out;
+use held_out::HeldOutTask;
 #[path = "cross_language_benchmark_suite/hidden_overlay_admission.rs"]
 mod hidden_overlay_admission;
 #[path = "cross_language_benchmark_suite/iterative_repair_workflow.rs"]

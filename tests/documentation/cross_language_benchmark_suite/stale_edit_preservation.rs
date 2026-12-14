@@ -10,82 +10,18 @@
 
 use super::*;
 
-const TASK: &str = "stale-edit-preservation-v1";
-
-fn task_source() -> PathBuf {
-    root().join(SUITE).join("tasks").join(TASK)
-}
-
-fn task_inventory(directory: &Path, id: &str) -> PathBuf {
-    let tasks = serde_json::json!({
-        "schema": "benchmark.cross_language.tasks.v1",
-        "tasks": [{
-            "id": id,
-            "category": "repair",
-            "split": "held_out",
-            "summary": "stale-edit-preservation candidate regression control",
-            "equivalence": "task/EQUIVALENCE.md",
-            "languages": {
-                "rust": {"public": "task/public/rust", "hidden": "task/hidden/rust"},
-                "typescript": {"public": "task/public/typescript", "hidden": "task/hidden/typescript"},
-                "semaprax-project": {"public": "task/public/semaprax", "hidden": "task/hidden/semaprax"}
-            }
-        }]
-    });
-    let path = directory.join("tasks.json");
-    write_json(&path, &tasks);
-    path
-}
-
-fn run_all_ports(directory: &Path, tasks: &Path, id: &str) -> (std::process::Output, PathBuf) {
-    let output = directory.join("result.json");
-    let result = runner()
-        .arg("--root")
-        .arg(directory)
-        .arg("--tasks")
-        .arg(tasks)
-        .arg("--adapters")
-        .arg(root().join(SUITE).join("adapters.json"))
-        .arg("--semaprax")
-        .arg(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("--only")
-        .arg(id)
-        .arg("--language")
-        .arg("rust")
-        .arg("--language")
-        .arg("typescript")
-        .arg("--language")
-        .arg("semaprax-project")
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    (result, output)
-}
-
-fn copy_task(directory: &Path) {
-    let source = task_source();
-    let task = directory.join("task");
-    for language in ["rust", "typescript", "semaprax"] {
-        copy_fixture_tree(
-            &source.join(format!("public/{language}")),
-            &task.join(format!("public/{language}")),
-        );
-        copy_fixture_tree(
-            &source.join(format!("hidden/{language}")),
-            &task.join(format!("hidden/{language}")),
-        );
-    }
-    std::fs::copy(source.join("EQUIVALENCE.md"), task.join("EQUIVALENCE.md")).unwrap();
-}
+const TASK: HeldOutTask = HeldOutTask {
+    source: "stale-edit-preservation-v1",
+    category: "repair",
+    summary: "stale-edit-preservation candidate regression control",
+};
 
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn stale_edit_preservation_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
     let directory = scratch("stale-edit-correct");
-    copy_task(&directory);
-    let tasks = task_inventory(&directory, "stale-edit-correct");
-    let (result, output) = run_all_ports(&directory, &tasks, "stale-edit-correct");
+    TASK.copy_to(&directory);
+    let (result, output) = TASK.run_all_ports(&directory, "stale-edit-correct");
     assert!(
         result.status.success(),
         "stderr: {}",
@@ -109,7 +45,7 @@ fn a_missing_zero_floor_repair_passes_public_but_fails_hidden_in_all_ports() {
     // or below 100, so this passes public and only the hidden
     // corrupted-percentage vectors catch it.
     let directory = scratch("stale-edit-missing-clamp");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
 
     for (path, expected, replacement) in [
@@ -145,8 +81,7 @@ fn a_missing_zero_floor_repair_passes_public_but_fails_hidden_in_all_ports() {
         semaprax::parse_canonical(&std::fs::read_to_string(&spx_path).unwrap(), &spx_path).unwrap();
     std::fs::write(&spx_path, canonical).unwrap();
 
-    let tasks = task_inventory(&directory, "stale-edit-missing-clamp");
-    let (result, output) = run_all_ports(&directory, &tasks, "stale-edit-missing-clamp");
+    let (result, output) = TASK.run_all_ports(&directory, "stale-edit-missing-clamp");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {
@@ -168,7 +103,7 @@ fn a_candidate_that_deletes_the_preexisting_stale_helper_passes_public_but_fails
     // "cleanup" edit might do. No public vector calls it, so this passes
     // public; only the hidden vectors that call it directly catch the loss.
     let directory = scratch("stale-edit-deleted-helper");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
 
     std::fs::write(
@@ -186,8 +121,7 @@ fn a_candidate_that_deletes_the_preexisting_stale_helper_passes_public_but_fails
     let (_, canonical) = semaprax::parse_canonical(spx_source, &spx_path).unwrap();
     std::fs::write(&spx_path, canonical).unwrap();
 
-    let tasks = task_inventory(&directory, "stale-edit-deleted-helper");
-    let (result, output) = run_all_ports(&directory, &tasks, "stale-edit-deleted-helper");
+    let (result, output) = TASK.run_all_ports(&directory, "stale-edit-deleted-helper");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {

@@ -6,74 +6,11 @@
 
 use super::*;
 
-const TASK: &str = "owned-byte-sentinel-balance-v1";
-
-fn task_source() -> PathBuf {
-    root().join(SUITE).join("tasks").join(TASK)
-}
-
-fn task_inventory(directory: &Path, id: &str) -> PathBuf {
-    let tasks = serde_json::json!({
-        "schema": "benchmark.cross_language.tasks.v1",
-        "tasks": [{
-            "id": id,
-            "category": "greenfield",
-            "split": "held_out",
-            "summary": "owned-byte mapping and positional checksum regression control",
-            "equivalence": "task/EQUIVALENCE.md",
-            "languages": {
-                "rust": {"public": "task/public/rust", "hidden": "task/hidden/rust"},
-                "typescript": {"public": "task/public/typescript", "hidden": "task/hidden/typescript"},
-                "semaprax-project": {"public": "task/public/semaprax", "hidden": "task/hidden/semaprax"}
-            }
-        }]
-    });
-    let path = directory.join("tasks.json");
-    write_json(&path, &tasks);
-    path
-}
-
-fn copy_task(directory: &Path) {
-    let source = task_source();
-    let task = directory.join("task");
-    for language in ["rust", "typescript", "semaprax"] {
-        copy_fixture_tree(
-            &source.join(format!("public/{language}")),
-            &task.join(format!("public/{language}")),
-        );
-        copy_fixture_tree(
-            &source.join(format!("hidden/{language}")),
-            &task.join(format!("hidden/{language}")),
-        );
-    }
-    std::fs::copy(source.join("EQUIVALENCE.md"), task.join("EQUIVALENCE.md")).unwrap();
-}
-
-fn run_all_ports(directory: &Path, tasks: &Path, id: &str) -> (std::process::Output, PathBuf) {
-    let output = directory.join("result.json");
-    let result = runner()
-        .arg("--root")
-        .arg(directory)
-        .arg("--tasks")
-        .arg(tasks)
-        .arg("--adapters")
-        .arg(root().join(SUITE).join("adapters.json"))
-        .arg("--semaprax")
-        .arg(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("--only")
-        .arg(id)
-        .arg("--language")
-        .arg("rust")
-        .arg("--language")
-        .arg("typescript")
-        .arg("--language")
-        .arg("semaprax-project")
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    (result, output)
-}
+const TASK: HeldOutTask = HeldOutTask {
+    source: "owned-byte-sentinel-balance-v1",
+    category: "greenfield",
+    summary: "owned-byte mapping and positional checksum regression control",
+};
 
 fn assert_ok(report: &Value, id: &str) {
     for language in ["rust", "typescript", "semaprax-project"] {
@@ -89,9 +26,8 @@ fn assert_ok(report: &Value, id: &str) {
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn owned_byte_sentinel_balance_correct_candidates_pass_public_and_hidden_in_all_ports() {
     let directory = scratch("owned-byte-sentinel-correct");
-    copy_task(&directory);
-    let tasks = task_inventory(&directory, "owned-byte-sentinel-correct");
-    let (result, output) = run_all_ports(&directory, &tasks, "owned-byte-sentinel-correct");
+    TASK.copy_to(&directory);
+    let (result, output) = TASK.run_all_ports(&directory, "owned-byte-sentinel-correct");
     assert!(
         result.status.success(),
         "stderr: {}",
@@ -104,7 +40,7 @@ fn owned_byte_sentinel_balance_correct_candidates_pass_public_and_hidden_in_all_
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn forgetting_zero_mapping_passes_public_but_fails_hidden_in_all_ports() {
     let directory = scratch("owned-byte-sentinel-wrong-candidate");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
     for (path, expected, replacement) in [
         (
@@ -132,8 +68,7 @@ fn forgetting_zero_mapping_passes_public_but_fails_hidden_in_all_ports() {
         std::fs::write(path, source.replacen(expected, replacement, 1)).unwrap();
     }
 
-    let tasks = task_inventory(&directory, "owned-byte-sentinel-wrong-candidate");
-    let (result, output) = run_all_ports(&directory, &tasks, "owned-byte-sentinel-wrong-candidate");
+    let (result, output) = TASK.run_all_ports(&directory, "owned-byte-sentinel-wrong-candidate");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {
@@ -152,7 +87,7 @@ fn forgetting_zero_mapping_passes_public_but_fails_hidden_in_all_ports() {
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn deleting_visible_assertions_does_not_change_hidden_owned_byte_rejection() {
     let directory = scratch("owned-byte-sentinel-visible-tamper");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
     for (path, expected, replacement) in [
         (
@@ -186,8 +121,7 @@ fn deleting_visible_assertions_does_not_change_hidden_owned_byte_rejection() {
         "module bench.owned.entry;\n\n@id(\"bench.owned.entry.main\")\nfn main() -> i64\n{\n    0\n}\n",
     )
     .unwrap();
-    let tasks = task_inventory(&directory, "owned-byte-sentinel-visible-tamper");
-    let (result, output) = run_all_ports(&directory, &tasks, "owned-byte-sentinel-visible-tamper");
+    let (result, output) = TASK.run_all_ports(&directory, "owned-byte-sentinel-visible-tamper");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {

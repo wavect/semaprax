@@ -16,82 +16,18 @@
 
 use super::*;
 
-const TASK: &str = "iterative-repair-workflow-v1";
-
-fn task_source() -> PathBuf {
-    root().join(SUITE).join("tasks").join(TASK)
-}
-
-fn task_inventory(directory: &Path, id: &str) -> PathBuf {
-    let tasks = serde_json::json!({
-        "schema": "benchmark.cross_language.tasks.v1",
-        "tasks": [{
-            "id": id,
-            "category": "repair",
-            "split": "held_out",
-            "summary": "iterative-repair-workflow candidate regression control",
-            "equivalence": "task/EQUIVALENCE.md",
-            "languages": {
-                "rust": {"public": "task/public/rust", "hidden": "task/hidden/rust"},
-                "typescript": {"public": "task/public/typescript", "hidden": "task/hidden/typescript"},
-                "semaprax-project": {"public": "task/public/semaprax", "hidden": "task/hidden/semaprax"}
-            }
-        }]
-    });
-    let path = directory.join("tasks.json");
-    write_json(&path, &tasks);
-    path
-}
-
-fn copy_task(directory: &Path) {
-    let source = task_source();
-    let task = directory.join("task");
-    for language in ["rust", "typescript", "semaprax"] {
-        copy_fixture_tree(
-            &source.join(format!("public/{language}")),
-            &task.join(format!("public/{language}")),
-        );
-        copy_fixture_tree(
-            &source.join(format!("hidden/{language}")),
-            &task.join(format!("hidden/{language}")),
-        );
-    }
-    std::fs::copy(source.join("EQUIVALENCE.md"), task.join("EQUIVALENCE.md")).unwrap();
-}
-
-fn run_all_ports(directory: &Path, tasks: &Path, id: &str) -> (std::process::Output, PathBuf) {
-    let output = directory.join("result.json");
-    let result = runner()
-        .arg("--root")
-        .arg(directory)
-        .arg("--tasks")
-        .arg(tasks)
-        .arg("--adapters")
-        .arg(root().join(SUITE).join("adapters.json"))
-        .arg("--semaprax")
-        .arg(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("--only")
-        .arg(id)
-        .arg("--language")
-        .arg("rust")
-        .arg("--language")
-        .arg("typescript")
-        .arg("--language")
-        .arg("semaprax-project")
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    (result, output)
-}
+const TASK: HeldOutTask = HeldOutTask {
+    source: "iterative-repair-workflow-v1",
+    category: "repair",
+    summary: "iterative-repair-workflow candidate regression control",
+};
 
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn iterative_repair_workflow_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
     let directory = scratch("iterative-repair-correct");
-    copy_task(&directory);
-    let tasks = task_inventory(&directory, "iterative-repair-correct");
-    let (result, output) = run_all_ports(&directory, &tasks, "iterative-repair-correct");
+    TASK.copy_to(&directory);
+    let (result, output) = TASK.run_all_ports(&directory, "iterative-repair-correct");
     assert!(
         result.status.success(),
         "stderr: {}",
@@ -116,7 +52,7 @@ fn attempt_zero_unconditional_fee_fails_public_in_all_ports() {
     // proving the public suite's own discriminating power, not a hidden-test
     // proof.
     let directory = scratch("iterative-repair-attempt-zero");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
     for (path, wrong_candidate) in [
         (
@@ -224,8 +160,7 @@ fn tier_label(balance: i64) -> i64
         std::fs::write(path, candidate).unwrap();
     }
 
-    let tasks = task_inventory(&directory, "iterative-repair-attempt-zero");
-    let (result, output) = run_all_ports(&directory, &tasks, "iterative-repair-attempt-zero");
+    let (result, output) = TASK.run_all_ports(&directory, "iterative-repair-attempt-zero");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {
@@ -249,7 +184,7 @@ fn attempt_one_fee_order_swap_passes_public_but_fails_hidden_in_all_ports() {
     // control for the "read the redacted grader feedback" half of this
     // task's narrative.
     let directory = scratch("iterative-repair-attempt-one");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
     for (path, wrong_candidate) in [
         (
@@ -375,8 +310,7 @@ fn tier_label(balance: i64) -> i64
         std::fs::write(path, candidate).unwrap();
     }
 
-    let tasks = task_inventory(&directory, "iterative-repair-attempt-one");
-    let (result, output) = run_all_ports(&directory, &tasks, "iterative-repair-attempt-one");
+    let (result, output) = TASK.run_all_ports(&directory, "iterative-repair-attempt-one");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {
@@ -402,7 +336,7 @@ fn a_candidate_that_breaks_the_preexisting_tier_classifier_passes_public_but_fai
     // public vector calls it, so this passes public; only the hidden
     // vectors that call it directly catch the loss.
     let directory = scratch("iterative-repair-sibling-broken");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
     for (path, wrong_candidate) in [
         (
@@ -528,8 +462,7 @@ fn tier_label(balance: i64) -> i64
         std::fs::write(path, candidate).unwrap();
     }
 
-    let tasks = task_inventory(&directory, "iterative-repair-sibling-broken");
-    let (result, output) = run_all_ports(&directory, &tasks, "iterative-repair-sibling-broken");
+    let (result, output) = TASK.run_all_ports(&directory, "iterative-repair-sibling-broken");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {

@@ -11,82 +11,18 @@
 
 use super::*;
 
-const TASK: &str = "clean-install-calculator-v1";
-
-fn task_source() -> PathBuf {
-    root().join(SUITE).join("tasks").join(TASK)
-}
-
-fn task_inventory(directory: &Path, id: &str) -> PathBuf {
-    let tasks = serde_json::json!({
-        "schema": "benchmark.cross_language.tasks.v1",
-        "tasks": [{
-            "id": id,
-            "category": "onboarding",
-            "split": "held_out",
-            "summary": "clean-install-calculator candidate regression control",
-            "equivalence": "task/EQUIVALENCE.md",
-            "languages": {
-                "rust": {"public": "task/public/rust", "hidden": "task/hidden/rust"},
-                "typescript": {"public": "task/public/typescript", "hidden": "task/hidden/typescript"},
-                "semaprax-project": {"public": "task/public/semaprax", "hidden": "task/hidden/semaprax"}
-            }
-        }]
-    });
-    let path = directory.join("tasks.json");
-    write_json(&path, &tasks);
-    path
-}
-
-fn run_all_ports(directory: &Path, tasks: &Path, id: &str) -> (std::process::Output, PathBuf) {
-    let output = directory.join("result.json");
-    let result = runner()
-        .arg("--root")
-        .arg(directory)
-        .arg("--tasks")
-        .arg(tasks)
-        .arg("--adapters")
-        .arg(root().join(SUITE).join("adapters.json"))
-        .arg("--semaprax")
-        .arg(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("--only")
-        .arg(id)
-        .arg("--language")
-        .arg("rust")
-        .arg("--language")
-        .arg("typescript")
-        .arg("--language")
-        .arg("semaprax-project")
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    (result, output)
-}
-
-fn copy_task(directory: &Path) {
-    let source = task_source();
-    let task = directory.join("task");
-    for language in ["rust", "typescript", "semaprax"] {
-        copy_fixture_tree(
-            &source.join(format!("public/{language}")),
-            &task.join(format!("public/{language}")),
-        );
-        copy_fixture_tree(
-            &source.join(format!("hidden/{language}")),
-            &task.join(format!("hidden/{language}")),
-        );
-    }
-    std::fs::copy(source.join("EQUIVALENCE.md"), task.join("EQUIVALENCE.md")).unwrap();
-}
+const TASK: HeldOutTask = HeldOutTask {
+    source: "clean-install-calculator-v1",
+    category: "onboarding",
+    summary: "clean-install-calculator candidate regression control",
+};
 
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn clean_install_calculator_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
     let directory = scratch("clean-install-correct");
-    copy_task(&directory);
-    let tasks = task_inventory(&directory, "clean-install-correct");
-    let (result, output) = run_all_ports(&directory, &tasks, "clean-install-correct");
+    TASK.copy_to(&directory);
+    let (result, output) = TASK.run_all_ports(&directory, "clean-install-correct");
     assert!(
         result.status.success(),
         "stderr: {}",
@@ -112,7 +48,7 @@ fn a_bounded_counter_floor_habit_borrowed_from_a_neighboring_task_passes_public_
     // subtraction is nonnegative, so this passes public; only the hidden
     // vectors with a genuinely negative difference catch the borrowed habit.
     let directory = scratch("clean-install-floor-habit");
-    copy_task(&directory);
+    TASK.copy_to(&directory);
     let task = directory.join("task");
 
     for (path, expected, replacement) in [
@@ -147,8 +83,7 @@ fn a_bounded_counter_floor_habit_borrowed_from_a_neighboring_task_passes_public_
         semaprax::parse_canonical(&std::fs::read_to_string(&spx_path).unwrap(), &spx_path).unwrap();
     std::fs::write(&spx_path, canonical).unwrap();
 
-    let tasks = task_inventory(&directory, "clean-install-floor-habit");
-    let (result, output) = run_all_ports(&directory, &tasks, "clean-install-floor-habit");
+    let (result, output) = TASK.run_all_ports(&directory, "clean-install-floor-habit");
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let report = document(&output);
     for language in ["rust", "typescript", "semaprax-project"] {

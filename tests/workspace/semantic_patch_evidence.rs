@@ -355,20 +355,16 @@ fn cli_api_lf_and_arity_are_exact() {
         .unwrap();
     assert!(verified.status.success());
     assert_eq!(verified.stdout, receipt.as_bytes());
-    for (command, message) in [
-        (
-            "workspace-patch-evidence",
-            "workspace-patch-evidence requires exactly <root> <patch.wspatch>\nhint: run `semaprax workspace-patch-evidence --help` for usage\n",
-        ),
-        (
-            "verify-workspace-patch-evidence",
-            "verify-workspace-patch-evidence requires exactly <root> <patch.wspatch> <evidence.json>\nhint: run `semaprax verify-workspace-patch-evidence --help` for usage\n",
-        ),
-    ] {
-        let output = Command::new(binary).arg(command).output().unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert_eq!(String::from_utf8(output.stderr).unwrap(), message);
-    }
+    super::semantic_fixture::assert_arity(
+        "workspace-patch-evidence",
+        "<root> <patch.wspatch>",
+        &["root", "patch", "extra"],
+    );
+    super::semantic_fixture::assert_arity(
+        "verify-workspace-patch-evidence",
+        "<root> <patch.wspatch> <evidence.json>",
+        &["root", "patch", "evidence", "extra"],
+    );
 
     std::fs::write(&fixture.evidence, "not-json\n").unwrap();
     let rejected = Command::new(binary)

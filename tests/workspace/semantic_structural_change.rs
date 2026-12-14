@@ -507,34 +507,26 @@ fn public_input_hostiles_confusion_and_mode_separation_fail_without_writes() {
 
 #[test]
 fn cli_arity_is_exact_for_every_structural_command() {
-    for (command, stderr) in [
-        (
-            "semantic-workspace-structural-change-preview",
-            "semantic-workspace-structural-change-preview requires exactly <root> <proposal.json>\nhint: run `semaprax semantic-workspace-structural-change-preview --help` for usage\n",
-        ),
-        (
-            "semantic-workspace-structural-change-evidence",
-            "semantic-workspace-structural-change-evidence requires exactly <root> <proposal.json>\nhint: run `semaprax semantic-workspace-structural-change-evidence --help` for usage\n",
-        ),
-        (
-            "verify-semantic-workspace-structural-change-evidence",
-            "verify-semantic-workspace-structural-change-evidence requires exactly <root> <proposal.json> <evidence.json>\nhint: run `semaprax verify-semantic-workspace-structural-change-evidence --help` for usage\n",
-        ),
-        (
-            "apply-semantic-workspace-structural-change-evidence",
-            "apply-semantic-workspace-structural-change-evidence requires exactly <root> <proposal.json> <evidence.json>\nhint: run `semaprax apply-semantic-workspace-structural-change-evidence --help` for usage\n",
-        ),
-    ] {
-        for arguments in [vec![command], vec![command, "a", "b", "c", "d"]] {
-            let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-                .args(arguments)
-                .output()
-                .unwrap();
-            assert_eq!(output.status.code(), Some(2));
-            assert!(output.stdout.is_empty());
-            assert_eq!(output.stderr, stderr.as_bytes());
-        }
-    }
+    semantic_fixture::assert_arity(
+        "semantic-workspace-structural-change-preview",
+        "<root> <proposal.json>",
+        &["a", "b", "c", "d"],
+    );
+    semantic_fixture::assert_arity(
+        "semantic-workspace-structural-change-evidence",
+        "<root> <proposal.json>",
+        &["a", "b", "c", "d"],
+    );
+    semantic_fixture::assert_arity(
+        "verify-semantic-workspace-structural-change-evidence",
+        "<root> <proposal.json> <evidence.json>",
+        &["a", "b", "c", "d"],
+    );
+    semantic_fixture::assert_arity(
+        "apply-semantic-workspace-structural-change-evidence",
+        "<root> <proposal.json> <evidence.json>",
+        &["a", "b", "c", "d"],
+    );
 }
 
 #[test]

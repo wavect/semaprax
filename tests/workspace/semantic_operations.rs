@@ -170,27 +170,16 @@ fn public_api_cli_getters_kats_and_no_write_are_exact() {
 
 #[test]
 fn public_arity_locking_i216_and_mode_separation_are_fail_closed() {
-    for (command, message) in [
-        (
-            "semantic-workspace-operations-derive",
-            "semantic-workspace-operations-derive requires exactly <root> <proposal.json>\nhint: run `semaprax semantic-workspace-operations-derive --help` for usage\n",
-        ),
-        (
-            "semantic-workspace-operations-change-proposal",
-            "semantic-workspace-operations-change-proposal requires exactly <root> <proposal.json>\nhint: run `semaprax semantic-workspace-operations-change-proposal --help` for usage\n",
-        ),
-    ] {
-        for args in [Vec::<&str>::new(), vec!["one"], vec!["one", "two", "three"]] {
-            let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-                .arg(command)
-                .args(args)
-                .output()
-                .unwrap();
-            assert_eq!(output.status.code(), Some(2));
-            assert!(output.stdout.is_empty());
-            assert_eq!(String::from_utf8(output.stderr).unwrap(), message);
-        }
-    }
+    semantic_fixture::assert_arity(
+        "semantic-workspace-operations-derive",
+        "<root> <proposal.json>",
+        &["one", "two", "three"],
+    );
+    semantic_fixture::assert_arity(
+        "semantic-workspace-operations-change-proposal",
+        "<root> <proposal.json>",
+        &["one", "two", "three"],
+    );
 
     let fixture = Fixture::new("locking");
     let before = fixture.inventory();
@@ -405,28 +394,21 @@ fn public_operations_evidence_verify_apply_api_cli_are_exact() {
 
 #[test]
 fn public_operations_evidence_cli_arity_help_and_errors_are_exact() {
-    for (command, message) in [
-        (
-            "semantic-workspace-operations-evidence",
-            "semantic-workspace-operations-evidence requires exactly <root> <proposal.json>\nhint: run `semaprax semantic-workspace-operations-evidence --help` for usage\n",
-        ),
-        (
-            "verify-semantic-workspace-operations-evidence",
-            "verify-semantic-workspace-operations-evidence requires exactly <root> <proposal.json> <evidence.json>\nhint: run `semaprax verify-semantic-workspace-operations-evidence --help` for usage\n",
-        ),
-        (
-            "apply-semantic-workspace-operations-evidence",
-            "apply-semantic-workspace-operations-evidence requires exactly <root> <proposal.json> <evidence.json>\nhint: run `semaprax apply-semantic-workspace-operations-evidence --help` for usage\n",
-        ),
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .arg(command)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
-        assert_eq!(String::from_utf8(output.stderr).unwrap(), message);
-    }
+    semantic_fixture::assert_arity(
+        "semantic-workspace-operations-evidence",
+        "<root> <proposal.json>",
+        &["root", "proposal", "extra"],
+    );
+    semantic_fixture::assert_arity(
+        "verify-semantic-workspace-operations-evidence",
+        "<root> <proposal.json> <evidence.json>",
+        &["root", "proposal", "evidence", "extra"],
+    );
+    semantic_fixture::assert_arity(
+        "apply-semantic-workspace-operations-evidence",
+        "<root> <proposal.json> <evidence.json>",
+        &["root", "proposal", "evidence", "extra"],
+    );
 
     // The exhaustive command catalog lives under `help all`; the bare and
     // `--help` pages are the guided one-screen overview.

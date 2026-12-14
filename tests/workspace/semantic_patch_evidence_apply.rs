@@ -128,24 +128,11 @@ fn apply_cli_success_bytes_and_arity_are_exact() {
     );
     fixture.assert_raw_sources_unchanged();
 
-    for arguments in [
-        vec!["workspace-apply-with-evidence"],
-        vec![
-            "workspace-apply-with-evidence",
-            "root",
-            "patch",
-            "evidence",
-            "extra",
-        ],
-    ] {
-        let rejected = Command::new(binary).args(arguments).output().unwrap();
-        assert_eq!(rejected.status.code(), Some(2));
-        assert!(rejected.stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(rejected.stderr).unwrap(),
-            "workspace-apply-with-evidence requires exactly <root> <patch.wspatch> <evidence.json>\nhint: run `semaprax workspace-apply-with-evidence --help` for usage\n"
-        );
-    }
+    super::semantic_fixture::assert_arity(
+        "workspace-apply-with-evidence",
+        "<root> <patch.wspatch> <evidence.json>",
+        &["root", "patch", "evidence", "extra"],
+    );
 }
 
 #[test]

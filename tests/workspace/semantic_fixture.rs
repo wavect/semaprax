@@ -96,3 +96,29 @@ pub(super) fn inventory(root: &Path) -> Vec<(String, &'static str, Vec<u8>)> {
     visit(root, root, &mut output);
     output
 }
+
+/// Check every short prefix and each supplied excess length. The expected
+/// usage comes from the test, independently of the compiler's command table.
+#[track_caller]
+pub(super) fn assert_arity(command: &str, usage: &str, excess: &[&str]) {
+    let required = usage.split_ascii_whitespace().count();
+    assert!(excess.len() > required);
+    let expected = format!(
+        "{command} requires exactly {usage}\nhint: run `semaprax {command} --help` for usage\n"
+    );
+    for count in (0..=excess.len()).filter(|&count| count != required) {
+        let args = &excess[..count];
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg(command)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{command} {args:?}");
+        assert!(output.stdout.is_empty(), "{command} {args:?}");
+        assert_eq!(
+            std::str::from_utf8(&output.stderr).unwrap(),
+            expected,
+            "{command} {args:?}"
+        );
+    }
+}

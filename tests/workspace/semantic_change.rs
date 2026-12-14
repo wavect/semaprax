@@ -240,18 +240,11 @@ fn cli_arity_and_proposal_io_are_exact() {
         "semantic-workspace-change-preview",
         "semantic-workspace-change-evidence",
     ] {
-        for arguments in [vec![command], vec![command, "root", "proposal", "extra"]] {
-            let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-                .args(arguments)
-                .output()
-                .unwrap();
-            assert_eq!(output.status.code(), Some(2));
-            assert!(output.stdout.is_empty());
-            assert_eq!(
-                String::from_utf8(output.stderr).unwrap(),
-                format!("{command} requires exactly <root> <proposal.json>\nhint: run `semaprax {command} --help` for usage\n")
-            );
-        }
+        semantic_fixture::assert_arity(
+            command,
+            "<root> <proposal.json>",
+            &["root", "proposal", "extra"],
+        );
     }
     let missing = fixture.root.join("missing.json");
     let error = semantic_workspace_change::preview(&fixture.root, &missing).unwrap_err();
@@ -443,27 +436,11 @@ fn evidence_parser_replay_confusion_and_read_hostiles_fail_closed() {
         semantic_workspace_change::verify(&fixture.root, &fixture.proposal, &evidence_path)
             .unwrap();
 
-    for arguments in [
-        vec!["verify-semantic-workspace-change-evidence"],
-        vec![
-            "verify-semantic-workspace-change-evidence",
-            "root",
-            "proposal",
-            "evidence",
-            "extra",
-        ],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(output.stderr).unwrap(),
-            "verify-semantic-workspace-change-evidence requires exactly <root> <proposal.json> <evidence.json>\nhint: run `semaprax verify-semantic-workspace-change-evidence --help` for usage\n"
-        );
-    }
+    semantic_fixture::assert_arity(
+        "verify-semantic-workspace-change-evidence",
+        "<root> <proposal.json> <evidence.json>",
+        &["root", "proposal", "evidence", "extra"],
+    );
 
     for (proposal, submitted, message) in [
         (
@@ -665,27 +642,11 @@ fn application_receipt_api_cli_kat_fixed_point_and_raw_no_write() {
 
 #[test]
 fn application_cli_arity_contention_and_receipt_confusion_are_fail_closed() {
-    for arguments in [
-        vec!["apply-semantic-workspace-change-evidence"],
-        vec![
-            "apply-semantic-workspace-change-evidence",
-            "root",
-            "proposal",
-            "evidence",
-            "extra",
-        ],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(output.stderr).unwrap(),
-            "apply-semantic-workspace-change-evidence requires exactly <root> <proposal.json> <evidence.json>\nhint: run `semaprax apply-semantic-workspace-change-evidence --help` for usage\n"
-        );
-    }
+    semantic_fixture::assert_arity(
+        "apply-semantic-workspace-change-evidence",
+        "<root> <proposal.json> <evidence.json>",
+        &["root", "proposal", "evidence", "extra"],
+    );
 
     let fixture = Fixture::new("application-contention");
     let evidence = semantic_workspace_change::evidence(&fixture.root, &fixture.proposal).unwrap();

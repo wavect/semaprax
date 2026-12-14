@@ -29,6 +29,14 @@ impl<E> From<Diagnostic> for AgentIdentityFailure<E> {
     }
 }
 
+/// Compatibility callback for standalone Project lowering and HIR resolution
+/// without an identity payer. Paid callers supply their own fallible callback.
+pub(crate) fn unfunded_agent_identity(
+    text: &str,
+) -> Result<DeclarationId, std::convert::Infallible> {
+    Ok(DeclarationId::new_unfunded_borrowed(text))
+}
+
 pub(crate) fn resolve_agent_declaration_with<E>(
     declaration: &AgentDeclaration,
     module: &str,

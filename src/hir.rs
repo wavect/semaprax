@@ -171,7 +171,9 @@ pub(crate) mod vec_constructor;
 pub(crate) use resolve_expr::path_arena::ExprPath;
 #[cfg(test)]
 pub(crate) use resolve_program::agent_identity::fixture::saved_original as original_source_agent;
-pub(crate) use resolve_program::agent_identity::resolve_agent_declaration_with;
+pub(crate) use resolve_program::agent_identity::{
+    resolve_agent_declaration_with, unfunded_agent_identity,
+};
 pub(crate) use type_reachability::is_admitted_copy_aggregate_variant_field;
 pub(crate) use type_reachability::{
     is_admitted_concrete_owned_byte_variant, is_admitted_owned_string_variant,

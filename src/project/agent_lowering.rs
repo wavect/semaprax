@@ -291,12 +291,11 @@ pub(super) fn source_agents_match_selected_hir(
 }
 
 fn resolve_source_agent(program: &Program, declaration: &AgentDeclaration) -> ResolvedSourceAgent {
-    let Ok(agent) =
-        crate::hir::resolve_agent_declaration_with(declaration, &program.module, |text| {
-            Ok::<_, std::convert::Infallible>(crate::hir::DeclarationId::new_unfunded_borrowed(
-                text,
-            ))
-        });
+    let Ok(agent) = crate::hir::resolve_agent_declaration_with(
+        declaration,
+        &program.module,
+        crate::hir::unfunded_agent_identity,
+    );
     agent
 }
 

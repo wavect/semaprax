@@ -113,6 +113,16 @@ fn borrowed_payment_removes_exactly_one_temporary_string_per_identity() {
             })
         });
         assert!(!failed);
+        let (_, unfunded) = measure(|| {
+            let Ok(agent) =
+                resolve_agent_declaration_with(declaration, module, unfunded_agent_identity);
+            drop(agent);
+        });
+        assert!(!unfunded.invalid);
+        assert_eq!(unfunded.live, 0);
+        assert_eq!(unfunded.allocations, new.allocations);
+        assert_eq!(unfunded.allocated, new.allocated);
+        assert_eq!(unfunded.freed, new.freed);
         assert_eq!(old.allocations, new.allocations + nonempty);
         assert_eq!(old.allocated, new.allocated + bytes);
         assert_eq!((old.live, new.live), (0, 0));

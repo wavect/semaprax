@@ -329,10 +329,18 @@ resolver and ordinary analyzed resolver pass their existing identity owner
 through this late construction point in both invariant passes. Each borrowed
 source spelling reserves the complete shared backing before acquisition;
 identity refusal remains separate from the unchanged semantic diagnostic.
-The unfunded wrapper still accepts all legacy text. Name, runtime JSON, role
-vectors and source associations keep their original owners; this pays identity
-backing alone. The complete frozen resolver receiver and Agent builder remain
-compiled independent controls, alongside exact/one-short/sticky/Drop controls.
+Project lowering and the compatibility resolver share one infallible
+callback. It copies borrowed text into shared backing without consulting a
+payer. Name, runtime JSON, role vectors and source associations keep their
+original owners. The complete frozen resolver and Agent builder remain
+independent controls.
+
+On the source-authored scalar Agent fixture with a model-wait helper, a local
+Rust 1.98.0 comparison measured the builder through drop. Removing the 14
+temporary strings reduced allocations from 37 to 23 and requested bytes
+from 2,918 to 2,590. Peak live bytes stayed at 2,590. The paid and unfunded
+builders requested the same physical storage. Only the paid route reserves
+identity backing on the caller's ledger.
 
 ARC strong-count and scoped task/scope/failure queries borrow exact str keys;
 known cancellation reuses the held scope key after the original authentication,

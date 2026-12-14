@@ -1,60 +1,56 @@
 //! Managed publication bridge regressions.
-use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::path::Path;
 
 use fs2::FileExt;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    apply_candidate_publication, prepare_candidate_publication, with_authenticated_project,
-    ProjectCandidate, ProjectCandidatePublication, SemanticChange,
+    apply_candidate_publication, prepare_candidate_publication, ProjectCandidate,
+    ProjectCandidatePublication, SemanticChange,
 };
 use semaprax::{semantic_workspace, workspace_graph};
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+#[path = "support/image_project.rs"]
+mod image_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
+use image_project::ProjectFixture as Fixture;
+
 impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-publication-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        let paths = root.join("paths.json");
-        std::fs::write(&paths,"{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"src/app.spx\"},{\"path\":\"src/core.spx\"},{\"path\":\"src/tests.spx\"}]}\n").unwrap();
-        let root = root.canonicalize().unwrap();
-        semantic_workspace::initialize(&root, &paths).unwrap();
-        Self(root)
-    }
-    fn root_candidate(&self) -> ProjectCandidate {
-        let revision =
-            with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
-                .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
+    fn managed_calculator() -> Self {
+        let project = Self::calculator_named("candidate-publication");
+        let paths = project.path().join("paths.json");
+        let path_set = concat!(
+            r#"{"schema":"semaprax.workspace-semantic-path-set.v1","files":["#,
+            r#"{"path":"src/app.spx"},{"path":"src/core.spx"},{"path":"src/tests.spx"}]}"#,
+            "\n",
+        );
+        std::fs::write(&paths, path_set).unwrap();
+        let project = project.into_canonical();
+        semantic_workspace::initialize(project.path(), &paths).unwrap();
+        project
     }
     fn candidate(&self) -> ProjectCandidate {
-        let root = self.root_candidate();
-        let change=SemanticChange::new(root.revision().project_revision(),&json!({"kind":"change_function_signature","target":"calculator.add","append_parameters":[{"name":"unused","type":"i64","argument":{"kind":"i64","value":0}}]})).unwrap();
+        let root = self.open_candidate();
+        let change = SemanticChange::new(
+            root.revision().project_revision(),
+            &json!({
+                "kind": "change_function_signature",
+                "target": "calculator.add",
+                "append_parameters": [{
+                    "name": "unused",
+                    "type": "i64",
+                    "argument": {"kind": "i64", "value": 0}
+                }]
+            }),
+        )
+        .unwrap();
         root.apply(root.candidate_digest(), &change).unwrap()
     }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
     fn workspace_revision(&self) -> String {
-        workspace_graph::snapshot(&self.0, "calculator.app")
+        workspace_graph::snapshot(self.path(), "calculator.app")
             .unwrap()
             .workspace_revision()
             .to_owned()
@@ -63,7 +59,7 @@ impl Fixture {
         prepare_candidate_publication(
             candidate,
             candidate.candidate_digest(),
-            &self.0,
+            self.path(),
             &self.manifest(),
             &self.workspace_revision(),
         )
@@ -73,33 +69,9 @@ impl Fixture {
         OpenOptions::new()
             .read(true)
             .write(true)
-            .open(self.0.join(".semaprax-workspace/LOCK"))
+            .open(self.path().join(".semaprax-workspace/LOCK"))
             .unwrap()
     }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, path: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(path).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                out.insert(path.strip_prefix(root).unwrap().to_path_buf(), Vec::new());
-                visit(root, &path, out);
-            } else {
-                out.insert(
-                    path.strip_prefix(root).unwrap().to_path_buf(),
-                    std::fs::read(path).unwrap(),
-                );
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    visit(root, root, &mut out);
-    out
 }
 fn diagnostics<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
     match result {
@@ -121,12 +93,12 @@ fn managed_source(root: &Path, workspace_revision: &str, path: &str) -> String {
 
 #[test]
 fn prepare_is_read_only_and_apply_changes_only_the_managed_active_generation() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::managed_calculator();
     let candidate = fixture.candidate();
-    let before = inventory(&fixture.0);
+    let before = fixture.inventory();
     let base = fixture.workspace_revision();
     let proof = fixture.prepare(&candidate);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
     let proposal: Value = serde_json::from_str(proof.proposal()).unwrap();
     assert!(proposal["changes"].as_array().unwrap().len() >= 2);
     assert_eq!(proposal["base_workspace_revision"], base);
@@ -135,7 +107,7 @@ fn prepare_is_read_only_and_apply_changes_only_the_managed_active_generation() {
     let receipt = apply_candidate_publication(
         &candidate,
         candidate.candidate_digest(),
-        &fixture.0,
+        fixture.path(),
         &fixture.manifest(),
         &base,
         proof.to_json().as_bytes(),
@@ -144,7 +116,7 @@ fn prepare_is_read_only_and_apply_changes_only_the_managed_active_generation() {
     let receipt: Value = serde_json::from_str(&receipt).unwrap();
     assert_eq!(receipt["result"], "managed_generation_published");
     assert_eq!(receipt["git_commit"], "not_performed");
-    let managed = workspace_graph::snapshot(&fixture.0, "calculator.app").unwrap();
+    let managed = workspace_graph::snapshot(fixture.path(), "calculator.app").unwrap();
     assert_eq!(
         managed.workspace_revision(),
         proof.candidate_workspace_revision()
@@ -163,39 +135,43 @@ fn prepare_is_read_only_and_apply_changes_only_the_managed_active_generation() {
     }
     for expected in candidate.revision().sources() {
         assert_eq!(
-            managed_source(&fixture.0, managed.workspace_revision(), expected.path()),
+            managed_source(
+                fixture.path(),
+                managed.workspace_revision(),
+                expected.path()
+            ),
             expected.source()
         );
         assert_eq!(
-            std::fs::read(fixture.0.join(expected.path())).unwrap(),
-            before[Path::new(expected.path())]
+            std::fs::read(fixture.path().join(expected.path())).unwrap(),
+            before[Path::new(expected.path())].as_deref().unwrap()
         );
     }
     assert_eq!(
         std::fs::read(fixture.manifest()).unwrap(),
-        before[Path::new("semaprax.toml")]
+        before[Path::new("semaprax.toml")].as_deref().unwrap()
     );
-    let after = inventory(&fixture.0);
+    let after = fixture.inventory();
     diagnostics(
         apply_candidate_publication(
             &candidate,
             candidate.candidate_digest(),
-            &fixture.0,
+            fixture.path(),
             &fixture.manifest(),
             &base,
             proof.to_json().as_bytes(),
         ),
         "SPX-G247",
     );
-    assert_eq!(inventory(&fixture.0), after);
+    assert_eq!(fixture.inventory(), after);
 }
 
 #[test]
 fn proof_tamper_approval_and_host_substitution_reject_before_any_generation_write() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::managed_calculator();
     let candidate = fixture.candidate();
     let proof = fixture.prepare(&candidate);
-    let before = inventory(&fixture.0);
+    let before = fixture.inventory();
     let base = fixture.workspace_revision();
     let mut bad = proof.to_json().as_bytes().to_vec();
     bad.push(b' ');
@@ -203,7 +179,7 @@ fn proof_tamper_approval_and_host_substitution_reject_before_any_generation_writ
         apply_candidate_publication(
             &candidate,
             candidate.candidate_digest(),
-            &fixture.0,
+            fixture.path(),
             &fixture.manifest(),
             &base,
             &bad,
@@ -214,49 +190,55 @@ fn proof_tamper_approval_and_host_substitution_reject_before_any_generation_writ
         apply_candidate_publication(
             &candidate,
             &format!("sha256:{}", "0".repeat(64)),
-            &fixture.0,
+            fixture.path(),
             &fixture.manifest(),
             &base,
             proof.to_json().as_bytes(),
         ),
         "SPX-G247",
     );
-    let other = Fixture::new();
-    let other_before = inventory(&other.0);
+    let other = Fixture::managed_calculator();
+    let other_before = other.inventory();
     diagnostics(
         apply_candidate_publication(
             &candidate,
             candidate.candidate_digest(),
-            &other.0,
+            other.path(),
             &other.manifest(),
             &base,
             proof.to_json().as_bytes(),
         ),
         "SPX-G247",
     );
-    assert_eq!(inventory(&other.0), other_before);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(other.inventory(), other_before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn existing_exclusive_lock_is_required_before_replay_or_candidate_approval_checks() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::managed_calculator();
     let candidate = fixture.candidate();
     let proof = fixture.prepare(&candidate);
     let base = fixture.workspace_revision();
-    let before = inventory(&fixture.0);
+    let before = fixture.inventory();
     let lock = fixture.lock();
     lock.try_lock_exclusive().unwrap();
     let wrong = format!("sha256:{}", "0".repeat(64));
     diagnostics(
-        prepare_candidate_publication(&candidate, &wrong, &fixture.0, &fixture.manifest(), &base),
+        prepare_candidate_publication(
+            &candidate,
+            &wrong,
+            fixture.path(),
+            &fixture.manifest(),
+            &base,
+        ),
         "SPX-I210",
     );
     diagnostics(
         apply_candidate_publication(
             &candidate,
             &wrong,
-            &fixture.0,
+            fixture.path(),
             &fixture.manifest(),
             &base,
             proof.to_json().as_bytes(),
@@ -264,14 +246,14 @@ fn existing_exclusive_lock_is_required_before_replay_or_candidate_approval_check
         "SPX-I210",
     );
     FileExt::unlock(&lock).unwrap();
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn raw_source_drift_and_single_changed_file_never_pad_or_publish() {
-    let fixture = Fixture::new();
-    let root = fixture.root_candidate();
-    let before = inventory(&fixture.0);
+    let fixture = Fixture::managed_calculator();
+    let root = fixture.open_candidate();
+    let before = fixture.inventory();
     let renamed = root
         .apply(
             root.candidate_digest(),
@@ -286,29 +268,29 @@ fn raw_source_drift_and_single_changed_file_never_pad_or_publish() {
         prepare_candidate_publication(
             &renamed,
             renamed.candidate_digest(),
-            &fixture.0,
+            fixture.path(),
             &fixture.manifest(),
             &fixture.workspace_revision(),
         ),
         "SPX-G245",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
     let candidate = fixture.candidate();
     let proof = fixture.prepare(&candidate);
     let base = fixture.workspace_revision();
-    let path = fixture.0.join("src/core.spx");
+    let path = fixture.path().join("src/core.spx");
     let original = std::fs::read_to_string(&path).unwrap();
     std::fs::write(path, original.replace("left + right", "left - right")).unwrap();
-    let changed = inventory(&fixture.0);
+    let changed = fixture.inventory();
     assert!(apply_candidate_publication(
         &candidate,
         candidate.candidate_digest(),
-        &fixture.0,
+        fixture.path(),
         &fixture.manifest(),
         &base,
         proof.to_json().as_bytes()
     )
     .is_err());
-    assert_eq!(inventory(&fixture.0), changed);
+    assert_eq!(fixture.inventory(), changed);
     assert_eq!(fixture.workspace_revision(), base);
 }

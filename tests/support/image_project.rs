@@ -61,6 +61,10 @@ impl ProjectFixture {
         Self(root)
     }
 
+    pub(crate) fn into_canonical(self) -> Self {
+        Self(self.0.into_canonical())
+    }
+
     pub(crate) fn path(&self) -> &Path {
         self.0.path()
     }

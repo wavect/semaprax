@@ -1,6 +1,3 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-
 use semaprax::agent_definition::{compile_agent_definition, CompiledAgentDefinition};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -9,19 +6,6 @@ use semaprax::project::{
 use serde_json::Value;
 
 use crate::image_project::ProjectFixture as Fixture;
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut entries = BTreeMap::new();
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/tests.spx",
-    ] {
-        entries.insert(PathBuf::from(path), std::fs::read(root.join(path)).unwrap());
-    }
-    entries
-}
 
 fn nonclaims() -> &'static str {
     r#"["no_compiler_determinism_from_model_output","no_model_output_authority","no_provider_identity_provenance_or_quality_truth","no_secret_input_or_secret_leakage_guarantee_for_caller_supplied_content","no_credential_prompt_state_trace_or_diagnostic_exposure","no_ambient_network_filesystem_process_home_or_environment_authority","no_write_apply_mutation_or_target_execution_tool_authority","no_capability_minting_delegation_or_self_approval","no_human_approval_ui_or_policy","no_semantic_prompt_injection_proof","no_forced_cancellation_or_preemption","no_exactly_once_provider_billing_or_retry","no_durable_memory_persistence_recovery_or_resume","no_crash_reboot_or_power_loss_durability","no_distributed_or_parallel_execution","no_model_quality_accuracy_or_completion_guarantee","no_live_price_or_cost_accuracy_guarantee","no_reusable_authorization_token","no_signature_attestation_or_authenticated_provenance","no_wallet_payment_signing_asset_or_economic_authority","no_privacy_compliance_or_data_residency_guarantee","no_general_formal_proof","no_new_language_graph_cleanup_backend_or_runtime_semantics","no_current_schema_api_or_kat_modification"]"#
@@ -98,7 +82,7 @@ fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 #[test]
 fn explicit_agent_definitions_populate_workspace_and_program_root_with_exact_replay() {
     let fixture = Fixture::calculator();
-    let before = inventory(fixture.path());
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let legacy_before = SemanticWorkspaceRevision::derive(&revision).unwrap();
     let first = definition("alpha.agent");
@@ -170,7 +154,7 @@ fn explicit_agent_definitions_populate_workspace_and_program_root_with_exact_rep
         legacy_after.workspace_revision(),
         legacy_before.workspace_revision()
     );
-    assert_eq!(inventory(fixture.path()), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]

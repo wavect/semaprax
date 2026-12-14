@@ -49,8 +49,8 @@ mod graph_phase_a_surface;
 mod image_project;
 #[path = "workspace/interface_artifact_facts.rs"]
 mod interface_artifact_facts;
-#[path = "workspace/modular_law.rs"]
-mod modular_law;
+#[path = "support/law_fixture.rs"]
+mod law_fixture;
 #[path = "workspace/next_construct_query.rs"]
 mod next_construct_query;
 #[path = "workspace/patch_fixture.rs"]

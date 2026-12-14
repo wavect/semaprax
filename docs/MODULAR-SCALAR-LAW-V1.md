@@ -65,6 +65,6 @@ witness, capture-free repeated calls, weakened-summary refusal, certificate
 replay and drift, selected Project attachment, and selected physical Workspace
 publication. An admitted `environment-io.v1` Project supplies the named
 effectful-function refusal gate without altering its capability policy. Run
-`cargo test --offline --locked --test workspace modular_law::`
+`cargo test --offline --locked --test project modular_law::`
 for bounded non-solver tests and explicitly provision the pinned installed Z3
 for ignored `modular_law::real_z3_` and `modular_law::installed_modular_` tests.

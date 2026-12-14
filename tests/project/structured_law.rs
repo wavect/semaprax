@@ -1,7 +1,6 @@
 //! LAW-07 exact Project attachment and real installed backend replay.
 use crate::image_project::ProjectFixture;
 use semaprax::{
-    agent_runtime::AgentCancellation,
     assurance_manifest::{
         project::{derive_with_verified_proofs, ProjectAssuranceOptions},
         smt_discharge::{replay_function, Model, ModelValue, ReplayOutcome},
@@ -10,11 +9,11 @@ use semaprax::{
     },
     project::{with_authenticated_project, ProjectRevision},
     proof_export::{
-        installed::{HostProfile, InstalledProofTool, Limits, ToolKind},
+        installed::{InstalledProofTool, ToolKind},
         installed_project::{prove_structured_postcondition, replay_structured_postcondition},
     },
 };
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 const SOURCE: &str = include_str!("../fixtures/law07-accounting.spx");
 const TOTAL_AFTER: &str = r#"
@@ -86,24 +85,7 @@ impl Fixture {
         semaprax::semantic_workspace::initialize(self.path(), &paths).unwrap()
     }
     fn tool(&self, kind: ToolKind) -> InstalledProofTool {
-        let prefix = if kind == ToolKind::Lean {
-            "SEMAPRAX_LAW_LEAN"
-        } else {
-            "SEMAPRAX_LAW_Z3"
-        };
-        let path = PathBuf::from(std::env::var(prefix).expect("explicit installed tool path"));
-        let version =
-            std::env::var(format!("{prefix}_VERSION")).expect("exact installed tool version");
-        InstalledProofTool::open(
-            &path,
-            self.path(),
-            kind,
-            &version,
-            HostProfile::TrustedLocal,
-            Limits::default(),
-            AgentCancellation::new(),
-        )
-        .unwrap()
+        crate::law_fixture::provisioned(&self.0, kind)
     }
 }
 

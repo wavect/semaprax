@@ -40,6 +40,8 @@ mod flat_record_product;
 mod full_toolchain;
 #[path = "support/image_project.rs"]
 mod image_project;
+#[path = "support/law_fixture.rs"]
+mod law_fixture;
 #[path = "support/native_probe.rs"]
 mod native_probe;
 #[path = "support/native_project.rs"]
@@ -129,6 +131,17 @@ mod hot_reload_cli;
 mod language_command_native;
 #[path = "project/line_command_native.rs"]
 mod line_command_native;
+
+// Installed proof caches bind the running executable. Keep these Project
+// fixtures out of the workspace harness, whose embedded source inventories
+// exceed the semantic cache's compiler image limit.
+#[path = "project/installed_law_cache.rs"]
+mod installed_law_cache;
+#[path = "project/modular_law.rs"]
+mod modular_law;
+#[path = "project/structured_law.rs"]
+mod structured_law;
+
 #[path = "project/manifest_hints.rs"]
 mod manifest_hints;
 #[path = "project/manifest_v10.rs"]

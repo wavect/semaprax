@@ -8,24 +8,8 @@ use semaprax::assurance_manifest::law_set::{
 };
 use semaprax::assurance_manifest::modular_law::cache::ProofTaskCache;
 
-fn module() -> LawModule {
-    LawModule {
-        module_id: "calculator.laws".into(),
-        source_path: "src/core.spx".into(),
-        assumptions: vec![],
-        laws: vec![LawDefinition {
-            law_id: "calculator.divide.nonzero".into(),
-            selector: LawSelector::Contract {
-                declaration_id: "calculator.divide".into(),
-                clause: ContractKind::Precondition,
-                proposition: "right != 0".into(),
-            },
-            assumption_ids: vec![],
-            requires_laws: vec![],
-            evidence: EvidenceRequirement::RuntimeGuarded,
-        }],
-    }
-}
+use crate::law_fixture::module;
+
 fn inventory(fixture: &Fixture, modules: Vec<LawModule>) -> LawSet {
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         LawSet::derive(&snapshot.retain_revision(), "checked-v1", modules)
@@ -714,8 +698,6 @@ mod strict_law;
 
 #[path = "installed_law.rs"]
 mod installed_law;
-#[path = "structured_law.rs"]
-mod structured_law;
 
 #[path = "law14_adversarial.rs"]
 mod law14_adversarial;

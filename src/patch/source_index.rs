@@ -12,9 +12,9 @@ use crate::hir::{
 use crate::lexer::{Token, TokenKind};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct MemberSite {
+pub(super) struct MemberSite<'hir> {
     pub span: Span,
-    pub shorthand_binding: Option<String>,
+    pub shorthand_binding: Option<&'hir str>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -27,21 +27,21 @@ pub(super) struct CallSite<'hir> {
 
 #[derive(Default)]
 pub(super) struct SemanticSourceIndex<'hir> {
-    pub members: BTreeMap<(String, String), Vec<MemberSite>>,
-    pub cases: BTreeMap<(String, String), Vec<Span>>,
+    pub members: BTreeMap<(&'hir str, &'hir str), Vec<MemberSite<'hir>>>,
+    pub cases: BTreeMap<(&'hir str, &'hir str), Vec<Span>>,
     pub calls: BTreeMap<&'hir str, CallSite<'hir>>,
-    member_owners: BTreeMap<String, String>,
-    member_names: BTreeMap<String, String>,
+    member_owners: BTreeMap<&'hir str, &'hir str>,
+    member_names: BTreeMap<&'hir str, &'hir str>,
     /// Field names declared by more than one owner. A folded place
     /// projection (`p.x`) carries no base type, so its field cannot be
     /// attributed to a record when the name is ambiguous; such sites must
     /// fail closed instead of silently joining the first-declared owner.
-    ambiguous_member_fields: BTreeSet<String>,
+    ambiguous_member_fields: BTreeSet<&'hir str>,
 }
 
 impl<'hir> SemanticSourceIndex<'hir> {
     pub fn build(
-        program: &Program,
+        program: &'hir Program,
         resolved: &'hir ResolvedProgram,
         tokens: &[Token],
     ) -> Option<Self> {
@@ -51,9 +51,7 @@ impl<'hir> SemanticSourceIndex<'hir> {
                 TypeDeclarationKind::Record { fields }
                 | TypeDeclarationKind::Class { fields, .. } => {
                     for field in fields {
-                        index
-                            .member_names
-                            .insert(field.stable_id.clone(), field.name.clone());
+                        index.member_names.insert(&field.stable_id, &field.name);
                         index.member(
                             &declaration.stable_id,
                             &field.stable_id,
@@ -77,37 +75,29 @@ impl<'hir> SemanticSourceIndex<'hir> {
         // Imported row declarations still authenticate their literal selectors;
         // this inventory grants no source edit site for an absent declaration.
         for declaration in &resolved.types {
-            let element = ResolvedType::Nominal {
-                declaration: declaration.id.clone(),
-                arguments: Vec::new(),
-            };
-            let Some(fields) = resolved.declarations.record_fields(&declaration.id) else {
+            let Some(fields) = crate::hir::vec_field::checked_record_layout(
+                &resolved.declarations,
+                &declaration.id,
+            )
+            .and_then(|layout| layout.fields) else {
                 continue;
             };
             for field in fields {
-                if crate::hir::vec_field::field(&resolved.declarations, &element, &field.id)
-                    .is_none()
-                {
-                    continue;
-                }
                 if index
                     .member_names
                     .get(field.id.as_str())
-                    .is_some_and(|name| name != &field.name)
+                    .is_some_and(|&name| name != field.name)
                     || index
                         .member_owners
                         .get(field.id.as_str())
-                        .is_some_and(|owner| owner != declaration.id.as_str())
+                        .is_some_and(|&owner| owner != declaration.id.as_str())
                 {
                     return None;
                 }
+                index.member_names.insert(field.id.as_str(), &field.name);
                 index
-                    .member_names
-                    .insert(field.id.as_str().to_owned(), field.name.clone());
-                index.member_owners.insert(
-                    field.id.as_str().to_owned(),
-                    declaration.id.as_str().to_owned(),
-                );
+                    .member_owners
+                    .insert(field.id.as_str(), declaration.id.as_str());
             }
         }
 
@@ -147,19 +137,25 @@ impl<'hir> SemanticSourceIndex<'hir> {
         Some(index)
     }
 
-    fn member(&mut self, owner: &str, field: &str, span: Span, shorthand_binding: Option<String>) {
-        match self.member_owners.entry(field.to_owned()) {
+    fn member(
+        &mut self,
+        owner: &'hir str,
+        field: &'hir str,
+        span: Span,
+        shorthand_binding: Option<&'hir str>,
+    ) {
+        match self.member_owners.entry(field) {
             Entry::Occupied(occupied) => {
-                if occupied.get() != owner {
-                    self.ambiguous_member_fields.insert(field.to_owned());
+                if *occupied.get() != owner {
+                    self.ambiguous_member_fields.insert(field);
                 }
             }
             Entry::Vacant(vacant) => {
-                vacant.insert(owner.to_owned());
+                vacant.insert(owner);
             }
         }
         self.members
-            .entry((owner.to_owned(), field.to_owned()))
+            .entry((owner, field))
             .or_default()
             .push(MemberSite {
                 span,
@@ -167,16 +163,13 @@ impl<'hir> SemanticSourceIndex<'hir> {
             });
     }
 
-    fn case(&mut self, owner: &str, case: &str, span: Span) {
-        self.cases
-            .entry((owner.to_owned(), case.to_owned()))
-            .or_default()
-            .push(span);
+    fn case(&mut self, owner: &'hir str, case: &'hir str, span: Span) {
+        self.cases.entry((owner, case)).or_default().push(span);
     }
 
     fn expr(
         &mut self,
-        source: &Expr,
+        source: &'hir Expr,
         resolved: &'hir ResolvedExpr,
         tokens: &[Token],
     ) -> Option<()> {
@@ -233,8 +226,8 @@ impl<'hir> SemanticSourceIndex<'hir> {
                     return None;
                 };
                 if !arguments.is_empty()
-                    || self.member_names.get(field.as_str())? != selector
-                    || self.member_owners.get(field.as_str())? != declaration.as_str()
+                    || *self.member_names.get(field.as_str())? != selector
+                    || *self.member_owners.get(field.as_str())? != declaration.as_str()
                 {
                     return None;
                 }
@@ -394,8 +387,8 @@ impl<'hir> SemanticSourceIndex<'hir> {
                                 (Some(field), Some(resolved_field)) => {
                                     let owner = binding.ty.nominal_id()?;
                                     let identity = resolved_field.as_str();
-                                    if self.member_names.get(identity)? != &field.name
-                                        || self.member_owners.get(identity)? != owner.as_str()
+                                    if *self.member_names.get(identity)? != field.name
+                                        || *self.member_owners.get(identity)? != owner.as_str()
                                         || self.ambiguous_member_fields.contains(identity)
                                     {
                                         return None;
@@ -567,8 +560,8 @@ impl<'hir> SemanticSourceIndex<'hir> {
                     if self.ambiguous_member_fields.contains(field.as_str()) {
                         return None;
                     }
-                    let owner = self.member_owners.get(field.as_str())?.clone();
-                    self.member(&owner, field.as_str(), span, None);
+                    let &owner = self.member_owners.get(field.as_str())?;
+                    self.member(owner, field.as_str(), span, None);
                 }
             }
             (ExprKind::Int(_), ResolvedExprKind::Int(_))
@@ -591,7 +584,7 @@ impl<'hir> SemanticSourceIndex<'hir> {
 
     fn expr_pairs(
         &mut self,
-        source: &[Expr],
+        source: &'hir [Expr],
         resolved: &'hir [ResolvedExpr],
         tokens: &[Token],
     ) -> Option<()> {
@@ -604,7 +597,11 @@ impl<'hir> SemanticSourceIndex<'hir> {
         Some(())
     }
 
-    fn pattern(&mut self, source: &MatchPattern, resolved: &ResolvedMatchPattern) -> Option<()> {
+    fn pattern(
+        &mut self,
+        source: &'hir MatchPattern,
+        resolved: &'hir ResolvedMatchPattern,
+    ) -> Option<()> {
         match (source, resolved) {
             (
                 MatchPattern::Variant {
@@ -622,7 +619,7 @@ impl<'hir> SemanticSourceIndex<'hir> {
                 }
                 for (field, resolved_field) in fields.iter().zip(resolved_fields) {
                     let shorthand =
-                        (field.name_span == field.binding_span).then(|| field.binding.clone());
+                        (field.name_span == field.binding_span).then_some(field.binding.as_str());
                     self.member(
                         case.as_str(),
                         resolved_field.field.as_str(),
@@ -659,9 +656,9 @@ impl<'hir> SemanticSourceIndex<'hir> {
 
     fn record_pattern(
         &mut self,
-        owner: &str,
-        source: &[crate::ast::RecordMatchPatternField],
-        resolved: &[crate::hir::ResolvedRecordMatchPatternField],
+        owner: &'hir str,
+        source: &'hir [crate::ast::RecordMatchPatternField],
+        resolved: &'hir [crate::hir::ResolvedRecordMatchPatternField],
     ) -> Option<()> {
         if source.len() != resolved.len() {
             return None;
@@ -669,7 +666,7 @@ impl<'hir> SemanticSourceIndex<'hir> {
         for (field, resolved_field) in source.iter().zip(resolved) {
             let shorthand = match &field.pattern {
                 RecordMatchFieldPattern::Binding { name, span } if *span == field.name_span => {
-                    Some(name.clone())
+                    Some(name.as_str())
                 }
                 _ => None,
             };

@@ -28,8 +28,6 @@ pub(crate) fn field<'a>(
     element: &ResolvedType,
     selected: &DeclarationId,
 ) -> Option<Field<'a>> {
-    let layout = super::owned_leaf_collection::layout(index, element)?;
-    let fields = layout.fields?; // Primitive String has no record field selector.
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -40,6 +38,26 @@ pub(crate) fn field<'a>(
     if !arguments.is_empty() {
         return None;
     }
+    let layout = checked_record_layout(index, declaration)?;
+    let fields = layout.fields?;
+    let position = fields
+        .iter()
+        .position(|candidate| &candidate.id == selected)?;
+    Some(Field {
+        position,
+        declaration: &fields[position],
+        layout,
+    })
+}
+
+/// Selector provenance is a property of the entire record. Callers indexing
+/// all fields can authenticate the layout once before visiting its members.
+pub(crate) fn checked_record_layout<'a>(
+    index: &'a DeclarationIndex,
+    declaration: &DeclarationId,
+) -> Option<super::owned_leaf_collection::ElementLayout<'a>> {
+    let layout = super::owned_leaf_collection::record_layout(index, declaration)?;
+    let fields = layout.fields?;
     for (position, field) in fields.iter().enumerate() {
         let fact = index.declaration(&field.id)?;
         if field.index as usize != position
@@ -51,14 +69,7 @@ pub(crate) fn field<'a>(
             return None;
         }
     }
-    let position = fields
-        .iter()
-        .position(|candidate| &candidate.id == selected)?;
-    Some(Field {
-        position,
-        declaration: &fields[position],
-        layout,
-    })
+    Some(layout)
 }
 
 #[cfg(test)]

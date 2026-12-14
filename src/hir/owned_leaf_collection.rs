@@ -71,9 +71,18 @@ pub(crate) fn layout<'a>(
     else {
         return None;
     };
+    if !arguments.is_empty() {
+        return None;
+    }
+    record_layout(index, declaration)
+}
+
+pub(super) fn record_layout<'a>(
+    index: &'a DeclarationIndex,
+    declaration: &super::DeclarationId,
+) -> Option<ElementLayout<'a>> {
     let declared = index.declaration(declaration)?;
-    if !arguments.is_empty()
-        || declared.kind != DeclarationKind::Record
+    if declared.kind != DeclarationKind::Record
         || declared.identity_origin != IdentityOrigin::Explicit
         || !index.type_parameters(declaration)?.is_empty()
     {

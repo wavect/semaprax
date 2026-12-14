@@ -201,3 +201,30 @@ fn loans_end_after_last_use_but_prevent_view_escape_and_grouped_parent_transfer(
     let escaping=format!("{prefix}\n@id(\"escape\") fn escape(rows:own Vec<Row>)->str {{vec_field<Row>(rows,0usize,\"text\")}}");
     assert!(crate::check(&escaping, "escape.spx").is_err());
 }
+
+#[test]
+fn one_stale_sibling_invalidates_the_record_and_every_selector() {
+    let mut program = checked(SOURCE);
+    let row = DeclarationId::new("scoped.row");
+    let element = ResolvedType::Nominal {
+        declaration: row.clone(),
+        arguments: Vec::new(),
+    };
+    let index = &mut program.declarations;
+    let fields = checked_record_layout(index, &row).unwrap().fields.unwrap();
+    assert_eq!(fields.len(), 3);
+    for (position, member) in fields.iter().enumerate() {
+        let selected = field(index, &element, &member.id).unwrap();
+        assert_eq!(selected.position, position);
+        assert!(std::ptr::eq(selected.declaration, member));
+    }
+
+    // Even a lookup of the first field must authenticate the last one's owner.
+    index
+        .declarations
+        .get_mut(&DeclarationId::new("scoped.row.number"))
+        .unwrap()
+        .owner = Some(DeclarationId::new("scoped.metrics"));
+    assert!(checked_record_layout(index, &row).is_none());
+    assert!(field(index, &element, &DeclarationId::new("scoped.row.text")).is_none());
+}

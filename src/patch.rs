@@ -1523,7 +1523,7 @@ fn preflight_parsed_owned(
             .as_ref()
             .expect("v2 operations have a semantic source index")
             .members
-            .get(&(rename.owner.to_owned(), rename.member.to_owned()))
+            .get(&(rename.owner, rename.member))
             .ok_or_else(|| {
                 vec![Diagnostic::io(
                     "SPX-G108",
@@ -1534,7 +1534,7 @@ fn preflight_parsed_owned(
                 )]
             })?;
         for site in sites {
-            let replacement = site.shorthand_binding.as_ref().map_or_else(
+            let replacement = site.shorthand_binding.map_or_else(
                 || rename.new_name.to_owned(),
                 |binding| format!("{}: {binding}", rename.new_name),
             );
@@ -1581,7 +1581,7 @@ fn preflight_parsed_owned(
             .as_ref()
             .expect("v2 operations have a semantic source index")
             .cases
-            .get(&(rename.owner.to_owned(), rename.case.to_owned()))
+            .get(&(rename.owner, rename.case))
             .ok_or_else(|| {
                 vec![Diagnostic::io(
                     "SPX-G108",

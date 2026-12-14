@@ -15,7 +15,7 @@ fn direct_and_fused_static_selectors_have_exact_member_rename_spans() {
     let tokens = crate::lexer::lex(source, "scoped-index.spx").unwrap();
     let index = SemanticSourceIndex::build(&parsed, &resolved, &tokens).unwrap();
     for (field, name) in [("row.title", "title"), ("row.marker", "marker")] {
-        let sites = &index.members[&("row".to_owned(), field.to_owned())];
+        let sites = &index.members[&("row", field)];
         assert_eq!(sites.len(), 2);
         assert!(sites
             .iter()

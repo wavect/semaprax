@@ -40,20 +40,9 @@ pub(super) fn verify(
             "explicit record sort source descriptor disagrees with retained HIR",
         )]
     };
-    // A complete path-free census proves absence before constructing source
-    // identities. Check HIR independently too: injected synthetic sort calls
-    // must still reach the exact source/HIR comparison below.
-    let mut source_sort = false;
-    for function in &program.functions {
-        for expression in function
-            .requires
-            .iter()
-            .chain(std::iter::once(&function.body))
-            .chain(&function.ensures)
-        {
-            source_sort |= contains_sort(expression);
-        }
-    }
+    // A retained sort requires independent source replay, including the case
+    // where HIR has an extra call. Otherwise a path-free source census can
+    // prove the whole module needs no replay.
     let resolved_sort = resolved.functions.iter().any(|function| {
         function
             .requires
@@ -69,7 +58,16 @@ pub(super) fn verify(
             .chain(&function.ensures)
             .any(contains_resolved_sort)
     });
-    if !source_sort && !resolved_sort {
+    if !resolved_sort
+        && !program.functions.iter().any(|function| {
+            function
+                .requires
+                .iter()
+                .chain(std::iter::once(&function.body))
+                .chain(&function.ensures)
+                .any(contains_sort)
+        })
+    {
         return Ok(());
     }
     let mut expected = Vec::new();
@@ -79,13 +77,15 @@ pub(super) fn verify(
             .requires
             .iter()
             .enumerate()
+            .filter(|(_, expression)| contains_sort(expression))
             .map(|(i, e)| (budgeted_format(format_args!("requires.{i}")), e))
-            .chain(std::iter::once((String::from("body"), &function.body)))
+            .chain(contains_sort(&function.body).then(|| (String::from("body"), &function.body)))
             .chain(
                 function
                     .ensures
                     .iter()
                     .enumerate()
+                    .filter(|(_, expression)| contains_sort(expression))
                     .map(|(i, e)| (budgeted_format(format_args!("ensures.{i}")), e)),
             )
         {
@@ -176,52 +176,44 @@ pub(super) fn verify(
 }
 
 fn contains_sort(expression: &Expr) -> bool {
-    // One indexed frame per ancestor; width creates neither paths nor heap
-    // scratch. Excess depth takes the full verifier rather than proving absence.
-    let mut stack = [None; 514];
-    stack[0] = Some((expression, 0usize));
-    let mut len = 1usize;
-    while len != 0 {
-        len -= 1;
-        let (expression, next) = stack[len].take().expect("sort census frame");
-        if next == 0
-            && matches!(&expression.kind, ExprKind::Call { name, .. } if name == crate::vec_ops::sort_keys::NAME)
-        {
-            return true;
-        }
-        if let Some(child) = expression.child(next) {
-            if len + 2 > stack.len() {
-                return true;
-            }
-            stack[len] = Some((expression, next + 1));
-            stack[len + 1] = Some((child, 0));
-            len += 2;
-        }
-    }
-    false
+    may_contain_sort(
+        expression,
+        Expr::child,
+        |node| matches!(&node.kind, ExprKind::Call { name, .. } if name == crate::vec_ops::sort_keys::NAME),
+    )
 }
 
 fn contains_resolved_sort(expression: &hir::ResolvedExpr) -> bool {
-    let mut stack = [None; 514];
-    stack[0] = Some((expression, 0usize));
-    let mut len = 1usize;
-    while len != 0 {
-        len -= 1;
-        let (expression, next) = stack[len].take().expect("resolved sort census frame");
-        if next == 0
-            && matches!(&expression.kind,
+    may_contain_sort(expression, hir::lexical_exit::child, |node| {
+        matches!(&node.kind,
             hir::ResolvedExprKind::Call { callee: target, .. }
                 | hir::ResolvedExprKind::FunctionReference { target }
                 if target.as_str().starts_with(crate::vec_ops::sort_keys::PREFIX))
-        {
+    })
+}
+
+// One indexed frame per ancestor. Width creates neither paths nor heap
+// scratch. Excess depth takes the full verifier instead of proving absence.
+fn may_contain_sort<T>(
+    root: &T,
+    child: impl Fn(&T, usize) -> Option<&T>,
+    is_sort: impl Fn(&T) -> bool,
+) -> bool {
+    let mut stack = [None; 514];
+    stack[0] = Some((root, 0usize));
+    let mut len = 1usize;
+    while len != 0 {
+        len -= 1;
+        let (node, next) = stack[len].take().expect("sort census frame");
+        if next == 0 && is_sort(node) {
             return true;
         }
-        if let Some(child) = hir::lexical_exit::child(expression, next) {
+        if let Some(descendant) = child(node, next) {
             if len + 2 > stack.len() {
                 return true;
             }
-            stack[len] = Some((expression, next + 1));
-            stack[len + 1] = Some((child, 0));
+            stack[len] = Some((node, next + 1));
+            stack[len + 1] = Some((descendant, 0));
             len += 2;
         }
     }
@@ -308,6 +300,23 @@ mod tests {
     }
 
     #[test]
+    fn census_visits_late_siblings_and_falls_back_on_excess_depth() {
+        struct Node(Vec<Node>);
+        fn child(node: &Node, index: usize) -> Option<&Node> {
+            node.0.get(index)
+        }
+        let wide = Node((0..1024).map(|_| Node(Vec::new())).collect());
+        let last = wide.0.last().unwrap();
+        assert!(super::may_contain_sort(&wide, child, |n| std::ptr::eq(
+            n, last
+        )));
+        assert!(!super::may_contain_sort(&wide, child, |_| false));
+
+        let deep = (0..1024).fold(Node(Vec::new()), |node, _| Node(vec![node]));
+        assert!(super::may_contain_sort(&deep, child, |_| false));
+    }
+
+    #[test]
     fn absent_sort_census_allocates_no_paths_but_injected_sort_still_refuses() {
         let ast = crate::check(
             "module empty; @id(\"app.main\") fn main()->i64{let value=3;value+4}",
@@ -333,6 +342,37 @@ mod tests {
         );
     }
     #[test]
+    fn unrelated_contracts_and_body_cost_no_sort_replay_paths() {
+        let source = include_str!("../../../tests/fixtures/explicit-copy-sort-keys.spx");
+        let extra = r#"
+@id("sort.unrelated")
+fn unrelated(x:i64)->i64
+    requires x == x
+    ensures result == x
+{ x }
+"#;
+        let base = crate::check(source, "rank.spx").unwrap();
+        let extended = crate::check(&format!("{source}{extra}"), "rank.spx").unwrap();
+        let original_hir = hir::resolve(&base).unwrap();
+        let extended_hir = hir::resolve(&extended).unwrap();
+        let measure = |limit, ast, hir| {
+            crate::bounded_output::with_limit_usage_refusal(limit, || {
+                verify(ast, hir, &BTreeMap::new())
+            })
+        };
+        let (result, refused, exact, receipt) = measure(usize::MAX, &base, &original_hir);
+        result.unwrap();
+        assert!(!refused && receipt.is_none() && exact > 0);
+        for limit in [exact, exact - 1] {
+            let original = measure(limit, &base, &original_hir);
+            let mixed = measure(limit, &extended, &extended_hir);
+            assert_eq!(mixed, original);
+            assert_eq!(mixed.0.is_ok(), limit == exact);
+            assert_eq!(mixed.1, limit < exact);
+        }
+    }
+
+    #[test]
     fn independent_source_projection_binds_literal_keys_at_exact_call_identity() {
         let source = include_str!("../../../tests/fixtures/explicit-copy-sort-keys.spx");
         let ast = crate::check(source, "rank.spx").unwrap();
@@ -346,18 +386,28 @@ mod tests {
         let hir::ResolvedExprKind::Block { statements, .. } = &mut function.body.kind else {
             panic!()
         };
-        let hir::ResolvedStatement::Assign { value, .. } = &mut statements[5] else {
-            panic!()
-        };
-        let hir::ResolvedExprKind::Call { callee, .. } = &mut value.kind else {
-            panic!()
-        };
-        let mut descriptor = crate::vec_ops::sort_keys::decode(callee.as_str()).unwrap();
+        let mut targets = statements.iter_mut().filter_map(|statement| {
+            let hir::ResolvedStatement::Assign { value, .. } = statement else {
+                return None;
+            };
+            let hir::ResolvedExprKind::Call { callee, .. } = &mut value.kind else {
+                return None;
+            };
+            let descriptor = crate::vec_ops::sort_keys::decode(callee.as_str())?;
+            let first = descriptor.keys.first()?;
+            (first.field.as_str() == "sort.priority" && first.descending)
+                .then_some((callee, descriptor))
+        });
+        let (callee, mut descriptor) = targets.next().expect("descending priority sort");
+        assert!(targets.next().is_none(), "ambiguous priority sort");
         descriptor.keys[0].descending = false;
         *callee = hir::DeclarationId::new(descriptor.identity().unwrap());
         // It is independently valid HIR for a DIFFERENT policy, but not this source.
         hir::validate(&resolved).unwrap();
-        assert!(verify(&ast, &resolved, &BTreeMap::new()).is_err());
+        assert_eq!(
+            verify(&ast, &resolved, &BTreeMap::new()).unwrap_err()[0].code,
+            "SPX-G173"
+        );
     }
     #[test]
     fn imported_nominal_authority_reconstructs_same_descriptor_and_rejects_prefix_import() {

@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -12,7 +11,6 @@ use semaprax::project::{
     ProjectNpmBuild, MAX_PROJECT_NPM_BUILD_BYTES,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SENTINEL: &str = "test publisher intentionally refuses publication";
 const MANIFEST: &str = "schema = \"semaprax.project.v9\"\nname = \"recipe-identity\"\nversion = \"0.1.0\"\nprofile = \"flat-owned-record-api.v1\"\nentry = \"fixture.app\"\nsources = [\"src/app.spx\", \"src/left.spx\", \"src/right.spx\", \"src/tests.spx\"]\nweb_exports = [\"left.payload\", \"right.payload\"]\ntests = [\"fixture.tests\"]\n";
 
@@ -114,17 +112,9 @@ fn module(side: &str, name: &str, controls: bool) -> String {
 }
 
 fn fixture(left_name: &str, right_name: &str, controls: bool) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-v9-recipe-identity-{}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = crate::temp_dir::reserve_in(&std::env::temp_dir(), "v9-recipe-identity")
+        .canonicalize()
+        .unwrap();
     let mut fixture = Fixture {
         root: root.clone(),
         files: Vec::new(),

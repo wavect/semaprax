@@ -3,7 +3,9 @@
 //! Building the full CLI uses the existing Windows SEMAPRAX_LINKER/VCTOOLS
 //! fixture provisioning; npm publication itself launches no compiler or tool.
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::ProjectSnapshot;
@@ -129,14 +131,6 @@ fn successful_command(manifest: &Path, target: Option<&str>, output: &Path) {
 fn assert_full_aliases(manifest: &Path, canonical: &Path) {
     use std::os::windows::fs::MetadataExt as _;
 
-    const ARTIFACTS: [&str; 6] = [
-        "app.wasm",
-        "semaprax.js",
-        "semaprax.bindings.js",
-        "semaprax.bindings.d.ts",
-        "semaprax.api.json",
-        "package.json",
-    ];
     let parent = canonical.parent().unwrap();
     let before = names(parent);
     let missing = parent.join("full-host-missing-parent");
@@ -187,4 +181,137 @@ fn assert_full_aliases(manifest: &Path, canonical: &Path) {
         std::fs::remove_dir(output).unwrap();
         assert_eq!(names(parent), before);
     }
+}
+
+const ARTIFACTS: [&str; 6] = [
+    "app.wasm",
+    "semaprax.js",
+    "semaprax.bindings.js",
+    "semaprax.bindings.d.ts",
+    "semaprax.api.json",
+    "package.json",
+];
+
+fn plain(path: &Path, directory: bool) {
+    let metadata = fs::symlink_metadata(path).unwrap();
+    assert!(!metadata.file_type().is_symlink());
+    assert_eq!(metadata.is_dir(), directory);
+    if !directory {
+        assert!(metadata.is_file());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        assert_eq!(metadata.file_attributes() & 0x400, 0);
+    }
+}
+
+pub fn inventory(path: &Path, expected: &[&str]) {
+    plain(path, true);
+    let mut actual = fs::read_dir(path)
+        .unwrap()
+        .map(|row| row.unwrap().file_name())
+        .collect::<Vec<_>>();
+    actual.sort();
+    let mut expected = expected
+        .iter()
+        .map(|name| std::ffi::OsString::from(*name))
+        .collect::<Vec<_>>();
+    expected.sort();
+    assert_eq!(actual, expected);
+}
+
+pub fn artifact_rows(envelope: &serde_json::Value) -> &[serde_json::Value] {
+    let rows = envelope["artifacts"].as_array().unwrap();
+    assert_eq!(rows.len(), ARTIFACTS.len());
+    rows
+}
+
+pub fn verify_package(
+    output: &Path,
+    rows: &[serde_json::Value],
+    descriptor: &[u8],
+    digest: &str,
+    retained: &mut Vec<(PathBuf, Vec<u8>)>,
+) {
+    inventory(output, &ARTIFACTS);
+    for (row, name) in rows.iter().zip(ARTIFACTS) {
+        assert_eq!(row["path"], name);
+        let hex = row["hex"].as_str().unwrap();
+        assert_eq!(hex.len() % 2, 0);
+        let bytes = (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+            .collect::<Vec<_>>();
+        let path = output.join(name);
+        plain(&path, false);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        retained.push((path, bytes));
+    }
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&fs::read(output.join("semaprax.api.json")).unwrap()).unwrap();
+    assert_eq!(
+        metadata["descriptor"].as_str().unwrap().as_bytes(),
+        descriptor
+    );
+    assert_eq!(metadata["descriptor_digest"], digest);
+}
+
+/// Run the real consumer and preflight the complete tree before removing
+/// anything. A failure leaves the evidence in place for inspection.
+pub fn run_consumer(
+    root: &Path,
+    mut retained: Vec<(PathBuf, Vec<u8>)>,
+    script: &[u8],
+    expected: &[u8],
+    published: &[&str],
+    rejected: &[&str],
+    sources: &[&str],
+) {
+    let probe = root.join("consumer.mjs");
+    fs::write(&probe, script).unwrap();
+    retained.push((probe, script.to_vec()));
+    let output = Command::new("node")
+        .arg("consumer.mjs")
+        .current_dir(root)
+        .output()
+        .expect("Node is required for published npm consumer tests");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, expected);
+
+    let mut entries = published.to_vec();
+    entries.extend_from_slice(rejected);
+    entries.push("consumer.mjs");
+    inventory(root, &entries);
+    for label in published.iter().chain(rejected) {
+        let project = root.join(label);
+        if published.contains(label) {
+            inventory(&project, &["src", "semaprax.toml", "package"]);
+            inventory(&project.join("package"), &ARTIFACTS);
+        } else {
+            inventory(&project, &["semaprax.toml", "src"]);
+        }
+        inventory(&project.join("src"), sources);
+    }
+    for (path, bytes) in &retained {
+        plain(path, false);
+        assert_eq!(fs::read(path).unwrap(), *bytes);
+    }
+    for (path, _) in retained {
+        fs::remove_file(path).unwrap();
+    }
+    for label in published.iter().chain(rejected) {
+        let project = root.join(label);
+        fs::remove_dir(project.join("src")).unwrap();
+        if published.contains(label) {
+            fs::remove_dir(project.join("package")).unwrap();
+        }
+        fs::remove_dir(project).unwrap();
+    }
+    fs::remove_dir(root).unwrap();
 }

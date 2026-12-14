@@ -822,9 +822,11 @@ impl DeclarationIndex {
         program: &dyn ProgramSource,
         prelude: &[crate::ast::TypeDeclaration],
     ) -> Result<Self, Diagnostic> {
-        Self::from_verified_with_identity_payer(program, prelude, &mut |text| {
-            Ok::<_, std::convert::Infallible>(DeclarationId::new(text))
-        })
+        Self::from_verified_with_identity_payer(
+            program,
+            prelude,
+            &mut DeclarationId::unfunded_identity,
+        )
         .map_err(|error| match error {
             identity_payer::IdentityIndexError::Semantic(error) => error,
             identity_payer::IdentityIndexError::Identity(impossible) => match impossible {},

@@ -28,13 +28,17 @@ fn old(program: &Program) -> Analysis {
             resolved: None,
         };
     }
-    match super::super::resolve_verified(program, None) {
+    match saved_resolve(
+        program,
+        || {},
+        |program, prelude| DeclarationIndex::with_temporary_identity_strings(program, prelude),
+    ) {
         Ok((resolved, _)) => Analysis {
             diagnostics,
             resolved: Some(resolved),
         },
-        Err(diagnostic) => Analysis {
-            diagnostics: vec![diagnostic],
+        Err(diagnostics) => Analysis {
+            diagnostics,
             resolved: None,
         },
     }
@@ -223,17 +227,28 @@ fn ordinary_identity_setup_and_source_errors_preserve_legacy_public_priority() {
 fn old_with_setup_refusal(
     program: &Program,
 ) -> Result<(ResolvedProgram, FunctionResolutionWork), Vec<Diagnostic>> {
+    saved_resolve(
+        program,
+        || assert!(matches!(refuse_setup(), Err(Refused::Budget(_)))),
+        |program, prelude| DeclarationIndex::from_verified_with_prelude(program, prelude),
+    )
+}
+
+fn saved_resolve(
+    program: &Program,
+    setup: impl FnOnce(),
+    index: impl Fn(&Program, &[crate::ast::TypeDeclaration]) -> Result<DeclarationIndex, Diagnostic>,
+) -> Result<(ResolvedProgram, FunctionResolutionWork), Vec<Diagnostic>> {
     let clause = record_invariants::clause_program(program);
     let inventory = clause.as_ref().unwrap_or(program);
     let helpers = crate::loop_calls::byte_writer::SourceIndex::new(inventory);
     let prelude = crate::prelude::declarations_for_program(inventory);
-    assert!(matches!(refuse_setup(), Err(Refused::Budget(_))));
+    setup();
     let resolved = (Resolver {
         function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(inventory)),
         program: inventory,
         byte_helpers: helpers,
-        declarations: DeclarationIndex::from_verified_with_prelude(inventory, prelude)
-            .map_err(|error| vec![error])?,
+        declarations: index(inventory, prelude).map_err(|error| vec![error])?,
         reuse: None,
         function_work: FunctionResolutionWork::default(),
         fused_producer: None,
@@ -248,7 +263,11 @@ fn old_with_setup_refusal(
         function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(&desugared)),
         program: &desugared,
         byte_helpers: crate::loop_calls::byte_writer::SourceIndex::new(&desugared),
-        declarations: DeclarationIndex::from_verified(&desugared).map_err(|error| vec![error])?,
+        declarations: index(
+            &desugared,
+            crate::prelude::declarations_for_program(&desugared),
+        )
+        .map_err(|error| vec![error])?,
         reuse: None,
         function_work: FunctionResolutionWork::default(),
         fused_producer: None,

@@ -63,6 +63,12 @@ impl DeclarationId {
         Self(DeclarationText::Shared(Arc::from(value)))
     }
 
+    /// Compatibility callback for index and Agent construction without a payer.
+    /// Paid callers supply their own fallible callback.
+    pub(crate) fn unfunded_identity(text: &str) -> Result<Self, std::convert::Infallible> {
+        Ok(DeclarationId::new_unfunded_borrowed(text))
+    }
+
     /// One fixed compiler identity. It allocates nothing, consults no payer
     /// and grants no prelude or admission authority; only the closed
     /// `CompilerDeclaration` set can reach it.

@@ -50,6 +50,8 @@ fn initial_identity_reservations_preserve_full_saved_index_and_literal_payload_d
     // the identity-only ledger. The 17 removed source String clones are the
     // exact difference; Arc/text/map/field allocations remain observed.
     let (_, old) =
+        measure(|| drop(DeclarationIndex::with_temporary_identity_strings(&program, &[]).unwrap()));
+    let (_, compatibility) =
         measure(|| drop(DeclarationIndex::from_verified_with_prelude(&program, &[]).unwrap()));
     let mut physical = ReplayPhysicalReservation::new(bytes);
     let (_, new) = measure(|| {
@@ -60,6 +62,7 @@ fn initial_identity_reservations_preserve_full_saved_index_and_literal_payload_d
             .unwrap(),
         )
     });
+    assert_eq!(compatibility, new);
     assert_eq!(old.allocations, new.allocations + 17);
     assert_eq!(old.reallocations, new.reallocations);
     assert_eq!(

@@ -294,7 +294,7 @@ fn resolve_source_agent(program: &Program, declaration: &AgentDeclaration) -> Re
     let Ok(agent) = crate::hir::resolve_agent_declaration_with(
         declaration,
         &program.module,
-        crate::hir::unfunded_agent_identity,
+        crate::hir::DeclarationId::unfunded_identity,
     );
     agent
 }

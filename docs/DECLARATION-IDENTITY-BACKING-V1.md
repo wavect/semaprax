@@ -674,3 +674,22 @@ from 1,525 to 1,435. Peak live bytes stayed at 1,435. Both values compared
 equal and both runs released all storage. The committed test compares the
 detached route with the indexed route so unrelated vector and leaf allocations
 cancel out. The result leaves application reservations and caps unchanged.
+
+## Initial declaration-index identities
+
+The compatibility index and the two Agent lowering paths now use
+`DeclarationId::unfunded_identity`. It copies a borrowed spelling directly
+into immutable backing. This keeps the original unmetered behavior. A caller
+with a reservation still uses its own fallible callback before allocation.
+
+On the 17-request inheritance and variant fixture, the compatibility index
+went from 255 allocations and 21,544 requested bytes to 238 allocations and
+21,392 bytes. Both peaks were 11,497 bytes. The local comparison included
+index teardown and excluded source parsing. The paid index produced the same
+physical observations and still reserved every backing in order.
+
+The tests retain the previous temporary-string callback to isolate the
+earlier 21 repeated lookups from the 17 initial requests. The two-pass
+invariant test also uses that callback on both passes when checking the
+original 29 temporary strings. These measurements do not establish funding
+for other index storage or a new application limit.

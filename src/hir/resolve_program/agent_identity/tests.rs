@@ -114,8 +114,11 @@ fn borrowed_payment_removes_exactly_one_temporary_string_per_identity() {
         });
         assert!(!failed);
         let (_, unfunded) = measure(|| {
-            let Ok(agent) =
-                resolve_agent_declaration_with(declaration, module, unfunded_agent_identity);
+            let Ok(agent) = resolve_agent_declaration_with(
+                declaration,
+                module,
+                DeclarationId::unfunded_identity,
+            );
             drop(agent);
         });
         assert!(!unfunded.invalid);

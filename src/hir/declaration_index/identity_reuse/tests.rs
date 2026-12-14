@@ -3,6 +3,23 @@ use super::*;
 use crate::test_allocation_observer::measure;
 mod old;
 
+// Preserve the initial temporary strings when measuring the earlier, separate
+// change to repeated declaration lookups and when comparing with paid backing.
+impl DeclarationIndex {
+    pub(in crate::hir) fn with_temporary_identity_strings(
+        program: &dyn ProgramSource,
+        prelude: &[crate::ast::TypeDeclaration],
+    ) -> Result<Self, Diagnostic> {
+        Self::from_verified_with_identity_payer(program, prelude, &mut |text| {
+            Ok::<_, std::convert::Infallible>(DeclarationId::new(text))
+        })
+        .map_err(|error| match error {
+            identity_payer::IdentityIndexError::Semantic(error) => error,
+            identity_payer::IdentityIndexError::Identity(impossible) => match impossible {},
+        })
+    }
+}
+
 const SOURCE: &str = r#"module identity.reuse;
 @id("token.type") resource Token { @id("token.drop") drop trivial; }
 @id("row.type") record Row { @id("row.x") x:i64, }
@@ -101,7 +118,7 @@ fn inserted_identity_reuse_removes_literal_reconstruction_payloads_through_index
         drop(index);
     });
     let (_, new) = measure(|| {
-        drop(DeclarationIndex::from_verified_with_prelude(&program, &[]).unwrap());
+        drop(DeclarationIndex::with_temporary_identity_strings(&program, &[]).unwrap());
     });
     // Authored pass census: initial type-parameter owner; resource owner;
     // record/class layout owner; class layout/method owner; variant owner;

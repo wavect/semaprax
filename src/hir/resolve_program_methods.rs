@@ -211,7 +211,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
     pub(super) fn resolve(
         self,
     ) -> Result<(ResolvedProgram, super::FunctionResolutionWork), Diagnostic> {
-        match self.resolve_with_agent_identities(agent_identity::unfunded_agent_identity) {
+        match self.resolve_with_agent_identities(DeclarationId::unfunded_identity) {
             Ok(resolved) => Ok(resolved),
             Err(AgentIdentityFailure::Semantic(error)) => Err(error),
             Err(AgentIdentityFailure::Identity(never)) => match never {},

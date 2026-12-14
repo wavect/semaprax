@@ -1,22 +1,14 @@
 //! Same-source nested Vec owners, projected loans, and physical settlement.
 use semaprax::interpreter::{self, InterpreterOptions};
-use std::sync::atomic::{AtomicU64, Ordering};
 #[path = "nested_collection_record/failure.rs"]
 pub(super) mod failure;
 #[path = "nested_collection_record/subtree.rs"]
 mod subtree;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const ROWS: &str = include_str!("../fixtures/nested-collection-records.spx");
 const STRINGS: &str = include_str!("../fixtures/nested-collection-string-record.spx");
-fn directory(label: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "nested-collection-{}-{label}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    root
+fn directory(label: &str) -> crate::temp_dir::TempDir {
+    crate::temp_dir::TempDir::new(label)
 }
 
 #[test]
@@ -37,7 +29,6 @@ fn nested_collection_record_borrow_forward_and_destructure_settle_on_three_backe
         }
         super::owned_collection_outcome::run_native(&ast, &root);
         super::owned_collection_outcome::run_strict_wasm(&ast, &root);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 
@@ -70,7 +61,6 @@ fn nested_collection_empty_vec_and_reordered_deep_siblings_keep_independent_owne
     assert_eq!(envelope["payload"]["outcome"]["value"], "42");
     super::owned_collection_outcome::run_native(&ast, &root);
     super::owned_collection_outcome::run_strict_wasm(&ast, &root);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -123,5 +113,4 @@ fn nested_collection_owned_match_result_and_terminal_return_settle_on_three_back
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
 }

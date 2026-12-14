@@ -19,6 +19,19 @@ pub(super) fn execute_in(
     optimization: &str,
 ) -> std::process::Output {
     let root = TempDir::new_in(parent, "owned-native");
+    let executable = compile_probe(&root, generated, probe, optimization);
+    Command::new(&executable)
+        .current_dir(root.path())
+        .output()
+        .unwrap()
+}
+
+pub(super) fn compile_probe(
+    root: &TempDir,
+    generated: &str,
+    probe: &str,
+    optimization: &str,
+) -> std::path::PathBuf {
     let source = root.join("probe.c");
     let executable = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
@@ -41,10 +54,7 @@ pub(super) fn execute_in(
         "clang failed at {optimization}: {}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-    Command::new(&executable)
-        .current_dir(root.path())
-        .output()
-        .unwrap()
+    executable
 }
 
 pub(super) fn compile_and_run(source: &str, probe: &str, optimization: &str) {

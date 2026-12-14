@@ -1,12 +1,10 @@
 //! External input charging must not reclassify an internal owned Bytes view.
 use semaprax::{codegen, hir, interpreter};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "internal_owned_slice_boundary/resource_settlement.rs"]
 mod resource_settlement;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = r#"module test.internal_owned_slice;
 @id("probe.inspect") fn inspect(value: borrow Slice<u8>) -> i64 {
     let index = if byte_len(value) == 131072usize { 131071usize } else { 0usize };
@@ -30,12 +28,7 @@ fn internal_owned_views_preserve_capacity_and_external_root_charging() {
     let ast = semaprax::check(SOURCE, "internal-owned-slice.spx").unwrap();
     let resolved = hir::resolve(&ast).unwrap();
     hir::validate(&resolved).unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "internal-owned-slice-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("internal-owned-slice");
     let source = root.join("case.spx");
     std::fs::write(&source, SOURCE).unwrap();
     let outcome = interpreter::interpret(
@@ -140,5 +133,4 @@ int main(int argc, char **argv) {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    std::fs::remove_dir_all(root).unwrap();
 }

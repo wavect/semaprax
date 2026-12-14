@@ -138,9 +138,7 @@ fn lexical_scalar_sort_has_no_failure_route_and_agrees_across_engines() {
     assert_eq!(c.matches(INVARIANT).count(), 1);
     assert!(c.contains("spx_vec_sort(spx_ctx"));
 
-    let root =
-        std::env::temp_dir().join(format!("semaprax-vec-sort-lexical-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("vec-sort-lexical");
     let path = root.join("sort.spx");
     std::fs::write(&path, SOURCE).unwrap();
     let result = interpreter::interpret(
@@ -189,7 +187,6 @@ fn lexical_scalar_sort_has_no_failure_route_and_agrees_across_engines() {
         .arg(&module)
         .output()
         .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
     assert!(
         output.status.success(),
         "{}",

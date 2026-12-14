@@ -1,7 +1,5 @@
 //! Functional byte helpers retain one owner without any helper allocation.
 use semaprax::{format, graph, hir, interpreter};
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = include_str!("byte_helper_renewal.spx");
 
 #[test]
@@ -40,12 +38,7 @@ fn byte_helper_renewal_canonical_graph_and_physical_engines_preserve_one_owner()
             .count(),
         2
     );
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-byte-helper-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("byte-helper");
     let path = root.join("program.spx");
     std::fs::write(&path, SOURCE).unwrap();
     for _ in 0..3 {
@@ -72,7 +65,6 @@ fn byte_helper_renewal_canonical_graph_and_physical_engines_preserve_one_owner()
         Some(2), // output and the untouched owner; helper renewals allocate nothing.
     );
     crate::owned_vec_bytes_runtime::run_wasm_expected(SOURCE, 0, 2, "none", 42);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -81,12 +73,7 @@ fn helper_returned_owner_is_protected_until_postconditions_and_failure_is_sticky
         "requires index<byte_len(bytes_as_slice(output)) {",
         "requires index<byte_len(bytes_as_slice(output)) ensures false {",
     );
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-byte-helper-failure-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("byte-helper-failure");
     let path = root.join("program.spx");
     std::fs::write(&path, &source).unwrap();
     for _ in 0..3 {
@@ -106,5 +93,4 @@ fn helper_returned_owner_is_protected_until_postconditions_and_failure_is_sticky
         assert_eq!(envelope["payload"]["outcome"]["status"]["code"], 2);
     }
     crate::owned_vec_bytes_runtime::run_wasm_expected(&source, 10, 2, "none", 0);
-    std::fs::remove_dir_all(root).unwrap();
 }

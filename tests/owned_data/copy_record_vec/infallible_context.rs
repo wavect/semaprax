@@ -4,8 +4,6 @@ use semaprax::cleanup_plan::{
     ExitContinuation, StatusLane, StatusProducer, StatusSource, StatusSourceId,
 };
 use semaprax::hir::{DeclarationId, ExpressionId, ResolvedExpr, ResolvedExprKind, ResolvedProgram};
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn source(declarations: &str, body: &str) -> String {
     format!(
@@ -255,12 +253,7 @@ fn lexical_total_vec_carriers_execute_and_settle_on_all_engines() {
             super::runtime::run("lexical-infallible-copy", &text, 0, 42, false);
             continue;
         }
-        let root = std::env::temp_dir().join(format!(
-            "infallible-vec-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::temp_dir::TempDir::new("infallible-vec");
         let path = root.join("case.spx");
         std::fs::write(&path, &text).unwrap();
         for _ in 0..2 {
@@ -273,7 +266,6 @@ fn lexical_total_vec_carriers_execute_and_settle_on_all_engines() {
         }
         crate::owned_collection_outcome::run_native_generated(generated, &root);
         crate::owned_collection_outcome::run_strict_wasm(&ast, &root);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

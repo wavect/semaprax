@@ -56,7 +56,6 @@ fn live_subtree_break_and_continue_settle_on_every_engine() {
     // native call depth/status arena restored, and all Vec grants retired.
     super::super::super::owned_collection_outcome::run_native(&ast, &root);
     super::super::super::owned_collection_outcome::run_strict_wasm(&ast, &root);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn insert_entry_probe(generated: &str, symbol: &str, probe: &str) -> String {
@@ -126,7 +125,6 @@ static __attribute__((unused)) void *subtree_memmove(void *to,const void *from,s
                 format!("{probes}{generated}"),
                 &root,
             );
-            std::fs::remove_dir_all(root).unwrap();
         }
     }
 }
@@ -176,5 +174,4 @@ fn finite_record_named_slice_copy_preserves_live_exits_on_every_engine() {
     }
     super::super::super::owned_collection_outcome::run_native(&ast, &root);
     super::super::super::owned_collection_outcome::run_strict_wasm(&ast, &root);
-    std::fs::remove_dir_all(root).unwrap();
 }

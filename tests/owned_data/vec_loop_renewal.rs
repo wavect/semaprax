@@ -126,11 +126,7 @@ fn ordinary_vec_renewal_settles_untouched_owners_on_every_engine() {
         (4, failure("vec_set<i64>(values,1usize,i)"), 2),
         (5, failure("vec_reserve_exact<i64>(values,8192usize)"), 3),
     ] {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-vec-loop-renewal-{}-{index}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::temp_dir::TempDir::new(&format!("vec-loop-renewal-{index}"));
         let path = root.join("program.spx");
         std::fs::write(&path, &source).unwrap();
         let checked = semaprax::check(&source, &path).unwrap();
@@ -157,7 +153,6 @@ fn ordinary_vec_renewal_settles_untouched_owners_on_every_engine() {
         }
         native(&checked, &root, code);
         core_wasm(&checked, &root, code);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

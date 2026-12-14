@@ -337,9 +337,7 @@ fn owned_bounded_vec_copy_scalars_run_all_engines_without_owner_copy() {
             .unwrap();
         assert!(facts.sized && facts.needs_drop && !facts.copy);
     }
-    let root =
-        std::env::temp_dir().join(format!("semaprax-owned-vec-runtime-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-vec-runtime");
     let source_path = root.join("program.spx");
     std::fs::write(&source_path, SOURCE).unwrap();
     let interpreted = interpreter::interpret(
@@ -370,7 +368,7 @@ fn owned_bounded_vec_copy_scalars_run_all_engines_without_owner_copy() {
     }
     let c_path = root.join("program.c");
     std::fs::write(&c_path, &generated).unwrap();
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     for optimization in ["-O0", "-O2"] {
         let binary = root.join(format!("program-{optimization}"));
         let compiled = Command::new("clang")
@@ -392,7 +390,7 @@ fn owned_bounded_vec_copy_scalars_run_all_engines_without_owner_copy() {
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "7");
     }
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let wasm_path = root.join("program.wasm");
         std::fs::write(&wasm_path, core_wasm).unwrap();
         let script = r#"
@@ -433,7 +431,6 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -446,9 +443,7 @@ fn owned_bounded_vec_failures_are_sticky_and_settle_before_reentry() {
         ("set", SET_FAILURE, 2_u64, 14_i32),
     ] {
         let ast = parse(source, format!("owned-vec-{name}.spx")).unwrap();
-        let root =
-            std::env::temp_dir().join(format!("semaprax-owned-vec-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::temp_dir::TempDir::new("owned-vec");
         let source_path = root.join("program.spx");
         std::fs::write(&source_path, source).unwrap();
         for _ in 0..4 {
@@ -477,7 +472,7 @@ fn owned_bounded_vec_failures_are_sticky_and_settle_before_reentry() {
         let generated = codegen::emit_c(&ast).unwrap();
         let c_path = root.join("program.c");
         std::fs::write(&c_path, generated).unwrap();
-        if Command::new("clang").arg("--version").output().is_ok() {
+        if crate::backend_tools::command_available("clang") {
             for optimization in ["-O0", "-O2"] {
                 let binary = root.join(format!("program-{optimization}"));
                 let compiled = Command::new("clang")
@@ -504,7 +499,7 @@ fn owned_bounded_vec_failures_are_sticky_and_settle_before_reentry() {
             }
         }
 
-        if Command::new("node").arg("--version").output().is_ok() {
+        if crate::backend_tools::command_available("node") {
             let wasm_path = root.join("program.wasm");
             std::fs::write(&wasm_path, wasm::emit_module(&ast).unwrap()).unwrap();
             let script = r#"
@@ -536,13 +531,12 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){l
                 String::from_utf8_lossy(&output.stderr)
             );
         }
-        let _ = std::fs::remove_dir_all(root);
     }
 }
 
 #[test]
 fn owned_bounded_vec_native_rejects_stale_and_forged_carriers_before_access() {
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     let ast = parse(SOURCE, "owned-vec-native-hostile.spx").unwrap();
     let generated = codegen::emit_c(&ast).unwrap();
     let probe = r#"
@@ -577,11 +571,7 @@ int main(int argc, char **argv) {
     return 5;
 }
 "#;
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-vec-native-hostile-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-vec-native-hostile");
     let c_path = root.join("probe.c");
     std::fs::write(
         &c_path,
@@ -627,12 +617,11 @@ int main(int argc, char **argv) {
             );
         }
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn reserve_exact_native_realloc_failure_preserves_owner_until_single_settlement() {
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     let ast = parse(SOURCE, "owned-vec-native-realloc-failure.spx").unwrap();
     let generated = codegen::emit_c(&ast).unwrap();
     let prefix = r#"
@@ -674,11 +663,7 @@ int main(void) {
     return 0;
 }
 "#;
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-vec-native-realloc-failure-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-vec-native-realloc-failure");
     let c_path = root.join("probe.c");
     std::fs::write(&c_path, format!("{prefix}\n{generated}\n{probe}")).unwrap();
     for optimization in ["-O0", "-O2"] {
@@ -703,12 +688,11 @@ int main(void) {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn nested_if_vec_routes_complete_core_wasm_imports_and_executes() {
-    assert!(Command::new("node").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("node"));
     let ast = parse(NESTED_IF, "owned-vec-nested-if.spx").unwrap();
     let c = codegen::emit_c(&ast).unwrap();
     for extended in ["spx_vec_reserve_exact", "spx_vec_set", "spx_vec_clear"] {
@@ -718,11 +702,7 @@ fn nested_if_vec_routes_complete_core_wasm_imports_and_executes() {
         );
     }
     let bytes = wasm::emit_module(&ast).unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-vec-nested-if-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-vec-nested-if");
     let wasm_path = root.join("program.wasm");
     std::fs::write(&wasm_path, bytes).unwrap();
     let script = r#"
@@ -744,7 +724,6 @@ WebAssembly.instantiate(module,{env}).then(({exports})=>{for(let i=0;i<3;i++){co
         "nested-if Core-Wasm: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// The loop-carried accumulate-and-filter shape, carried through every engine.
@@ -760,12 +739,7 @@ WebAssembly.instantiate(module,{env}).then(({exports})=>{for(let i=0;i<3;i++){co
 /// shape as a whole project.
 #[test]
 fn loop_carried_accumulate_and_filter_runs_on_every_engine() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-vec-loop-carried-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-vec-loop-carried");
     let path = root.join("program.spx");
     std::fs::write(&path, LOOP_CARRIED).unwrap();
     let ast = parse(LOOP_CARRIED, &path).unwrap();
@@ -829,7 +803,7 @@ fn loop_carried_accumulate_and_filter_runs_on_every_engine() {
     let generated = codegen::emit_c(&ast).unwrap();
     let c_path = root.join("program.c");
     std::fs::write(&c_path, &generated).unwrap();
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     for optimization in ["-O0", "-O2"] {
         let binary = root.join(format!("program-{optimization}"));
         let compiled = Command::new("clang")
@@ -849,7 +823,7 @@ fn loop_carried_accumulate_and_filter_runs_on_every_engine() {
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "310");
     }
 
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let wasm_path = root.join("program.wasm");
         std::fs::write(&wasm_path, wasm::emit_module(&ast).unwrap()).unwrap();
         // One host arena that keeps exactly one live carrier per generation:
@@ -889,7 +863,6 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -919,12 +892,7 @@ fn for_each_copy_scalars_preserves_order_settlement_and_reentry_on_every_engine(
 
     let failure_ast = parse(FOR_EACH_PARTIAL_FAILURE, "owned-vec-for-each-failure.spx").unwrap();
     hir::resolve(&failure_ast).unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-vec-for-each-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-vec-for-each");
     let success_source = root.join("success.spx");
     let failure_source = root.join("failure.spx");
     std::fs::write(&success_source, FOR_EACH_COPY_SCALARS).unwrap();
@@ -1022,7 +990,7 @@ int main(void) {
   return 0;
 }
 "#;
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     for optimization in ["-O0", "-O2"] {
         let success_binary = root.join(format!("success-{optimization}"));
         let compiled = Command::new("clang")
@@ -1121,7 +1089,7 @@ int main(void) {
             }
         }
     }
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let success_wasm_path = root.join("success.wasm");
         let failure_wasm_path = root.join("failure.wasm");
         std::fs::write(&success_wasm_path, success_wasm).unwrap();
@@ -1182,5 +1150,4 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{
             );
         }
     }
-    let _ = std::fs::remove_dir_all(root);
 }

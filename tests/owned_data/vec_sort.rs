@@ -54,8 +54,7 @@ fn all_copy_scalar_sorts_preserve_owners_and_agree_across_engines() {
     let meaning = graph::to_json(&ast).unwrap();
     assert!(meaning.contains("semaprax.prelude.v12"));
     assert!(meaning.contains("core.vec.sort"));
-    let root = std::env::temp_dir().join(format!("semaprax-vec-sort-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("vec-sort");
     let path = root.join("sort.spx");
     std::fs::write(&path, &text).unwrap();
     let result = interpreter::interpret(
@@ -101,7 +100,6 @@ fn all_copy_scalar_sorts_preserve_owners_and_agree_across_engines() {
         .arg(module)
         .output()
         .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
     assert!(
         output.status.success(),
         "{}",

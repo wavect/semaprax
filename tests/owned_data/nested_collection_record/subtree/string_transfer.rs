@@ -45,7 +45,6 @@ fn recursive_explicit_string_transfer_matches_original_and_subtree_full_populati
             }
             super::super::super::owned_collection_outcome::run_native(&ast, &root);
             super::super::super::owned_collection_outcome::run_strict_wasm(&ast, &root);
-            std::fs::remove_dir_all(root).unwrap();
         }
     }
 }
@@ -110,7 +109,6 @@ static __attribute__((destructor)) void take_done(void){if(take_forward!=3||take
                 format!("{probes}{generated}"),
                 &root,
             );
-            std::fs::remove_dir_all(root).unwrap();
         }
     }
 }
@@ -189,7 +187,6 @@ fn explicit_recursive_transfer_keeps_pre_post_and_late_field_failure_status() {
                 "{label}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            std::fs::remove_dir_all(root).unwrap();
         }
     }
 }

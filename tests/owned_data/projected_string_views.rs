@@ -1,18 +1,10 @@
 //! Same-source rooted String loans, no hidden clone, and failure settlement.
 use semaprax::{codegen, interpreter, wasm};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = include_str!("../fixtures/projected-string-views.spx");
 
-fn directory(label: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "projected-string-{}-{label}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&path).unwrap();
-    path
+fn directory(label: &str) -> crate::temp_dir::TempDir {
+    crate::temp_dir::TempDir::new(label)
 }
 fn strict_wasm(ast: &semaprax::ast::Program, root: &std::path::Path, status: &str, expected: &str) {
     let bytes = wasm::emit_module(ast).unwrap();
@@ -90,7 +82,6 @@ fn own_and_borrowed_nested_roots_repeated_views_do_not_clone_and_settle() {
         );
         super::owned_collection_outcome::run_native_generated(generated, &root);
         strict_wasm(&ast, &root, "0", "42");
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 
@@ -116,6 +107,6 @@ fn projected_view_then_owned_staging_or_callee_failure_keeps_first_status_and_se
             assert!(result.envelope.contains(&format!("\"code\":{code}")));
         }
         super::nested_collection_record::failure::native_failure(&ast,&root,domain,code);
-        strict_wasm(&ast,&root,status,"0");std::fs::remove_dir_all(root).unwrap();
+        strict_wasm(&ast,&root,status,"0");
     }
 }

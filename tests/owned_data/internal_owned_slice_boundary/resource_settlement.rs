@@ -2,13 +2,10 @@
 use crate::native_symbols::declaration as symbol;
 use semaprax::{codegen, hir, verify};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[test]
 fn internal_owned_slice_calls_settle_physical_allocations_at_o0_and_o2() {
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     let source = format!(
         "{}\n{}",
         super::SOURCE,
@@ -114,12 +111,7 @@ int main(void) {{
         main = symbol("app.main"),
         failure = symbol("probe.failure"),
     );
-    let root = std::env::temp_dir().join(format!(
-        "internal-owned-slice-settlement-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("internal-owned-slice-settlement");
     let c_source = root.join("resource-settlement.c");
     std::fs::write(
         &c_source,
@@ -155,5 +147,4 @@ int main(void) {{
             String::from_utf8_lossy(&executed.stderr)
         );
     }
-    std::fs::remove_dir_all(root).unwrap();
 }

@@ -1,7 +1,5 @@
 //! Native read-only row witnesses; allocator aborts from the first field read onward.
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn run(source: &str, expected_code: u32, expected_value: i64) {
     run_status(source, expected_code, "semaprax.vec.v1", expected_value);
@@ -68,36 +66,9 @@ int main(void) {{
 "#
     );
     for optimization in ["-O0", "-O2"] {
-        let base = std::env::temp_dir().join(format!(
-            "spx-vec-field-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        let c = base.with_extension("c");
-        let binary = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-        let output = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let result = Command::new(&binary).status().unwrap();
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(binary);
+        let result =
+            crate::backend::execute(&format!("{allocator}\n{tracked}"), &probe, optimization)
+                .status;
         assert!(result.success(), "{optimization}: {result}");
     }
 }
@@ -236,33 +207,8 @@ int main(int argc,char **argv) {
 }
 "#;
     for optimization in ["-O0", "-O2"] {
-        let base = std::env::temp_dir().join(format!(
-            "spx-field-descriptor-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        let c = base.with_extension("c");
-        let binary = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{tracked}\n{probe}")).unwrap();
-        let output = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let root = crate::temp_dir::TempDir::new("field-descriptor");
+        let binary = crate::backend::compile_probe(&root, &tracked, probe, optimization);
         for (mode, expected) in [(0, 0), (1, 73), (2, 73), (3, 74), (4, 73)] {
             let result = Command::new(&binary)
                 .arg(mode.to_string())
@@ -270,7 +216,5 @@ int main(int argc,char **argv) {
                 .unwrap();
             assert_eq!(result.code(), Some(expected), "{optimization}: mode {mode}");
         }
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(binary);
     }
 }

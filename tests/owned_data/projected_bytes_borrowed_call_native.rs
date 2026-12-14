@@ -5,10 +5,6 @@
 use crate::native_symbols::declaration as symbol;
 use semaprax::{codegen, hir, parse, verify};
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.projected_owned_bytes_borrowed_call_native;
@@ -50,7 +46,7 @@ fn exercise() -> i64 {
 
 #[test]
 fn native_o0_and_o2_preserve_projected_borrow_and_settle_only_the_owner() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let parsed = parse(
@@ -85,37 +81,6 @@ int main(void) {{
     );
 
     for optimization in ["-O0", "-O2"] {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-projected-owned-bytes-borrowed-call-{}-{serial}",
-            std::process::id()
-        );
-        let c_path = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&c_path, format!("{generated}\n{probe}")).unwrap();
-        let built = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c_path)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(c_path);
-        let _ = std::fs::remove_file(executable);
-        assert!(executed.status.success(), "probe failed: {executed:?}");
+        crate::backend::compile_and_run(&generated, &probe, optimization);
     }
 }

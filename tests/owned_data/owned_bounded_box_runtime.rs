@@ -91,7 +91,7 @@ fn owned_bounded_box_copy_scalars_interpret_with_exact_cleanup() {
     assert!(!generated.contains("*result = *source"));
     let c_path = root.join("program.c");
     std::fs::write(&c_path, generated).unwrap();
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     for optimization in ["-O0", "-O2"] {
         let binary = root.join(format!("program-{optimization}"));
         let compiled = Command::new("clang")
@@ -132,7 +132,7 @@ fn owned_bounded_box_copy_scalars_interpret_with_exact_cleanup() {
     }
     let wasm_path = root.join("program.wasm");
     std::fs::write(&wasm_path, core_wasm).unwrap();
-    assert!(Command::new("node").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("node"));
     let script = r#"
 const fs=require('fs'),bytes=fs.readFileSync(process.argv[1]);
 let next=1n;const entries=new Map(),key=v=>{if(typeof v!=='bigint'||v===0n)throw Error('carrier');return v.toString()};
@@ -220,7 +220,7 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){l
 
 #[test]
 fn owned_bounded_box_native_rejects_stale_and_forged_carriers_before_access() {
-    assert!(Command::new("clang").arg("--version").output().is_ok());
+    assert!(crate::backend_tools::command_available("clang"));
     let parsed = parse(SOURCE, "owned-box-native-hostile.spx").unwrap();
     let generated = codegen::emit_c(&parsed).unwrap();
     let probe = r#"

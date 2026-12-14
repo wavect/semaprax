@@ -84,7 +84,6 @@ fn whole_subtree_and_recursive_control_settle_empty_and_full_vec_on_three_backen
             }
             super::super::owned_collection_outcome::run_native(&ast, &root);
             super::super::owned_collection_outcome::run_strict_wasm(&ast, &root);
-            std::fs::remove_dir_all(root).unwrap();
         }
     }
     // A failed postcondition after the subtree transfer must settle the child
@@ -130,7 +129,6 @@ fn whole_subtree_and_recursive_control_settle_empty_and_full_vec_on_three_backen
             "{label}: {}",
             String::from_utf8_lossy(&result.stderr)
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

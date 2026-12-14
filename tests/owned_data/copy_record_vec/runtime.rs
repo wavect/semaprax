@@ -1,17 +1,10 @@
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn run(name: &str, text: &str, code: u32, value: i64, refuse: bool) {
     let ast = semaprax::check(text, "copy-record-vec.spx").expect("source admission");
     let resolved = hir::resolve(&ast).expect("resolved admission");
     hir::validate(&resolved).expect("independent HIR replay");
-    let root = std::env::temp_dir().join(format!(
-        "copy-record-vec-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("copy-record-vec");
     let source = root.join("case.spx");
     std::fs::write(&source, text).unwrap();
     if !refuse {
@@ -143,5 +136,4 @@ int main(void) {{
         "{name}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
 }

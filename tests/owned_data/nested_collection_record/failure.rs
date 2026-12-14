@@ -91,7 +91,6 @@ fn every_nested_constructor_prefix_and_owned_call_failure_preserves_status_and_s
             "{label}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

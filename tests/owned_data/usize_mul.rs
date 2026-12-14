@@ -9,11 +9,9 @@ use semaprax::project::{
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::owned_npm_publication;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = include_str!("../usize_mul_owned_v1/subject.spx");
 // A failure is followed by a valid zero case on the same native/JS instance.
 const CASES: [(&str, usize, u32); 12] = [
@@ -89,16 +87,7 @@ fn native(root: &Path, provider: &str) {
 
 #[test]
 fn usize_multiplication_zero_overflow_and_cleanup_match_across_targets() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-usize-owned-{}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::reserve_in(&std::env::temp_dir(), "usize-owned");
     let root = root.canonicalize().unwrap();
     eprintln!("retained usize ownership fixture: {}", root.display());
     fs::create_dir(root.join("src")).unwrap();

@@ -1,13 +1,10 @@
 use crate::native_symbols::declaration as symbol;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hir::{self, ResolvedExprKind, ResolvedType};
 use semaprax::interpreter::{self, ArgumentValue, InterpreterOptions};
 use semaprax::{codegen, format, graph, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.useful_data_usize;
@@ -188,8 +185,7 @@ fn interpreter_uses_unsigned_u64_arithmetic_and_ordering() {
     );
     assert!(interpreter::parse_argument("-1usize").is_err());
 
-    let path = std::env::temp_dir().join(format!("semaprax-usize-{}.spx", std::process::id()));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result = interpreter::interpret(
         &path,
         "usize.mix",
@@ -201,16 +197,11 @@ fn interpreter_uses_unsigned_u64_arithmetic_and_ordering() {
     assert!(result.envelope.contains("\"type\":\"usize\""));
     assert!(result.envelope.contains("\"value\":\"7usize\""));
     interpreter::verify_envelope(&result.envelope).unwrap();
-    let _ = std::fs::remove_file(path);
 }
 
 #[test]
 fn usize_interpreter_selects_every_admitted_failure_status() {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-usize-failures-{}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     let cases = [
         ("usize.add", ["18446744073709551615usize", "1usize"], 1),
         ("usize.sub", ["0usize", "1usize"], 2),
@@ -236,7 +227,6 @@ fn usize_interpreter_selects_every_admitted_failure_status() {
             result.envelope
         );
     }
-    let _ = std::fs::remove_file(path);
 }
 
 #[test]
@@ -297,13 +287,11 @@ int main(void) {{
         div = symbol("usize.div"),
         rem = symbol("usize.rem"),
     );
-    if Command::new("clang").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("clang") {
         for optimization in ["-O0", "-O2"] {
-            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            let stem = format!("semaprax-usize-{}-{id}", std::process::id());
-            let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-            let executable_path =
-                std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+            let root = crate::temp_dir::TempDir::new("usize");
+            let source_path = root.join("program.c");
+            let executable_path = root.join(format!("program{}", std::env::consts::EXE_SUFFIX));
             std::fs::write(&source_path, &generated).unwrap();
             let compiled = Command::new("clang")
                 .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
@@ -318,37 +306,10 @@ int main(void) {{
                 String::from_utf8_lossy(&compiled.stderr)
             );
             let output = Command::new(&executable_path).output().unwrap();
-            let _ = std::fs::remove_file(source_path);
-            let _ = std::fs::remove_file(executable_path);
             assert!(output.status.success());
             assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1");
 
-            let failure_source = std::env::temp_dir().join(format!("{stem}-failures.c"));
-            let failure_executable = std::env::temp_dir()
-                .join(format!("{stem}-failures{}", std::env::consts::EXE_SUFFIX));
-            std::fs::write(&failure_source, format!("{generated}\n{failure_probe}")).unwrap();
-            let compiled = Command::new("clang")
-                .args([
-                    "-std=c11",
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    optimization,
-                    "-DSPX_NO_ENTRY_WRAPPER",
-                ])
-                .arg(&failure_source)
-                .arg("-o")
-                .arg(&failure_executable)
-                .output()
-                .unwrap();
-            assert!(
-                compiled.status.success(),
-                "{}",
-                String::from_utf8_lossy(&compiled.stderr)
-            );
-            let failures = Command::new(&failure_executable).output().unwrap();
-            let _ = std::fs::remove_file(failure_source);
-            let _ = std::fs::remove_file(failure_executable);
+            let failures = crate::backend::execute(&generated, &failure_probe, optimization);
             assert!(
                 failures.status.success(),
                 "native usize failures: {failures:?}"
@@ -356,11 +317,10 @@ int main(void) {{
         }
     }
 
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let bytes = wasm::emit_module(&program).unwrap();
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-usize-wasm-{}-{id}", std::process::id());
-        let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
+        let root = crate::temp_dir::TempDir::new("usize-wasm");
+        let wasm_path = root.join("program.wasm");
         std::fs::write(&wasm_path, bytes).unwrap();
         let script = r#"
 const fs = require('fs');
@@ -383,7 +343,6 @@ WebAssembly.instantiate(bytes, { env: {
             .arg(&wasm_path)
             .output()
             .unwrap();
-        let _ = std::fs::remove_file(wasm_path);
         assert!(
             output.status.success(),
             "{}",

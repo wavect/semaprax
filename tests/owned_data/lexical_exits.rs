@@ -1,7 +1,5 @@
 //! Authored structured exits: exact advancement, suffix settlement and result staging.
 use semaprax::interpreter;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const ITERATOR: &str = r#"module lexical.iterator;
 @id("app.main") fn main()->i64 ensures result==22 {
@@ -40,12 +38,7 @@ fn interpret(source: &str, expected: i64, failure: bool) {
 }
 
 fn interpret_status(source: &str, expected: i64, status: Option<(&str, u32)>) {
-    let path = std::env::temp_dir().join(format!(
-        "lexical-owned-{}-{}.spx",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, source).unwrap();
+    let path = crate::temp_source::write_temp(source);
     for _ in 0..3 {
         let observed = interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
         interpreter::verify_envelope(&observed.envelope).unwrap();
@@ -60,7 +53,6 @@ fn interpret_status(source: &str, expected: i64, status: Option<(&str, u32)>) {
             assert_eq!(outcome["value"], expected.to_string());
         }
     }
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

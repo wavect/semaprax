@@ -155,7 +155,7 @@ fn v10_rejects_compiler_owned_string_intrinsics_before_backend_selection() {
 
 #[test]
 fn native_provider_carries_embedded_nul_by_exact_length_and_settles() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let program = program();
@@ -178,10 +178,7 @@ fn native_provider_carries_embedded_nul_by_exact_length_and_settles() {
     assert!(provider.source().contains("spx_owned_data_utf8_v1"));
     assert!(!provider.source().contains("strlen(result)"));
 
-    let directory =
-        std::env::temp_dir().join(format!("semaprax-utf8-provider-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir(&directory).unwrap();
+    let directory = crate::temp_dir::TempDir::new("utf8-provider");
     let c = directory.join("provider.c");
     let executable = directory.join("provider");
     let probe = r#"
@@ -231,7 +228,6 @@ int main(void) {
         String::from_utf8_lossy(&compiled.stderr)
     );
     let status = Command::new(&executable).status().unwrap();
-    let _ = fs::remove_dir_all(&directory);
     assert!(status.success());
 }
 
@@ -252,10 +248,7 @@ fn generated_c11_header_links_owned_utf8_provider_by_exact_length() {
     let header = render_owned_data_c_header(&descriptor);
     assert_eq!(header, render_owned_data_c_header(&descriptor));
     assert!(header.contains("spx_owned_data_call_spx_utf8_dot_greeting_v1"));
-    let directory =
-        std::env::temp_dir().join(format!("semaprax-utf8-c-header-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir(&directory).unwrap();
+    let directory = crate::temp_dir::TempDir::new("utf8-c-header");
     fs::write(directory.join("semaprax_owned_data.h"), header).unwrap();
     fs::write(directory.join("provider.c"), provider.source()).unwrap();
     fs::write(
@@ -285,7 +278,7 @@ int main(void) {
         for input in ["provider.c", "consumer.c"] {
             let object = format!("{input}-{optimization}.o");
             let output = Command::new(&clang)
-                .current_dir(&directory)
+                .current_dir(directory.path())
                 .args([
                     "-std=c11",
                     optimization,
@@ -307,7 +300,7 @@ int main(void) {
         }
         let executable = format!("consumer-{optimization}");
         let output = Command::new(&clang)
-            .current_dir(&directory)
+            .current_dir(directory.path())
             .args([
                 format!("provider.c-{optimization}.o"),
                 format!("consumer.c-{optimization}.o"),
@@ -326,5 +319,4 @@ int main(void) {
             .unwrap()
             .success());
     }
-    fs::remove_dir_all(directory).unwrap();
 }

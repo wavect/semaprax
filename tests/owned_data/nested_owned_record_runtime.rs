@@ -1,16 +1,8 @@
 use crate::native_symbols::declaration as symbol;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{codegen, parse, verify, wasm};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-fn generic_owned_backends_required() -> bool {
-    std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some()
-}
+use semaprax::{codegen, parse, verify};
 
 const SOURCE: &str = r#"
 module test.nested_owned_record_runtime;
@@ -314,12 +306,7 @@ fn concrete_generic_owned_records_execute_and_settle_on_all_three_backends() {
         "{diagnostics:?}"
     );
 
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-generic-owned-interpreter-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, GENERIC_OWNED_SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(GENERIC_OWNED_SOURCE);
     let result =
         interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
     let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
@@ -329,116 +316,20 @@ fn concrete_generic_owned_records_execute_and_settle_on_all_three_backends() {
         interpreter::interpret(&path, "generic.fail", &[], &InterpreterOptions::default()).unwrap();
     assert!(!failure.returned);
     interpreter::verify_envelope(&failure.envelope).unwrap();
-    let _ = std::fs::remove_file(path);
 
-    let clang_available = Command::new("clang").arg("--version").output().is_ok();
-    assert!(
-        clang_available || !generic_owned_backends_required(),
-        "required generic-owned Clang backend is unavailable"
-    );
-    if clang_available {
+    if crate::backend::generic_backend("clang") {
         let generated = codegen::emit_c(&parsed).unwrap();
         assert_eq!(generated, codegen::emit_c(&parsed).unwrap());
-        let tracked = generated
-            .replace(
-                "uint8_t *payload = (uint8_t *)malloc(",
-                "uint8_t *payload = (uint8_t *)spx_test_malloc(",
-            )
-            .replace("free(value->ptr);", "spx_test_free(value->ptr);");
-        let probe = format!(
-            r#"
-int main(void) {{
-    struct spx_status_entry entries[UINT32_C(16)];
-    struct spx_context context = {{0}};
-    if (!spx_context_init(&context, UINT64_C(101), entries, UINT32_C(16), NULL, NULL, NULL)) return 1;
-    int64_t result = INT64_C(0);
-    for (uint32_t iteration = 0; iteration < UINT32_C(4); ++iteration) {{
-        if ({main}(&context, &result) != SPX_STATUS_SUCCESS || result != INT64_C(42)) return 2;
-        if (spx_test_live_allocations != UINT64_C(0)) return 3;
-    }}
-    if ({fail}(&context, &result) == SPX_STATUS_SUCCESS) return 4;
-    if (spx_test_live_allocations != UINT64_C(0)) return 5;
-    return 0;
-}}
-"#,
-            main = symbol("app.main"),
-            fail = symbol("generic.fail"),
-        );
-        let allocator = r#"
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
-static uint64_t spx_test_live_allocations = UINT64_C(0);
-static void *spx_test_malloc(size_t size) {
-    void *allocation = malloc(size);
-    if (allocation != NULL) spx_test_live_allocations += UINT64_C(1);
-    return allocation;
-}
-static void spx_test_free(void *allocation) {
-    if (allocation != NULL) {
-        if (spx_test_live_allocations == UINT64_C(0)) abort();
-        spx_test_live_allocations -= UINT64_C(1);
-    }
-    free(allocation);
-}
-"#;
-        for optimization in ["-O0", "-O2"] {
-            let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
-                "semaprax-generic-owned-native-{}-{serial}",
-                std::process::id()
-            ));
-            let c = root.with_extension("c");
-            let executable = root.with_extension(std::env::consts::EXE_EXTENSION);
-            std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-            let output = Command::new("clang")
-                .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-                .arg("-DSPX_NO_ENTRY_WRAPPER")
-                .arg(&c)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            assert!(Command::new(&executable).status().unwrap().success());
-            let _ = std::fs::remove_file(c);
-            let _ = std::fs::remove_file(executable);
-        }
+        check_record_settlement(&generated, "generic.fail", 101);
     }
 
-    let node_available = Command::new("node").arg("--version").output().is_ok();
-    assert!(
-        node_available || !generic_owned_backends_required(),
-        "required generic-owned Node backend is unavailable"
-    );
-    if node_available {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-generic-owned-wasm-{}-{serial}",
-            std::process::id()
-        ));
-        wasm::build_web(&parsed, &root).unwrap();
-        std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-        std::fs::write(
-            root.join("probe.mjs"),
-            r#"import {readFile} from 'node:fs/promises';
+    if crate::backend::generic_backend("node") {
+        let output = crate::backend::WebProbe::build(&parsed).run(r#"import {readFile} from 'node:fs/promises';
 import {instantiateBytes} from './semaprax.js';
 const bytes=await readFile('./app.wasm');
 const {instance}=await instantiateBytes(bytes,{maxOwnedByteEntries:1});
 for(let i=0;i<4;i+=1){const value=instance.exports.semaprax_main();if(value!==42n)throw Error(`generic-owned:${value}`);}
-"#,
-        )
-        .unwrap();
-        let output = Command::new("node")
-            .arg("probe.mjs")
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(root);
+"#);
         assert!(
             output.status.success(),
             "stdout={} stderr={}",
@@ -451,15 +342,9 @@ for(let i=0;i<4;i+=1){const value=instance.exports.semaprax_main();if(value!==42
 #[test]
 fn interpreter_executes_nested_own_and_borrow_destructuring_repeatedly() {
     for _ in 0..4 {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-nested-owned-interpreter-{}-{serial}.spx",
-            std::process::id()
-        ));
-        std::fs::write(&path, SOURCE).unwrap();
+        let path = crate::temp_source::write_temp(SOURCE);
         let result =
             interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
-        let _ = std::fs::remove_file(path);
         let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
         assert_eq!(envelope["payload"]["outcome"]["value"], "42");
         interpreter::verify_envelope(&result.envelope).unwrap();
@@ -468,12 +353,7 @@ fn interpreter_executes_nested_own_and_borrow_destructuring_repeatedly() {
 
 #[test]
 fn interpreter_update_failure_settles_without_publication() {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-nested-update-failure-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result =
         interpreter::interpret(&path, "runtime.fail", &[], &InterpreterOptions::default()).unwrap();
     assert!(!result.returned);
@@ -482,17 +362,11 @@ fn interpreter_update_failure_settles_without_publication() {
         .contains("\"domain_id\":\"semaprax.arithmetic.v1\""));
     assert!(result.envelope.contains("\"code\":1"));
     interpreter::verify_envelope(&result.envelope).unwrap();
-    let _ = std::fs::remove_file(path);
 }
 
 #[test]
 fn interpreter_updates_direct_bytes_records_with_copy_only_nested_subtrees() {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-nested-update-direct-bytes-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result = interpreter::interpret(
         &path,
         "runtime.run-direct-bytes-copy-subtree",
@@ -500,7 +374,6 @@ fn interpreter_updates_direct_bytes_records_with_copy_only_nested_subtrees() {
         &InterpreterOptions::default(),
     )
     .unwrap();
-    let _ = std::fs::remove_file(path);
     let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     assert_eq!(envelope["payload"]["outcome"]["value"], "9");
     interpreter::verify_envelope(&result.envelope).unwrap();
@@ -511,12 +384,7 @@ fn interpreter_updates_direct_bytes_records_with_copy_only_nested_subtrees() {
 /// what `check` verified and both backends execute.
 #[test]
 fn interpreter_admits_copy_only_record_construction_on_every_route() {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-copy-only-record-construction-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result = interpreter::interpret(
         &path,
         "runtime.copy-only-construction",
@@ -524,7 +392,6 @@ fn interpreter_admits_copy_only_record_construction_on_every_route() {
         &InterpreterOptions::default(),
     )
     .expect("standalone Copy-only record construction is inside the interpreter profile");
-    let _ = std::fs::remove_file(path);
     let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     assert_eq!(envelope["payload"]["outcome"]["value"], "1");
     interpreter::verify_envelope(&result.envelope).unwrap();
@@ -532,7 +399,7 @@ fn interpreter_admits_copy_only_record_construction_on_every_route() {
 
 #[test]
 fn native_moves_nested_carriers_fieldwise_at_o0_and_o2() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("clang") {
         return;
     }
     let parsed = parse(SOURCE, Path::new("nested-owned-record-native-v1.spx")).unwrap();
@@ -548,20 +415,16 @@ fn native_moves_nested_carriers_fieldwise_at_o0_and_o2() {
     assert!(!generated.contains("memcpy(&"));
     assert!(!generated.contains("spx_result = spx_local_"));
     assert!(generated.contains("spx_bytes_move"));
-    let tracked_generated = generated
-        .replace(
-            "uint8_t *payload = (uint8_t *)malloc(",
-            "uint8_t *payload = (uint8_t *)spx_test_malloc(",
-        )
-        .replace("free(value->ptr);", "spx_test_free(value->ptr);");
-    assert_ne!(tracked_generated, generated);
+    check_record_settlement(&generated, "runtime.fail", 97);
+}
 
+fn check_record_settlement(generated: &str, fail_id: &str, context_id: u64) {
     let probe = format!(
         r#"
 int main(void) {{
     struct spx_status_entry entries[UINT32_C(16)];
     struct spx_context context = {{0}};
-    if (!spx_context_init(&context, UINT64_C(97), entries, UINT32_C(16), NULL, NULL, NULL)) return 10;
+    if (!spx_context_init(&context, UINT64_C({context_id}), entries, UINT32_C(16), NULL, NULL, NULL)) return 10;
     int64_t result = INT64_C(0);
     for (uint32_t iteration = UINT32_C(0); iteration < UINT32_C(4); ++iteration) {{
         if ({main}(&context, &result) != SPX_STATUS_SUCCESS) return 11;
@@ -574,55 +437,10 @@ int main(void) {{
 }}
 "#,
         main = symbol("app.main"),
-        fail = symbol("runtime.fail"),
+        fail = symbol(fail_id),
     );
     for optimization in ["-O0", "-O2"] {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-nested-owned-native-{}-{serial}",
-            std::process::id()
-        ));
-        let c = root.with_extension("c");
-        let executable = root.with_extension(std::env::consts::EXE_EXTENSION);
-        let allocator_probe = r#"
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
-static uint64_t spx_test_live_allocations = UINT64_C(0);
-static void *spx_test_malloc(size_t size) {
-    void *allocation = malloc(size);
-    if (allocation != NULL) spx_test_live_allocations += UINT64_C(1);
-    return allocation;
-}
-static void spx_test_free(void *allocation) {
-    if (allocation != NULL) {
-        if (spx_test_live_allocations == UINT64_C(0)) abort();
-        spx_test_live_allocations -= UINT64_C(1);
-    }
-    free(allocation);
-}
-"#;
-        std::fs::write(
-            &c,
-            format!("{allocator_probe}\n{tracked_generated}\n{probe}"),
-        )
-        .unwrap();
-        let output = Command::new("clang")
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-            .arg("-DSPX_NO_ENTRY_WRAPPER")
-            .arg(&c)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(Command::new(&executable).status().unwrap().success());
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(executable);
+        crate::backend::check_byte_ownership(generated, &probe, optimization);
     }
 }
 
@@ -641,20 +459,11 @@ fn nested_record_classification_does_not_capture_legacy_owned_variants() {
 
 #[test]
 fn wasm_executes_nested_views_repeatedly_without_owner_growth() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let parsed = parse(SOURCE, Path::new("nested-owned-record-wasm-v1.spx")).unwrap();
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-nested-owned-wasm-{}-{serial}",
-        std::process::id()
-    ));
-    wasm::build_web(&parsed, &root).unwrap();
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-    std::fs::write(
-        root.join("probe.mjs"),
-        r#"import {readFile} from 'node:fs/promises';
+    let output = crate::backend::WebProbe::build(&parsed).run(r#"import {readFile} from 'node:fs/promises';
 import {instantiateBytes} from './semaprax.js';
 	const bytes=await readFile('./app.wasm');
 	const limited=await instantiateBytes(bytes,{maxOwnedByteEntries:2});
@@ -663,15 +472,7 @@ import {instantiateBytes} from './semaprax.js';
 	if(!capacityRejected)throw Error('nested-owned update did not require its exact transient third owner');
 	const {instance}=await instantiateBytes(bytes,{maxOwnedByteEntries:3});
 	for(let i=0;i<4;i+=1){const value=instance.exports.semaprax_main();if(value!==42n)throw Error(`nested-owned:${value}`);}
-"#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(root);
+"#);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

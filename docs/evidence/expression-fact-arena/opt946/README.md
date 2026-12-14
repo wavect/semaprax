@@ -292,6 +292,17 @@ To check the saved outcomes, work counts, diagnostic comparisons and
 invocation limits without a build, run
 `python3 -B docs/evidence/expression-fact-arena/opt946/scope.py --check-recorded`.
 This mode compares transcripts only. It does not reproduce the measurements.
+It checks each allocation record for balanced allocation and release, zero
+live bytes, a possible peak and a valid observer. Each producer needs its
+own allocation record. The two status measurements must both be present.
+Session success must agree on local and enclosing charges under ample,
+exact and reserved-floor limits. The checker also requires the scope and
+duplicate-ID outcomes. It allows allocation sizes to differ across builds.
+
+Run `python3 -B docs/evidence/expression-fact-arena/opt946/test_scope.py`
+to exercise the reader offline. It deletes and duplicates each baseline
+row in turn, corrupts every allocation observation, and checks that field
+ordering and changes to consistent byte totals leave the comparison intact.
 
 The local measurements used Homebrew Rust 1.98.0 on Darwin arm64 and
 the original dev dependencies with workflow profiling. Direct rustc

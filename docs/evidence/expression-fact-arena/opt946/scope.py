@@ -91,12 +91,64 @@ def recorded(variant):
     return parse_controls(read)
 
 
+def checked_metrics(match):
+    """Check completed operations without pinning allocator-specific byte counts."""
+    fields = {}
+    for pair in match[1].split(","):
+        name, _, value = pair.strip().partition(":")
+        if name in fields:
+            raise ValueError(f"duplicate allocation field: {name}")
+        fields[name] = value.strip()
+    names = ("allocations", "reallocations", "allocated", "freed", "live", "highwater")
+    if fields.pop("invalid", None) != "false" or fields.keys() != set(names):
+        raise ValueError(f"invalid allocation observation: {match[0]}")
+    if not all(re.fullmatch(r"[0-9]+", value) for value in fields.values()):
+        raise ValueError(f"invalid allocation counter: {match[0]}")
+    count, resizes, allocated, freed, live, peak = (int(fields[name]) for name in names)
+    if (live or allocated != freed or peak > allocated or bool(peak) != bool(allocated)
+            or bool(count) != bool(allocated) or resizes > count):
+        raise ValueError(f"inconsistent allocation observation: {match[0]}")
+    return "empty" if not count else "released"
+
+
+def check_measurements(output, groups):
+    """Require one complete allocation tuple per measurement, two per hostile status."""
+    lines = []
+    for line in output.splitlines():
+        kind = line.partition(" ")[0]
+        if kind not in groups or not line.startswith(kind + " "):
+            raise ValueError(f"unexpected control: {line}")
+        if kind == "invocation":
+            # The attribution runner also validates raw invocation records directly.
+            lines.append(line)
+            continue
+        measured = kind in {"allocation", "boundary", "leases", "lookup", "session"}
+        expected = 2 if line.startswith("status position=") else int(measured)
+        row, count = re.subn(r"Metrics \{([^{}]*)\}", checked_metrics, line)
+        if count != expected or "Metrics" in row:
+            raise ValueError(f"missing or extra allocation observation: {line}")
+        lines.append(row)
+    return "\n".join(lines)
+
+
+def check_scopes(text):
+    expected = {"scope nested overflow=true first=Some(0)",
+                "duplicate nested SPX-H006", "duplicate tiny SPX-H006"}
+    expected.update(f"scope {case} overflow=false first=None"
+                    for case in ("expired", "budget", "program", "unwind"))
+    rows = [line for line in text.splitlines() if line.startswith(("scope ", "duplicate "))]
+    if len(rows) != len(expected) or set(rows) != expected:
+        raise ValueError("missing, duplicate or unexpected scope or duplicate-ID control")
+
+
 def parse_controls(read):
-    text = read("")
+    text = check_measurements(read(""), {"allocation", "producer", "session", "scope",
+                                          "duplicate", "boundary", "invocation"})
+    check_scopes(text)
     check_invocations(text)
-    alternating = read("-alternating", "--alternating")
-    lookup = read("-lookup", "--lookup")
-    status = read("-status", "--status")
+    alternating = check_measurements(read("-alternating", "--alternating"), {"leases", "session", "invocation"})
+    lookup = check_measurements(read("-lookup", "--lookup"), {"allocation", "producer", "lookup"})
+    status = check_measurements(read("-status", "--status"), {"status", "invocation"})
     return (work_by_producer(text), work_by_boundary(text), session_results(text),
             alternating_results(alternating), lookup_results(lookup), status_results(status))
 
@@ -106,8 +158,8 @@ ROUTES = ("ordinary", "legacy", "selected")
 
 def alternating_results(output):
     """Match the reused owner and Selected work, without equating their prices."""
-    leases = re.findall(r"^leases work=([1-9]\d*) charged=[1-9]\d* Metrics .+$", output, re.MULTILINE)
-    if len(leases) != 1:
+    leases = re.findall(r"^leases work=([1-9]\d*) charged=[1-9]\d* released$", output, re.MULTILINE)
+    if len(leases) != 1 or output.count("leases ") != 1:
         raise ValueError("expected one successful sequence of arena leases")
     check_invocations(output)
     return int(leases[0]), session_results(output, ("alternating",))
@@ -115,6 +167,12 @@ def alternating_results(output):
 
 def check_invocations(output):
     """Check each run against its own invoice, including first refusal and floor."""
+    measurements = [line for line in output.splitlines()
+                    if line.startswith("invocation ") and not line.startswith("invocation limit")]
+    record = (re.fullmatch(r"invocation Metrics \{([^{}]*)\}", measurements[0])
+              if len(measurements) == 1 else None)
+    if not record or checked_metrics(record) != "released":
+        raise ValueError("expected one complete invocation measurement")
     rows = []
     for line in output.splitlines():
         if not line.startswith("invocation limit"):
@@ -159,7 +217,7 @@ def status_results(output):
     for line in rows[1:]:
         match = re.fullmatch(
             r"status position=(\d+) row=(\d+) case=(\w+) charged=[1-9]\d* "
-            r"Metrics .+ full=[1-9]\d* Metrics .+ expected=(Diagnostic .+) early=(Diagnostic .+)", line,
+            r"released full=[1-9]\d* released expected=(Diagnostic .+) early=(Diagnostic .+)", line,
         )
         if not match:
             raise ValueError(f"malformed status result: {line}")
@@ -194,24 +252,39 @@ def session_results(output, subjects=("leaf", "nested", "tiny", "main", "combine
     expected = {(name, case) for name in subjects
                 for case in cases}
     results = {}
+    invoices = {}
     for line in output.splitlines():
         if not line.startswith("session "):
             continue
         match = re.fullmatch(
             r"session (\w+) ([\w-]+) (\w+) work=(\d+) local=(\d+) debit=(\d+) "
-            r"failed=(true|false) Metrics .+", line,
+            r"failed=(true|false) (empty|released)", line,
         )
         if not match:
             raise ValueError(f"malformed session control: {line}")
-        name, case, outcome, work, local, debit, failed = match.groups()
+        name, case, outcome, work, local, debit, failed, storage = match.groups()
         key = (name, case)
         if key not in expected or key in results or (outcome, failed) != cases[case]:
             raise ValueError(f"unexpected session control: {line}")
         if outcome == "ok" and not all(map(int, (work, local, debit))):
             raise ValueError(f"missing session charges: {line}")
-        results[key] = int(work)
+        work, local, debit = map(int, (work, local, debit))
+        if (storage == "empty") != (outcome == "unpaid") or (not debit) != (outcome == "unpaid"):
+            raise ValueError(f"incorrect unpaid session: {line}")
+        if outcome != "ok" and (work or local):
+            raise ValueError(f"failed session published usage: {line}")
+        if outcome == "ok" and local != debit:
+            raise ValueError(f"inconsistent successful session invoice: {line}")
+        invoices[key] = debit
+        results[key] = work
     if expected != results.keys():
         raise ValueError(f"missing session controls: {expected - results.keys()}")
+    for name in subjects:
+        successes = {(results[name, case], invoices[name, case])
+                     for case in ("ample", "exact", "floor")}
+        short = {invoices[name, case] for case in ("short", "reserved", "local-short")}
+        if len(successes) != 1 or len(short) != 1 or max(short) >= invoices[name, "exact"]:
+            raise ValueError(f"inconsistent work or refusal boundary for {name}")
     return results
 
 
@@ -224,7 +297,7 @@ def work_by_boundary(output):
         if not line.startswith("boundary "):
             continue
         match = re.fullmatch(
-            r"boundary (\d+) (true|false) (\w+) (\w+) work=([1-9]\d*) exact=[1-9]\d* Metrics .+",
+            r"boundary (\d+) (true|false) (\w+) (\w+) work=([1-9]\d*) exact=[1-9]\d* released",
             line,
         )
         if not match:
@@ -251,7 +324,7 @@ def lookup_results(output):
             continue
         row = re.fullmatch(
             r"lookup (\w+) calls=(\d+) plain=(\d+) absent=(\d+) work=([1-9]\d*) "
-            r"charged=[1-9]\d* Metrics .+", line,
+            r"charged=[1-9]\d* released", line,
         )
         if not row:
             raise ValueError(f"malformed lookup control: {line}")
@@ -265,12 +338,17 @@ def lookup_results(output):
 
 
 def work_by_producer(output, subjects=("leaf", "nested", "tiny", "main")):
-    rows = re.findall(r"^producer (\S+) (\S+) exact=\d+ work=(\d+)$", output, re.MULTILINE)
+    rows = re.findall(r"^producer (\S+) (\S+) exact=[1-9]\d* work=([1-9]\d*)$", output, re.MULTILINE)
     work = {(function, route): int(units) for function, route, units in rows}
     expected = {(function, route) for function in subjects
                 for route in ROUTES}
-    if set(work) != expected or len(rows) != len(expected):
+    if (set(work) != expected or len(rows) != len(expected)
+            or sum(line.startswith("producer ") for line in output.splitlines()) != len(expected)):
         raise ValueError("missing, duplicate or unexpected producer result")
+    allocations = re.findall(r"^allocation (\S+) (\S+) released$", output, re.MULTILINE)
+    if (len(allocations) != len(expected) or set(allocations) != expected
+            or sum(line.startswith("allocation ") for line in output.splitlines()) != len(expected)):
+        raise ValueError("missing, duplicate or unexpected producer allocation")
     return work
 
 

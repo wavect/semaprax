@@ -114,6 +114,9 @@ pub(super) fn verify_descriptor(
     {
         return Ok(());
     }
+    // Keep the existing logical three-string charge on both sides. The source
+    // owns the stable ID and HIR owns the expression and target. Closure owner
+    // text, however, may only live for the duration of a visitor callback.
     let mut expected = Vec::new();
     for function in &program.functions {
         let owner = source_owner(resolved, &function.stable_id)?;
@@ -174,7 +177,7 @@ pub(super) fn verify_descriptor(
                             + identity.len(),
                     )?;
                     expected.push((
-                        function.stable_id.clone(),
+                        function.stable_id.as_str(),
                         hir::workspace_expression_identity(&owner, path),
                         identity,
                     ));
@@ -192,17 +195,19 @@ pub(super) fn verify_descriptor(
                     + expression.len()
                     + target.as_str().len(),
             )?;
-            actual.push((
-                owner.as_str().to_owned(),
-                expression.to_owned(),
-                target.as_str().to_owned(),
-            ));
+            actual.push((owner.as_str().to_owned(), expression, target.as_str()));
         }
         Ok::<(), Vec<Diagnostic>>(())
     })?;
     expected.sort();
     actual.sort();
-    if expected != actual {
+    let source_rows = expected
+        .iter()
+        .map(|(owner, expr, target)| (*owner, expr.as_str(), target.as_str()));
+    let resolved_rows = actual
+        .iter()
+        .map(|(owner, expr, target)| (owner.as_str(), *expr, *target));
+    if !source_rows.eq(resolved_rows) {
         return Err(fail());
     }
     Ok(())

@@ -37,7 +37,7 @@ def load(name):
 def verified_sources(repo):
     bound = load("bound-sources.json")
     immutable = load("stage-proof.json")["immutable_reference_owners"]
-    for name, digest in {**bound, **immutable}.items():
+    for name, digest in (*bound.items(), *immutable.items()):
         require(sha256(repo / name) == digest, f"source drift: {name}")
     with (HERE / "historic-selectors.tsv").open() as stream:
         historical = list(csv.DictReader(stream, delimiter="\t"))
@@ -159,44 +159,117 @@ def compiler_args(options, source, output, mode):
     return compiled
 
 
+def selectors(historical, scope):
+    """Resolve labels before execution. A short name must select exactly one test."""
+    labels = (HERE / (scope + "selected-runtime.txt")).read_text().splitlines()
+    expected = 4 if scope else 11
+    require(len(labels) == len(set(labels)) == expected, "incomplete scoped selector inventory")
+    by_name = {row["fully_qualified_selector"].rsplit("::", 1)[-1]: row["fully_qualified_selector"]
+               for row in historical}
+    require(len(by_name) == len(historical), "ambiguous historical selector")
+    require(set(labels) <= by_name.keys(), "unknown scoped selector")
+    return {by_name[label] for label in labels}
+
+
+def passed(row):
+    return type(row["status"]) is int and row["status"] == 0
+
+
+def verify_results(historical):
+    financed = load("runtime-results/receipt.json")
+    semantic = load("semantic/receipt.json")
+    for field, path in (("historic_selector_inventory_sha256", "historic-selectors.tsv"),
+                        ("source_bindings_sha256", "bound-sources.json")):
+        require(financed[field] == sha256(HERE / path), f"saved inventory mismatch: {path}")
+    require(financed["independently_financed_run_public_executed"] is True
+            and financed["historical_matched_frame_images_executed"] is False
+            and financed["applications_passed_original_cap"] is False, "incorrect scope claims")
+    covered = []
+    main = selectors(historical, "")
+    for expected, rows, prefix in ((main, financed["results"], "runtime-results/"),
+                                   (selectors(historical, "semantic/"), semantic["cases"], "")):
+        require(len(rows) == len(expected) and {r["selector"] for r in rows} == expected,
+                f"incorrect selector coverage: {prefix or 'semantic'}")
+        for row in rows:
+            label = row["selector"].rsplit("::", 1)[-1]
+            require(passed(row) and row["log"] == f"{prefix}{label}.log"
+                    and re.fullmatch("[0-9a-f]{64}", row["sha256"]), f"invalid result: {label}")
+            covered.append(row["selector"])
+    public = financed["financed_selectors"]
+    require(len(set(public)) == len(public) == 5 and CALLS64_TEST in public
+            and set(public) <= {s.rsplit("::", 1)[-1] for s in main},
+            "incorrect financed selector subset")
+    for suite, module in (("frame", "witness_tests"), ("custody", "arm_context_tests")):
+        receipt = load(f"{suite}/receipt.json")
+        require(passed(receipt) and receipt["selector"].split("::")[-2:-1] == [module]
+                and receipt["source_owners_sha256"] == sha256(HERE / suite / "source-owners.json"),
+                f"invalid {suite} receipt")
+        covered.append(receipt["selector"])
+    require(sorted(covered) == sorted(row["fully_qualified_selector"] for row in historical),
+            "missing or repeated historical selector")
+
+
+def reference_account(line):
+    match = re.fullmatch(
+        r"validation reference max_receivers=8 success=true complete_receipt=OracleReceipt \{ (.*) \}", line)
+    require(match, "incomplete calls64 reference")
+    fields = {}
+    for pair in match[1].split(", "):
+        name, sep, value = pair.partition(": ")
+        require(sep and name not in fields, f"invalid reference field: {pair}")
+        fields[name] = value
+    for name in ("first_refusal", "first_work_refusal", "physical_failure"):
+        require(fields.pop(name, None) == "None", f"reference failure: {name}")
+    require(fields.keys() == {"allowance", "charged", "started", "completed", "calls",
+                              "work_allowance", "work", "work_calls"}
+            and all(re.fullmatch("[1-9][0-9]*", v) for v in fields.values()), "invalid reference counters")
+    account = {k: int(v) for k, v in fields.items()}
+    require(account["started"] == account["completed"] == 8
+            and account["charged"] <= account["allowance"] == 268435456
+            and account["work"] <= account["work_allowance"] == 512000000,
+            "incorrect calls64 accounting")
+    return account
+
+
 def calls64_receipt(lines):
     reference = None
+    result = None
     for line in lines:
         if line.startswith("validation reference max_receivers="):
             reference = line
         if not line.startswith("OPT904_JSON "):
             continue
+        paired, reference = reference, None
         primary = json.loads(line.removeprefix("OPT904_JSON "))
         if primary["source_sha256"] != CALLS64:
             continue
-        reference_checks = (
-            "max_receivers=8", "success=true", "allowance: 268435456", "started: 8",
-            "completed: 8", "first_refusal: None", "first_work_refusal: None", "physical_failure: None",
-        )
-        require(reference and all(check in reference for check in reference_checks), "incomplete calls64 reference")
+        require(result is None and paired, "duplicate or unpaired calls64 input")
+        counters = ("source_bytes", "paid", "allocated", "freed", "live", "requests",
+                    "requested_capacity", "acquired_capacity", "frame_align", "frame_size",
+                    "joins", "arm_views", "variant_views", "finishes", "replacement_bill")
+        require(all(type(primary.get(k)) is int and primary[k] >= 0 for k in counters),
+                "invalid calls64 counters")
         require(primary["source_bytes"] == 392 and primary["complete"] is True, "incomplete calls64 primary")
-        require(primary["paid"] <= 64 << 20 and primary["overflow"] is False, "calls64 primary exceeded its cap")
-        require(
-            primary["live"] == 0 and primary["allocated"] == primary["freed"] and primary["invalid"] is False,
-            "calls64 allocations did not close",
-        )
-        fields = ("allowance", "charged", "started", "completed", "calls", "work_allowance", "work", "work_calls")
-        return {
-            "primary": primary,
-            "reference": {key: int(re.search(rf"\b{key}: (\d+)", reference)[1]) for key in fields},
-        }
-    raise ValueError("no complete calls64 input in receipt")
+        require(0 < primary["paid"] <= 64 << 20 and primary["overflow"] is False, "invalid calls64 debit")
+        require(primary["live"] == 0 and primary["allocated"] == primary["freed"] > 0
+                and primary["invalid"] is False, "calls64 allocations did not close")
+        require(0 < primary["requests"] <= primary["requested_capacity"] == primary["acquired_capacity"]
+                and 0 < primary["frame_align"] <= primary["frame_size"]
+                and primary["frame_size"] % primary["frame_align"] == 0, "invalid frame backing")
+        result = {"primary": primary, "reference": reference_account(paired)}
+    require(result is not None, "no complete calls64 input in receipt")
+    return result
 
 
 def run(scratch, binary, historical, repo, scope):
-    selected = set((HERE / (scope + "selected-runtime.txt")).read_text().splitlines())
+    selected = selectors(historical, scope)
     output = scratch / "runtime-results"
     output.mkdir()
     records = []
     for test in historical:
         selector = test["fully_qualified_selector"]
         label = selector.rsplit("::", 1)[1]
-        if label not in selected:
+        if selector not in selected:
             continue
         log = output / f"{label}.log"
         with log.open("wb") as stream:
@@ -206,11 +279,15 @@ def run(scratch, binary, historical, repo, scope):
             ).returncode
         print(f"{status} {selector}", flush=True)
         records.append({"selector": selector, "status": status, "log": log.name, "sha256": sha256(log)})
-    require(len(records) == len(selected) == (4 if scope else 11), "incomplete scoped selector inventory")
+    require({row["selector"] for row in records} == selected, "incomplete scoped selector inventory")
     result = {"runtime_binary_sha256": sha256(binary), "results": records}
     (output / "replay-receipt.json").write_text(json.dumps(result, indent=2) + "\n")
-    require(all(row["status"] == 0 for row in records), f"scoped tests failed: {output}")
+    require(all(map(passed, records)), f"scoped tests failed: {output}")
     if not scope:
+        observed = {log.stem for log in output.glob("*.log")
+                    if "validation reference max_receivers=" in log.read_text()}
+        require(observed == set(load("runtime-results/receipt.json")["financed_selectors"]),
+                "reference account emitted by unexpected selector subset")
         receipt = calls64_receipt((output / f"{CALLS64_TEST}.log").read_text().splitlines())
         (output / "calls64-paired-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
@@ -230,17 +307,10 @@ def main():
         saved = HERE / "runtime-results"
         receipt = calls64_receipt((saved / "calls64-paired-excerpt.txt").read_text().splitlines())
         require(receipt == load("runtime-results/calls64-paired-receipt.json"), "saved calls64 receipt mismatch")
-        require(
-            sha256(HERE / "bound-sources.json") == load("runtime-results/receipt.json")["source_bindings_sha256"],
-            "saved scope inventory mismatch",
-        )
-        semantic = load("semantic/receipt.json")
-        labels = {row["selector"].rsplit("::", 1)[1] for row in semantic["cases"] if row["status"] == 0}
-        require(labels == set((HERE / "semantic/selected-runtime.txt").read_text().splitlines())
-                and len(labels) == 4, "saved semantic selector receipt mismatch")
+        verify_results(historical)
         for name, digest in load("semantic/bound-sources.json").items():
             require(sha256(repo / name) == digest, f"semantic source drift: {name}")
-        print("Verified the 17 owning selectors, both scoped source inventories and the saved receipts.")
+        print("Verified 17 recorded results, selector coverage and scoped source bindings. No binaries executed.")
         return
     if args.scratch is None:
         parser.error("--scratch is required outside verify mode")

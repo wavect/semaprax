@@ -76,6 +76,12 @@ the financed, semantic, and arm-context receipts.
 `a33528de87aa25ecd3ecacc1fcee5a011a7e62b9` retains the frame receipt's
 source owners. Changing a bound byte produces a source-drift refusal.
 
+Run `python3 -B "$packet/test_replay.py"` for offline corruption tests.
+The top-level `verify` checks all 17 recorded selector outcomes, log metadata,
+and the paired account excerpt. It cannot authenticate the original full logs
+or prove execution. The separate custody and frame scripts check their source
+bindings. A fresh financed run checks which five selectors emit account records.
+
 Set `cargo_log` to the absolute path of a verbose, locked, default-feature
 production library build from the recorded toolchain. The log supplies the
 existing Rust and native dependencies. The frame replay uses the five archived

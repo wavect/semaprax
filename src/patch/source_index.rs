@@ -6,8 +6,8 @@ use crate::ast::{
     TypeDeclarationKind,
 };
 use crate::hir::{
-    PlaceProjection, ResolvedExpr, ResolvedExprKind, ResolvedMatchPattern, ResolvedProgram,
-    ResolvedRecordMatchFieldPattern, ResolvedStatement, ResolvedType,
+    DeclarationId, PlaceProjection, ResolvedExpr, ResolvedExprKind, ResolvedMatchPattern,
+    ResolvedProgram, ResolvedRecordMatchFieldPattern, ResolvedStatement, ResolvedType,
 };
 use crate::lexer::{Token, TokenKind};
 
@@ -18,19 +18,18 @@ pub(super) struct MemberSite {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct CallSite {
-    pub expression: String,
-    pub template: String,
-    pub instance: Option<String>,
-    pub type_arguments: Vec<ResolvedType>,
+pub(super) struct CallSite<'hir> {
+    pub template: &'hir DeclarationId,
+    pub instance: Option<&'hir str>,
+    pub type_arguments: &'hir [ResolvedType],
     pub type_argument_spans: Vec<Span>,
 }
 
 #[derive(Default)]
-pub(super) struct SemanticSourceIndex {
+pub(super) struct SemanticSourceIndex<'hir> {
     pub members: BTreeMap<(String, String), Vec<MemberSite>>,
     pub cases: BTreeMap<(String, String), Vec<Span>>,
-    pub calls: BTreeMap<String, CallSite>,
+    pub calls: BTreeMap<&'hir str, CallSite<'hir>>,
     member_owners: BTreeMap<String, String>,
     member_names: BTreeMap<String, String>,
     /// Field names declared by more than one owner. A folded place
@@ -40,8 +39,12 @@ pub(super) struct SemanticSourceIndex {
     ambiguous_member_fields: BTreeSet<String>,
 }
 
-impl SemanticSourceIndex {
-    pub fn build(program: &Program, resolved: &ResolvedProgram, tokens: &[Token]) -> Option<Self> {
+impl<'hir> SemanticSourceIndex<'hir> {
+    pub fn build(
+        program: &Program,
+        resolved: &'hir ResolvedProgram,
+        tokens: &[Token],
+    ) -> Option<Self> {
         let mut index = Self::default();
         for declaration in &program.types {
             match &declaration.kind {
@@ -171,7 +174,12 @@ impl SemanticSourceIndex {
             .push(span);
     }
 
-    fn expr(&mut self, source: &Expr, resolved: &ResolvedExpr, tokens: &[Token]) -> Option<()> {
+    fn expr(
+        &mut self,
+        source: &Expr,
+        resolved: &'hir ResolvedExpr,
+        tokens: &[Token],
+    ) -> Option<()> {
         match (&source.kind, &resolved.kind) {
             (
                 _,
@@ -290,16 +298,14 @@ impl SemanticSourceIndex {
             ) => {
                 let type_argument_spans =
                     call_type_argument_spans(source.span, type_arguments.len(), tokens)?;
-                let expression = resolved.id.as_str().to_owned();
                 if self
                     .calls
                     .insert(
-                        expression.clone(),
+                        resolved.id.as_str(),
                         CallSite {
-                            expression,
-                            template: callee.as_str().to_owned(),
-                            instance: instance.as_ref().map(|value| value.as_str().to_owned()),
-                            type_arguments: resolved_arguments.clone(),
+                            template: callee,
+                            instance: instance.as_ref().map(|value| value.as_str()),
+                            type_arguments: resolved_arguments,
                             type_argument_spans,
                         },
                     )
@@ -586,7 +592,7 @@ impl SemanticSourceIndex {
     fn expr_pairs(
         &mut self,
         source: &[Expr],
-        resolved: &[ResolvedExpr],
+        resolved: &'hir [ResolvedExpr],
         tokens: &[Token],
     ) -> Option<()> {
         if source.len() != resolved.len() {

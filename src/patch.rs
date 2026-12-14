@@ -1625,8 +1625,8 @@ fn preflight_parsed_owned(
         let index = usize::try_from(replacement.index).map_err(|_| {
             call_selector_error(replacement, "type argument index is not addressable")
         })?;
-        if site.template != replacement.template
-            || site.instance.as_deref() != Some(replacement.old_instance)
+        if site.template.as_str() != replacement.template
+            || site.instance != Some(replacement.old_instance)
             || site.type_arguments.get(index) != Some(&replacement.from.resolved())
         {
             return Err(call_selector_error(
@@ -1645,7 +1645,7 @@ fn preflight_parsed_owned(
         }
         let arguments = expected_call_arguments
             .entry(replacement.expression.to_owned())
-            .or_insert_with(|| site.type_arguments.clone());
+            .or_insert_with(|| site.type_arguments.to_vec());
         arguments[index] = replacement.to.resolved();
         let operation_indices = BTreeSet::from([replacement.operation_index]);
         let change = if let Some(change) = call_change_indices.get(replacement.expression) {
@@ -1655,8 +1655,8 @@ fn preflight_parsed_owned(
             changes.push(PreflightChange::CallInstance {
                 expression: replacement.expression.to_owned(),
                 template: replacement.template.to_owned(),
-                before_arguments: site.type_arguments.clone(),
-                after_arguments: site.type_arguments.clone(),
+                before_arguments: site.type_arguments.to_vec(),
+                after_arguments: site.type_arguments.to_vec(),
                 before_instance: replacement.old_instance.to_owned(),
                 after_instance: replacement.old_instance.to_owned(),
                 operation_indices: BTreeSet::new(),
@@ -1691,14 +1691,11 @@ fn preflight_parsed_owned(
                 .as_ref()
                 .expect("v2 operations have a semantic source index")
                 .calls
-                .get(expression)
+                .get(expression.as_str())
                 .expect("validated call remains indexed");
             (
                 expression.clone(),
-                hir::FunctionInstanceId::derive(
-                    &hir::DeclarationId::new(site.template.clone()),
-                    arguments,
-                ),
+                hir::FunctionInstanceId::derive(site.template, arguments),
             )
         })
         .collect::<BTreeMap<_, _>>();
@@ -1821,7 +1818,9 @@ fn preflight_parsed_owned(
     if let Some(before_resolved) = &before_resolved {
         let after_resolved = hir::resolve(&candidate)?;
         validate_semantic_delta(SemanticDeltaInputs {
-            before_source: &source,
+            before_index: source_index
+                .as_ref()
+                .expect("resolved preflight has a source index"),
             after_source: &changed,
             before: &before,
             after: &candidate,
@@ -2701,7 +2700,7 @@ fn call_selector_error(replacement: ReplaceCallTypeArgument<'_>, reason: &str) -
 }
 
 struct SemanticDeltaInputs<'a> {
-    before_source: &'a str,
+    before_index: &'a SemanticSourceIndex<'a>,
     after_source: &'a str,
     before: &'a crate::ast::Program,
     after: &'a crate::ast::Program,
@@ -2714,7 +2713,7 @@ struct SemanticDeltaInputs<'a> {
 
 fn validate_semantic_delta(inputs: SemanticDeltaInputs<'_>) -> Result<(), Vec<Diagnostic>> {
     let SemanticDeltaInputs {
-        before_source,
+        before_index,
         after_source,
         before,
         after,
@@ -2799,15 +2798,6 @@ fn validate_semantic_delta(inputs: SemanticDeltaInputs<'_>) -> Result<(), Vec<Di
                 "post-patch source/HIR identity index is inconsistent",
             )]
         })?;
-    let before_tokens =
-        lexer::lex(before_source, "<semantic-delta>").map_err(|diagnostic| vec![diagnostic])?;
-    let before_index = SemanticSourceIndex::build(before, before_resolved, &before_tokens)
-        .ok_or_else(|| {
-            vec![Diagnostic::io(
-                "SPX-G108",
-                "pre-patch source/HIR identity index is inconsistent",
-            )]
-        })?;
 
     for replacement in patch.call_type_argument_replacements() {
         let before_call = before_index
@@ -2826,8 +2816,8 @@ fn validate_semantic_delta(inputs: SemanticDeltaInputs<'_>) -> Result<(), Vec<Di
             .get(replacement.expression)
             .expect("each replacement records expected arguments");
         if after_call.template != before_call.template
-            || after_call.instance.as_deref() != Some(expected.as_str())
-            || &after_call.type_arguments != expected_arguments
+            || after_call.instance != Some(expected.as_str())
+            || after_call.type_arguments != expected_arguments.as_slice()
             || expected_arguments.get(index) != Some(&replacement.to.resolved())
         {
             return Err(call_selector_error(

@@ -25,15 +25,15 @@ fn mixed_call() -> (String, String, String) {
     let resolved = hir::resolve(&program).unwrap();
     let tokens = lexer::lex(MIXED_SOURCE, "mixed.spx").unwrap();
     let index = SemanticSourceIndex::build(&program, &resolved, &tokens).unwrap();
-    let call = index
+    let (&expression, call) = index
         .calls
-        .values()
-        .find(|site| site.template == "generic.marker")
+        .iter()
+        .find(|(_, site)| site.template.as_str() == "generic.marker")
         .unwrap();
     (
         graph::revision(&program),
-        call.expression.clone(),
-        call.instance.clone().unwrap(),
+        expression.to_owned(),
+        call.instance.unwrap().to_owned(),
     )
 }
 

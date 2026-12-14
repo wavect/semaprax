@@ -1,6 +1,6 @@
+use crate::npm_package::{self, artifacts};
 use std::fs;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use semaprax::hir;
 use semaprax::project::{
@@ -103,23 +103,6 @@ fn variant_selected() -> Vec<String> {
     .collect()
 }
 
-fn artifacts(build: &ProjectNpmBuild) -> Vec<(String, Vec<u8>)> {
-    let value: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
-    value["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| {
-            let hex = row["hex"].as_str().unwrap();
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-                .collect();
-            (row["path"].as_str().unwrap().to_owned(), bytes)
-        })
-        .collect()
-}
-
 #[test]
 fn exact_descriptor_driven_package_and_v7_carrier_replay() {
     let program = resolved();
@@ -136,11 +119,9 @@ fn exact_descriptor_driven_package_and_v7_carrier_replay() {
     ProjectNpmBuild::inspect_envelope(build.envelope(), build.max_bytes()).unwrap();
     let value: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
     assert_eq!(value["schema"], PROJECT_NPM_BUILD_SCHEMA_V7);
+    let package = npm_package::decode(&value);
     assert_eq!(
-        artifacts(&build)
-            .iter()
-            .map(|row| row.0.as_str())
-            .collect::<Vec<_>>(),
+        package.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
         [
             "app.wasm",
             "semaprax.js",
@@ -150,33 +131,12 @@ fn exact_descriptor_driven_package_and_v7_carrier_replay() {
             "package.json",
         ]
     );
-    let declarations = String::from_utf8(
-        artifacts(&build)
-            .into_iter()
-            .find(|row| row.0 == "semaprax.bindings.d.ts")
-            .unwrap()
-            .1,
-    )
-    .unwrap();
+    let declarations = npm_package::text(&package, "semaprax.bindings.d.ts");
     assert!(declarations.contains("readonly \"frame.payload\": (arg0: Uint8Array) => Uint8Array;"));
-    let runtime = String::from_utf8(
-        artifacts(&build)
-            .into_iter()
-            .find(|row| row.0 == "semaprax.js")
-            .unwrap()
-            .1,
-    )
-    .unwrap();
+    let runtime = npm_package::text(&package, "semaprax.js");
     assert!(!runtime.contains("export async function instantiateCore"));
     assert!(!runtime.contains("export function snapshotUint8"));
-    let bindings = String::from_utf8(
-        artifacts(&build)
-            .into_iter()
-            .find(|row| row.0 == "semaprax.bindings.js")
-            .unwrap()
-            .1,
-    )
-    .unwrap();
+    let bindings = npm_package::text(&package, "semaprax.bindings.js");
     assert_eq!(
         bindings,
         "export { instantiate, exportIds, wasmSha256, default } from \"./semaprax.js\";\n"
@@ -197,7 +157,7 @@ fn exact_descriptor_driven_package_and_v7_carrier_replay() {
     tampered.replace_range(at..at + 2, "01");
     assert!(ProjectNpmBuild::inspect_envelope(&tampered, build.max_bytes()).is_err());
 
-    let mut redigested: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
+    let mut redigested = value;
     let row = redigested["artifacts"]
         .as_array_mut()
         .unwrap()
@@ -247,18 +207,7 @@ fn node_boundary_copies_consumes_settles_and_rejects_hostiles() {
         40 * 1024 * 1024,
     )
     .unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-owned-data-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&directory).unwrap();
-    for (path, bytes) in artifacts(&build) {
-        fs::write(directory.join(path), bytes).unwrap();
-    }
+    let directory = npm_package::install("owned-data", artifacts(&build));
     fs::write(
         directory.join("contract.mjs"),
         r#"import fs from 'node:fs';
@@ -305,7 +254,7 @@ console.log('owned-data-contract-ok');
     .unwrap();
     let output = Command::new("node")
         .arg("contract.mjs")
-        .current_dir(&directory)
+        .current_dir(directory.path())
         .output()
         .expect("Node is required by the owned-data boundary gate");
     assert!(
@@ -356,18 +305,7 @@ fn v8_admits_the_complete_input_tuple_before_payload_allocation() {
             40 * 1024 * 1024,
         )
         .unwrap();
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-input-v8-{label}-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&directory).unwrap();
-        for (path, bytes) in artifacts(&build) {
-            fs::write(directory.join(path), bytes).unwrap();
-        }
+        let directory = npm_package::install(&format!("input-v8-{label}"), artifacts(&build));
         fs::write(
             directory.join("admission.mjs"),
             include_str!("../fixtures/owned_data_input_admission_v8.mjs"),
@@ -375,7 +313,7 @@ fn v8_admits_the_complete_input_tuple_before_payload_allocation() {
         .unwrap();
         let output = Command::new("node")
             .arg("admission.mjs")
-            .current_dir(&directory)
+            .current_dir(directory.path())
             .output()
             .expect("Node is required by the explicit input-admission gate");
         assert!(
@@ -409,41 +347,17 @@ fn option_result_package_is_exact_and_project_v8_stays_inactive() {
     .unwrap();
     build.verify().unwrap();
     let package = artifacts(&build);
-    let declarations = String::from_utf8(
-        package
-            .iter()
-            .find(|row| row.0 == "semaprax.bindings.d.ts")
-            .unwrap()
-            .1
-            .clone(),
-    )
-    .unwrap();
+    let declarations = npm_package::text(&package, "semaprax.bindings.d.ts");
     assert!(declarations.contains("export type OptionalBytes = Uint8Array | null;"));
     assert!(declarations.contains(
         "readonly \"variant.option\": (arg0: Uint8Array, arg1: boolean) => OptionalBytes;"
     ));
     assert!(declarations.contains("export type SemapraxResult<T, E> ="));
     assert!(declarations.contains("readonly \"variant.result\": (arg0: Uint8Array, arg1: bigint, arg2: boolean) => SemapraxResult<Uint8Array, bigint>;"));
-    let metadata = String::from_utf8(
-        package
-            .iter()
-            .find(|row| row.0 == "semaprax.api.json")
-            .unwrap()
-            .1
-            .clone(),
-    )
-    .unwrap();
+    let metadata = npm_package::text(&package, "semaprax.api.json");
     assert!(metadata.contains("\"result\":\"option-owned-bytes\""));
     assert!(metadata.contains("\"result\":\"result-owned-bytes-i64\""));
-    let runtime = String::from_utf8(
-        package
-            .iter()
-            .find(|row| row.0 == "semaprax.js")
-            .unwrap()
-            .1
-            .clone(),
-    )
-    .unwrap();
+    let runtime = npm_package::text(&package, "semaprax.js");
     let tag_check = runtime.find("if(tag>1)").unwrap();
     let payload_read = runtime.find("view.getBigInt64(RESULT+8,true)").unwrap();
     assert!(tag_check < payload_read);
@@ -464,18 +378,7 @@ fn node_option_result_carriers_preserve_tags_liveness_and_first_failure() {
         40 * 1024 * 1024,
     )
     .unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-owned-variants-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&directory).unwrap();
-    for (path, bytes) in artifacts(&build) {
-        fs::write(directory.join(path), bytes).unwrap();
-    }
+    let directory = npm_package::install("owned-variants", artifacts(&build));
     fs::write(
         directory.join("contract.mjs"),
         r#"import fs from 'node:fs';
@@ -501,7 +404,7 @@ console.log('owned-variant-contract-ok');
     .unwrap();
     let output = Command::new("node")
         .arg("contract.mjs")
-        .current_dir(&directory)
+        .current_dir(directory.path())
         .output()
         .expect("Node is required by the owned-variant boundary gate");
     assert!(

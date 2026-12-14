@@ -3,9 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::project::{
-    with_authenticated_project, ProjectNpmBuild, PROJECT_NPM_BUILD_SCHEMA_V10,
-};
+use semaprax::project::{with_authenticated_project, PROJECT_NPM_BUILD_SCHEMA_V10};
 
 static SERIAL: AtomicU64 = AtomicU64::new(1);
 
@@ -87,23 +85,6 @@ impl Drop for Fixture {
     }
 }
 
-fn artifacts(build: &ProjectNpmBuild) -> Vec<(String, Vec<u8>)> {
-    let value: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
-    value["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| {
-            let hex = row["hex"].as_str().unwrap();
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-                .collect();
-            (row["path"].as_str().unwrap().to_owned(), bytes)
-        })
-        .collect()
-}
-
 #[test]
 fn generated_v11_node_facade_is_atomic_bounded_and_reusable() {
     let fixture = Fixture::new();
@@ -118,7 +99,7 @@ fn generated_v11_node_facade_is_atomic_bounded_and_reusable() {
 
     let package = fixture.0.join("package");
     fs::create_dir(&package).unwrap();
-    for (path, bytes) in artifacts(&build) {
+    for (path, bytes) in crate::npm_package::artifacts(&build) {
         fs::write(package.join(path), bytes).unwrap();
     }
     fs::write(

@@ -1,9 +1,9 @@
+use crate::npm_package::{self, artifacts};
 use std::fs;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use semaprax::project::{
-    derive_public_api_descriptor, prepare_owned_data_npm_build, ProjectNpmBuild, PublicApiSubject,
+    derive_public_api_descriptor, prepare_owned_data_npm_build, PublicApiSubject,
     PUBLIC_OWNED_UTF8_PROJECT_SCHEMA,
 };
 
@@ -17,23 +17,6 @@ fn subject() -> PublicApiSubject<'static> {
         workspace_revision: FACT,
         project_graph_digest: FACT,
     }
-}
-
-fn artifacts(build: &ProjectNpmBuild) -> Vec<(String, Vec<u8>)> {
-    let value: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
-    value["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| {
-            let hex = row["hex"].as_str().unwrap();
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-                .collect();
-            (row["path"].as_str().unwrap().to_owned(), bytes)
-        })
-        .collect()
 }
 
 #[test]
@@ -58,41 +41,14 @@ fn v10_npm_maps_only_string_results_to_fatal_decoded_js_strings() {
     build.verify().unwrap();
 
     let package = artifacts(&build);
-    let runtime = String::from_utf8(
-        package
-            .iter()
-            .find(|row| row.0 == "semaprax.js")
-            .unwrap()
-            .1
-            .clone(),
-    )
-    .unwrap();
+    let runtime = npm_package::text(&package, "semaprax.js");
     assert!(runtime.contains("TextDecoder(\"utf-8\",{fatal:true,ignoreBOM:true})"));
     assert!(runtime.contains("case \"owned-utf8\""));
-    let declarations = String::from_utf8(
-        package
-            .iter()
-            .find(|row| row.0 == "semaprax.bindings.d.ts")
-            .unwrap()
-            .1
-            .clone(),
-    )
-    .unwrap();
+    let declarations = npm_package::text(&package, "semaprax.bindings.d.ts");
     assert!(declarations.contains("readonly \"utf8.greeting\": () => string;"));
     assert!(declarations.contains("readonly \"bytes.raw\": (arg0: Uint8Array) => Uint8Array;"));
 
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-owned-utf8-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&directory).unwrap();
-    for (path, bytes) in package {
-        fs::write(directory.join(path), bytes).unwrap();
-    }
+    let directory = npm_package::install("owned-utf8", package);
     fs::write(
         directory.join("contract.mjs"),
         "import fs from 'node:fs';import instantiate from './semaprax.bindings.js';const wasm=new Uint8Array(fs.readFileSync(new URL('./app.wasm',import.meta.url)));const api=await instantiate(wasm);const text=api.functions['utf8.greeting']();if(typeof text!=='string'||text!=='hello\\0世界')throw Error('string mapping');const starts=api.functions['utf8.inspect']('hello','he'),middle=api.functions['utf8.inspect']('hello','ell');if(starts!==true||middle!==false)throw Error(`borrowed text operations: ${starts}/${middle}`);const input=new Uint8Array([0xff,0xc3,0x28]);const raw=api.functions['bytes.raw'](input);if(!(raw instanceof Uint8Array)||raw.length!==3||raw[0]!==0xff)throw Error('Bytes decoded');let rejected=false;try{api.functions['utf8.length']('x\\ud800y')}catch(error){rejected=error instanceof TypeError}if(!rejected)throw Error('unpaired UTF-16 admitted');console.log('owned-utf8-ok');\n",
@@ -100,10 +56,10 @@ fn v10_npm_maps_only_string_results_to_fatal_decoded_js_strings() {
     .unwrap();
     let output = Command::new("node")
         .arg("contract.mjs")
-        .current_dir(&directory)
+        .current_dir(directory.path())
         .output()
         .expect("Node is required by the owned-UTF8 npm boundary gate");
-    let _ = fs::remove_dir_all(&directory);
+    directory.close().unwrap();
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

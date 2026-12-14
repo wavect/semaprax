@@ -1,10 +1,10 @@
 //! Actual generated owned npm facades under test-only engine/import faults.
 //! These authored gates are not executed as part of this implementation.
 
+use crate::owned_npm_publication::ARTIFACTS;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "../project_owned_failure_fsm_v1/baseline.rs"]
 mod baseline;
@@ -16,24 +16,9 @@ use semaprax::project::{
 };
 
 const FACT: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
-const ARTIFACTS: [&str; 6] = [
-    "app.wasm",
-    "semaprax.js",
-    "semaprax.bindings.js",
-    "semaprax.bindings.d.ts",
-    "semaprax.api.json",
-    "package.json",
-];
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn directory(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-owned-fsm-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&path).unwrap();
-    path.canonicalize().unwrap()
+    crate::temp_dir::reserve_in(&std::env::temp_dir(), &format!("owned-fsm-{label}"))
 }
 
 fn source(result: &str, value: &str, declarations: &str, extra: &str) -> String {
@@ -42,25 +27,6 @@ fn source(result: &str, value: &str, declarations: &str, extra: &str) -> String 
         .replace("__RESULT__", result)
         .replace("__VALUE__", value)
         .replace("__EXTRA__", extra)
-}
-
-fn artifacts(build: &ProjectNpmBuild) -> Vec<(String, Vec<u8>)> {
-    build.verify().unwrap();
-    let envelope: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
-    let rows = envelope["artifacts"].as_array().unwrap();
-    assert_eq!(rows.len(), ARTIFACTS.len());
-    rows.iter()
-        .zip(ARTIFACTS)
-        .map(|(row, expected)| {
-            assert_eq!(row["path"], expected);
-            let hex = row["hex"].as_str().unwrap();
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-                .collect();
-            (expected.to_owned(), bytes)
-        })
-        .collect()
 }
 
 fn remove_exact(directory: &Path, names: &[&str]) {
@@ -89,7 +55,8 @@ fn consume(
     descriptor: &[u8],
     descriptor_digest: &str,
 ) {
-    let rows = artifacts(build);
+    build.verify().unwrap();
+    let rows = crate::npm_package::artifacts(build);
     assert_eq!(
         rows[2].1,
         b"export { instantiate, exportIds, wasmSha256, default } from \"./semaprax.js\";\n"

@@ -1,16 +1,8 @@
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-fn project(app: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-local-record-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let root = root.canonicalize().unwrap();
+fn project(app: &str) -> crate::temp_dir::TempDir {
+    let root = crate::temp_dir::TempDir::new("project-local-record");
+    std::fs::create_dir(root.join("src")).unwrap();
     std::fs::write(
         root.join("semaprax.toml"),
         "schema = \"semaprax.project.v1\"\nname = \"local-record\"\nentry = \"local.record.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"local.record.web\"]\ntests = [\"local.record.tests\"]\n",
@@ -67,7 +59,7 @@ fn module_local_copy_record_runs_and_builds() {
         String::from_utf8_lossy(&built.stderr)
     );
     assert!(root.join("out.c").is_file());
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -88,5 +80,5 @@ fn aggregate_project_signature_has_a_located_actionable_diagnostic() {
         diagnostic.contains("Project v1 function boundaries admit only Copy scalar values"),
         "{diagnostic}"
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }

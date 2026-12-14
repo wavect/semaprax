@@ -9,12 +9,8 @@ use semaprax::project::{
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = include_str!("../project_borrowed_bytes_call_interpreter_v1/source.spx");
 const PAYLOAD: &[u8] = &[0, 255, 128, 65, 0, 42];
 
@@ -29,13 +25,8 @@ fn canonical(source: &str, name: &str) -> String {
 }
 
 fn fixture() -> (Arc<ProjectRevision>, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-borrowed-bytes-call-interpreter-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root =
+        crate::temp_dir::reserve_in(&std::env::temp_dir(), "borrowed-bytes-call-interpreter");
     fs::create_dir(root.join("src")).unwrap();
     let source = canonical(SOURCE, "borrowed-call.spx");
     let tests = canonical(

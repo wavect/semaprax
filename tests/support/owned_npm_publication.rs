@@ -183,7 +183,7 @@ fn assert_full_aliases(manifest: &Path, canonical: &Path) {
     }
 }
 
-const ARTIFACTS: [&str; 6] = [
+pub(crate) const ARTIFACTS: [&str; 6] = [
     "app.wasm",
     "semaprax.js",
     "semaprax.bindings.js",
@@ -227,6 +227,15 @@ pub fn artifact_rows(envelope: &serde_json::Value) -> &[serde_json::Value] {
     rows
 }
 
+pub fn artifact_bytes(row: &serde_json::Value) -> Vec<u8> {
+    let hex = row["hex"].as_str().unwrap();
+    assert_eq!(hex.len() % 2, 0);
+    (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect()
+}
+
 pub fn verify_package(
     output: &Path,
     rows: &[serde_json::Value],
@@ -237,12 +246,7 @@ pub fn verify_package(
     inventory(output, &ARTIFACTS);
     for (row, name) in rows.iter().zip(ARTIFACTS) {
         assert_eq!(row["path"], name);
-        let hex = row["hex"].as_str().unwrap();
-        assert_eq!(hex.len() % 2, 0);
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-            .collect::<Vec<_>>();
+        let bytes = artifact_bytes(row);
         let path = output.join(name);
         plain(&path, false);
         assert_eq!(fs::read(&path).unwrap(), bytes);

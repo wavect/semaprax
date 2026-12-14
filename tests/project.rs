@@ -151,6 +151,8 @@ mod nested_owned_record_native;
 mod nested_owned_record_npm;
 #[path = "project/new_cli.rs"]
 mod new_cli;
+#[path = "project/npm_package.rs"]
+mod npm_package;
 #[path = "project/owned_bounded_vec_dependencies.rs"]
 mod owned_bounded_vec_dependencies;
 #[path = "project/owned_bytes_npm.rs"]

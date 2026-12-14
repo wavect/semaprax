@@ -34,11 +34,7 @@ fn consume_package(build: &ProjectNpmBuild, label: &str, profile: serde_json::Va
                 | "semaprax.api.json"
                 | "package.json"
         ));
-        let hex = artifact["hex"].as_str().unwrap();
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-            .collect::<Vec<_>>();
+        let bytes = crate::owned_npm_publication::artifact_bytes(artifact);
         if path == "semaprax.js" {
             let runtime = std::str::from_utf8(&bytes).unwrap();
             assert!(runtime.contains("function snapshotArguments("));

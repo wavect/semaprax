@@ -3,42 +3,27 @@
 #[path = "explore_cli/json_codec_suitability.rs"]
 mod json_codec_suitability;
 
+use crate::image_project::ProjectFixture;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-explore-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::create_dir(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(source.join(path), root.join(path)).unwrap();
-        }
-        Self(root)
+        let project = ProjectFixture::from_example(
+            "explore-cli",
+            "calculator-project",
+            &crate::image_project::CALCULATOR_FILES,
+        );
+        Self(project)
     }
 
     fn cli(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.0)
+            .current_dir(self.0.path())
             .args(arguments)
             .output()
             .unwrap()
@@ -46,7 +31,7 @@ impl Fixture {
 
     fn timed_cli(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.0)
+            .current_dir(self.0.path())
             .env("SEMAPRAX_EXPLORER_TIMING", "1")
             .args(arguments)
             .output()
@@ -56,7 +41,7 @@ impl Fixture {
 
 fn assert_no_temp_artifacts(fixture: &Fixture) {
     assert_eq!(
-        std::fs::read_dir(&fixture.0)
+        std::fs::read_dir(fixture.0.path())
             .unwrap()
             .filter_map(Result::ok)
             .filter(|entry| entry
@@ -75,14 +60,14 @@ fn project_source_bytes(fixture: &Fixture) -> Vec<(String, Vec<u8>)> {
         .map(|path| {
             (
                 path.to_owned(),
-                std::fs::read(fixture.0.join(path)).unwrap(),
+                std::fs::read(fixture.0.path().join(path)).unwrap(),
             )
         })
         .collect()
 }
 
 fn recovery_capsule(fixture: &Fixture, intent: Value) -> (String, String) {
-    with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         let base = snapshot.retain_revision();
         let candidate = ProjectCandidate::open(base, snapshot.project_revision())?;
         let change = SemanticChange::new(candidate.revision().project_revision(), &intent)?;
@@ -96,7 +81,7 @@ fn recovery_capsule(fixture: &Fixture, intent: Value) -> (String, String) {
 }
 
 fn deleted_declaration_capsule(fixture: &Fixture) -> (String, String) {
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.0.path().join("src/core.spx");
     let text = std::fs::read_to_string(&source).unwrap();
     let text = text
         .replace("    left + right\n", "    explorer_unused(left) + right\n")
@@ -105,7 +90,7 @@ fn deleted_declaration_capsule(fixture: &Fixture) -> (String, String) {
             "@id(\"calculator.explorer-unused\")\nfn explorer_unused(value: i64) -> i64\n{\n    value\n}\n\n@id(\"calculator.add\")",
         );
     std::fs::write(&source, text).unwrap();
-    with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         let base = snapshot.retain_revision();
         let candidate = ProjectCandidate::open(base, snapshot.project_revision())?;
         let sever_call = SemanticChange::new(
@@ -124,12 +109,6 @@ fn deleted_declaration_capsule(fixture: &Fixture) -> (String, String) {
         ))
     })
     .unwrap()
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 fn digest(snapshot: &serde_json::Value) -> String {
@@ -186,7 +165,7 @@ fn explorer_timing_is_opt_in_and_records_cold_warm_and_refusal_runs() {
         }
         assert!(fields["transport_bytes"].parse::<usize>().unwrap() > 0);
     }
-    std::fs::write(fixture.0.join("refused.json"), "sentinel\n").unwrap();
+    std::fs::write(fixture.0.path().join("refused.json"), "sentinel\n").unwrap();
     let refused = fixture.timed_cli(&[
         "explore",
         "semaprax.toml",
@@ -206,7 +185,7 @@ fn explorer_timing_is_opt_in_and_records_cold_warm_and_refusal_runs() {
 fn explorer_json_is_canonical_source_free_and_carries_its_payload_digest() {
     let fixture = Fixture::new();
     let secret = "987654321";
-    let core = fixture.0.join("src/core.spx");
+    let core = fixture.0.path().join("src/core.spx");
     let source = std::fs::read_to_string(&core).unwrap();
     let source = source.replace("left + right", &format!("left + {secret}"));
     std::fs::write(&core, source).unwrap();
@@ -222,7 +201,7 @@ fn explorer_json_is_canonical_source_free_and_carries_its_payload_digest() {
     assert!(output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
-    let bytes = std::fs::read(fixture.0.join("overview.json")).unwrap();
+    let bytes = std::fs::read(fixture.0.path().join("overview.json")).unwrap();
     let snapshot: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(snapshot["schema"], "semaprax.explorer-snapshot.v1");
     assert_eq!(snapshot["source_included"], false);
@@ -278,7 +257,7 @@ fn explorer_rejects_invalid_flags_and_preserves_existing_destination() {
         assert!(output.stdout.is_empty(), "{output:?}");
     }
 
-    let destination = fixture.0.join("existing.json");
+    let destination = fixture.0.path().join("existing.json");
     std::fs::write(&destination, b"foreign sentinel").unwrap();
     let output = fixture.cli(&[
         "explore",
@@ -292,7 +271,7 @@ fn explorer_rejects_invalid_flags_and_preserves_existing_destination() {
     assert!(output.stdout.is_empty(), "{output:?}");
     assert_eq!(std::fs::read(&destination).unwrap(), b"foreign sentinel");
     assert_eq!(
-        std::fs::read_dir(&fixture.0)
+        std::fs::read_dir(fixture.0.path())
             .unwrap()
             .filter_map(Result::ok)
             .filter(|entry| entry
@@ -309,7 +288,7 @@ fn explorer_rejects_invalid_flags_and_preserves_existing_destination() {
 fn include_source_is_explicit_bounded_and_visible_in_json_and_html() {
     let fixture = Fixture::new();
     let secret = "918273645";
-    let core = fixture.0.join("src/core.spx");
+    let core = fixture.0.path().join("src/core.spx");
     let original = std::fs::read_to_string(&core).unwrap();
     let source = format!(
         "{}\n// </pre><script>window.__injected=1</script>\n",
@@ -329,7 +308,7 @@ fn include_source_is_explicit_bounded_and_visible_in_json_and_html() {
         "--include-source",
     ]);
     assert!(json.status.success(), "{json:?}");
-    let bytes = std::fs::read(fixture.0.join("included.json")).unwrap();
+    let bytes = std::fs::read(fixture.0.path().join("included.json")).unwrap();
     let snapshot: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(snapshot["source_included"], true);
     assert_eq!(snapshot["snapshot_digest"], digest(&snapshot));
@@ -352,7 +331,7 @@ fn include_source_is_explicit_bounded_and_visible_in_json_and_html() {
         "--include-source",
     ]);
     assert!(html.status.success(), "{html:?}");
-    let html = std::fs::read_to_string(fixture.0.join("included.html")).unwrap();
+    let html = std::fs::read_to_string(fixture.0.path().join("included.html")).unwrap();
     assert!(html.contains("Source included"));
     assert!(html.contains("complete source text"));
     assert!(html.contains(secret));
@@ -375,7 +354,7 @@ fn include_source_is_rejected_for_non_standalone_formats() {
             "--include-source",
         ]);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
-        assert!(!fixture.0.join("source.out").exists());
+        assert!(!fixture.0.path().join("source.out").exists());
     }
 }
 
@@ -416,7 +395,7 @@ fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
         &renamed,
         json!({"kind":"rename_declaration","target":"calculator.add","name":"plus"}),
     );
-    std::fs::write(renamed.0.join("rename.capsule"), rename_capsule).unwrap();
+    std::fs::write(renamed.0.path().join("rename.capsule"), rename_capsule).unwrap();
     let output = renamed.cli(&[
         "explore",
         "semaprax.toml",
@@ -434,7 +413,8 @@ fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
     ]);
     assert!(output.status.success(), "{output:?}");
     let rename: Value =
-        serde_json::from_slice(&std::fs::read(renamed.0.join("rename.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(renamed.0.path().join("rename.json")).unwrap())
+            .unwrap();
     assert_eq!(rename["source_included"], true);
     assert_eq!(rename["focus_sides"], json!(["candidate", "base"]));
     assert!(rename["views"]
@@ -464,7 +444,7 @@ fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
     assert_calculator_add_source(rename_sources, "base", "src/core.spx", Some("add"));
 
     let moved = Fixture::new();
-    let manifest_path = moved.0.join("semaprax.toml");
+    let manifest_path = moved.0.manifest();
     let manifest = std::fs::read_to_string(&manifest_path)
         .unwrap()
         .replace("\"calculator.add\", ", "")
@@ -476,12 +456,12 @@ fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
     let support =
         "module calculator.support;\n@id(\"calculator.support.anchor\") fn anchor() -> i64 { 0 }\n";
     let (_, support) = semaprax::parse_canonical(support, "src/support.spx").unwrap();
-    std::fs::write(moved.0.join("src/support.spx"), support).unwrap();
+    std::fs::write(moved.0.path().join("src/support.spx"), support).unwrap();
     let (move_digest, move_capsule) = recovery_capsule(
         &moved,
         json!({"kind":"move_declaration","target":"calculator.add","destination":"calculator.support.anchor"}),
     );
-    std::fs::write(moved.0.join("move.capsule"), move_capsule).unwrap();
+    std::fs::write(moved.0.path().join("move.capsule"), move_capsule).unwrap();
     let output = moved.cli(&[
         "explore",
         "semaprax.toml",
@@ -499,7 +479,7 @@ fn replayed_candidate_capsules_export_rename_and_move_source_sides() {
     ]);
     assert!(output.status.success(), "{output:?}");
     let moved: Value =
-        serde_json::from_slice(&std::fs::read(moved.0.join("move.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(moved.0.path().join("move.json")).unwrap()).unwrap();
     let move_sources = moved["source_files"].as_array().unwrap();
     assert_calculator_add_source(move_sources, "base", "src/core.spx", Some("add"));
     assert_calculator_add_source(move_sources, "base", "src/support.spx", None);
@@ -516,10 +496,10 @@ fn candidate_explore_refuses_foreign_tampered_and_wrong_digest_capsules_before_o
     );
 
     let foreign = Fixture::new();
-    let foreign_core = foreign.0.join("src/core.spx");
+    let foreign_core = foreign.0.path().join("src/core.spx");
     let source = std::fs::read_to_string(&foreign_core).unwrap();
     std::fs::write(&foreign_core, source.replace("left + right", "left + 2")).unwrap();
-    std::fs::write(foreign.0.join("foreign.capsule"), &capsule).unwrap();
+    std::fs::write(foreign.0.path().join("foreign.capsule"), &capsule).unwrap();
     let foreign_output = foreign.cli(&[
         "explore",
         "semaprax.toml",
@@ -533,11 +513,11 @@ fn candidate_explore_refuses_foreign_tampered_and_wrong_digest_capsules_before_o
         "foreign.json",
     ]);
     assert_eq!(foreign_output.status.code(), Some(1), "{foreign_output:?}");
-    assert!(!foreign.0.join("foreign.json").exists());
+    assert!(!foreign.0.path().join("foreign.json").exists());
 
     let tampered = Fixture::new();
     let corrupted = capsule.replacen("calculator.add", "calculator.bad", 1);
-    std::fs::write(tampered.0.join("tampered.capsule"), corrupted).unwrap();
+    std::fs::write(tampered.0.path().join("tampered.capsule"), corrupted).unwrap();
     let tampered_output = tampered.cli(&[
         "explore",
         "semaprax.toml",
@@ -555,10 +535,10 @@ fn candidate_explore_refuses_foreign_tampered_and_wrong_digest_capsules_before_o
         Some(1),
         "{tampered_output:?}"
     );
-    assert!(!tampered.0.join("tampered.json").exists());
+    assert!(!tampered.0.path().join("tampered.json").exists());
 
     let wrong_digest = Fixture::new();
-    std::fs::write(wrong_digest.0.join("candidate.capsule"), capsule).unwrap();
+    std::fs::write(wrong_digest.0.path().join("candidate.capsule"), capsule).unwrap();
     let wrong = format!("sha256:{}", "0".repeat(64));
     let wrong_output = wrong_digest.cli(&[
         "explore",
@@ -573,7 +553,7 @@ fn candidate_explore_refuses_foreign_tampered_and_wrong_digest_capsules_before_o
         "wrong.json",
     ]);
     assert_eq!(wrong_output.status.code(), Some(1), "{wrong_output:?}");
-    assert!(!wrong_digest.0.join("wrong.json").exists());
+    assert!(!wrong_digest.0.path().join("wrong.json").exists());
 }
 
 #[test]
@@ -583,12 +563,12 @@ fn explore_refuses_existing_manifest_source_and_capsule_destinations_without_art
         &fixture,
         json!({"kind":"rename_declaration","target":"calculator.add","name":"plus"}),
     );
-    let capsule_path = fixture.0.join("candidate.capsule");
+    let capsule_path = fixture.0.path().join("candidate.capsule");
     std::fs::write(&capsule_path, capsule).unwrap();
     let paths = ["semaprax.toml", "src/core.spx", "candidate.capsule"];
     let before: Vec<_> = paths
         .iter()
-        .map(|path| std::fs::read(fixture.0.join(path)).unwrap())
+        .map(|path| std::fs::read(fixture.0.path().join(path)).unwrap())
         .collect();
     for (index, path) in paths.iter().enumerate() {
         let output = fixture.cli(&[
@@ -605,7 +585,10 @@ fn explore_refuses_existing_manifest_source_and_capsule_destinations_without_art
         ]);
         assert_eq!(output.status.code(), Some(1), "{path}: {output:?}");
         assert!(output.stdout.is_empty(), "{path}: {output:?}");
-        assert_eq!(std::fs::read(fixture.0.join(path)).unwrap(), before[index]);
+        assert_eq!(
+            std::fs::read(fixture.0.path().join(path)).unwrap(),
+            before[index]
+        );
         assert_no_temp_artifacts(&fixture);
     }
 }
@@ -620,7 +603,7 @@ fn source_inclusive_snapshot_over_budget_fails_before_creating_any_artifact() {
         .map(|(_, bytes)| bytes.len())
         .sum();
     let padding = MAX_SNAPSHOT_BYTES - total_source_bytes - 2048;
-    let core = fixture.0.join("src/core.spx");
+    let core = fixture.0.path().join("src/core.spx");
     let original = std::fs::read_to_string(&core).unwrap();
     let padded = format!("{}\n//{}\n", original.trim_end(), "x".repeat(padding));
     let canonical = semaprax::parse_canonical(&padded, &core).unwrap().1;
@@ -649,7 +632,7 @@ fn source_inclusive_snapshot_over_budget_fails_before_creating_any_artifact() {
         String::from_utf8_lossy(&output.stderr).contains("snapshot exceeds 16MiB"),
         "{output:?}"
     );
-    assert!(!fixture.0.join("oversize.json").exists());
+    assert!(!fixture.0.path().join("oversize.json").exists());
     assert_eq!(project_source_bytes(&fixture), padded_source_bytes);
     assert_no_temp_artifacts(&fixture);
 }
@@ -661,7 +644,7 @@ fn candidate_html_json_markdown_and_svg_share_exact_scope_and_change_identity() 
         &fixture,
         json!({"kind":"rename_declaration","target":"calculator.add","name":"plus"}),
     );
-    std::fs::write(fixture.0.join("candidate.capsule"), capsule).unwrap();
+    std::fs::write(fixture.0.path().join("candidate.capsule"), capsule).unwrap();
     for (format, output) in [
         ("json", "review.json"),
         ("html", "review.html"),
@@ -685,7 +668,8 @@ fn candidate_html_json_markdown_and_svg_share_exact_scope_and_change_identity() 
         assert!(result.status.success(), "{format}: {result:?}");
     }
     let json: Value =
-        serde_json::from_slice(&std::fs::read(fixture.0.join("review.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(fixture.0.path().join("review.json")).unwrap())
+            .unwrap();
     let evidence = &json["evidence"];
     assert_eq!(evidence["schema"], "semaprax.explorer-evidence-index.v1");
     let entries = evidence["entries"].as_array().unwrap();
@@ -724,7 +708,7 @@ fn candidate_html_json_markdown_and_svg_share_exact_scope_and_change_identity() 
         .get("functions")
         .is_none());
     assert_eq!(json["source_review"], Value::Null);
-    let html = std::fs::read_to_string(fixture.0.join("review.html")).unwrap();
+    let html = std::fs::read_to_string(fixture.0.path().join("review.html")).unwrap();
     assert!(
         html.find("semaprax.explorer-evidence-index.v1")
             < html.find("const semapraxExplorerHostEvidence"),
@@ -745,8 +729,8 @@ fn candidate_html_json_markdown_and_svg_share_exact_scope_and_change_identity() 
         .as_array()
         .unwrap()
         .len();
-    let markdown = std::fs::read_to_string(fixture.0.join("review.md")).unwrap();
-    let svg = std::fs::read_to_string(fixture.0.join("review.svg")).unwrap();
+    let markdown = std::fs::read_to_string(fixture.0.path().join("review.md")).unwrap();
+    let svg = std::fs::read_to_string(fixture.0.path().join("review.svg")).unwrap();
     assert!(markdown.contains("Evidence availability: `available`"));
     assert!(markdown.contains("candidate: function_summary=available"));
     let truncated = json["views"]
@@ -782,7 +766,7 @@ fn candidate_html_json_markdown_and_svg_share_exact_scope_and_change_identity() 
 fn replayed_deletion_capsule_keeps_removed_target_reviewable_on_base_side() {
     let fixture = Fixture::new();
     let (candidate_digest, capsule) = deleted_declaration_capsule(&fixture);
-    std::fs::write(fixture.0.join("delete.capsule"), capsule).unwrap();
+    std::fs::write(fixture.0.path().join("delete.capsule"), capsule).unwrap();
     let output = fixture.cli(&[
         "explore",
         "semaprax.toml",
@@ -799,7 +783,8 @@ fn replayed_deletion_capsule_keeps_removed_target_reviewable_on_base_side() {
     ]);
     assert!(output.status.success(), "{output:?}");
     let report: Value =
-        serde_json::from_slice(&std::fs::read(fixture.0.join("deleted.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(fixture.0.path().join("deleted.json")).unwrap())
+            .unwrap();
     assert_eq!(report["focus_sides"], json!(["base"]));
     assert_eq!(report["source_included"], false);
     let views = report["views"].as_array().unwrap();

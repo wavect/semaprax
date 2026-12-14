@@ -1,26 +1,17 @@
 //! Nominal computed signature rebase evidence, authored and intentionally unrun.
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use crate::image_project::ProjectFixture;
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const CONFIG: &str = "nominal-rebase.config";
 const SELECT: &str = "nominal-rebase.select";
 const IDLE: &str = "nominal-rebase.idle";
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-nominal-signature-rebase-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let project = ProjectFixture::new("spx-nominal-signature-rebase");
+        let root = project.path();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -65,29 +56,14 @@ use function @id("nominal-rebase.select") from nominal_rebase.core as choose;
             let program = semaprax::parse(text, path).unwrap();
             std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
         }
-        Self(root)
+        Self(project)
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {

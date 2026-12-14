@@ -34,7 +34,7 @@ fn warm_copy_discard_cache_preserves_current_provider_and_lexical_wire() {
     );
     // UsefulDataV2 admits ordinary private entry helpers, with no public exports.
     std::fs::write(
-        fixture.0.join("semaprax.toml"),
+        fixture.0.manifest(),
         r#"schema = "semaprax.project.v16"
 name = "calculator"
 version = "0.1.0"

@@ -1,22 +1,14 @@
 //! Checked signature catalogue evidence for Copy, owning and borrowed parameters.
-use semaprax::project::{with_authenticated_project, ProjectCandidate};
+use crate::image_project::ProjectFixture;
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-signature-catalog-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let project = ProjectFixture::new("spx-signature-catalog");
+        let root = project.path();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -65,19 +57,11 @@ use function @id("catalog.evaluate") from catalog.core as evaluate;
             let program = semaprax::parse(source, path).unwrap();
             std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
     fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+        let revision = self.0.revision();
         ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn catalog(candidate: &ProjectCandidate, target: &str) -> Value {

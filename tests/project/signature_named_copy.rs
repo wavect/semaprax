@@ -1,23 +1,15 @@
 //! Named Copy signature evolution and checked owning-retention boundaries.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{Expr, ExprKind, Function, ParamMode, Program, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+use std::sync::Arc;
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-named-signature-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let project = ProjectFixture::new("spx-named-signature");
+        let root = project.path();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -113,37 +105,26 @@ use function @id("named.evaluate") from named.core as evaluate;
             let program = semaprax::parse(source, path).unwrap();
             std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
     fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+        let revision = self.0.revision();
         ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
     }
     fn append(&self, source: &str) {
-        let path = self.0.join("src/core.spx");
+        let path = self.0.path().join("src/core.spx");
         let source = std::fs::read_to_string(&path).unwrap() + source;
         let program = semaprax::parse(&source, "src/core.spx").unwrap();
         std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
+        self.0.file_bytes(&[
             "semaprax.toml",
             "src/app.spx",
             "src/bridge.spx",
             "src/core.spx",
             "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        ])
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
@@ -438,7 +419,7 @@ fn concrete_copy_option_is_retained_without_generalizing_generic_target_function
 #[test]
 fn export_contracts_and_cross_module_option_signatures_remain_closed() {
     let fixture = Fixture::new();
-    let manifest = fixture.0.join("semaprax.toml");
+    let manifest = fixture.0.manifest();
     let original = std::fs::read_to_string(&manifest).unwrap();
     std::fs::write(
         &manifest,
@@ -448,7 +429,7 @@ fn export_contracts_and_cross_module_option_signatures_remain_closed() {
     let errors = with_authenticated_project(&manifest, |_| Ok(())).unwrap_err();
     assert!(errors.iter().any(|error| error.code == "SPX-J113"));
     std::fs::write(&manifest, original).unwrap();
-    let app = fixture.0.join("src/app.spx");
+    let app = fixture.0.path().join("src/app.spx");
     let source = std::fs::read_to_string(&app).unwrap().replace(
         "module named.app;",
         "module named.app;\nuse function @id(\"named.option\") from named.core as option_pick;",

@@ -1,5 +1,5 @@
+use crate::image_project::ProjectFixture;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::assurance_manifest::law_set::{
     strict::{self, RequiredLawEvidence, StrictLawPolicy},
@@ -12,7 +12,6 @@ use semaprax::assurance_manifest::model_checking::Bounds;
 use semaprax::project::with_authenticated_project;
 use std::collections::BTreeMap;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const MANIFEST: &str = "schema = \"semaprax.project.v1\"\nname = \"payment-machine\"\nentry = \"payment.machine\"\nsources = [\"src/helper.spx\", \"src/machine.spx\"]\nweb_exports = [\"payment.step\"]\ntests = [\"payment.tests\"]\n";
 const BOUNDS: Bounds = Bounds {
     max_states: 64,
@@ -20,20 +19,11 @@ const BOUNDS: Bounds = Bounds {
     max_transitions: 128,
 };
 
-struct Fixture(PathBuf);
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new(source: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-source-protocol-law-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let project = ProjectFixture::new("source-protocol-law");
+        let root = project.path();
         std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
         let helper = semaprax::parse(
             "module payment.tests;\n@id(\"payment.tests.main\") fn main() -> i64 { 0 }\n",
@@ -51,10 +41,10 @@ impl Fixture {
             semaprax::format::canonical(&program),
         )
         .unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
 }
 

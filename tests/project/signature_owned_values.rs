@@ -1,25 +1,17 @@
 //! Ordered resource-free owning signatures and the bounded module-import boundary.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{Expr, ExprKind, Function, ParamMode, Program, Statement};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::OwnershipMode;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-owned-signature-values-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let project = ProjectFixture::new("spx-owned-signature-values");
+        let root = project.path();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -87,30 +79,19 @@ use function @id("owned.evaluate") from owned.core as evaluate;
             let program = semaprax::parse(source, path).unwrap();
             std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
+        self.0.file_bytes(&[
             "semaprax.toml",
             "src/app.spx",
             "src/core.spx",
             "src/bridge.spx",
             "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        ])
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
@@ -373,12 +354,12 @@ fn internal_record_imports_keep_variant_imports_and_public_owned_parameters_clos
         );
         let parsed = semaprax::parse(&bridge, "src/bridge.spx").unwrap();
         std::fs::write(
-            fixture.0.join("src/bridge.spx"),
+            fixture.0.path().join("src/bridge.spx"),
             semaprax::format::canonical(&parsed),
         )
         .unwrap();
         let disk = fixture.bytes();
-        let opened = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+        let opened = with_authenticated_project(&fixture.0.manifest(), |snapshot| {
             if target == "owned.record-select" {
                 // Internal nongeneric record calls are an admitted library
                 // route. Selecting that same owning signature as a public v8
@@ -426,14 +407,13 @@ fn internal_record_imports_keep_variant_imports_and_public_owned_parameters_clos
 fn asymmetric_conditional_variant_owners_remain_outside_cleanup_plan_admission() {
     let fixture = Fixture::new();
     let _base = fixture.candidate();
-    let path = fixture.0.join("src/core.spx");
+    let path = fixture.0.path().join("src/core.spx");
     let source = std::fs::read_to_string(&path).unwrap()
         + "\n@id(\"owned.asymmetric\") fn asymmetric(left:own Choice,right:own Choice,flag:bool)->Choice {if flag {left}else{right}}\n";
     let parsed = semaprax::parse(&source, "src/core.spx").unwrap();
     std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
     let disk = fixture.bytes();
-    let errors =
-        with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(())).unwrap_err();
+    let errors = with_authenticated_project(&fixture.0.manifest(), |_| Ok(())).unwrap_err();
     assert!(
         errors.iter().any(|error| error.code == "SPX-H006"
             && error

@@ -1,43 +1,22 @@
 //! Compact typed-hole navigation evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
-    ProjectCandidateDraftArchive,
-};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+use std::sync::Arc;
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-hole-navigation-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let project = ProjectFixture::from_example(
+            "spx-hole-navigation",
+            "calculator-project",
+            &crate::image_project::CALCULATOR_FILES,
+        );
+        Self(project)
     }
     fn draft(&self) -> ProjectCandidateDraft {
-        let base = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap();
+        let base = Arc::new(self.0.open_candidate());
         let expression = selected(&base, "calculator.is-negative", false, "value < 0");
         let contract = selected(&base, "calculator.divide", true, "right != 0");
         let draft = ProjectCandidateDraft::open(base).unwrap();
@@ -62,20 +41,8 @@ impl Fixture {
             .unwrap()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 fn selected(base: &ProjectCandidate, target: &str, contract: bool, snippet: &str) -> String {
@@ -347,7 +314,7 @@ fn compact_references_survive_exact_source_archive_replay_after_origin_is_remove
     let compact = summary(&draft, "contract");
     let expected = pages(&draft, "contract", &compact, "calls");
     let archive = ProjectCandidateDraftArchive::prepare(&draft, draft.draft_digest()).unwrap();
-    std::fs::remove_dir_all(&fixture.0).unwrap();
+    std::fs::remove_dir_all(fixture.0.path()).unwrap();
     let restored = ProjectCandidateDraftArchive::restore(
         archive.to_json().as_bytes(),
         archive.archive_digest(),
@@ -357,5 +324,5 @@ fn compact_references_survive_exact_source_archive_replay_after_origin_is_remove
     assert_eq!(summary(&restored, "contract"), compact);
     assert_eq!(pages(&restored, "contract", &compact, "calls"), expected);
     code(restored.complete(restored.draft_digest()), "SPX-G232");
-    assert!(!fixture.0.exists());
+    assert!(!fixture.0.path().exists());
 }

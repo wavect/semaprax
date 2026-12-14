@@ -1,3 +1,4 @@
+use crate::temp_dir::TempDir;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -5,11 +6,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use semaprax::project;
 use serde_json::{json, Value};
 
-use crate::temp_dir::{self, TempDir};
-
-#[path = "../support/image_project.rs"]
-mod image_project;
-use image_project::{ProjectFixture, CALCULATOR_FILES};
+use crate::image_project::{ProjectFixture, CALCULATOR_FILES};
 
 const BUILD_MAX_BYTES: usize = 512 * 1024;
 

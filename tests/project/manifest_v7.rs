@@ -1,5 +1,4 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::image_project::ProjectFixture;
 
 use semaprax::project::{
     verify_execution_envelope, with_authenticated_project, ProjectExecutionOptions,
@@ -7,35 +6,16 @@ use semaprax::project::{
     PROJECT_LANGUAGE_COMMAND_INPUT_V1, PROJECT_PROFILE_LINE_COMMAND_IO_V1, PROJECT_SCHEMA_V7,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 const MANIFEST: &str = "schema = \"semaprax.project.v7\"\nname = \"spxgrep-lines\"\nversion = \"1.0.0\"\nprofile = \"line-command-io.v1\"\nentry = \"grep.app\"\nsources = [\"a/app.spx\", \"z/tests.spx\"]\nweb_exports = [\"grep.lines.run\"]\ncommand = \"grep.lines.run\"\ninput = \"argv-utf8+stdin-bytes.v1\"\ncapabilities = [\"process.args.read\", \"process.stderr.write\", \"process.stdin.read\", \"process.stdout.write\"]\ntests = [\"grep.tests\"]\n";
 
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+struct Fixture(ProjectFixture);
 
 fn real_project_fixture() -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-v7-report-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/spxgrep-lines-project");
-    for file in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/filter.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(source.join(file), root.join(file)).unwrap();
-    }
-    Fixture(root.canonicalize().unwrap())
+    Fixture(ProjectFixture::from_example(
+        "project-v7-report",
+        "spxgrep-lines-project",
+        &crate::image_project::module_files("src/filter.spx"),
+    ))
 }
 
 #[test]
@@ -84,12 +64,12 @@ fn project_v6_canonical_bytes_remain_frozen() {
 #[test]
 fn project_v7_execute_entry_report_bytes_remain_deterministic_and_replayable() {
     let project = real_project_fixture();
-    let execution = with_authenticated_project(&project.0.join("semaprax.toml"), |snapshot| {
+    let execution = with_authenticated_project(&project.0.manifest(), |snapshot| {
         snapshot.execute_entry(&ProjectExecutionOptions::default())
     })
     .unwrap();
     verify_execution_envelope(execution.envelope()).unwrap();
-    let repeated = with_authenticated_project(&project.0.join("semaprax.toml"), |snapshot| {
+    let repeated = with_authenticated_project(&project.0.manifest(), |snapshot| {
         snapshot.execute_entry(&ProjectExecutionOptions::default())
     })
     .unwrap();

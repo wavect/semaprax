@@ -1,59 +1,29 @@
 //! Draft expression catalogue evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
+    ProjectCandidate, ProjectCandidateDraft, SemanticChange,
     MAX_PROJECT_DRAFT_EXPRESSION_CATALOG_BYTES, PROJECT_DRAFT_EXPRESSION_CATALOG_SCHEMA,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-expression-catalog-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let project = ProjectFixture::from_example(
+            "spx-draft-expression-catalog",
+            "calculator-project",
+            &crate::image_project::CALCULATOR_FILES,
+        );
+        Self(project)
     }
     fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
+        Arc::new(self.0.open_candidate())
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0
+            .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
 }
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
@@ -329,7 +299,7 @@ fn draft_authentication_precedes_target_lookup_and_pure_reports_ignore_ambient_s
     let before = draft
         .expression_catalog(draft.draft_digest(), "calculator.add")
         .unwrap();
-    std::fs::write(fixture.0.join("src/core.spx"), "not source").unwrap();
+    std::fs::write(fixture.0.path().join("src/core.spx"), "not source").unwrap();
     assert_eq!(
         draft
             .expression_catalog(draft.draft_digest(), "calculator.add")
@@ -337,7 +307,7 @@ fn draft_authentication_precedes_target_lookup_and_pure_reports_ignore_ambient_s
         before
     );
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.0.path().join("src/core.spx")).unwrap(),
         b"not source"
     );
 }

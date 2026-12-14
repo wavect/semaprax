@@ -1,8 +1,8 @@
 //! LAW-02: explicit law-source selection and exact retained Project binding.
 
+use crate::image_project::ProjectFixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::assurance_manifest::law_set::{derive_report, LawPolicy, LawSet};
 use semaprax::project::{
@@ -10,39 +10,28 @@ use semaprax::project::{
 };
 use semaprax::query::{self, QueryFilters};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 const LAW: &str = "module calculator.laws;\n\n@id(\"calculator.divide.nonzero\")\nlaw contract \"calculator.divide\" requires (right: i64)\n    right != 0\n    evidence theorem_proved;\n";
 const RELATIONAL: &str = "module calculator.laws;\n\n@id(\"calculator.order.total\")\nlaw relational (left: i64, right: i64)\n    left <= right || right < left\n    evidence smt_proved;\n";
 const MANIFEST: &str = "schema = \"semaprax.manifest.v2\"\n\n[package]\nname = \"calculator\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"calculator.app\"\nsources = [\"src/app.spx\", \"src/contracts.spx\", \"src/core.spx\", \"src/tests.spx\"]\nlaw_sources = [\"src/contracts.spx\"]\ntests = [\"calculator.tests\"]\n\n[exports]\nweb = [\"calculator.add\", \"calculator.divide\", \"calculator.is-negative\", \"calculator.multiply\", \"calculator.not\", \"calculator.subtract\"]\n";
 
-struct Fixture(PathBuf);
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new(law: &str, manifest: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-native-law-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project/src");
-        for name in ["app.spx", "core.spx", "tests.spx"] {
-            std::fs::copy(example.join(name), root.join("src").join(name)).unwrap();
-        }
+        let project = ProjectFixture::from_example(
+            "native-law-v1",
+            "calculator-project",
+            &crate::image_project::CALCULATOR_FILES,
+        );
+        let root = project.path();
         std::fs::write(root.join("src/contracts.spx"), law).unwrap();
         std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
     fn law(&self) -> PathBuf {
-        self.0.join("src/contracts.spx")
+        self.0.path().join("src/contracts.spx")
     }
 }
 

@@ -1,32 +1,19 @@
 //! Compiler-replayed bounded fill suggestions.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-fill-suggestions-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
+        let project = ProjectFixture::from_example(
+            "spx-fill-suggestions",
+            "calculator-project",
+            &crate::image_project::CALCULATOR_FILES,
+        );
+        let root = project.path();
         let manifest = std::fs::read_to_string(root.join("semaprax.toml"))
             .unwrap()
             .replace(
@@ -44,44 +31,36 @@ impl Fixture {
             semaprax::format::canonical(&suggestions),
         )
         .unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
     fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
+        Arc::new(self.0.open_candidate())
     }
     fn append_isolated(&self, extra: &str) {
         self.append_to("src/suggestions.spx", extra);
     }
     fn append_to(&self, relative: &str, extra: &str) {
-        let path = self.0.join(relative);
+        let path = self.0.path().join(relative);
         let text = format!("{}\n{extra}\n", std::fs::read_to_string(&path).unwrap());
         let program = semaprax::parse(&text, relative).unwrap();
         std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
     }
     fn write(&self, relative: &str, text: &str) {
         let program = semaprax::parse(text, relative).unwrap();
-        std::fs::write(self.0.join(relative), semaprax::format::canonical(&program)).unwrap();
+        std::fs::write(
+            self.0.path().join(relative),
+            semaprax::format::canonical(&program),
+        )
+        .unwrap();
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
+        self.0.file_bytes(&[
             "semaprax.toml",
             "src/app.spx",
             "src/core.spx",
             "src/suggestions.spx",
             "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        ])
     }
 }
 fn select(base: &ProjectCandidate, target: &str, contract: bool, snippet: &str) -> String {
@@ -327,7 +306,7 @@ fn finite_enumeration_exhaustion_is_distinct_from_global_attempt_limit_and_no_li
 fn repeated_owned_arguments_are_rejected_by_real_fill_admission_not_inferred_liveness() {
     let fixture = Fixture::new();
     std::fs::write(
-        fixture.0.join("semaprax.toml"),
+        fixture.0.manifest(),
         r#"schema = "semaprax.project.v8"
 name = "fill-owned"
 version = "1.0.0"

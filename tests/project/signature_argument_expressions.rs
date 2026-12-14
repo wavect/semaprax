@@ -1,32 +1,19 @@
 //! Computed signature arguments: authored evidence, intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{Expr, ExprKind, Statement, Type};
 use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use std::sync::Arc;
 struct Fixture {
-    root: PathBuf,
+    root: ProjectFixture,
     module: &'static str,
 }
 impl Fixture {
-    fn directory() -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "spx-computed-signature-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        root.canonicalize().unwrap()
-    }
     fn scalar() -> Self {
-        let root = Self::directory();
+        let root = ProjectFixture::new("spx-computed-signature");
         std::fs::write(
-            root.join("semaprax.toml"),
+            root.manifest(),
             r#"schema = "semaprax.project.v1"
 name = "computed-signature"
 entry = "computed.app"
@@ -68,8 +55,7 @@ use function @id("computed.local") from computed.core as local;
 "#,
             ),
         ] {
-            let parsed = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
+            root.write_source(path, text);
         }
         Self {
             root,
@@ -77,17 +63,12 @@ use function @id("computed.local") from computed.core as local;
         }
     }
     fn owned() -> Self {
-        let root = Self::directory();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/frame-payload-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/frame.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        let path = root.join("src/frame.spx");
+        let root = ProjectFixture::from_example(
+            "spx-computed-signature",
+            "frame-payload-project",
+            &crate::image_project::module_files("src/frame.spx"),
+        );
+        let path = root.path().join("src/frame.spx");
         let source = std::fs::read_to_string(&path).unwrap()
             + r#"
 @id("computed.own-select") fn own_select(left: own Bytes, right: own Bytes, flag: i64) -> Bytes { if flag == 0 { left } else { right } }
@@ -102,21 +83,11 @@ use function @id("computed.local") from computed.core as local;
         }
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.root.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        ["semaprax.toml", "src/app.spx", self.module, "src/tests.spx"]
-            .iter()
-            .map(|path| std::fs::read(self.root.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        self.root
+            .file_bytes(&crate::image_project::module_files(self.module))
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {

@@ -18,14 +18,14 @@ fn fixture(source: &str) -> Fixture {
     let result = Fixture::new(source);
     std::fs::write(result.manifest(), ID_MANIFEST).unwrap();
     assert_eq!(
-        std::fs::read_to_string(result.0.join("src/helper.spx")).unwrap(),
+        std::fs::read_to_string(result.0.path().join("src/helper.spx")).unwrap(),
         HELPER
     );
     result
 }
 
 fn evaluate(fixture: &Fixture, state: i64, event: i64) -> i64 {
-    let source = fixture.0.join("src/machine.spx");
+    let source = fixture.0.path().join("src/machine.spx");
     let result = interpreter::interpret(
         &source,
         "payment.step",
@@ -85,7 +85,7 @@ fn finite_request_identity_closes_domain_and_refuses_stale_version() {
     assert_eq!(view["fairness"], "none");
     // Version changes retain behavior but invalidate prior source evidence.
     let version2 = SOURCE.replace("payment-request-identity-v1", "payment-request-identity-v2");
-    std::fs::write(fixture.0.join("src/machine.spx"), version2).unwrap();
+    std::fs::write(fixture.0.path().join("src/machine.spx"), version2).unwrap();
     assert!(checked(&fixture, BOUNDS).model_checked());
     let refusal = with_authenticated_project(&fixture.manifest(), |snapshot| {
         replay(&report, &snapshot.retain_revision()).map_err(|e| vec![e])
@@ -103,7 +103,7 @@ fn identity_confusion_refuses_then_repair_replays_unchanged_law() {
     );
     let fixture = fixture(SOURCE);
     let original = checked(&fixture, BOUNDS);
-    std::fs::write(fixture.0.join("src/machine.spx"), MUTANT).unwrap();
+    std::fs::write(fixture.0.path().join("src/machine.spx"), MUTANT).unwrap();
     // Concrete source observation: identity 202 incorrectly resumes request 101.
     assert_eq!(evaluate(&fixture, 3, 4), 0);
     let refusal = with_authenticated_project(&fixture.manifest(), |snapshot| {
@@ -126,7 +126,7 @@ fn identity_confusion_refuses_then_repair_replays_unchanged_law() {
     .unwrap_err();
     assert_eq!(stale[0].code, "SPX-LP406");
     // Repair only the body. The saved protocol, identities and bounds never change.
-    std::fs::write(fixture.0.join("src/machine.spx"), SOURCE).unwrap();
+    std::fs::write(fixture.0.path().join("src/machine.spx"), SOURCE).unwrap();
     let repaired = checked(&fixture, BOUNDS);
     assert!(repaired.model_checked());
     assert_eq!(repaired.evidence_digest, original.evidence_digest);

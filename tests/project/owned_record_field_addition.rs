@@ -1,26 +1,18 @@
 //! Append-only scalar additions over checked Copy and flat owned records.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, MatchMode, MatchPattern, RecordMatchFieldPattern};
 use semaprax::cleanup::FieldLivenessShape;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{DeclarationId, PlaceProjection};
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-owned-field-addition-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let project = ProjectFixture::new("spx-owned-field-addition");
+        let root = project.path();
         std::fs::write(
             root.join("semaprax.toml"),
             r#"schema = "semaprax.project.v8"
@@ -34,7 +26,7 @@ tests = ["append.tests"]
 "#,
         )
         .unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
+        let fixture = Self(project);
         for (path, text) in [
             (
                 "src/core.spx",
@@ -85,30 +77,23 @@ use function @id("append.evaluate") from append.core as evaluate;
     }
     fn write(&self, path: &str, text: &str) {
         let program = semaprax::parse(text, path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&program)).unwrap();
+        std::fs::write(
+            self.0.path().join(path),
+            semaprax::format::canonical(&program),
+        )
+        .unwrap();
     }
     fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
+        self.0.open_candidate()
     }
     fn bytes(&self) -> Vec<Vec<u8>> {
-        [
+        self.0.file_bytes(&[
             "semaprax.toml",
             "src/app.spx",
             "src/core.spx",
             "src/bridge.spx",
             "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        ])
     }
 }
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
@@ -432,7 +417,7 @@ fn owned_field_history_replays_unrelated_changes_but_rejects_stale_and_competing
 #[test]
 fn owned_type_aliases_are_admitted_as_exact_type_imports() {
     let fixture = Fixture::new();
-    let bridge = std::fs::read_to_string(fixture.0.join("src/bridge.spx")).unwrap();
+    let bridge = std::fs::read_to_string(fixture.0.path().join("src/bridge.spx")).unwrap();
     fixture.write(
         "src/bridge.spx",
         &bridge.replacen(
@@ -442,7 +427,7 @@ fn owned_type_aliases_are_admitted_as_exact_type_imports() {
         ),
     );
     let disk = fixture.bytes();
-    let graph = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let graph = with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         Ok(snapshot.semantic_graph().to_owned())
     })
     .unwrap();

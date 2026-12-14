@@ -98,7 +98,7 @@ fn raw_options_and_large_output_are_additive_at_o0_o2() {
         args.push("last");
         let binary = compile(&fixture, opt, true);
         let output = Command::new(binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .args(&args)
             .output()
             .unwrap();
@@ -116,7 +116,7 @@ fn raw_options_and_large_output_are_additive_at_o0_o2() {
         // Exact v33 control: its 16-argv bound refuses before any file read.
         let frozen = compile(&fixture, opt, false);
         let refused = Command::new(frozen)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .args(&args)
             .output()
             .unwrap();
@@ -164,7 +164,7 @@ fn expanded_argument_and_total_byte_bounds_remain_exact_at_o0_o2() {
         args.extend(std::iter::repeat_n("--json".to_owned(), 254));
         args.extend(["last".to_owned(), "input".to_owned()]);
         let output = Command::new(&binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .args(&args)
             .output()
             .unwrap();
@@ -173,7 +173,7 @@ fn expanded_argument_and_total_byte_bounds_remain_exact_at_o0_o2() {
         assert!(output.stderr.is_empty());
         args.push("extra".to_owned());
         let over = Command::new(&binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .args(&args)
             .output()
             .unwrap();
@@ -184,7 +184,7 @@ fn expanded_argument_and_total_byte_bounds_remain_exact_at_o0_o2() {
         let total: usize = args[4..].iter().map(String::len).sum();
         args[3] = "a".repeat(65_536 - total);
         let exact = Command::new(&binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .args(&args)
             .output()
             .unwrap();
@@ -193,7 +193,7 @@ fn expanded_argument_and_total_byte_bounds_remain_exact_at_o0_o2() {
         assert!(exact.stderr.is_empty());
         args[3].push('a');
         let overflow = Command::new(&binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .args(&args)
             .output()
             .unwrap();

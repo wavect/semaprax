@@ -1,101 +1,14 @@
-//! Checked-module cache evidence authored without running tests or compiler gates.
-use semaprax::diagnostic::Diagnostic;
+use crate::cache_fixture::{errors, image, same, Fixture};
 use semaprax::project::{
-    with_authenticated_project, ImageWorkspace, ProjectFrontendBuild, ProjectFrontendCache,
-    ProjectFrontendSource, ProjectManifest, ProjectRevision, ProjectSemanticImage,
+    ImageWorkspace, ProjectFrontendBuild, ProjectFrontendCache, ProjectFrontendSource,
+    ProjectManifest,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
 #[path = "../fixtures/checked_cache_profiles.rs"]
 mod checked_cache_profiles;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const PATHS: [&str; 4] = [
-    "src/app.spx",
-    "src/core.spx",
-    "src/spare.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-semantic-cache-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in ["src/app.spx", "src/core.spx", "src/tests.spx"] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        let manifest = std::fs::read_to_string(sample.join("semaprax.toml"))
-            .unwrap()
-            .replace(
-                "\"src/tests.spx\"]",
-                "\"src/spare.spx\", \"src/tests.spx\"]",
-            );
-        std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        fixture.write(
-            "src/spare.spx",
-            "module calculator.spare; @id(\"calculator.spare.value\") fn value() -> i64 { 3 }",
-        );
-        fixture
-    }
-    fn read(&self, path: &str) -> String {
-        std::fs::read_to_string(self.0.join(path)).unwrap()
-    }
-    fn write(&self, path: &str, source: &str) {
-        let program = semaprax::parse(source, path).unwrap();
-        std::fs::write(self.0.join(path), semaprax::format::canonical(&program)).unwrap();
-    }
-    fn replace(&self, path: &str, from: &str, to: &str) {
-        let source = self.read(path);
-        assert!(source.contains(from));
-        self.write(path, &source.replace(from, to));
-    }
-    fn manifest(&self) -> ProjectManifest {
-        ProjectManifest::parse(&self.read("semaprax.toml")).unwrap()
-    }
-    fn sources(&self) -> Vec<ProjectFrontendSource> {
-        PATHS
-            .iter()
-            .map(|path| ProjectFrontendSource::new(path, &self.read(path)).unwrap())
-            .collect()
-    }
-    fn cold(&self) -> Result<Arc<ProjectRevision>, Vec<Diagnostic>> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn image(revision: Arc<ProjectRevision>) -> Arc<ProjectSemanticImage> {
-    let expected = revision.project_revision().to_owned();
-    Arc::new(ProjectSemanticImage::derive(revision, &expected).unwrap())
-}
-#[track_caller]
-fn same(cached: &Arc<ProjectRevision>, cold: Arc<ProjectRevision>) {
-    assert_eq!(cached.project_revision(), cold.project_revision());
-    assert_eq!(cached.workspace_revision(), cold.workspace_revision());
-    assert_eq!(cached.workspace_manifest(), cold.workspace_manifest());
-    assert_eq!(cached.sources(), cold.sources());
-    assert_eq!(cached.semantic_graph(), cold.semantic_graph());
-    let left = image(Arc::clone(cached));
-    let right = image(cold);
-    assert_eq!(left.image_digest(), right.image_digest());
-    assert_eq!(left.to_json(), right.to_json());
-}
 /// #130/#131 narrowed the AST-level frontend cache (`modules_parsed`/
 /// `modules_reused`) to depend only on each file's own text, while the
 /// checked-HIR cache (`modules_resolved`/`checked_HIR_reused`) keeps its own,
@@ -129,13 +42,6 @@ fn work_split(
 fn work(build: &ProjectFrontendBuild, parsed: usize, reused: usize) -> Value {
     work_split(build, parsed, reused, parsed, reused)
 }
-fn errors<T>(result: Result<T, Vec<Diagnostic>>) -> Vec<Diagnostic> {
-    match result {
-        Ok(_) => panic!("expected rejection"),
-        Err(errors) => errors,
-    }
-}
-
 #[test]
 fn warm_checked_modules_preserve_cold_graph_image_bytes_and_legacy_mode() {
     let fixture = Fixture::new();
@@ -400,22 +306,7 @@ fn owned_source_refresh_reuses_checked_modules_and_rolls_back_failed_admission()
 
 #[test]
 fn nonempty_loan_plan_clones_preserve_cold_graph_builder_accounting() {
-    let root = std::env::temp_dir().join(format!(
-        "spx-semantic-loan-cache-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let fixture = Fixture(root.canonicalize().unwrap());
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/frame-payload-project");
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/frame.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(sample.join(path), fixture.0.join(path)).unwrap();
-    }
+    let fixture = Fixture::frame_payload("spx-semantic-loan-cache");
     // Same nonempty parent/range/sibling loan structure as shared_loan_graph_v1.
     let frame = fixture.read("src/frame.spx")
         + r#"
@@ -486,22 +377,7 @@ fn projected() -> i64 {
 /// module defines the record and its scalar-reader helper, and the test module
 /// lends each frozen traversal row to that imported helper.
 fn row_loan_fixture() -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "spx-semantic-row-loan-cache-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let fixture = Fixture(root.canonicalize().unwrap());
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/frame-payload-project");
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/frame.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(sample.join(path), fixture.0.join(path)).unwrap();
-    }
+    let fixture = Fixture::frame_payload("spx-semantic-row-loan-cache");
     for (path, source) in checked_cache_profiles::sources(false) {
         if path != "src/app.spx" {
             fixture.write(path, &source);

@@ -9,9 +9,7 @@ mod selected_file;
 #[path = "source_command/selected_file_resource.rs"]
 mod selected_file_resource;
 use semaprax::project::{self, ProjectExecutionOptions, ProjectManifest, ProjectProfile};
-use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
 
@@ -125,7 +123,7 @@ fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, proces
 }
 "#;
 
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
     fn new(app: &str, manifest: &str) -> Self {
         Self::with_tests(
@@ -136,14 +134,7 @@ impl Fixture {
     }
 
     fn with_tests(app: &str, manifest: &str, tests: &str) -> Self {
-        static SERIAL: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-source-command-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = crate::temp_dir::TempDir::new("source-command");
         std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
         for (path, source) in [("app.spx", app), ("tests.spx", tests)] {
             let path = root.join(path);
@@ -253,7 +244,7 @@ fn test_file() -> i64 uses { fs.read }
             let output = fixture.0.join(format!("effectful-native-test-{index}"));
             snapshot.build_native_test(root.stable_id(), &output)?;
             let result = Command::new(&output)
-                .current_dir(&fixture.0)
+                .current_dir(fixture.0.path())
                 .output()
                 .unwrap();
             assert_eq!(result.status.code(), Some(0), "{}", root.stable_id());
@@ -264,11 +255,6 @@ fn test_file() -> i64 uses { fs.read }
         Ok(())
     })
     .unwrap();
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 #[test]
@@ -387,7 +373,7 @@ fn resource_output_stages_large_appends_and_discards_every_failed_attempt() {
     let payload = vec![b'7'; 65_536];
     std::fs::write(fixture.0.join("full"), &payload).unwrap();
     let output = Command::new(&binary)
-        .current_dir(&fixture.0)
+        .current_dir(fixture.0.path())
         .arg("full")
         .output()
         .unwrap();
@@ -410,7 +396,7 @@ fn resource_output_stages_large_appends_and_discards_every_failed_attempt() {
         .unwrap();
         std::fs::write(failed.0.join("full"), &payload).unwrap();
         let output = Command::new(&failed_binary)
-            .current_dir(&failed.0)
+            .current_dir(failed.0.path())
             .arg("full")
             .output()
             .unwrap();
@@ -447,7 +433,7 @@ fn resource_output_wide_direct_borrowed_text_uses_checked_v28_route() {
     .unwrap();
     std::fs::write(fixture.0.join("full"), vec![b'8'; 65_536]).unwrap();
     let output = Command::new(&binary)
-        .current_dir(&fixture.0)
+        .current_dir(fixture.0.path())
         .arg("full")
         .output()
         .unwrap();
@@ -575,7 +561,7 @@ fn source_command_bundled_decimal_native_and_closed_runtime_failures() {
     semaprax::codegen::compile_native_executable(&c, &control_binary).unwrap();
     std::fs::write(fixture.0.join("digits"), format!("000{}", "9".repeat(24))).unwrap();
     let output = Command::new(&binary)
-        .current_dir(&fixture.0)
+        .current_dir(fixture.0.path())
         .arg("digits")
         .output()
         .unwrap();
@@ -583,14 +569,14 @@ fn source_command_bundled_decimal_native_and_closed_runtime_failures() {
     assert_eq!(output.stdout, b"333333333333333333333333");
     assert!(output.stderr.is_empty());
     let usage = Command::new(&binary)
-        .current_dir(&fixture.0)
+        .current_dir(fixture.0.path())
         .output()
         .unwrap();
     assert_eq!(usage.status.code(), Some(2));
     assert!(usage.stdout.is_empty());
     assert_eq!(usage.stderr, b"usage\n");
     let control_usage = Command::new(&control_binary)
-        .current_dir(&fixture.0)
+        .current_dir(fixture.0.path())
         .output()
         .unwrap();
     assert_eq!(usage.status.code(), control_usage.status.code());
@@ -598,7 +584,7 @@ fn source_command_bundled_decimal_native_and_closed_runtime_failures() {
     assert_eq!(usage.stderr, control_usage.stderr);
     for path in ["../digits", "/etc/passwd", "missing"] {
         let output = Command::new(&binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .arg(path)
             .output()
             .unwrap();
@@ -606,7 +592,7 @@ fn source_command_bundled_decimal_native_and_closed_runtime_failures() {
         assert!(output.stdout.is_empty());
         assert!(!output.stderr.is_empty());
         let control = Command::new(&control_binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .arg(path)
             .output()
             .unwrap();
@@ -616,7 +602,7 @@ fn source_command_bundled_decimal_native_and_closed_runtime_failures() {
     }
     std::fs::write(fixture.0.join("bad"), "1x").unwrap();
     let output = Command::new(&binary)
-        .current_dir(&fixture.0)
+        .current_dir(fixture.0.path())
         .arg("bad")
         .output()
         .unwrap();

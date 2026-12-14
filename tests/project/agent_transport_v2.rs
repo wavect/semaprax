@@ -1,45 +1,25 @@
+use crate::image_project::ProjectFixture;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-const PROJECT_FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-agent-v2-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in PROJECT_FILES {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        let project = ProjectFixture::from_example(
+            &format!("project-agent-v2-{label}"),
+            "calculator-project",
+            &crate::image_project::CALCULATOR_FILES,
+        );
+        Self(project)
     }
 
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.manifest()
     }
 }
 
@@ -156,7 +136,7 @@ fn inventory(root: &Path) -> BTreeMap<String, Vec<u8>> {
 #[test]
 fn persistent_project_session_serves_retained_graph_context_and_test_without_writes() {
     let fixture = Fixture::new("vertical-slice");
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let mut daemon = Daemon::start(&fixture, &[]);
 
     let protocol = daemon.call(r#"{"jsonrpc":"2.0","id":1,"method":"protocol"}"#);
@@ -240,7 +220,7 @@ fn persistent_project_session_serves_retained_graph_context_and_test_without_wri
     let (status, stderr) = daemon.finish();
     assert!(status.success(), "daemon failed: {stderr}");
     assert!(stderr.is_empty());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
@@ -283,7 +263,7 @@ fn oversized_unterminated_request_ends_the_session_while_input_stays_open() {
     }
 
     let fixture = Fixture::new("oversize-open-pipe");
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let Daemon {
         child,
         mut input,
@@ -334,7 +314,7 @@ fn oversized_unterminated_request_ends_the_session_while_input_stays_open() {
     // A request written after the rejection reaches no reader.
     let _ = input.write_all(b"\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n");
     drop(input);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
@@ -345,7 +325,7 @@ fn input_drift_invalidates_the_session_before_cached_meaning_can_escape() {
     let (project, workspace) = revisions(&open);
     let revision_params = params(project, workspace);
 
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.0.path().join("src/core.spx");
     let original = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, original.replace("left + right", "left - right")).unwrap();
 
@@ -381,8 +361,8 @@ fn same_byte_path_substitution_invalidates_retained_authority() {
     let (project, workspace) = revisions(&open);
     let revision_params = params(project, workspace);
 
-    let source = fixture.0.join("src/core.spx");
-    let replacement = fixture.0.join("src/core.replacement");
+    let source = fixture.0.path().join("src/core.spx");
+    let replacement = fixture.0.path().join("src/core.replacement");
     std::fs::write(&replacement, std::fs::read(&source).unwrap()).unwrap();
     std::fs::rename(&replacement, &source).unwrap();
 

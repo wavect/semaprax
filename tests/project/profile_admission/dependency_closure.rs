@@ -1,6 +1,6 @@
 use semaprax::project::with_authenticated_project;
 
-use super::{fixture, manifest, TESTS};
+use super::{fixture, TESTS};
 
 const V1: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"dependency-closure\"\nversion = \"0.1.0\"\nprofile = \"useful-data.v1\"\n\n[modules]\nentry = \"compat.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"profile.tests\"]\n\n[exports]\nweb = [\"compat.main\"]\n";
 
@@ -20,7 +20,7 @@ fn main() -> i64 { 0 }
 "#;
     let fixture = fixture("authored-nominal", V1, app, TESTS);
     let error =
-        with_authenticated_project(&manifest(&fixture.0), |snapshot| snapshot.check()).unwrap_err();
+        with_authenticated_project(&fixture.0.manifest(), |snapshot| snapshot.check()).unwrap_err();
     assert_eq!(error[0].code, "SPX-G172", "{error:?}");
     assert_eq!(error[0].message, "workspace module `compat.app` contains declarations outside the selected project linker profile");
 }
@@ -47,7 +47,7 @@ fn main() -> i64 {
 "#;
     let fixture = fixture("reached-json-cursor", &manifest_text, app, TESTS);
     let error =
-        with_authenticated_project(&manifest(&fixture.0), |snapshot| snapshot.check()).unwrap_err();
+        with_authenticated_project(&fixture.0.manifest(), |snapshot| snapshot.check()).unwrap_err();
     assert_eq!(error[0].code, "SPX-G172", "{error:?}");
     assert_eq!(error[0].message, "function target must be monomorphic with admitted value parameters, or borrowed byte-slice parameters and a scalar return");
 }
@@ -89,7 +89,7 @@ fn not_empty(value: borrow Slice<u8>) -> bool { byte_len(value) > 0usize }
 fn main() -> i64 { if password_policy_within_bounds(65536usize, 3usize, 4usize) { 0 } else { 1 } }
 "#;
     let fixture = fixture("bundled-generic-record", EXPORTING_V1, app, TESTS);
-    with_authenticated_project(&manifest(&fixture.0), |snapshot| snapshot.check()).unwrap();
+    with_authenticated_project(&fixture.0.manifest(), |snapshot| snapshot.check()).unwrap();
 }
 
 /// Reaching the record-using member is refused by name at the linker boundary,
@@ -109,7 +109,7 @@ fn main() -> i64 { if secret_self_check() { 0 } else { 1 } }
 "#;
     let fixture = fixture("reached-generic-record", EXPORTING_V1, app, TESTS);
     let error =
-        with_authenticated_project(&manifest(&fixture.0), |snapshot| snapshot.check()).unwrap_err();
+        with_authenticated_project(&fixture.0.manifest(), |snapshot| snapshot.check()).unwrap_err();
     assert_eq!(error[0].code, "SPX-H006", "{error:?}");
     assert_eq!(
         error[0].message,

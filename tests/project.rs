@@ -32,6 +32,8 @@ mod concrete_generic_record_product;
 mod flat_record_product;
 #[path = "support/full_toolchain.rs"]
 mod full_toolchain;
+#[path = "support/image_project.rs"]
+mod image_project;
 #[path = "support/native_probe.rs"]
 mod native_probe;
 #[path = "support/native_rust_cargo.rs"]
@@ -69,6 +71,8 @@ mod agent_workflow;
 mod backend_equivalence;
 #[path = "project/borrowed_bytes_call_interpreter.rs"]
 mod borrowed_bytes_call_interpreter;
+#[path = "project/cache_fixture.rs"]
+mod cache_fixture;
 #[path = "project/class_project.rs"]
 mod class_project;
 #[path = "project/command_argument_borrow.rs"]

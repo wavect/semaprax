@@ -2,6 +2,7 @@
 //! continuation and capability/shape separation. No generated source is installed.
 use super::*;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 const FILES: [&str; 4] = [
     "semaprax.toml",
@@ -29,18 +30,13 @@ matrix = ["native64"]
 "#;
 
 struct CheckedFixture(Fixture);
-impl Drop for CheckedFixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0 .0);
-    }
-}
 impl CheckedFixture {
     fn new() -> Self {
         let fixture = Fixture::new();
-        std::fs::write(fixture.0.join("semaprax.toml"), MANIFEST).unwrap();
-        let core = std::fs::read_to_string(fixture.0.join("src/core.spx")).unwrap();
+        std::fs::write(fixture.0.manifest(), MANIFEST).unwrap();
+        let core = std::fs::read_to_string(fixture.0.path().join("src/core.spx")).unwrap();
         let functions = core.strip_prefix("module calculator.core;\n").unwrap();
-        std::fs::write(fixture.0.join("src/core.spx"), format!(
+        std::fs::write(fixture.0.path().join("src/core.spx"), format!(
             "module calculator.core;\n\n@id(\"explain.Row\")\nrecord Row {{\n    @id(\"explain.Row.value\")\n    value: i64,\n}}\n{functions}"
         )).unwrap();
         let result = Self(fixture);
@@ -50,7 +46,7 @@ impl CheckedFixture {
         result
     }
     fn bindings(&self) -> (String, String) {
-        with_authenticated_project(&self.0 .0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&self.0 .0.manifest(), |snapshot| {
             let revision = snapshot.retain_revision();
             Ok((
                 revision.project_revision().to_owned(),
@@ -60,12 +56,12 @@ impl CheckedFixture {
         .unwrap()
     }
     fn explain(&self, options: &[&str]) -> Output {
-        let before = tree(&self.0 .0);
+        let before = tree(self.0 .0.path());
         let mut args = vec!["json-codec", "semaprax.toml", "--explain", "--type", TYPE];
         args.extend_from_slice(options);
         let output = self.0.cli(&args);
         assert_eq!(
-            tree(&self.0 .0),
+            tree(self.0 .0.path()),
             before,
             "explain changed files or published an artifact"
         );
@@ -135,7 +131,7 @@ fn receipt(page: &Value, bindings: &(String, String), source_hash: &str) {
     }
 }
 fn source_hash(fixture: &CheckedFixture) -> String {
-    let bytes = std::fs::read(fixture.0 .0.join("src/core.spx")).unwrap();
+    let bytes = std::fs::read(fixture.0 .0.path().join("src/core.spx")).unwrap();
     let digest = Sha256::digest(bytes);
     format!(
         "sha256:{}",
@@ -272,11 +268,11 @@ fn public_explain_distinguishes_target_policy_and_refuses_stale_source_receipts(
         native["profiles"], wasm["profiles"],
         "target policy cannot alter source shape"
     );
-    let original = FILES.map(|p| std::fs::read(fixture.0 .0.join(p)).unwrap());
+    let original = FILES.map(|p| std::fs::read(fixture.0 .0.path().join(p)).unwrap());
     let core = String::from_utf8(original[2].clone())
         .unwrap()
         .replace("value: i64,", "value: usize,");
-    std::fs::write(fixture.0 .0.join("src/core.spx"), core).unwrap();
+    std::fs::write(fixture.0 .0.path().join("src/core.spx"), core).unwrap();
     refusal(
         &fixture.explain(&["--revision", &old.0, "--offset", "1"]),
         Some("SPX-J180"),
@@ -286,7 +282,7 @@ fn public_explain_distinguishes_target_policy_and_refuses_stale_source_receipts(
     let fresh = success(&fixture.explain(&[]), 4096);
     receipt(&fresh, &current, &source_hash(&fixture));
     assert_ne!(fresh["source_sha256"], native["source_sha256"]);
-    let before_unknown = tree(&fixture.0 .0);
+    let before_unknown = tree(fixture.0 .0.path());
     let unknown = fixture.0.cli(&[
         "json-codec",
         "semaprax.toml",
@@ -295,7 +291,7 @@ fn public_explain_distinguishes_target_policy_and_refuses_stale_source_receipts(
         "absent",
     ]);
     refusal(&unknown, Some("SPX-J180"));
-    assert_eq!(tree(&fixture.0 .0), before_unknown);
+    assert_eq!(tree(fixture.0 .0.path()), before_unknown);
     refusal(
         &fixture.explain(&["--source", "src/app.spx"]),
         Some("SPX-J180"),
@@ -305,7 +301,7 @@ fn public_explain_distinguishes_target_policy_and_refuses_stale_source_receipts(
     let digest = source_hash(&fixture);
     let source_profiles = success(&fixture.explain(&["--max-bytes", "16384"]), 16384);
     std::fs::write(
-        fixture.0 .0.join("semaprax.toml"),
+        fixture.0 .0.manifest(),
         MANIFEST.replace("matrix = [\"native64\"]", "matrix = [\"wasm32\"]"),
     )
     .unwrap();
@@ -325,7 +321,7 @@ fn public_explain_distinguishes_target_policy_and_refuses_stale_source_receipts(
 #[test]
 fn public_explain_rejects_generation_flags_duplicate_options_and_unbound_continuations() {
     let fixture = CheckedFixture::new();
-    let original = tree(&fixture.0 .0);
+    let original = tree(fixture.0 .0.path());
     for options in [
         vec!["--output", "generated"],
         vec!["--plan", "plan.json"],
@@ -340,5 +336,5 @@ fn public_explain_rejects_generation_flags_duplicate_options_and_unbound_continu
     ] {
         refusal(&fixture.explain(&options), None);
     }
-    assert_eq!(tree(&fixture.0 .0), original);
+    assert_eq!(tree(fixture.0 .0.path()), original);
 }

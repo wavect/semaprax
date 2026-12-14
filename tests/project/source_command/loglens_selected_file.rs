@@ -52,7 +52,7 @@ fn original_cli49_and_all_retained_assertions_run_on_native_o0_o2() {
         let output = Command::new("python3")
             .arg(repo.join("benchmarks/cli-tokens-v1/selected_file_adoption.py"))
             .arg("--candidate")
-            .arg(&fixture.0)
+            .arg(fixture.0.path())
             .arg("--output")
             .arg(fixture.0.join("qualification"))
             .env(
@@ -117,9 +117,9 @@ fn selected_paths_and_source_usage_run_on_actual_loglens_o0_o2() {
         let nested = fixture.0.join("nested");
         std::fs::create_dir(&nested).unwrap();
         for (cwd, path) in [
-            (fixture.0.as_path(), input.to_str().unwrap()),
-            (fixture.0.as_path(), ".hidden sample log"),
-            (fixture.0.as_path(), "selected-link"),
+            (fixture.0.path(), input.to_str().unwrap()),
+            (fixture.0.path(), ".hidden sample log"),
+            (fixture.0.path(), "selected-link"),
             (nested.as_path(), "../.hidden sample log"),
         ] {
             let output = Command::new(&binary)
@@ -151,7 +151,7 @@ fn selected_paths_and_source_usage_run_on_actual_loglens_o0_o2() {
             vec!["absent/dir/file", "--wat"],
         ] {
             let output = Command::new(&binary)
-                .current_dir(&fixture.0)
+                .current_dir(fixture.0.path())
                 .args(["--spx-selected-file-v1", "0", "--"])
                 .args(args)
                 .output()

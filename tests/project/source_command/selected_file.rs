@@ -93,7 +93,7 @@ fn legacy_file_commands_refuse_symlinks_at_each_path_boundary() {
         std::os::unix::fs::symlink("data", fixture.0.join("dir-link")).unwrap();
         let invoke = |path: &str| {
             Command::new(&binary)
-                .current_dir(&fixture.0)
+                .current_dir(fixture.0.path())
                 .args(["read", path, "--text"])
                 .output()
                 .unwrap()
@@ -185,10 +185,10 @@ fn selected_paths_keep_application_modes_order_and_named_follow_policy() {
     for optimization in ["-O0", "-O2"] {
         let binary = compile(&fixture, optimization, "", "");
         for (cwd, path) in [
-            (fixture.0.as_path(), file.to_str().unwrap()),
-            (fixture.0.as_path(), ".hidden input"),
+            (fixture.0.path(), file.to_str().unwrap()),
+            (fixture.0.path(), ".hidden input"),
             (nested.as_path(), "../.hidden input"),
-            (fixture.0.as_path(), "chosen-link"),
+            (fixture.0.path(), "chosen-link"),
         ] {
             let output = selected(&binary, cwd, path);
             assert_eq!(
@@ -246,7 +246,7 @@ fn missing_grants_hostile_inputs_and_exact_file_bound_do_not_publish() {
             assert!(!output.stderr.is_empty(), "{path}");
         }
         let absent = Command::new(&binary)
-            .current_dir(&fixture.0)
+            .current_dir(fixture.0.path())
             .args(["read", "full", "--text"])
             .output()
             .unwrap();
@@ -316,7 +316,7 @@ fn held_descriptor_budget_drift_and_settlement_are_physical_at_o0_o2() {
                 selected
             };
             let output = Command::new(&binary)
-                .current_dir(&fixture.0)
+                .current_dir(fixture.0.path())
                 .args(["--spx-selected-file-v1", "0", "--"])
                 .arg(path)
                 .arg(&other)

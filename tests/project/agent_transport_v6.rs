@@ -1,12 +1,11 @@
+use crate::image_project::ProjectFixture;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{self, ProjectNpmBuild, ProjectProfile};
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const TESTS: &str =
     "module transport.tests;\n\n@id(\"transport.tests.main\")\nfn main() -> i64\n{\n    0\n}\n";
@@ -56,17 +55,12 @@ const CASES: [ProfileCase; 4] = [
     },
 ];
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new(case: ProfileCase) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-transport-v6-{}-{}-{}",
-            case.label,
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
+        let project = ProjectFixture::new(&format!("project-transport-v6-{}", case.label));
+        let root = project.path();
         std::fs::write(root.join("semaprax.toml"), case.manifest).unwrap();
         let source = semaprax::format::canonical(
             &semaprax::parse(case.source, Path::new("src/app.spx")).unwrap(),
@@ -76,11 +70,11 @@ impl Fixture {
         );
         std::fs::write(root.join("src/app.spx"), source).unwrap();
         std::fs::write(root.join("src/tests.spx"), tests).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
 
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
 
     fn inventory(&self) -> Vec<(String, Vec<u8>)> {
@@ -101,15 +95,9 @@ impl Fixture {
             }
         }
         let mut rows = Vec::new();
-        visit(&self.0, &self.0, &mut rows);
+        visit(self.0.path(), self.0.path(), &mut rows);
         rows.sort_by(|left, right| left.0.cmp(&right.0));
         rows
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

@@ -1,39 +1,18 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::image_project::ProjectFixture;
 
 use semaprax::project::{
     verify_execution_envelope, with_authenticated_project, ProjectExecutionOptions,
     ProjectExecutionOutcome, ProjectProfile, MAX_PROJECT_NPM_BUILD_BYTES,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+struct Fixture(ProjectFixture);
 
 fn fixture(label: &str, manifest: &str, app: &str, tests: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-admission-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
-    let app = semaprax::format::canonical(&semaprax::parse(app, Path::new("src/app.spx")).unwrap());
-    let tests =
-        semaprax::format::canonical(&semaprax::parse(tests, Path::new("src/tests.spx")).unwrap());
-    std::fs::write(root.join("src/app.spx"), app).unwrap();
-    std::fs::write(root.join("src/tests.spx"), tests).unwrap();
-    Fixture(root.canonicalize().unwrap())
-}
-
-fn manifest(root: &Path) -> PathBuf {
-    root.join("semaprax.toml")
+    Fixture(ProjectFixture::from_sources(
+        &format!("profile_admission-{label}"),
+        manifest,
+        &[("src/app.spx", app), ("src/tests.spx", tests)],
+    ))
 }
 
 const TESTS: &str =
@@ -47,7 +26,7 @@ fn project_v9_phase_a_reaches_revision_npm_and_replayable_execution() {
         "module frame.app;\n\n@id(\"frame.info.type\")\nrecord FrameInfo {\n    @id(\"frame.info.payload\") payload: Bytes,\n    @id(\"frame.info.kind\") kind: i64,\n}\n\n@id(\"frame.info\")\nfn info(value: borrow Slice<u8>) -> FrameInfo\n{\n    FrameInfo { payload: bytes_copy(value), kind: 7 }\n}\n\n@id(\"frame.main\")\nfn main() -> i64 { 0 }\n",
         TESTS,
     );
-    with_authenticated_project(&manifest(&fixture.0), |snapshot| {
+    with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         assert_eq!(
             snapshot.manifest().project_profile(),
             ProjectProfile::FlatOwnedRecordApiV1
@@ -68,7 +47,7 @@ fn project_v9_phase_a_reaches_revision_npm_and_replayable_execution() {
             error[0].message,
             "Project v9 pathless Web builds use build_npm_inline"
         );
-        let occupied = fixture.0.join("occupied-web");
+        let occupied = fixture.0.path().join("occupied-web");
         std::fs::create_dir(&occupied).unwrap();
         #[cfg(not(windows))]
         {
@@ -105,7 +84,7 @@ fn project_v10_execution_replays_and_pathless_web_error_is_version_exact() {
         "module utf8.app;\n\n@id(\"utf8.greeting\")\nfn greeting() -> string\n{\n    \"hello\"\n}\n\n@id(\"utf8.main\")\nfn main() -> i64 { 0 }\n",
         TESTS,
     );
-    with_authenticated_project(&manifest(&fixture.0), |snapshot| {
+    with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         let execution = snapshot.execute_test(&ProjectExecutionOptions::default())?;
         verify_execution_envelope(execution.envelope()).map_err(|error| vec![error])?;
         let error = match snapshot.build_web_inline(16 * 1024 * 1024) {
@@ -142,7 +121,7 @@ fn project_v16_json_cursor_public_facade_replays_and_executes() {
 @id("cursor.main") fn main()->i64 {0}
 "#;
     let fixture = fixture("v16", manifest_text, app, TESTS);
-    with_authenticated_project(&manifest(&fixture.0), |snapshot| {
+    with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         snapshot.check()?;
         let build = snapshot.build_npm_inline(MAX_PROJECT_NPM_BUILD_BYTES)?;
         semaprax::project::ProjectNpmBuild::inspect_envelope(build.envelope(), build.max_bytes())
@@ -153,7 +132,7 @@ fn project_v16_json_cursor_public_facade_replays_and_executes() {
                 .envelope(),
             build.envelope()
         );
-        snapshot.build_npm(&fixture.0.join("package"))?;
+        snapshot.build_npm(&fixture.0.path().join("package"))?;
         Ok(())
     })
     .unwrap();
@@ -168,9 +147,9 @@ for (let i = 0; i < 2; i++) {
 
 assert.equal(runtime.functions['cursor.private'], undefined);
 "#;
-    std::fs::write(fixture.0.join("check.mjs"), script).unwrap();
+    std::fs::write(fixture.0.path().join("check.mjs"), script).unwrap();
     let output = std::process::Command::new("node")
-        .arg(fixture.0.join("check.mjs"))
+        .arg(fixture.0.path().join("check.mjs"))
         .output()
         .unwrap();
     assert!(
@@ -179,11 +158,11 @@ assert.equal(runtime.functions['cursor.private'], undefined);
         String::from_utf8_lossy(&output.stderr)
     );
     std::fs::write(
-        manifest(&fixture.0),
+        fixture.0.manifest(),
         manifest_text.replace("web_exports = [\"cursor.length\"]", "web_exports = []"),
     )
     .unwrap();
-    with_authenticated_project(&manifest(&fixture.0), |snapshot| {
+    with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         assert!(snapshot
             .build_npm_inline(MAX_PROJECT_NPM_BUILD_BYTES)
             .is_err());

@@ -71,6 +71,8 @@ mod program_root_v3;
 mod project_assurance_manifest;
 #[path = "workspace/semantic_change.rs"]
 mod semantic_change;
+#[path = "workspace/semantic_fixture.rs"]
+mod semantic_fixture;
 #[path = "workspace/semantic_graph.rs"]
 mod semantic_graph;
 #[path = "workspace/semantic_image.rs"]

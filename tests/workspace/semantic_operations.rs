@@ -3,13 +3,14 @@ mod cargo_consumer;
 #[path = "../support/surface_consumer.rs"]
 mod surface_consumer;
 
+use super::semantic_fixture;
 use super::temp_dir::TempDir;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fs2::FileExt;
-use semaprax::{format, parse, semantic_workspace, semantic_workspace_operations, workspace};
+use semaprax::semantic_workspace_operations;
 
 struct Fixture {
     root: TempDir,
@@ -19,24 +20,20 @@ struct Fixture {
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let root = TempDir::new(&format!("semantic-workspace-operations-v1-{label}"));
-        write_source(
-            &root,
-            "a/provider.spx",
-            "module ops.provider; @id(\"ops.answer\") fn answer()->i64{1}",
+        let sources = [
+            (
+                "a/provider.spx",
+                "module ops.provider; @id(\"ops.answer\") fn answer()->i64{1}",
+            ),
+            (
+                "b/consumer.spx",
+                "module ops.consumer; use function @id(\"ops.answer\") from ops.provider as answer; @id(\"ops.main\") fn main()->i64{answer()}",
+            ),
+        ];
+        let (root, revision) = semantic_fixture::initialize(
+            &format!("semantic-workspace-operations-v1-{label}"),
+            &sources,
         );
-        write_source(
-            &root,
-            "b/consumer.spx",
-            "module ops.consumer; use function @id(\"ops.answer\") from ops.provider as answer; @id(\"ops.main\") fn main()->i64{answer()}",
-        );
-        let path_set = root.join("paths.json");
-        std::fs::write(
-            &path_set,
-            "{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"b/consumer.spx\"}]}\n",
-        )
-        .unwrap();
-        let revision = semantic_workspace::initialize(&root, &path_set).unwrap();
         let proposal_source = format!(
             "{{\"schema\":\"semaprax.semantic-workspace-operations.v1\",\"base_workspace_revision\":\"{revision}\",\"entry_module\":\"ops.consumer\",\"operations\":[{{\"kind\":\"rename_declaration\",\"path\":\"a/provider.spx\",\"declaration_kind\":\"function\",\"target_id\":\"ops.answer\",\"from\":\"answer\",\"to\":\"response\"}},{{\"kind\":\"rename_import_alias\",\"path\":\"b/consumer.spx\",\"import_kind\":\"function\",\"target_id\":\"ops.answer\",\"target_module\":\"ops.provider\",\"from\":\"answer\",\"to\":\"response\"}}]}}\n"
         );
@@ -50,11 +47,7 @@ impl Fixture {
     }
 
     fn lock(&self) -> File {
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.root.join(".semaprax-workspace/LOCK"))
-            .unwrap()
+        semantic_fixture::lock(&self.root)
     }
 
     fn inventory(&self) -> Vec<(String, bool, Vec<u8>)> {
@@ -93,13 +86,6 @@ impl Fixture {
     }
 }
 
-fn write_source(root: &Path, path: &str, source: &str) {
-    let destination = root.join(path);
-    std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
-    let program = parse(source, path).unwrap();
-    std::fs::write(destination, format::canonical(&program)).unwrap();
-}
-
 fn run_cli(command: &str, fixture: &Fixture) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg(command)
@@ -110,14 +96,7 @@ fn run_cli(command: &str, fixture: &Fixture) -> std::process::Output {
 }
 
 fn raw_sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    let digest = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    );
-    super::pin_capture::observe("operations", bytes, digest)
+    super::pin_capture::observe("operations", bytes, super::pin_capture::sha(bytes))
 }
 
 #[test]
@@ -258,24 +237,7 @@ fn public_arity_locking_i216_and_mode_separation_are_fail_closed() {
         );
     }
 
-    let ordinary_root = TempDir::new("ordinary-operations-mode");
-    write_source(
-        &ordinary_root,
-        "a/provider.spx",
-        "module ordinary.provider; @id(\"ordinary.provider.main\") fn main()->i64{0}",
-    );
-    write_source(
-        &ordinary_root,
-        "z/app.spx",
-        "module ordinary.app; @id(\"ordinary.app.main\") fn main()->i64{1}",
-    );
-    let ordinary_path_set = ordinary_root.join("paths.json");
-    std::fs::write(
-        &ordinary_path_set,
-        "{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"z/app.spx\"}]}\n",
-    )
-    .unwrap();
-    workspace::initialize(&ordinary_root, &ordinary_path_set).unwrap();
+    let ordinary_root = semantic_fixture::ordinary_workspace();
     let diagnostics = semantic_workspace_operations::derive(&ordinary_root, &fixture.proposal)
         .err()
         .unwrap();

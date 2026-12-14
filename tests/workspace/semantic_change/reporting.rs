@@ -126,25 +126,17 @@ fn admitted_caller(source: &str, record: &str, value: i64) -> String {
 }
 
 fn admitted_fixture(label: &str) -> Fixture {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-semantic-workspace-change-v1-{label}-{}-{serial}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root).unwrap();
     let provider = admitted_provider(provider_base(), "Point", false);
     let consumer = admitted_caller(consumer_source(), "Point", 3);
     let entry = admitted_caller(entry_base(), "Point", 1);
-    for (path, source) in [
-        ("a/provider.spx", provider.as_str()),
-        ("m/consumer.spx", consumer.as_str()),
-        ("z/entry.spx", entry.as_str()),
-    ] {
-        write_source(&root, path, source);
-    }
-    let path_set = root.join("paths.json");
-    std::fs::write(&path_set, "{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"m/consumer.spx\"},{\"path\":\"z/entry.spx\"}]}\n").unwrap();
-    semantic_workspace::initialize(&root, &path_set).unwrap();
+    let (root, _) = semantic_fixture::initialize(
+        &format!("semantic-workspace-change-v1-{label}"),
+        &[
+            ("a/provider.spx", provider.as_str()),
+            ("m/consumer.spx", consumer.as_str()),
+            ("z/entry.spx", entry.as_str()),
+        ],
+    );
     let graph = workspace_graph::snapshot(&root, "change.entry").unwrap();
     for module in graph.modules() {
         assert!(

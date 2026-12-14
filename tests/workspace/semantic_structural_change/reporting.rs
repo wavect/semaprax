@@ -119,12 +119,6 @@ fn admitted_caller(source: &str, value: i64) -> String {
 }
 
 fn admitted_fixture(label: &str) -> Fixture {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-semantic-workspace-structural-change-v1-{label}-{}-{serial}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root).unwrap();
     // The same record/field identities, effects and return value are retained.
     // The record stays local; scalar cross-module arguments avoid the missing
     // imported-type lookup which conservatively selects v74.
@@ -139,17 +133,15 @@ fn admitted_fixture(label: &str) -> Fixture {
     );
     let consumer = admitted_caller(consumer(), 3);
     let entry = admitted_caller(entry(), 1);
-    for (path, source) in [
-        ("a/provider.spx", provider.as_str()),
-        ("m/consumer.spx", consumer.as_str()),
-        ("n/island.spx", island()),
-        ("z/entry.spx", entry.as_str()),
-    ] {
-        write_source(&root, path, source);
-    }
-    let path_set = root.join("paths.json");
-    std::fs::write(&path_set, "{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"m/consumer.spx\"},{\"path\":\"n/island.spx\"},{\"path\":\"z/entry.spx\"}]}\n").unwrap();
-    semantic_workspace::initialize(&root, &path_set).unwrap();
+    let (root, _) = semantic_fixture::initialize(
+        &format!("semantic-workspace-structural-change-v1-{label}"),
+        &[
+            ("a/provider.spx", provider.as_str()),
+            ("m/consumer.spx", consumer.as_str()),
+            ("n/island.spx", island()),
+            ("z/entry.spx", entry.as_str()),
+        ],
+    );
     let graph = workspace_graph::snapshot(&root, "structural.entry").unwrap();
     for module in graph.modules() {
         assert!(

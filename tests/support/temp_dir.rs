@@ -17,6 +17,12 @@ impl TempDir {
         Self(reserve_in(parent, label))
     }
 
+    /// Consume the reservation when a test needs to assert successful cleanup.
+    #[allow(dead_code, reason = "only some harnesses require checked removal")]
+    pub fn close(mut self) -> std::io::Result<()> {
+        std::fs::remove_dir_all(std::mem::take(&mut self.0))
+    }
+
     pub fn path(&self) -> &Path {
         &self.0
     }
@@ -51,6 +57,8 @@ impl Deref for TempDir {
 
 impl Drop for TempDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        if !self.0.as_os_str().is_empty() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 }

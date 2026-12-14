@@ -1,75 +1,36 @@
-use std::fs::{File, OpenOptions};
+use super::patch_fixture::canonical;
+use super::semantic_fixture::{self, inventory, json};
+use super::temp_dir::TempDir;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use fs2::FileExt;
-use semaprax::{
-    format, parse, semantic_workspace, semantic_workspace_change, workspace, workspace_graph,
-};
-use sha2::{Digest, Sha256};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use semaprax::{semantic_workspace_change, workspace_graph};
 
 struct Fixture {
-    root: PathBuf,
+    root: TempDir,
     proposal: PathBuf,
 }
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-semantic-workspace-change-v1-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
-        for (path, source) in [
-            ("a/provider.spx", provider_base()),
-            ("m/consumer.spx", consumer_source()),
-            ("z/entry.spx", entry_base()),
-        ] {
-            write_source(&root, path, source);
-        }
-        let path_set = root.join("paths.json");
-        std::fs::write(
-            &path_set,
-            "{\"schema\":\"semaprax.workspace-semantic-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"m/consumer.spx\"},{\"path\":\"z/entry.spx\"}]}\n",
-        )
-        .unwrap();
-        semantic_workspace::initialize(&root, &path_set).unwrap();
+        let (root, _) = semantic_fixture::initialize(
+            &format!("semantic-workspace-change-v1-{label}"),
+            &[
+                ("a/provider.spx", provider_base()),
+                ("m/consumer.spx", consumer_source()),
+                ("z/entry.spx", entry_base()),
+            ],
+        );
         let proposal = root.join("change.json");
         std::fs::write(&proposal, proposal_source(&root)).unwrap();
         Self { root, proposal }
     }
 
     fn lock(&self) -> File {
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.root.join(".semaprax-workspace/LOCK"))
-            .unwrap()
+        semantic_fixture::lock(&self.root)
     }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn canonical(source: &str, path: &str) -> String {
-    format::canonical(&parse(source, path).unwrap())
-}
-
-fn write_source(root: &Path, path: &str, source: &str) {
-    let destination = root.join(path);
-    std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
-    std::fs::write(destination, canonical(source, path)).unwrap();
-}
-
-fn json(value: &str) -> String {
-    serde_json::to_string(value).unwrap()
 }
 
 fn proposal_source(root: &Path) -> String {
@@ -161,40 +122,8 @@ permit { audit.old, audit.new }
 "#
 }
 
-fn inventory(root: &Path) -> Vec<(String, &'static str, Vec<u8>)> {
-    fn visit(root: &Path, current: &Path, output: &mut Vec<(String, &'static str, Vec<u8>)>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
-            let metadata = std::fs::symlink_metadata(&path).unwrap();
-            if metadata.is_dir() {
-                output.push((relative, "directory", Vec::new()));
-                visit(root, &path, output);
-            } else if metadata.is_file() {
-                output.push((relative, "file", std::fs::read(path).unwrap()));
-            } else {
-                output.push((relative, "other", Vec::new()));
-            }
-        }
-    }
-    let mut output = Vec::new();
-    visit(root, root, &mut output);
-    output
-}
-
 fn raw_sha(source: &str) -> String {
-    let digest = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
-    );
+    let digest = super::pin_capture::sha(source.as_bytes());
     super::pin_capture::observe("change", source.as_bytes(), digest)
 }
 
@@ -293,7 +222,7 @@ fn public_api_cli_kat_parity_and_opaque_getters() {
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg(command)
-            .arg(&fixture.root)
+            .arg(fixture.root.path())
             .arg(&fixture.proposal)
             .output()
             .unwrap();
@@ -334,7 +263,7 @@ fn cli_arity_and_proposal_io_are_exact() {
     );
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("semantic-workspace-change-preview")
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(missing)
         .output()
         .unwrap();
@@ -365,31 +294,7 @@ fn shared_lock_no_write_and_immediate_exclusive_reacquire() {
 #[test]
 fn ordinary_workspace_mode_is_rejected_without_writes() {
     let fixture = Fixture::new("ordinary-proposal-source");
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let ordinary = std::env::temp_dir().join(format!(
-        "semaprax-semantic-workspace-change-ordinary-{}-{serial}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&ordinary).unwrap();
-    for (path, source) in [
-        (
-            "a/provider.spx",
-            "module ordinary.provider; @id(\"ordinary.provider.main\") fn main()->i64{0}",
-        ),
-        (
-            "z/app.spx",
-            "module ordinary.app; @id(\"ordinary.app.main\") fn main()->i64{1}",
-        ),
-    ] {
-        write_source(&ordinary, path, source);
-    }
-    let path_set = ordinary.join("paths.json");
-    std::fs::write(
-        &path_set,
-        "{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"z/app.spx\"}]}\n",
-    )
-    .unwrap();
-    workspace::initialize(&ordinary, &path_set).unwrap();
+    let ordinary = semantic_fixture::ordinary_workspace();
     let before = inventory(&ordinary);
     let error = semantic_workspace_change::preview(&ordinary, &fixture.proposal).unwrap_err();
     assert_eq!(error.len(), 1);
@@ -399,7 +304,7 @@ fn ordinary_workspace_mode_is_rejected_without_writes() {
         "managed workspace is not a semaprax.workspace-semantic-root.v1 workspace"
     );
     assert_eq!(inventory(&ordinary), before);
-    std::fs::remove_dir_all(&ordinary).unwrap();
+    ordinary.close().unwrap();
 }
 
 #[test]
@@ -514,7 +419,7 @@ fn verification_receipt_api_cli_kat_shared_lock_and_no_write() {
     );
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("verify-semantic-workspace-change-evidence")
-        .arg(&fixture.root)
+        .arg(fixture.root.path())
         .arg(&fixture.proposal)
         .arg(&evidence_path)
         .output()
@@ -744,7 +649,7 @@ fn application_receipt_api_cli_kat_fixed_point_and_raw_no_write() {
     std::fs::write(&cli_evidence_path, cli_evidence).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("apply-semantic-workspace-change-evidence")
-        .arg(&cli.root)
+        .arg(cli.root.path())
         .arg(&cli.proposal)
         .arg(&cli_evidence_path)
         .output()

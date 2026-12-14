@@ -1,13 +1,11 @@
+use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 use semaprax::public_generic_consumer::typescript_calling::generate_typescript_calling_consumer;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"module provider.artifact;
 
@@ -154,12 +152,6 @@ fn endpoint() -> semaprax::public_generic_abi::compiler_endpoint::AdmittedPublic
 pub(super) fn artifact() -> semaprax::wasm::PublicGenericWasmProviderArtifactV1 {
     let program = resolved_program(SOURCE);
     semaprax::wasm::emit_public_generic_wasm_provider_v1(&program, &endpoint()).unwrap()
-}
-
-fn failing_artifact() -> semaprax::wasm::PublicGenericWasmProviderArtifactV1 {
-    let program = resolved_program(FAILING_SOURCE);
-    semaprax::wasm::emit_public_generic_wasm_provider_v1(&program, &endpoint_for(FAILING_SOURCE))
-        .unwrap()
 }
 
 fn frame_for(
@@ -519,12 +511,7 @@ fn run_compiled_provider(
     } else if !node_available() {
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-pg-compiler-provider-artifact-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-    ));
-    fs::create_dir_all(&root).unwrap();
+    let root = TempDir::new("pg-compiled-provider");
     fs::write(root.join("provider.wasm"), artifact.wasm()).unwrap();
     fs::write(root.join("descriptor.bin"), artifact.descriptor_bytes()).unwrap();
     fs::write(root.join("binding.bin"), artifact.binding_bytes()).unwrap();
@@ -650,12 +637,11 @@ if (instance.exports.spx_pg_v1_provider_close(opened.value) !== 0) throw new Err
     )
     .unwrap();
     let mut probe = Command::new("node");
-    probe.arg("probe.mjs").current_dir(&root);
+    probe.arg("probe.mjs").current_dir(root.path());
     if let Some((mode, lengths)) = iterator {
         probe.arg(mode).args(lengths.iter().map(u32::to_string));
     }
     let output = probe.output().unwrap();
-    let _ = fs::remove_dir_all(&root);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",
@@ -664,15 +650,20 @@ if (instance.exports.spx_pg_v1_provider_close(opened.value) !== 0) throw new Err
     );
 }
 
-#[test]
-fn generated_typescript_package_projects_frozen_hostility_through_the_compiled_provider() {
+fn run_typescript_provider(
+    source: &str,
+    script: &str,
+    render: impl FnOnce(&str, &str) -> String,
+) -> std::process::Output {
     assert!(
         node_available(),
         "generated compiled-provider consumer requires Node"
     );
     let tsc = required_tsc();
-    let artifact = artifact();
-    let endpoint = endpoint();
+    let endpoint = endpoint_for(source);
+    let artifact =
+        semaprax::wasm::emit_public_generic_wasm_provider_v1(&resolved_program(source), &endpoint)
+            .unwrap();
     let input = RecordShape::new(
         endpoint
             .descriptor()
@@ -700,18 +691,13 @@ fn generated_typescript_package_projects_frozen_hostility_through_the_compiled_p
         &output,
     )
     .unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-pg-generated-compiled-provider-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-    ));
+    let root = TempDir::new("pg-compiled-provider");
     let package = root.join("package");
     for (name, contents) in consumer.files() {
         let path = package.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, contents).unwrap();
     }
-    fs::create_dir_all(&root).unwrap();
     fs::write(root.join("provider.wasm"), artifact.wasm()).unwrap();
     let names = input
         .fields
@@ -723,6 +709,34 @@ fn generated_typescript_package_projects_frozen_hostility_through_the_compiled_p
         2,
         "the Phase-B compiler provider has two owned leaves"
     );
+    fs::write(package.join(script), render(&names[0], &names[1])).unwrap();
+    let build = Command::new(tsc)
+        .current_dir(&package)
+        .args(["-p", "tsconfig.json"])
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "tsc stdout={} stderr={}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let execution = Command::new("node")
+        .current_dir(&package)
+        .args([script, "../provider.wasm"])
+        .output()
+        .unwrap();
+    assert!(
+        execution.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&execution.stdout),
+        String::from_utf8_lossy(&execution.stderr)
+    );
+    execution
+}
+
+#[test]
+fn generated_typescript_package_projects_frozen_hostility_through_the_compiled_provider() {
     // Keep this a projection, not a shadow corpus: the generated package has
     // a descriptor-specific canonical frame, so reuse the frozen hostile
     // recipe's one-byte trailing edit and its closed malformed outcome rather
@@ -738,8 +752,7 @@ fn generated_typescript_package_projects_frozen_hostility_through_the_compiled_p
                 .code()
         )
     );
-    fs::write(
-        package.join("test/compiled-provider.mjs"),
+    run_typescript_provider(SOURCE, "test/compiled-provider.mjs", |left, right| {
         format!(
             r#"import assert from "node:assert/strict";
 import {{ readFileSync }} from "node:fs";
@@ -822,94 +835,19 @@ try {{
   WebAssembly.instantiate = originalInstantiate;
 }}
 console.log("GENERATED COMPILED CANONICAL CARRIER PASS");
-"#,
-            left = names[0],
-            right = names[1],
-        ),
-    )
-    .unwrap();
-    let build = Command::new(&tsc)
-        .current_dir(&package)
-        .args(["-p", "tsconfig.json"])
-        .output()
-        .unwrap();
-    assert!(
-        build.status.success(),
-        "tsc stderr={}",
-        String::from_utf8_lossy(&build.stderr)
-    );
-    let execution = Command::new("node")
-        .current_dir(&package)
-        .args(["test/compiled-provider.mjs", "../provider.wasm"])
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&root);
-    assert!(
-        execution.status.success(),
-        "stdout={} stderr={}",
-        String::from_utf8_lossy(&execution.stdout),
-        String::from_utf8_lossy(&execution.stderr)
-    );
+"#
+        )
+    });
 }
 
 #[test]
 fn generated_typescript_failure_releases_the_preserved_input_before_close() {
-    assert!(
-        node_available(),
-        "generated compiled-provider consumer requires Node"
-    );
-    let tsc = required_tsc();
-    let artifact = failing_artifact();
-    let endpoint = endpoint_for(FAILING_SOURCE);
-    let input = RecordShape::new(
-        endpoint
-            .descriptor()
-            .input_facts()
-            .owned_leaves
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let output = RecordShape::new(
-        endpoint
-            .descriptor()
-            .result_facts()
-            .owned_leaves
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let consumer = generate_typescript_calling_consumer(
-        artifact.descriptor_bytes(),
-        artifact.binding(),
-        &input,
-        &output,
-    )
-    .unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-pg-generated-failing-provider-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-    ));
-    let package = root.join("package");
-    for (name, contents) in consumer.files() {
-        let path = package.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
-    fs::create_dir_all(&root).unwrap();
-    fs::write(root.join("provider.wasm"), artifact.wasm()).unwrap();
-    let names = input
-        .fields
-        .iter()
-        .map(|field| generated_field_name(&field.identity))
-        .collect::<Vec<_>>();
-    fs::write(
-        package.join("test/failing-provider.mjs"),
-        format!(
-            r#"import assert from "node:assert/strict";
+    run_typescript_provider(
+        FAILING_SOURCE,
+        "test/failing-provider.mjs",
+        |left, right| {
+            format!(
+                r#"import assert from "node:assert/strict";
 import {{ readFileSync }} from "node:fs";
 import {{ Provider }} from "../dist/index.js";
 import {{ SemapraxPublicGenericException }} from "../dist/errors.js";
@@ -928,34 +866,9 @@ try {{
   try {{ provider.close(); }} catch {{ /* assertion above owns the failure */ }}
 }}
 console.log("GENERATED COMPILED FAILURE INPUT RELEASE PASS");
-"#,
-            left = names[0],
-            right = names[1],
-        ),
-    )
-    .unwrap();
-    let build = Command::new(&tsc)
-        .current_dir(&package)
-        .args(["-p", "tsconfig.json"])
-        .output()
-        .unwrap();
-    assert!(
-        build.status.success(),
-        "tsc stdout={} stderr={}",
-        String::from_utf8_lossy(&build.stdout),
-        String::from_utf8_lossy(&build.stderr)
-    );
-    let execution = Command::new("node")
-        .current_dir(&package)
-        .args(["test/failing-provider.mjs", "../provider.wasm"])
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&root);
-    assert!(
-        execution.status.success(),
-        "stdout={} stderr={}",
-        String::from_utf8_lossy(&execution.stdout),
-        String::from_utf8_lossy(&execution.stderr)
+"#
+            )
+        },
     );
 }
 
@@ -963,8 +876,7 @@ console.log("GENERATED COMPILED FAILURE INPUT RELEASE PASS");
 /// OWN busy/close bookkeeping. This test instead proves the compiled
 /// provider's OWN closed Wasm ABI refuses the same hostility directly, with
 /// no change to the shipped generator template: it temporarily wraps
-/// `WebAssembly.instantiate` (the same pattern already used above, around
-/// line 400) to capture the real `WebAssembly.Instance` -- and, via its own
+/// `WebAssembly.instantiate` (the same pattern used in the lifecycle test) to capture the real `WebAssembly.Instance` -- and, via its own
 /// exports proxy, the real provider id `spx_pg_v1_open` returns and a count
 /// of every real `spx_pg_v1_call` dispatch -- while still calling the
 /// generated `Provider.open(wasm)` so digest verification and
@@ -984,67 +896,12 @@ console.log("GENERATED COMPILED FAILURE INPUT RELEASE PASS");
 /// re-touching the already-closed module.
 #[test]
 fn generated_typescript_diagnostics_prove_the_compiled_providers_own_abi_hostility() {
-    assert!(
-        node_available(),
-        "generated compiled-provider consumer requires Node"
-    );
-    let tsc = required_tsc();
-    let artifact = artifact();
-    let endpoint = endpoint();
-    let input = RecordShape::new(
-        endpoint
-            .descriptor()
-            .input_facts()
-            .owned_leaves
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let output = RecordShape::new(
-        endpoint
-            .descriptor()
-            .result_facts()
-            .owned_leaves
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let consumer = generate_typescript_calling_consumer(
-        artifact.descriptor_bytes(),
-        artifact.binding(),
-        &input,
-        &output,
-    )
-    .unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-pg-generated-compiled-provider-abi-hostility-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-    ));
-    let package = root.join("package");
-    for (name, contents) in consumer.files() {
-        let path = package.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
-    fs::create_dir_all(&root).unwrap();
-    fs::write(root.join("provider.wasm"), artifact.wasm()).unwrap();
-    let names = input
-        .fields
-        .iter()
-        .map(|field| generated_field_name(&field.identity))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        names.len(),
-        2,
-        "the Phase-B compiler provider has two owned leaves"
-    );
-    fs::write(
-        package.join("test/compiled-provider-abi-hostility.mjs"),
-        format!(
-            r#"import assert from "node:assert/strict";
+    let execution = run_typescript_provider(
+        SOURCE,
+        "test/compiled-provider-abi-hostility.mjs",
+        |left, right| {
+            format!(
+                r#"import assert from "node:assert/strict";
 import {{ readFileSync }} from "node:fs";
 import {{ Provider }} from "../dist/index.js";
 import {{ encodeCanonicalInput }} from "../dist/carrier.js";
@@ -1184,36 +1041,9 @@ try {{
 }} finally {{
   WebAssembly.instantiate = originalInstantiate;
 }}
-"#,
-            left = names[0],
-            right = names[1],
-        ),
-    )
-    .unwrap();
-    let build = Command::new(&tsc)
-        .current_dir(&package)
-        .args(["-p", "tsconfig.json"])
-        .output()
-        .unwrap();
-    assert!(
-        build.status.success(),
-        "tsc stderr={}",
-        String::from_utf8_lossy(&build.stderr)
-    );
-    let execution = Command::new("node")
-        .current_dir(&package)
-        .args([
-            "test/compiled-provider-abi-hostility.mjs",
-            "../provider.wasm",
-        ])
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&root);
-    assert!(
-        execution.status.success(),
-        "stdout={} stderr={}",
-        String::from_utf8_lossy(&execution.stdout),
-        String::from_utf8_lossy(&execution.stderr)
+"#
+            )
+        },
     );
     assert!(
         String::from_utf8_lossy(&execution.stdout)

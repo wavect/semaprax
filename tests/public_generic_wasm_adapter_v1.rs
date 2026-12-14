@@ -32,6 +32,8 @@ mod typescript_settlement;
 /// transport. No Semaprax generic export or generated TypeScript ABI claim.
 #[path = "public_generic_wasm_adapter_v1/compiled_provider.rs"]
 mod compiled_provider;
+#[path = "support/image_project.rs"]
+mod image_project;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

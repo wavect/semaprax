@@ -3,16 +3,11 @@
 //! legacy Web, npm, native, and transport publication routes remain separate
 //! and fail closed for this internal profile.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ManifestLayout, ProjectManifest,
     ProjectProfile, PACKAGE_MANIFEST_SCHEMA, PROJECT_SCHEMA_V20,
 };
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"public-generic-provider\"\nversion = \"1.0.0\"\nprofile = \"public-generic-wasm-provider.v1\"\n\n[modules]\nentry = \"provider.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"provider.tests\"]\n\n[exports]\nweb = [\"provider.transform\"]\n";
 
@@ -47,36 +42,12 @@ const TESTS: &str = r#"module provider.tests;
 fn main() -> i64 { 0 }
 "#;
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new(label: &str, manifest: &str, app: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-public-generic-provider-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        fs::write(root.join("semaprax.toml"), manifest).unwrap();
-        write_canonical(&root.join("src/app.spx"), app);
-        write_canonical(&root.join("src/tests.spx"), TESTS);
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn write_canonical(path: &Path, source: &str) {
-    let parsed = semaprax::parse(source, path).unwrap();
-    fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
+fn provider_fixture(label: &str, manifest: &str, app: &str) -> ProjectFixture {
+    ProjectFixture::from_sources(
+        &format!("pg-provider-{label}"),
+        manifest,
+        &[("src/app.spx", app), ("src/tests.spx", TESTS)],
+    )
 }
 
 #[test]
@@ -97,7 +68,7 @@ fn package_manifest_selects_one_separate_v20_provider_contract() {
 
 #[test]
 fn checked_generic_endpoint_is_retained_replayed_and_lock_bound() {
-    let fixture = Fixture::new("admitted", MANIFEST, APP);
+    let fixture = provider_fixture("admitted", MANIFEST, APP);
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         snapshot.check()?;
         let endpoint = snapshot.public_generic_wasm_provider_endpoint_v1()?;
@@ -141,7 +112,7 @@ fn checked_generic_endpoint_is_retained_replayed_and_lock_bound() {
 
 #[test]
 fn retained_revision_deterministically_emits_the_closed_provider_artifact() {
-    let fixture = Fixture::new("artifact", MANIFEST, APP);
+    let fixture = provider_fixture("artifact", MANIFEST, APP);
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         let retained = snapshot.retain_revision();
         let first = retained.public_generic_wasm_provider_artifact_v1()?;
@@ -168,7 +139,7 @@ fn retained_revision_deterministically_emits_the_closed_provider_artifact() {
 
 #[test]
 fn every_artifact_route_fails_closed_without_creating_output() {
-    let fixture = Fixture::new("closed", MANIFEST, APP);
+    let fixture = provider_fixture("closed", MANIFEST, APP);
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         let inline = snapshot.build_web_inline(16 * 1024 * 1024).unwrap_err();
         assert_eq!(inline[0].code, "SPX-W120");
@@ -186,16 +157,16 @@ fn every_artifact_route_fails_closed_without_creating_output() {
         for (name, errors) in [
             (
                 "web",
-                snapshot.build_web(&fixture.0.join("web")).unwrap_err(),
+                snapshot.build_web(&fixture.path().join("web")).unwrap_err(),
             ),
             (
                 "npm",
-                snapshot.build_npm(&fixture.0.join("npm")).unwrap_err(),
+                snapshot.build_npm(&fixture.path().join("npm")).unwrap_err(),
             ),
             (
                 "native",
                 snapshot
-                    .build_native(&fixture.0.join("native"))
+                    .build_native(&fixture.path().join("native"))
                     .unwrap_err(),
             ),
         ] {
@@ -207,7 +178,7 @@ fn every_artifact_route_fails_closed_without_creating_output() {
                 "{name}: {}",
                 errors[0]
             );
-            assert!(!fixture.0.join(name).exists(), "{name} mutated output");
+            assert!(!fixture.path().join(name).exists(), "{name} mutated output");
         }
         Ok(())
     })
@@ -217,7 +188,7 @@ fn every_artifact_route_fails_closed_without_creating_output() {
 #[test]
 fn wrong_export_count_and_non_generic_shape_are_rejected_before_revision() {
     let no_export = MANIFEST.replace("web = [\"provider.transform\"]", "web = []");
-    let fixture = Fixture::new("no-export", &no_export, APP);
+    let fixture = provider_fixture("no-export", &no_export, APP);
     let errors = with_authenticated_project(&fixture.manifest(), |_snapshot| Ok(())).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:#?}");
     assert_eq!(errors[0].code, "SPX-J100");
@@ -230,7 +201,7 @@ fn wrong_export_count_and_non_generic_shape_are_rejected_before_revision() {
         "@id(\"provider.app.main\")",
         "@id(\"provider.transform-again\")\nfn transform_again(value: own Envelope<Leaf>) -> Envelope<Leaf> { value }\n\n@id(\"provider.app.main\")",
     );
-    let fixture = Fixture::new("two-exports", &two_exports, &two_export_app);
+    let fixture = provider_fixture("two-exports", &two_exports, &two_export_app);
     let errors = with_authenticated_project(&fixture.manifest(), |_snapshot| Ok(())).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:#?}");
     assert_eq!(errors[0].code, "SPX-J105");
@@ -239,7 +210,7 @@ fn wrong_export_count_and_non_generic_shape_are_rejected_before_revision() {
         "fn transform(value: own Envelope<Leaf>) -> Envelope<Leaf> { value }",
         "fn transform(value: i64) -> i64 { value }",
     );
-    let fixture = Fixture::new("scalar", MANIFEST, &scalar_app);
+    let fixture = provider_fixture("scalar", MANIFEST, &scalar_app);
     let errors = with_authenticated_project(&fixture.manifest(), |_snapshot| Ok(())).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:#?}");
     assert_eq!(errors[0].code, "SPX-PG706");
@@ -247,10 +218,10 @@ fn wrong_export_count_and_non_generic_shape_are_rejected_before_revision() {
 
 #[test]
 fn checked_program_drift_changes_the_bound_descriptor_identity() {
-    let first = Fixture::new("drift-a", MANIFEST, APP);
+    let first = provider_fixture("drift-a", MANIFEST, APP);
     let changed = APP.replace("fn main() -> i64 { 0 }", "fn main() -> i64 { 1 }");
-    let second = Fixture::new("drift-b", MANIFEST, &changed);
-    let identity = |fixture: &Fixture| {
+    let second = provider_fixture("drift-b", MANIFEST, &changed);
+    let identity = |fixture: &ProjectFixture| {
         with_authenticated_project(&fixture.manifest(), |snapshot| {
             let endpoint = snapshot.public_generic_wasm_provider_endpoint_v1()?;
             Ok((

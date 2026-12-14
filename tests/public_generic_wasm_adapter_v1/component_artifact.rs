@@ -1,10 +1,5 @@
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
+use crate::image_project::ProjectFixture;
 use semaprax::project::with_authenticated_project;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"public-generic-component\"\nversion = \"1.0.0\"\nprofile = \"public-generic-wasm-provider.v1\"\n\n[modules]\nentry = \"provider.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"provider.tests\"]\n\n[exports]\nweb = [\"provider.transform\"]\n";
 
@@ -36,41 +31,17 @@ fn main() -> i64 { 0 }
 const TESTS: &str =
     "module provider.tests;\n\n@id(\"provider.tests.main\")\nfn main() -> i64 { 0 }\n";
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-public-generic-component-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-        write_canonical(&root.join("src/app.spx"), APP);
-        write_canonical(&root.join("src/tests.spx"), TESTS);
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn write_canonical(path: &Path, source: &str) {
-    let parsed = semaprax::parse(source, path).unwrap();
-    fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
+fn component_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "pg-component",
+        MANIFEST,
+        &[("src/app.spx", APP), ("src/tests.spx", TESTS)],
+    )
 }
 
 #[test]
 fn retained_component_replays_deterministically_and_rejects_tampered_identity() {
-    let fixture = Fixture::new();
+    let fixture = component_fixture();
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         let revision = snapshot.retain_revision();
         let first = revision.public_generic_wasm_component_artifact_v1()?;
@@ -120,7 +91,7 @@ fn retained_component_replays_deterministically_and_rejects_tampered_identity() 
 
 #[test]
 fn retained_component_refuses_source_drift_before_runtime_and_accepts_new_revision() {
-    let fixture = Fixture::new();
+    let fixture = component_fixture();
     let prior = with_authenticated_project(&fixture.manifest(), |snapshot| {
         snapshot.check()?;
         snapshot
@@ -137,7 +108,7 @@ fn retained_component_refuses_source_drift_before_runtime_and_accepts_new_revisi
         drifted, APP,
         "the fixture mutation must change checked source"
     );
-    write_canonical(&fixture.0.join("src/app.spx"), &drifted);
+    fixture.write_source("src/app.spx", &drifted);
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         snapshot.check()?;
         let revision = snapshot.retain_revision();

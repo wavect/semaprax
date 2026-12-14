@@ -104,11 +104,86 @@ pub(super) fn scalar_bytes(
     Ok(bytes)
 }
 
+/// Each renderer owns one thread-local observer. None disables evaluation,
+/// while Some(0) is an active scope that has yet to compare a token.
+#[cfg(test)]
+pub(super) struct Shadow {
+    name: &'static str,
+    comparisons: std::cell::Cell<Option<usize>>,
+}
+
+#[cfg(test)]
+impl Shadow {
+    pub(super) const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            comparisons: std::cell::Cell::new(None),
+        }
+    }
+
+    pub(super) fn verify<S: AsRef<str>>(
+        &self,
+        rust: &str,
+        render: impl FnOnce() -> Result<S, RendererRefusal>,
+    ) {
+        let Some(count) = self.comparisons.get() else {
+            return;
+        };
+        let rendered = render()
+            .unwrap_or_else(|error| panic!("Kernel-0 {} shadow refused: {error:?}", self.name));
+        assert_eq!(
+            rendered.as_ref(),
+            rust,
+            "Kernel-0 {} shadow disagreed",
+            self.name
+        );
+        self.comparisons.set(Some(count + 1));
+    }
+
+    pub(super) fn run<T>(&self, operation: impl FnOnce() -> T) -> (T, usize) {
+        assert!(
+            self.comparisons.get().is_none(),
+            "{} shadow cannot nest",
+            self.name
+        );
+        struct Restore<'a>(&'a Shadow);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.comparisons.set(None);
+            }
+        }
+        self.comparisons.set(Some(0));
+        let _restore = Restore(self);
+        let output = operation();
+        (output, self.comparisons.get().expect("active shadow"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::kernel_zero::canonical_bool_renderer::SOURCE;
     use crate::kernel_zero::reify::ReplayedTranslation;
+
+    #[test]
+    fn shadow_scopes_are_independent_lazy_and_reset_after_unwinding() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let first = Shadow::new("first");
+        let second = Shadow::new("second");
+        let disabled = || first.verify::<String>("", || panic!("disabled shadow rendered"));
+        disabled();
+        assert!(catch_unwind(AssertUnwindSafe(|| first.run(|| first.run(|| ())))).is_err());
+        disabled();
+        assert_eq!(
+            first.run(|| second.run(|| {
+                first.verify("x", || Ok("x"));
+                second.verify("y", || Ok(String::from("y")));
+                first.verify("z", || Ok("z"));
+            })),
+            (((), 1), 2)
+        );
+        assert_eq!(first.run(|| ()), ((), 0));
+    }
 
     #[test]
     fn bounded_lane_checks_length_before_byte_lookup_and_rejects_the_past_end_index() {

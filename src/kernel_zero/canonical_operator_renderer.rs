@@ -184,71 +184,21 @@ mod tests {
 }
 
 #[cfg(test)]
-mod shadow {
-    use std::cell::Cell;
-
-    use crate::ast::{BinaryOp, UnaryOp};
-
-    thread_local! {
-        static ENABLED: Cell<bool> = const { Cell::new(false) };
-        static COMPARISONS: Cell<usize> = const { Cell::new(0) };
-    }
-
-    fn verify(opcode: i64, rust: &str) {
-        if !ENABLED.get() {
-            return;
-        }
-        let rendered = super::render(opcode).unwrap_or_else(|error| {
-            panic!("Kernel-0 canonical-operator shadow refused: {error:?}")
-        });
-        assert_eq!(
-            rendered, rust,
-            "Kernel-0 canonical-operator shadow disagreed"
-        );
-        COMPARISONS.set(COMPARISONS.get() + 1);
-    }
-
-    pub(super) fn verify_binary(op: BinaryOp, rust: &str) {
-        verify(super::binary_opcode(op), rust);
-    }
-
-    pub(super) fn verify_unary(op: UnaryOp, rust: &str) {
-        verify(super::unary_opcode(op), rust);
-    }
-
-    pub(super) fn run<T>(operation: impl FnOnce() -> T) -> (T, usize) {
-        ENABLED.with(|enabled| {
-            assert!(
-                !enabled.replace(true),
-                "canonical-operator shadow cannot nest"
-            );
-        });
-        COMPARISONS.set(0);
-        struct Restore;
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                ENABLED.set(false);
-            }
-        }
-        let restore = Restore;
-        let output = operation();
-        let comparisons = COMPARISONS.get();
-        drop(restore);
-        (output, comparisons)
-    }
+thread_local! {
+    static SHADOW: renderer::Shadow = const { renderer::Shadow::new("canonical-operator") };
 }
 
 #[cfg(test)]
 pub(crate) fn verify_binary_shadow(op: BinaryOp, rust: &str) {
-    shadow::verify_binary(op, rust);
+    SHADOW.with(|shadow| shadow.verify(rust, || render(binary_opcode(op))));
 }
 
 #[cfg(test)]
 pub(crate) fn verify_unary_shadow(op: UnaryOp, rust: &str) {
-    shadow::verify_unary(op, rust);
+    SHADOW.with(|shadow| shadow.verify(rust, || render(unary_opcode(op))));
 }
 
 #[cfg(test)]
 pub(crate) fn with_shadow<T>(operation: impl FnOnce() -> T) -> (T, usize) {
-    shadow::run(operation)
+    SHADOW.with(|shadow| shadow.run(operation))
 }

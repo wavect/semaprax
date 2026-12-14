@@ -80,49 +80,16 @@ mod tests {
 }
 
 #[cfg(test)]
-mod shadow {
-    use std::cell::Cell;
-
-    thread_local! {
-        static ENABLED: Cell<bool> = const { Cell::new(false) };
-        static COMPARISONS: Cell<usize> = const { Cell::new(0) };
-    }
-
-    pub(super) fn verify(value: bool, rust: &str) {
-        if !ENABLED.get() {
-            return;
-        }
-        let rendered = super::render(value)
-            .unwrap_or_else(|error| panic!("Kernel-0 canonical-bool shadow refused: {error:?}"));
-        assert_eq!(rendered, rust, "Kernel-0 canonical-bool shadow disagreed");
-        COMPARISONS.set(COMPARISONS.get() + 1);
-    }
-
-    pub(super) fn run<T>(operation: impl FnOnce() -> T) -> (T, usize) {
-        ENABLED.with(|enabled| {
-            assert!(!enabled.replace(true), "canonical-bool shadow cannot nest");
-        });
-        COMPARISONS.set(0);
-        struct Restore;
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                ENABLED.set(false);
-            }
-        }
-        let restore = Restore;
-        let output = operation();
-        let comparisons = COMPARISONS.get();
-        drop(restore);
-        (output, comparisons)
-    }
+thread_local! {
+    static SHADOW: renderer::Shadow = const { renderer::Shadow::new("canonical-bool") };
 }
 
 #[cfg(test)]
 pub(crate) fn verify_shadow(value: bool, rust: &str) {
-    shadow::verify(value, rust);
+    SHADOW.with(|shadow| shadow.verify(rust, || render(value)));
 }
 
 #[cfg(test)]
 pub(crate) fn with_shadow<T>(operation: impl FnOnce() -> T) -> (T, usize) {
-    shadow::run(operation)
+    SHADOW.with(|shadow| shadow.run(operation))
 }

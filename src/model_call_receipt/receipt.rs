@@ -12,10 +12,9 @@
 //! audit capsule by default, and what [`super::audit_view`]'s redacted view
 //! is built on top of.
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::diagnostic::quote_json;
-use crate::digest_hex::LowerHex;
 
 pub const RECEIPT_SCHEMA: &str = "semaprax.model-call-receipt.v1";
 
@@ -33,16 +32,6 @@ const PROPOSAL_DOMAIN: &[u8] = b"semaprax.model-call-receipt.proposal-bytes.v1\0
 /// caveated claim; see `docs/MODEL-CALL-RECEIPT-V1.md`'s "low-entropy
 /// payload" section.
 pub const LOW_ENTROPY_BYTE_THRESHOLD: usize = 32;
-
-/// A domain-separated SHA-256 digest, matching the `domain || bytes`
-/// convention every other evidence module in this crate uses.
-#[must_use]
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", LowerHex(hash.finalize()))
-}
 
 /// Commits to task bytes. Two calls with identical bytes produce the same
 /// digest; any differing byte changes it.

@@ -72,10 +72,9 @@
 
 use std::collections::BTreeSet;
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::diagnostic::{quote_json, Diagnostic};
-use crate::digest_hex::LowerHex;
 use crate::model_call_receipt::PayloadPrivacyClaim;
 
 /// Schema of one exported sanitized trajectory record.
@@ -87,13 +86,6 @@ const ACTION_DOMAIN: &[u8] = b"semaprax.agent-trajectory-export.action-bytes.v1\
 const VALIDATION_DOMAIN: &[u8] = b"semaprax.agent-trajectory-export.validation-bytes.v1\0";
 const OUTCOME_DOMAIN: &[u8] = b"semaprax.agent-trajectory-export.outcome-bytes.v1\0";
 const REPAIR_DOMAIN: &[u8] = b"semaprax.agent-trajectory-export.repair-bytes.v1\0";
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", LowerHex(hash.finalize()))
-}
 
 /// Commits to one turn's context bytes. Not reversible from the digest
 /// alone unless the input is short -- see the module doc's low-entropy

@@ -9,10 +9,9 @@
 //! #181's own "A generated artifact is not a support or publication
 //! decision").
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::diagnostic::quote_json;
-use crate::digest_hex::LowerHex;
 
 pub const REPORT_SCHEMA: &str = "semaprax.provider-adapter-conformance-report.v1";
 const REPORT_DOMAIN: &[u8] = b"semaprax.provider-adapter-conformance-report.v1\0";
@@ -34,13 +33,6 @@ pub const NONCLAIM_USAGE_UNVERIFIED: &str =
     "usage/cost figures reflect only what the adapter itself reported; this suite does not verify them against real provider billing";
 pub const NONCLAIM_NOT_A_SUPPORT_DECISION: &str =
     "a fully passing report is local evidence that this suite ran and observed no violation; it is not itself a support, publication, or compatibility decision";
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", LowerHex(hash.finalize()))
-}
 
 /// One named case's outcome within a [`ConformanceReport`].
 #[derive(Clone, Debug, Eq, PartialEq)]

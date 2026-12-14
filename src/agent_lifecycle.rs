@@ -37,7 +37,7 @@
 
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::agent_definition::{compile_agent_definition, CompiledAgentDefinition};
 use crate::agent_proposal::{
@@ -115,13 +115,6 @@ fn bundle_mismatch() -> Diagnostic {
         "SPX-G572",
         "AgentLifecycle bytes are not the exact replay of their verified source and AgentDefinition",
     )
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 /// The task one lifecycle starts from.

@@ -7,8 +7,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::digest_hex::domain_digest as digest;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::agent_runtime::{admit_runtime_v1_profile, Agent, AgentCancellation, AgentHost};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -926,13 +926,6 @@ pub(crate) fn canonical_identifier(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn malformed() -> Diagnostic {

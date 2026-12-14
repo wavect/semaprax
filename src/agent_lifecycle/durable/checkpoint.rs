@@ -25,8 +25,8 @@
 //! to decode rather than being adopted. Atomicity itself is the caller's
 //! [`super::CheckpointStore`] contract; this module supplies the detection.
 
+pub(super) use crate::digest_hex::domain_digest as digest;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::{quote_json, Diagnostic};
 
@@ -63,13 +63,6 @@ pub(super) fn malformed() -> Diagnostic {
         "SPX-G573",
         "AgentCheckpoint bytes are not one exact canonical checkpoint generation".to_owned(),
     )
-}
-
-pub(super) fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 /// Where one durable run has advanced to. Derived from the journal and stored

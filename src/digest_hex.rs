@@ -180,6 +180,34 @@ mod tests {
     use super::LowerHex;
 
     #[test]
+    fn domain_and_payload_digests_preserve_distinct_wire_formats() {
+        use sha2::{Digest, Sha256};
+
+        fn reference(bytes: &[u8]) -> String {
+            let mut out = String::from("sha256:");
+            for byte in Sha256::digest(bytes) {
+                write!(out, "{byte:02x}").unwrap();
+            }
+            out
+        }
+
+        let domain = b"agent\0".as_slice();
+        let data = [0xff; 257];
+        for len in [0, 1, 55, 56, 64, 255, 256, 257] {
+            let body = &data[..len];
+            let length = (len as u64).to_le_bytes();
+            assert_eq!(
+                super::domain_digest(domain, body),
+                reference(&[domain, body].concat())
+            );
+            assert_eq!(
+                super::payload_digest(domain, body),
+                reference(&[domain, &length, body].concat())
+            );
+        }
+    }
+
+    #[test]
     fn json_hex_preserves_absence_and_partial_chunks() {
         assert_eq!(super::json_hex(None).to_string(), "null");
         let bytes: Vec<_> = (0..=255).collect();

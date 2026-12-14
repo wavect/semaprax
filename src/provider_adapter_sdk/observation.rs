@@ -6,10 +6,9 @@
 //! delta, settlement, usage, and cancellation plaintext never enter the
 //! observation or its canonical rendering.
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::diagnostic::quote_json;
-use crate::digest_hex::LowerHex;
 use crate::live_invocation::model_invoke::ModelFailure;
 
 use super::adapter::{
@@ -37,13 +36,6 @@ const RESPONSE_DOMAIN: &[u8] = b"semaprax.provider-adapter-attempt.response.v1\0
 const REFUSAL_DOMAIN: &[u8] = b"semaprax.provider-adapter-attempt.refusal.v1\0";
 const CANCEL_DOMAIN: &[u8] = b"semaprax.provider-adapter-attempt.cancel.v1\0";
 const METADATA_DOMAIN: &[u8] = b"semaprax.provider-adapter-attempt.metadata.v1\0";
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", LowerHex(hash.finalize()))
-}
 
 /// Commits to exact request bytes without retaining them.
 #[must_use]

@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::agent_proposal::decode::{decode_document, DocumentRules};
 use crate::agent_proposal::shape::{self, Shape};
@@ -271,13 +271,6 @@ fn render_schema(
     }
     output.push_str("]}\n");
     output
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn invariant(field: &str) -> Diagnostic {

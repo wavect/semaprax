@@ -9,7 +9,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use super::{Authorized, AuthorizedRequest};
 pub(crate) mod owned_wait_v8;
@@ -1122,13 +1122,6 @@ fn decode_digest(bytes: &[u8], error: ProtocolError) -> Result<String, ProtocolE
     let value = std::str::from_utf8(bytes).map_err(|_| error)?;
     validate_digest(value).map_err(|_| error)?;
     Ok(value.to_owned())
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 #[cfg(test)]

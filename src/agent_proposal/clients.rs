@@ -1,5 +1,6 @@
 //! Deterministic, authority-free clients derived from Proposal Schema v1.
 
+use crate::digest_hex::payload_digest as digest;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -668,14 +669,6 @@ fn source_digest(kind: &str, bytes: &[u8]) -> String {
     hash.update(SOURCE_DOMAIN);
     hash.update((kind.len() as u64).to_le_bytes());
     hash.update(kind.as_bytes());
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
     hash.update((bytes.len() as u64).to_le_bytes());
     hash.update(bytes);
     format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))

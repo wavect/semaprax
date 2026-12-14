@@ -40,7 +40,7 @@
 
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::diagnostic::Diagnostic;
 use crate::patch;
@@ -244,13 +244,6 @@ pub fn verify_agent_interaction_schema_bundle(
         return Err(vec![schema_mismatch()]);
     }
     Ok(())
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 /// A derivation-time structural admission failure: an unresolved or

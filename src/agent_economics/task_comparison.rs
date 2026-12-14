@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::digest_hex::payload_digest as domain_digest;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -568,14 +569,6 @@ fn sha256(bytes: &[u8]) -> String {
         "sha256:{:x}",
         crate::digest_hex::LowerHex(Sha256::digest(bytes))
     )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn invalid(message: &str) -> Vec<Diagnostic> {

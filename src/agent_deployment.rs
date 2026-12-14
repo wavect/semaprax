@@ -19,7 +19,7 @@
 //! document migrates into a v2 definition plus one deployment, and binding
 //! that pair reproduces the original v1 bytes, graph, and Runtime v1 profile.
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::agent_definition::{
     compile_agent_definition, render_plain_object, AgentGraph, CompiledAgentDefinition, LIMIT_KEYS,
@@ -551,13 +551,6 @@ fn list_value(values: &[String]) -> serde_json::Value {
             .map(|value| serde_json::Value::String(value.clone()))
             .collect(),
     )
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 pub(crate) fn definition_malformed() -> Diagnostic {

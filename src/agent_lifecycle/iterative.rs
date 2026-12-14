@@ -1,5 +1,6 @@
 //! Additive bounded iterative lifecycle, reusing checked retained stage calls.
 use super::*;
+use sha2::{Digest, Sha256};
 pub mod driver;
 #[allow(
     clippy::items_after_test_module,

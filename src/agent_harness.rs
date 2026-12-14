@@ -5,7 +5,7 @@
 //! journal/chain/approval/custody authority only through separate injected
 //! hosts. Model output remains untrusted Payment Intent data.
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::agent_definition::{
     compile_agent_definition, verify_compiled_agent_graph, CompiledAgentDefinition,
@@ -223,13 +223,6 @@ fn render_graph(agent: &CompiledAgentDefinition, policy_digest: &str) -> String 
     }
     output.push_str("]}\n");
     output
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn graph_mismatch() -> Diagnostic {

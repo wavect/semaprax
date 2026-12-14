@@ -40,8 +40,8 @@
 //!
 //! See `docs/LIVE-REPAIR-SMOKE-V1.md`.
 
+pub(crate) use crate::digest_hex::domain_digest as digest;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -94,13 +94,6 @@ pub(crate) fn refused(detail: &str) -> Vec<Diagnostic> {
         "SPX-G583",
         format!("live repair smoke refused: {detail}"),
     )]
-}
-
-pub(crate) fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 /// Render one document as canonical JSON with a trailing LF, refusing anything

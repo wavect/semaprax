@@ -14,6 +14,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use crate::digest_hex::domain_digest as digest;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -861,13 +862,6 @@ fn g209() -> Diagnostic {
 
 fn operational(code: &'static str, message: &'static str) -> Diagnostic {
     Diagnostic::io(code, message)
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn run_id(profile_digest: &str, task_digest: &str, nonce: &str) -> Result<String, Diagnostic> {

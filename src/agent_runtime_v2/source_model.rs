@@ -5,7 +5,7 @@
 //! observations only; it never stores a credential, endpoint, prompt, or
 //! response body and grants no transport authority by itself.
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use crate::agent_deployment::DeploymentModelSelection;
 use crate::diagnostic::quote_json;
@@ -567,11 +567,4 @@ fn model_budget_limits(source: &str, key: &str) -> Result<ModelBudgetLimits, &'s
         max_cost_micros: i64::try_from(value("max_usd_microunits")?).unwrap_or(i64::MAX),
         max_latency_millis: i64::try_from(value("max_elapsed_ms")?).unwrap_or(i64::MAX),
     })
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }

@@ -8,8 +8,8 @@ use super::{
     POLICY_SCHEMA,
 };
 use crate::diagnostic::{quote_json, Diagnostic};
+pub(super) use crate::digest_hex::domain_digest as digest;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 pub(super) fn terminal_floor(limits: &Limits) -> Result<usize, Diagnostic> {
     usize::try_from(limits.max_trace_bytes)
@@ -22,13 +22,6 @@ pub(super) fn terminal_floor(limits: &Limits) -> Result<usize, Diagnostic> {
         })
         .and_then(|value| value.checked_add(4096))
         .ok_or_else(|| g216("builder_bytes", limits.max_builder_bytes))
-}
-
-pub(super) fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 pub(super) fn admitted_now_from(

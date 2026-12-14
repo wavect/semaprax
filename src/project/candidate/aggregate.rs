@@ -860,32 +860,29 @@ fn descriptor(
 }
 
 fn vec_compiler_prelude(revision: &ProjectRevision) -> Value {
-    let selected = selected_vec_prelude(revision).expect("Vec descriptor requires Vec semantics");
-    json!({"schema":selected.0,"digest":selected.1})
+    let (schema, _, digest) = selected_vec_prelude(revision)
+        .expect("Vec descriptor requires Vec semantics")
+        .with_digest();
+    json!({"schema":schema,"digest":digest})
 }
 
-fn selected_vec_prelude(revision: &ProjectRevision) -> Option<(&'static str, String)> {
-    let mut selected: Option<(&'static str, String)> = None;
+fn selected_vec_prelude(revision: &ProjectRevision) -> Option<crate::prelude::Selection> {
+    let mut selected = None;
     for source in revision.sources() {
-        let candidate = crate::prelude::selected_for_source(source.source());
-        retain_newest_vec_prelude(&mut selected, candidate);
+        retain_newest_vec_prelude(
+            &mut selected,
+            crate::prelude::select_source(source.source()),
+        );
     }
     selected
 }
 
 fn retain_newest_vec_prelude(
-    selected: &mut Option<(&'static str, String)>,
-    candidate: (&'static str, Vec<u8>, String),
+    selected: &mut Option<crate::prelude::Selection>,
+    candidate: crate::prelude::Selection,
 ) {
-    let rank = |schema| match schema {
-        crate::prelude::SCHEMA_V2 => 1,
-        crate::prelude::SCHEMA_V3 => 2,
-        crate::prelude::SCHEMA_V4 => 3,
-        _ => 0,
-    };
-    if rank(candidate.0) > selected.as_ref().map_or(0, |current| rank(current.0)) {
-        *selected = Some((candidate.0, candidate.2));
-    }
+    use crate::prelude::{SCHEMA_V2, SCHEMA_V3, SCHEMA_V4};
+    candidate.retain_newest(selected, &[SCHEMA_V2, SCHEMA_V3, SCHEMA_V4]);
 }
 
 fn selector(id: &str) -> Result<()> {
@@ -911,11 +908,13 @@ mod tests {
         ] {
             retain_newest_vec_prelude(
                 &mut selected,
-                crate::prelude::selected_for_source(source),
+                crate::prelude::select_source(source),
             );
         }
-        let selected = selected.expect("mixed Vec and Box source selects a Vec prelude");
+        let selected = selected
+            .expect("mixed Vec and Box source selects a Vec prelude")
+            .with_digest();
         assert_eq!(selected.0, crate::prelude::SCHEMA_V4);
-        assert_eq!(selected.1, crate::prelude::digest_text_v4());
+        assert_eq!(selected.2, crate::prelude::digest_text_v4());
     }
 }

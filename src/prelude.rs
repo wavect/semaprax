@@ -723,13 +723,18 @@ pub(crate) fn source_uses_vec(source: &str) -> bool {
 }
 
 /// Select the contract before doing any work to materialize or hash it.
+#[derive(Clone, Copy)]
 pub(crate) struct Selection {
     pub(crate) schema: &'static str,
     build: fn() -> Vec<u8>,
 }
 
 impl Selection {
-    fn new(schema: &'static str, build: fn() -> Vec<u8>) -> Self {
+    pub(crate) const V1: Self = Self::new(SCHEMA_V1, contract_bytes_v1);
+    pub(crate) const V10: Self = Self::new(SCHEMA_V10, contract_bytes_v10);
+    pub(crate) const V11: Self = Self::new(SCHEMA_V11, contract_bytes_v11);
+
+    const fn new(schema: &'static str, build: fn() -> Vec<u8>) -> Self {
         Self { schema, build }
     }
 
@@ -737,7 +742,16 @@ impl Selection {
         (self.schema, (self.build)())
     }
 
-    fn with_digest(self) -> (&'static str, Vec<u8>, String) {
+    /// A receiver lists exactly the schemas in its compatibility contract,
+    /// oldest first. Unknown or newer versions never enter the selection.
+    pub(crate) fn retain_newest(self, selected: &mut Option<Self>, supported: &[&str]) {
+        let rank = |item: Self| supported.iter().position(|&schema| schema == item.schema);
+        if rank(self) > selected.and_then(rank) {
+            *selected = Some(self);
+        }
+    }
+
+    pub(crate) fn with_digest(self) -> (&'static str, Vec<u8>, String) {
         let (schema, bytes) = self.contract();
         let digest = contract_digest(&bytes);
         (schema, bytes, digest)
@@ -747,10 +761,11 @@ impl Selection {
 pub(crate) fn select_source(source: &str) -> Selection {
     match crate::parse(source, "<prelude-selection>") {
         Ok(program) => select(&program),
-        Err(_) => Selection::new(SCHEMA_V1, contract_bytes_v1),
+        Err(_) => Selection::V1,
     }
 }
 
+#[cfg(test)]
 pub(crate) fn selected_for_source(source: &str) -> (&'static str, Vec<u8>, String) {
     select_source(source).with_digest()
 }
@@ -779,9 +794,9 @@ pub(crate) fn select(program: &dyn ProgramSource) -> Selection {
     } else if crate::vec_ops::program_uses_sort(program) {
         Selection::new(SCHEMA_V12, contract_bytes_v12)
     } else if crate::source_verify::program_uses_record_iterator(program) {
-        Selection::new(SCHEMA_V11, contract_bytes_v11)
+        Selection::V11
     } else if crate::stdin_stream_ops::program_uses(program) {
-        Selection::new(SCHEMA_V10, contract_bytes_v10)
+        Selection::V10
     } else if crate::list_ops::program_uses_list(program) {
         Selection::new(SCHEMA_V9, contract_bytes_v9)
     } else if crate::iterator_ops::program_uses_owned_iterator(program) {
@@ -799,7 +814,7 @@ pub(crate) fn select(program: &dyn ProgramSource) -> Selection {
     } else if program_uses_vec(program) {
         Selection::new(SCHEMA_V2, contract_bytes_v2)
     } else {
-        Selection::new(SCHEMA_V1, contract_bytes_v1)
+        Selection::V1
     }
 }
 

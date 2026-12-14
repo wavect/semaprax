@@ -32,6 +32,31 @@ const NORMALIZED_SOURCE_DOMAIN: &[u8] =
     b"semaprax.semantic-workspace-revision.normalized-source.digest.v1\0";
 const PRELUDE_DOMAIN: &[u8] = b"semaprax.semantic-workspace-revision.prelude.digest.v1\0";
 
+// The semantic workspace v1 wire recognizes only v1 through v11. Graph
+// versions 65 and 67 carry their own explicit prelude selection.
+fn workspace_prelude(
+    selected: &mut Option<crate::prelude::Selection>,
+    graph_schema: &str,
+    source: crate::prelude::Selection,
+) {
+    use crate::prelude::{
+        Selection, SCHEMA_V1, SCHEMA_V10, SCHEMA_V11, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5,
+        SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9,
+    };
+    let candidate = match graph_schema {
+        "semaprax.graph.v67" => Selection::V11,
+        "semaprax.graph.v65" => Selection::V10,
+        _ => source,
+    };
+    candidate.retain_newest(
+        selected,
+        &[
+            SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
+            SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
+        ],
+    );
+}
+
 macro_rules! node_type {
     ($name:ident, $schema:literal, $domain:literal) => {
         #[derive(Clone, Debug, Eq, PartialEq)]
@@ -192,7 +217,7 @@ impl SemanticWorkspaceRevision {
         }))?;
 
         let mut normalized_sources = Vec::with_capacity(revision.sources().len());
-        let mut selected_prelude = crate::prelude::SCHEMA_V1;
+        let mut selected_prelude = None;
         for source in revision.sources() {
             if revision
                 .manifest()
@@ -215,46 +240,11 @@ impl SemanticWorkspaceRevision {
             let (program, _) =
                 crate::parse_with_comments(source.source(), Path::new(source.path()))
                     .map_err(|error| vec![error])?;
-            let source_schema = crate::prelude::select(&program).schema;
-            let schema = match source.source_graph_schema() {
-                "semaprax.graph.v67" => crate::prelude::SCHEMA_V11,
-                "semaprax.graph.v65" => crate::prelude::SCHEMA_V10,
-                _ => source_schema,
-            };
-            if schema == crate::prelude::SCHEMA_V11
-                || (selected_prelude != crate::prelude::SCHEMA_V11
-                    && schema == crate::prelude::SCHEMA_V10)
-                || (selected_prelude != crate::prelude::SCHEMA_V10
-                    && selected_prelude != crate::prelude::SCHEMA_V11
-                    && schema == crate::prelude::SCHEMA_V9)
-                || (selected_prelude != crate::prelude::SCHEMA_V9
-                    && selected_prelude != crate::prelude::SCHEMA_V10
-                    && selected_prelude != crate::prelude::SCHEMA_V11
-                    && schema == crate::prelude::SCHEMA_V8)
-                || (selected_prelude != crate::prelude::SCHEMA_V8
-                    && selected_prelude != crate::prelude::SCHEMA_V9
-                    && selected_prelude != crate::prelude::SCHEMA_V10
-                    && selected_prelude != crate::prelude::SCHEMA_V11
-                    && (schema == crate::prelude::SCHEMA_V7
-                        || (schema == crate::prelude::SCHEMA_V6
-                            && selected_prelude != crate::prelude::SCHEMA_V7)
-                        || (schema == crate::prelude::SCHEMA_V5
-                            && selected_prelude != crate::prelude::SCHEMA_V6
-                            && selected_prelude != crate::prelude::SCHEMA_V7)
-                        || (schema == crate::prelude::SCHEMA_V4
-                            && selected_prelude != crate::prelude::SCHEMA_V5
-                            && selected_prelude != crate::prelude::SCHEMA_V6
-                            && selected_prelude != crate::prelude::SCHEMA_V7)
-                        || (schema == crate::prelude::SCHEMA_V3
-                            && selected_prelude != crate::prelude::SCHEMA_V4
-                            && selected_prelude != crate::prelude::SCHEMA_V5
-                            && selected_prelude != crate::prelude::SCHEMA_V6
-                            && selected_prelude != crate::prelude::SCHEMA_V7)
-                        || (schema == crate::prelude::SCHEMA_V2
-                            && selected_prelude == crate::prelude::SCHEMA_V1)))
-            {
-                selected_prelude = schema;
-            }
+            workspace_prelude(
+                &mut selected_prelude,
+                source.source_graph_schema(),
+                crate::prelude::select(&program),
+            );
             let normalized = crate::format::canonical(&program);
             normalized_sources.push(json!({
                 "path": source.path(),
@@ -264,19 +254,9 @@ impl SemanticWorkspaceRevision {
                 ),
             }));
         }
-        let prelude_contract = match selected_prelude {
-            crate::prelude::SCHEMA_V11 => crate::prelude::contract_bytes_v11(),
-            crate::prelude::SCHEMA_V10 => crate::prelude::contract_bytes_v10(),
-            crate::prelude::SCHEMA_V9 => crate::prelude::contract_bytes_v9(),
-            crate::prelude::SCHEMA_V8 => crate::prelude::contract_bytes_v8(),
-            crate::prelude::SCHEMA_V7 => crate::prelude::contract_bytes_v7(),
-            crate::prelude::SCHEMA_V6 => crate::prelude::contract_bytes_v6(),
-            crate::prelude::SCHEMA_V5 => crate::prelude::contract_bytes_v5(),
-            crate::prelude::SCHEMA_V4 => crate::prelude::contract_bytes_v4(),
-            crate::prelude::SCHEMA_V3 => crate::prelude::contract_bytes_v3(),
-            crate::prelude::SCHEMA_V2 => crate::prelude::contract_bytes_v2(),
-            _ => crate::prelude::contract_bytes_v1(),
-        };
+        let (_, prelude_contract) = selected_prelude
+            .unwrap_or(crate::prelude::Selection::V1)
+            .contract();
         let semantic_program = SemanticProgram::derive(
             revision,
             json!({
@@ -831,4 +811,21 @@ fn invalid(message: &'static str) -> Vec<Diagnostic> {
 
 fn stale(message: &'static str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-G223", message)]
+}
+
+#[test]
+fn workspace_prelude_respects_graph_overrides_and_ignores_unsupported_versions() {
+    use crate::prelude::{self, Selection};
+    let later = prelude::select_source(include_str!(
+        "../../examples/inventory-field-update/main.spx"
+    ));
+    assert_eq!(later.schema, prelude::SCHEMA_V19);
+    let mut selected = None;
+    workspace_prelude(&mut selected, "semaprax.graph.v1", later);
+    assert!(selected.is_none());
+    workspace_prelude(&mut selected, "semaprax.graph.v65", later);
+    assert_eq!(selected.unwrap().schema, prelude::SCHEMA_V10);
+    workspace_prelude(&mut selected, "semaprax.graph.v67", Selection::V1);
+    workspace_prelude(&mut selected, "semaprax.graph.v65", Selection::V11);
+    assert_eq!(selected.unwrap().schema, prelude::SCHEMA_V11);
 }

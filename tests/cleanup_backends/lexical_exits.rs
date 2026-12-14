@@ -3,10 +3,7 @@
 mod contract_owners;
 
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = r#"
 module test.lexical_exits;
 @id("lexical.run")
@@ -72,7 +69,7 @@ fn terminated_valued_guards_keep_native_ensures_cleanup_and_reentry_o0_o2() {
 }
 
 fn native_contract_probe(source: &str) {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::probes::command_available("clang") {
         return;
     }
     let parsed = semaprax::parse(source, Path::new("native-lexical-exits.spx")).unwrap();
@@ -153,36 +150,11 @@ int main(void) {{
 }}
 "#
     );
-    for optimization in ["-O0", "-O2"] {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-lexical-native-{}-{unique}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let binary = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{observer}\n{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let run = Command::new(&binary).output().unwrap();
-        std::fs::remove_file(&source).unwrap();
-        std::fs::remove_file(&binary).unwrap();
-        assert!(run.status.success(), "{optimization}: {run:?}");
-    }
+    crate::native_probe::run_native_probe(
+        format_args!("{observer}\n{generated}"),
+        &probe,
+        "lexical exits",
+    );
 }
 
 const OWNED_BREAK: &str = r#"
@@ -301,7 +273,7 @@ fn owning_break_replay_refuses_a_forged_nonzero_wrapper_tail() {
 
 #[test]
 fn native_owning_loop_normal_then_continue_then_break_settles_every_owner_o0_o2() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::probes::command_available("clang") {
         return;
     }
     let entry = r#"@id("app.main")"#;
@@ -323,7 +295,7 @@ fn native_owning_loop_normal_then_continue_then_break_settles_every_owner_o0_o2(
 
 #[test]
 fn terminated_valued_owning_guards_settle_every_owner_like_controls_o0_o2() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::probes::command_available("clang") {
         return;
     }
     let source = OWNED_BREAK.replace(r#"@id("app.main")"#, r#"@id("owned.leaf.main")"#);

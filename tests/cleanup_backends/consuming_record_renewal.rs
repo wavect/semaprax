@@ -1,7 +1,4 @@
 //! Physical native settlement for the same consuming-row source, not a simulator.
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = r#"module consuming.native;
 @id("row") record Row {@id("row.n") n:i64,@id("row.text") text:string,@id("row.bytes") bytes:Bytes,}
 @id("main") fn main()->i64 {
@@ -35,7 +32,7 @@ static void observed_free(void *p) {
 "#;
 #[test]
 fn consuming_row_staged_argument_failures_settle_once_preserve_status_and_reentry_o0_o2() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::probes::command_available("clang") {
         return;
     }
     let transformed = SOURCE
@@ -104,41 +101,10 @@ int main(void) {{
 }}
 "#
         );
-        for optimization in ["-O0", "-O2"] {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let stem = format!("semaprax-consuming-row-{}-{id}", std::process::id());
-            let c = std::env::temp_dir().join(format!("{stem}.c"));
-            let executable =
-                std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-            std::fs::write(&c, format!("{OBSERVER}\n{generated}\n{probe}")).unwrap();
-            let compilation = Command::new("clang")
-                .args([
-                    "-std=c11",
-                    optimization,
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-DSPX_NO_ENTRY_WRAPPER",
-                ])
-                .arg(&c)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                compilation.status.success(),
-                "{}",
-                String::from_utf8_lossy(&compilation.stderr)
-            );
-            let execution = Command::new(&executable).output().unwrap();
-            assert!(
-                execution.status.success(),
-                "{:?} {}",
-                execution.status,
-                String::from_utf8_lossy(&execution.stderr)
-            );
-            std::fs::remove_file(c).unwrap();
-            std::fs::remove_file(executable).unwrap();
-        }
+        crate::native_probe::run_native_probe(
+            format_args!("{OBSERVER}\n{generated}"),
+            &probe,
+            "consuming record renewal",
+        );
     }
 }

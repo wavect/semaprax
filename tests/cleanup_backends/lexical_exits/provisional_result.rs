@@ -1,5 +1,5 @@
 //! Physical Bytes result remains callee-owned until borrowed ensures settle.
-use super::{Command, Ordering, Path, NEXT};
+use std::path::Path;
 
 const SOURCE: &str = r#"module test.provisional_native;
 @id("probe") fn probe(fail:bool)->Bytes
@@ -51,37 +51,9 @@ int main(void) {
  return 0;
 }
 "#;
-    for optimization in ["-O0", "-O2"] {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-provisional-native-{}-{unique}",
-            std::process::id()
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let binary = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{observer}\n{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let run = Command::new(&binary).output().unwrap();
-        std::fs::remove_file(source).unwrap();
-        std::fs::remove_file(binary).unwrap();
-        assert!(run.status.success(), "{optimization}: {run:?}");
-    }
+    crate::native_probe::run_native_probe(
+        format_args!("{observer}\n{generated}"),
+        &probe,
+        "provisional result",
+    );
 }

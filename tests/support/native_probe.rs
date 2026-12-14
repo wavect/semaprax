@@ -2,7 +2,7 @@ use crate::temp_dir::TempDir;
 use std::path::Path;
 use std::process::Command;
 
-pub(crate) fn run_native_probe(generated: &str, probe: &str, label: &str) {
+pub(crate) fn run_native_probe(generated: impl std::fmt::Display, probe: &str, label: &str) {
     with_native_probe(generated, probe, label, |executable, optimization| {
         let executed = Command::new(executable).output().unwrap();
         assert!(
@@ -15,7 +15,7 @@ pub(crate) fn run_native_probe(generated: &str, probe: &str, label: &str) {
 }
 
 pub(crate) fn with_native_probe(
-    generated: &str,
+    generated: impl std::fmt::Display,
     probe: &str,
     label: &str,
     check: impl Fn(&Path, &str),

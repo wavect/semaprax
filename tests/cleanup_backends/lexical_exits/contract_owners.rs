@@ -2,8 +2,6 @@
 //! Contract refusal is recoverable; native physical allocation failure still has
 //! the existing fatal constructor contract. This is not String OOM recovery.
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::Ordering;
 
 const SOURCE: &str = r#"module contracts.native;
 @id("contract.inspect") fn inspect(text:string)->bool {string_len(text)==2}
@@ -21,7 +19,7 @@ const SOURCE: &str = r#"module contracts.native;
 
 #[test]
 fn fresh_contract_owners_settle_once_before_publication_and_preserve_sticky_refusal_o0_o2() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !crate::probes::command_available("clang") {
         return;
     }
     let program = semaprax::check(SOURCE, Path::new("contract-owners-native.spx")).unwrap();
@@ -84,34 +82,9 @@ int main(void) {{
 }}
 "#
     );
-    for optimization in ["-O0", "-O2"] {
-        let unique = super::NEXT.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-contract-owners-{}-{unique}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let binary = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{observer}\n{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let observed = Command::new(&binary).output().unwrap();
-        std::fs::remove_file(source).unwrap();
-        std::fs::remove_file(binary).unwrap();
-        assert!(observed.status.success(), "{optimization}: {observed:?}");
-    }
+    crate::native_probe::run_native_probe(
+        format_args!("{observer}\n{generated}"),
+        &probe,
+        "contract owners",
+    );
 }

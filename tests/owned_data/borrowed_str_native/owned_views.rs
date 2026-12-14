@@ -1,9 +1,7 @@
 //! Exact owned extent and separately bounded foreign ingress.
-use super::{command_available, symbol, NEXT_ID};
+use super::{command_available, execute, symbol};
 use semaprax::{codegen, parse};
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::Ordering;
 
 const SOURCE: &str = r#"module text.owned_extent;
 @id("text.observe")
@@ -54,37 +52,6 @@ fn owned_long_str_and_byte_views_preserve_exact_extent_and_backend_settlement() 
         -1,
         Some("SEMAPRAX String concatenation capacity invariant"),
     );
-}
-
-fn execute(generated: &str, probe: &str, optimization: &str) -> std::process::Output {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("owned-str-extent-{}-{id}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let source = root.join("probe.c");
-    let executable = root.join("probe");
-    std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-    let compiled = Command::new("clang")
-        .args([
-            "-std=c11",
-            optimization,
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    let output = Command::new(&executable).output().unwrap();
-    std::fs::remove_dir_all(root).unwrap();
-    output
 }
 
 #[test]

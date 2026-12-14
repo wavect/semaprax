@@ -1,11 +1,8 @@
+use crate::backend_tools::command_available;
 use crate::native_symbols::declaration as symbol;
 use semaprax::{codegen, parse};
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
 const SOURCE: &str = r#"module text.native;
 
 @id("text.contains")
@@ -32,8 +29,34 @@ fn same(value: borrow str) -> bool {
 fn main() -> i64 { 0 }
 "#;
 
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
+fn execute(generated: &str, probe: &str, optimization: &str) -> std::process::Output {
+    let root = crate::temp_dir::TempDir::new("borrowed-str-native");
+    let source = root.join("probe.c");
+    let executable = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
+    let compiled = Command::new("clang")
+        .args([
+            "-std=c11",
+            optimization,
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-DSPX_NO_ENTRY_WRAPPER",
+        ])
+        .arg(&source)
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    Command::new(&executable)
+        .current_dir(root.path())
+        .output()
+        .unwrap()
 }
 
 #[test]
@@ -120,66 +143,14 @@ int main(void) {{
     );
 
     for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-borrowed-str-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "borrowed Str C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
+        let executed = execute(&generated, &probe, optimization);
         assert!(
             executed.status.success(),
             "borrowed Str native probe failed at {optimization}: {:?}",
             executed.status.code()
         );
 
-        let overflow_source = std::env::temp_dir().join(format!("{stem}-overflow.c"));
-        let overflow_executable =
-            std::env::temp_dir().join(format!("{stem}-overflow{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&overflow_source, format!("{generated}\n{overflow_probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&overflow_source)
-            .arg("-o")
-            .arg(&overflow_executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "borrowed Str overflow C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let overflow = Command::new(&overflow_executable).output().unwrap();
-        let _ = std::fs::remove_file(overflow_source);
-        let _ = std::fs::remove_file(overflow_executable);
+        let overflow = execute(&generated, &overflow_probe, optimization);
         assert!(
             !overflow.status.success(),
             "native external invocation widened the cumulative byte budget at {optimization}"

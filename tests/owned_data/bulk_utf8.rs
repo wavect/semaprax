@@ -2,18 +2,6 @@
 use semaprax::{codegen, interpreter, wasm};
 use sha2::{Digest as _, Sha256};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn directory() -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "bulk-utf8-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    root
-}
 
 fn native(
     ast: &semaprax::ast::Program,
@@ -99,7 +87,7 @@ pub(super) fn run_with_browser_refusal(
     allocations: i64,
     browser_refusal: Option<&str>,
 ) {
-    let root = directory();
+    let root = crate::temp_dir::TempDir::new("bulk-utf8");
     let path = root.join("app.spx");
     std::fs::write(&path, source).unwrap();
     let ast = semaprax::check(source, &path).unwrap();
@@ -161,7 +149,7 @@ pub(super) fn run_with_browser_refusal(
     // File mode keeps the complete host off Windows' bounded command line.
     std::fs::write(root.join("strict-host.cjs"), host).unwrap();
     let output = Command::new("node")
-        .current_dir(&root)
+        .current_dir(root.path())
         .arg("strict-host.cjs")
         // The shared host reads the Wasm path at argv[2] in file mode too.
         .arg(module.file_name().unwrap())
@@ -221,7 +209,7 @@ for(let i=0;i<3;i++){{
     std::fs::write(root.join("run.mjs"), script).unwrap();
     let output = Command::new("node")
         .arg("run.mjs")
-        .current_dir(&root)
+        .current_dir(root.path())
         .output()
         .unwrap();
     assert!(
@@ -229,7 +217,6 @@ for(let i=0;i<3;i++){{
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

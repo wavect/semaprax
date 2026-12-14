@@ -1,10 +1,8 @@
 //! Internal static text carrier gates; public export profiles stay closed.
+use crate::{backend_tools::command_available, temp_dir::TempDir};
 use semaprax::{codegen, hir, parse, wasm};
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = r#"module static.backend;
 @id("static.read")
 fn read(text: borrow str, index: usize) -> i64 {
@@ -39,16 +37,6 @@ fn main() -> i64 {
 }
 "#;
 
-fn directory() -> std::path::PathBuf {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-static-utf8-{}-{serial}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&path).unwrap();
-    path
-}
-
 #[test]
 fn native_static_utf8_reads_repeat_without_any_heap_constructor_at_o0_o2() {
     native_probe(SOURCE, 0);
@@ -69,10 +57,10 @@ fn native_probe(source: &str, owned_allocations: u32) {
     assert!(generated.contains("\\303\\251\\000"));
     assert!(!generated.contains("spx_string_from_literal"));
     assert!(!generated.contains("spx_string_drop"));
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !command_available("clang") {
         return;
     }
-    let path = directory();
+    let path = TempDir::new("static-utf8");
     let preamble = include_str!("static_utf8/allocations.c");
     let probe = include_str!("static_utf8/probe.c");
     let input = path.join("probe.c");
@@ -110,7 +98,6 @@ fn native_probe(source: &str, owned_allocations: u32) {
             String::from_utf8_lossy(&executed.stderr)
         );
     }
-    std::fs::remove_dir_all(path).unwrap();
 }
 
 #[test]
@@ -119,28 +106,7 @@ fn wasm_static_utf8_pool_reads_repeat_without_string_or_bytes_allocation() {
     let bytes = wasm::emit_module(&ast).unwrap();
     assert_eq!(bytes, wasm::emit_module(&ast).unwrap());
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
-    if Command::new("node").arg("--version").output().is_err() {
-        return;
-    }
-    let path = directory();
-    std::fs::write(path.join("probe.wasm"), bytes).unwrap();
-    std::fs::write(
-        path.join("probe.mjs"),
-        include_str!("static_utf8/probe.mjs"),
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&path)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{} {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    std::fs::remove_dir_all(path).unwrap();
+    run_wasm(&bytes, include_str!("static_utf8/probe.mjs"));
 }
 
 #[test]
@@ -197,19 +163,19 @@ fn static_utf8_writer_helpers_before_and_inside_loops_have_one_settled_owner_at_
     let ast = parse(source, Path::new("static-writer.spx")).unwrap();
     let bytes = wasm::emit_module(&ast).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
-    if Command::new("node").arg("--version").output().is_err() {
+    run_wasm(&bytes, include_str!("static_utf8/writer.mjs"));
+}
+
+fn run_wasm(bytes: &[u8], probe: &str) {
+    if !command_available("node") {
         return;
     }
-    let path = directory();
+    let path = TempDir::new("static-utf8");
     std::fs::write(path.join("probe.wasm"), bytes).unwrap();
-    std::fs::write(
-        path.join("probe.mjs"),
-        include_str!("static_utf8/writer.mjs"),
-    )
-    .unwrap();
+    std::fs::write(path.join("probe.mjs"), probe).unwrap();
     let output = Command::new("node")
         .arg("probe.mjs")
-        .current_dir(&path)
+        .current_dir(path.path())
         .output()
         .unwrap();
     assert!(
@@ -218,31 +184,36 @@ fn static_utf8_writer_helpers_before_and_inside_loops_have_one_settled_owner_at_
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(path).unwrap();
+}
+
+fn writer_project() -> (TempDir, String) {
+    let root = TempDir::new("static-utf8");
+    std::fs::create_dir(root.join("src")).unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/owned-leaf-command-project");
+    std::fs::copy(example.join("semaprax.toml"), root.join("semaprax.toml")).unwrap();
+    let app = std::fs::read_to_string(example.join("src/app.spx")).unwrap();
+    (root, app)
+}
+
+fn write_canonical(root: &Path, path: &str, source: &str) {
+    let program = semaprax::parse(source, path).unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    assert_eq!(
+        canonical,
+        semaprax::format::canonical(&semaprax::parse(&canonical, path).unwrap())
+    );
+    std::fs::write(root.join(path), canonical).unwrap();
 }
 
 #[test]
 fn authenticated_project_retains_static_source_sites_across_revision_and_drift() {
     use semaprax::project::{self, ProjectExecutionOptions, ProjectExecutionOutcome};
-    let root = directory();
-    std::fs::create_dir(root.join("src")).unwrap();
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/owned-leaf-command-project");
-    std::fs::copy(example.join("semaprax.toml"), root.join("semaprax.toml")).unwrap();
-    let write = |path: &str, source: &str| {
-        let program = semaprax::parse(source, path).unwrap();
-        let canonical = semaprax::format::canonical(&program);
-        assert_eq!(
-            canonical,
-            semaprax::format::canonical(&semaprax::parse(&canonical, path).unwrap())
-        );
-        std::fs::write(root.join(path), canonical).unwrap();
-    };
-    let app = std::fs::read_to_string(example.join("src/app.spx"))
-        .unwrap()
-        .replace(
-            "@id(\"owned.data.verify\") from owned.data",
-            "@id(\"static.writer\") from static.writer",
-        );
+    let (root, app) = writer_project();
+    let write = |path: &str, source: &str| write_canonical(&root, path, source);
+    let app = app.replace(
+        "@id(\"owned.data.verify\") from owned.data",
+        "@id(\"static.writer\") from static.writer",
+    );
     write("src/app.spx", &app);
     let data = include_str!("static_utf8_writer.spx")
         .replace("@id(\"app.main\") fn main()->i64 {run()}", "");
@@ -278,27 +249,14 @@ fn authenticated_project_retains_static_source_sites_across_revision_and_drift()
         !drift.is_empty(),
         "held authoritative source drift must fail closed"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn authenticated_project_replays_static_utf8_and_owned_bytes_iterator_runtime() {
     use semaprax::project::{self, ProjectExecutionOptions, ProjectExecutionOutcome};
-    let root = directory();
-    std::fs::create_dir(root.join("src")).unwrap();
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/owned-leaf-command-project");
-    std::fs::copy(example.join("semaprax.toml"), root.join("semaprax.toml")).unwrap();
-    let write = |path: &str, source: &str| {
-        let ast = semaprax::parse(source, path).unwrap();
-        let canonical = semaprax::format::canonical(&ast);
-        assert_eq!(
-            canonical,
-            semaprax::format::canonical(&semaprax::parse(&canonical, path).unwrap()),
-        );
-        std::fs::write(root.join(path), canonical).unwrap();
-    };
-    let app = std::fs::read_to_string(example.join("src/app.spx"))
-        .unwrap()
+    let (root, app) = writer_project();
+    let write = |path: &str, source: &str| write_canonical(&root, path, source);
+    let app = app
         .replace(
             "use function @id(\"owned.data.verify\") from owned.data as verify;",
             "use function @id(\"static.lexical\") from static.writer as verify;
@@ -337,5 +295,4 @@ fn authenticated_project_replays_static_utf8_and_owned_bytes_iterator_runtime() 
         Ok(())
     })
     .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
 }

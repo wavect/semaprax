@@ -6,6 +6,8 @@
 // `full_toolchain` through `crate::`, so this root provides it too. Both are
 // Windows-only there, and `full_toolchain` reaches `native_rust_cargo` via
 // `super::`, which resolves here at the crate root.
+#[path = "support/backend_tools.rs"]
+mod backend_tools;
 #[cfg(windows)]
 #[path = "support/full_toolchain.rs"]
 mod full_toolchain;
@@ -18,6 +20,8 @@ mod native_symbols;
 mod owned_npm_publication;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;
 
 #[path = "owned_data/borrowed_str.rs"]
 mod borrowed_str;

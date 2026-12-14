@@ -1,11 +1,9 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::temp_source::write_temp;
+use std::path::Path;
 
 use semaprax::hir::{OwnershipMode, ResolvedType};
 use semaprax::interpreter::{self, ArgumentValue, InterpreterOptions};
 use semaprax::{format, graph, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const PROGRAM: &str = r#"
 module test.borrowed_str;
@@ -147,16 +145,6 @@ fn main() -> i64 { 0 }
     hir::validate(&resolved).unwrap();
 }
 
-fn temporary_source(source: &str) -> PathBuf {
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-borrowed-str-{}-{ordinal}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
 #[test]
 fn borrowed_str_round_trips_resolves_and_projects_without_owned_string_aliasing() {
     let program = parse(PROGRAM, Path::new("borrowed_str.spx")).unwrap();
@@ -251,7 +239,7 @@ fn interpreter_accepts_canonical_json_utf8_and_executes_borrowed_operations() {
     );
     assert!(interpreter::parse_argument("\"\\u0061\"").is_err());
 
-    let path = temporary_source(PROGRAM);
+    let path = write_temp(PROGRAM);
     let arguments = ["\"aé\\u0000z\"", "\"aé\"", "\"\\u0000\""].map(str::to_owned);
     let result = interpreter::interpret(
         &path,
@@ -260,7 +248,6 @@ fn interpreter_accepts_canonical_json_utf8_and_executes_borrowed_operations() {
         &InterpreterOptions::default(),
     )
     .unwrap();
-    let _ = std::fs::remove_file(&path);
     assert!(result.returned);
     assert!(result.envelope.contains("\"type\":\"str\""));
     assert!(result.envelope.contains("\"type\":\"i64\",\"value\":\"5\""));
@@ -268,7 +255,7 @@ fn interpreter_accepts_canonical_json_utf8_and_executes_borrowed_operations() {
 
 #[test]
 fn interpreter_contains_has_linear_periodic_worst_case_and_exact_budget() {
-    let path = temporary_source(PROGRAM);
+    let path = write_temp(PROGRAM);
     let mut value = "a".repeat(49_152);
     value.replace_range(49_151.., "b");
     let mut needle = "a".repeat(16_384);
@@ -304,7 +291,6 @@ fn interpreter_contains_has_linear_periodic_worst_case_and_exact_budget() {
     assert!(aliased
         .envelope
         .contains("\"type\":\"bool\",\"value\":\"true\""));
-    let _ = std::fs::remove_file(path);
     assert!(error.iter().any(|diagnostic| diagnostic
         .message
         .contains("borrowed string invocation exceeds byte budget")));

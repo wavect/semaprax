@@ -40,3 +40,16 @@ pub(super) fn check_variant_tags(generated: &str, probe: &str, label: &str) {
         );
     });
 }
+
+pub(super) fn interpret_source(
+    source: &str,
+    function: &str,
+    label: &str,
+) -> semaprax::interpreter::Interpretation {
+    use semaprax::interpreter::{interpret, InterpreterOptions};
+    let dir = TempDir::new("interpreter-probe");
+    let path = dir.join("program.spx");
+    std::fs::write(&path, source).unwrap();
+    interpret(&path, function, &[], &InterpreterOptions::default())
+        .unwrap_or_else(|diagnostics| panic!("interpreter rejected {label}: {diagnostics:?}"))
+}

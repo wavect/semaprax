@@ -1,4 +1,5 @@
 use crate::temp_dir::TempDir;
+use std::path::Path;
 use std::process::Command;
 
 pub(crate) fn run_native_probe(generated: &str, probe: &str, label: &str) {
@@ -17,32 +18,41 @@ pub(crate) fn with_native_probe(
     generated: &str,
     probe: &str,
     label: &str,
-    check: impl Fn(&std::path::Path, &str),
+    check: impl Fn(&Path, &str),
 ) {
     let dir = TempDir::new("native-probe");
     let source = dir.join("probe.c");
     let executable = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
     for optimization in ["-O0", "-O2"] {
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{label} C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
+        compile_native_probe(&source, &executable, optimization, label);
         check(&executable, optimization);
     }
+}
+
+pub(crate) fn compile_native_probe(
+    source: &Path,
+    executable: &Path,
+    optimization: &str,
+    label: &str,
+) {
+    let compiled = Command::new("clang")
+        .args([
+            "-std=c11",
+            optimization,
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-DSPX_NO_ENTRY_WRAPPER",
+        ])
+        .arg(source)
+        .arg("-o")
+        .arg(executable)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{label} C failed at {optimization}: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
 }

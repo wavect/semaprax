@@ -32,17 +32,16 @@
 //! leaked or double-freed capture would fail the count assertion even if the
 //! returned scalar happened to still match.
 
+use crate::probes::{command_available, interpret_source};
+use crate::temp_dir::TempDir;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::interpreter::{self, InterpreterOptions};
+use semaprax::interpreter;
 use semaprax::{codegen, parse, verify, wasm};
 
 #[path = "affine_capture.rs"]
 mod affine_capture;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// `checksum` ignores its payload's content -- this bounded profile's body
 /// grammar admits only a bare transferring call, not byte inspection -- but
@@ -83,10 +82,6 @@ module test.owning_closure_execution_uncalled;
 const CALLED_EXPECTED: i64 = 42;
 const UNCALLED_EXPECTED: i64 = 99;
 
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
-
 fn hex_identity(value: &str) -> String {
     use std::fmt::Write as _;
     let mut output = String::with_capacity(value.len() * 2);
@@ -122,17 +117,7 @@ fn extract_returned_value(envelope: &str) -> i64 {
 }
 
 fn run_interpreter(source: &str, label: &str) -> i64 {
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-owning-closure-exec-{label}-{}-{ordinal}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).unwrap();
-    let interpretation =
-        interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default());
-    let _ = std::fs::remove_file(&path);
-    let interpretation = interpretation
-        .unwrap_or_else(|diagnostics| panic!("interpreter rejected {label}: {diagnostics:?}"));
+    let interpretation = interpret_source(source, "app.main", label);
     assert!(
         interpretation.returned,
         "{label} did not return on the interpreter: {}",
@@ -149,13 +134,9 @@ fn run_interpreter(source: &str, label: &str) -> i64 {
 /// `app.main` directly through its declared C ABI, at the given
 /// optimization level. Returns `(result, allocations, frees)`.
 fn run_native(generated: &str, optimization: &str, label: &str, nonce: u64) -> (i64, u64, u64) {
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-owning-closure-exec-{label}-{optimization}-{}-{ordinal}",
-        std::process::id()
-    );
-    let source = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+    let dir = TempDir::new("owning-closure-native");
+    let source = dir.join("probe.c");
+    let executable = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
     let main_symbol = format!("spx_decl_{}", hex_identity("app.main"));
     let probe = format!(
         r#"#include <stdbool.h>
@@ -212,28 +193,8 @@ int main(void) {{
 "#
     );
     std::fs::write(&source, probe).unwrap();
-    let compiled = Command::new("clang")
-        .args([
-            "-std=c11",
-            optimization,
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-DSPX_NO_ENTRY_WRAPPER",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{label} native {optimization} compilation failed: {}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
+    crate::native_probe::compile_native_probe(&source, &executable, optimization, label);
     let executed = Command::new(&executable).output().unwrap();
-    let _ = std::fs::remove_file(&source);
-    let _ = std::fs::remove_file(&executable);
     assert!(
         executed.status.success(),
         "{label} native {optimization} run failed: status={:?} stderr={}",
@@ -267,16 +228,8 @@ fn run_core_wasm(program: &semaprax::ast::Program, label: &str) -> (i64, u64, u6
         wasm::emit_module(program).unwrap(),
         "{label} Core Wasm emission is not deterministic"
     );
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-owning-closure-exec-{label}-wasm-{}-{ordinal}",
-        std::process::id()
-    );
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::probes::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const checked = (operation) => (a, b) => {
@@ -333,15 +286,8 @@ const instance = await WebAssembly.instantiate(module, imports);
 const result = instance.exports.semaprax_main();
 process.stdout.write(`${result.toString()} ${allocations} ${frees}\n`);
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "{label} Core Wasm run failed: {}",

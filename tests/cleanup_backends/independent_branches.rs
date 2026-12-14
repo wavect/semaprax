@@ -6,17 +6,16 @@
 //! C, and the String-settling Core Wasm profile. Each one failed with
 //! `SPX-H006` before that comparison existed.
 
+use crate::probes::{command_available, interpret_source};
+use crate::temp_dir::TempDir;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::wasm::internal_strings::{emit_module, InternalStringOptions};
-use semaprax::{codegen, format, interpreter, parse, verify, wasm};
+use semaprax::{codegen, format, parse, verify, wasm};
 use serde_json::Value;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 fn module(name: &str, declarations: &str, body: &str) -> String {
     format!(
@@ -234,20 +233,6 @@ fn cases() -> [(&'static str, String, &'static str, WasmLane); 9] {
     ]
 }
 
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
-
-fn scratch(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-independent-branches-{label}-{}-{}",
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&path).unwrap();
-    path
-}
-
 fn checked(name: &str, source: &str) -> semaprax::ast::Program {
     let program = parse(source, Path::new(&format!("{name}.spx"))).unwrap();
     let diagnostics = verify::verify(&program);
@@ -257,17 +242,7 @@ fn checked(name: &str, source: &str) -> semaprax::ast::Program {
 
 /// `ok|value`, or `failed` plus the interpreter's selected status.
 fn interpreted(name: &str, source: &str) -> (String, Option<String>) {
-    let root = scratch("interpreter");
-    let path = root.join(format!("{name}.spx"));
-    fs::write(&path, source).unwrap();
-    let result = interpreter::interpret(
-        &path,
-        "app.main",
-        &[],
-        &interpreter::InterpreterOptions::default(),
-    )
-    .unwrap();
-    fs::remove_dir_all(root).unwrap();
+    let result = interpret_source(source, "app.main", name);
     let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &envelope["payload"]["outcome"];
     if outcome["kind"] == "returned" {
@@ -284,11 +259,10 @@ fn interpreted(name: &str, source: &str) -> (String, Option<String>) {
 }
 
 fn native(name: &str, program: &semaprax::ast::Program) -> String {
-    let root = scratch("native");
+    let root = TempDir::new("independent-native");
     let executable = root.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     codegen::build(program, &executable).unwrap();
     let output = Command::new(&executable).output().unwrap();
-    fs::remove_dir_all(root).unwrap();
     if output.status.success() {
         format!("ok|{}", String::from_utf8_lossy(&output.stdout).trim())
     } else {
@@ -318,7 +292,7 @@ fn node_probe(name: &str, root: &Path, script: &str) -> String {
 /// `ok|value`, or `failed` plus, on the String profile, the selected status
 /// domain and code.
 fn wasm(name: &str, program: &semaprax::ast::Program, lane: WasmLane) -> (String, Option<String>) {
-    let root = scratch("wasm");
+    let root = TempDir::new("independent-wasm");
     let observed = if lane == WasmLane::Strings {
         let artifact = emit_module(
             program,
@@ -342,7 +316,6 @@ fn wasm(name: &str, program: &semaprax::ast::Program, lane: WasmLane) -> (String
             "import {readFileSync} from 'node:fs';\nconst {instantiateBytes}=await import('./web/semaprax.js');\nconst {instance}=await instantiateBytes(readFileSync('web/app.wasm'));\nlet observed;\ntry { observed=`ok|${instance.exports.semaprax_main()}`; } catch (error) { observed='failed'; }\nprocess.stdout.write(observed);\n",
         )
     };
-    fs::remove_dir_all(root).unwrap();
     match observed.strip_prefix("failed|") {
         Some(status) => ("failed".to_owned(), Some(status.to_owned())),
         None => (observed, None),

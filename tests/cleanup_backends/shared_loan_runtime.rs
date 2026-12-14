@@ -1,12 +1,11 @@
+use crate::probes::{command_available, interpret_source};
+use crate::temp_dir::TempDir;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use semaprax::interpreter::{self, InterpreterOptions};
+use semaprax::interpreter;
 use semaprax::{codegen, hir, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.shared_loan_runtime_v1;
@@ -77,16 +76,6 @@ module test.shared_loan_adapter_hostile_v1;
 fn main() -> i64 { 0 }
 "#;
 
-fn source_file() -> PathBuf {
-    let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-shared-loan-runtime-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
-    path
-}
-
 fn symbol(id: &str) -> String {
     let mut hex = String::with_capacity(id.len() * 2);
     for byte in id.bytes() {
@@ -109,15 +98,7 @@ fn interpreter_executes_multiple_shared_views_reborrow_and_post_last_use_move() 
     assert!(verify::verify(&parsed).is_empty());
     hir::validate(&hir::resolve(&parsed).unwrap()).unwrap();
 
-    let path = source_file();
-    let result = interpreter::interpret(
-        &path,
-        "loan.multiple-reborrow",
-        &[],
-        &InterpreterOptions::default(),
-    )
-    .unwrap();
-    std::fs::remove_file(path).unwrap();
+    let result = interpret_source(SOURCE, "loan.multiple-reborrow", "shared loan");
     assert!(result.returned);
     assert_eq!(returned_value(&result.envelope), "42");
     interpreter::verify_envelope(&result.envelope).unwrap();
@@ -141,15 +122,7 @@ fn interpreter_executes_a_projected_field_view_while_a_sibling_moves() {
             ))]
     }));
 
-    let path = source_file();
-    let result = interpreter::interpret(
-        &path,
-        "loan.projected-field",
-        &[],
-        &InterpreterOptions::default(),
-    )
-    .unwrap();
-    std::fs::remove_file(path).unwrap();
+    let result = interpret_source(SOURCE, "loan.projected-field", "shared loan");
     assert!(result.returned);
     assert_eq!(returned_value(&result.envelope), "42");
     interpreter::verify_envelope(&result.envelope).unwrap();
@@ -157,7 +130,7 @@ fn interpreter_executes_a_projected_field_view_while_a_sibling_moves() {
 
 #[test]
 fn native_o0_and_o2_execute_the_same_shared_loan_program() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !command_available("clang") {
         return;
     }
     let program = parse(SOURCE, Path::new("shared-loan-runtime-native-v1.spx")).unwrap();
@@ -177,40 +150,7 @@ int main(void) {{
         main = symbol("app.main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-shared-loan-native-{}-{serial}",
-            std::process::id()
-        );
-        let c_path = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&c_path, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c_path)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(c_path);
-        let _ = std::fs::remove_file(executable);
-        assert!(executed.status.success(), "probe failed: {executed:?}");
-    }
+    crate::native_probe::run_native_probe(&generated, &probe, "shared loan");
 }
 
 #[test]
@@ -218,15 +158,12 @@ fn node_wasm_executes_repeated_shared_loan_reentry_without_leaking_owned_slots()
     let program = parse(SOURCE, Path::new("shared-loan-runtime-wasm-v1.spx")).unwrap();
     let first = wasm::emit_module(&program).unwrap();
     assert_eq!(first, wasm::emit_module(&program).unwrap());
-    if Command::new("node").arg("--version").output().is_err() {
+    if !command_available("node") {
         return;
     }
 
-    let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-shared-loan-wasm-{}-{serial}",
-        std::process::id()
-    ));
+    let dir = TempDir::new("shared-loan");
+    let root = dir.join("web");
     wasm::build_web(&program, &root).unwrap();
     std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
     std::fs::write(
@@ -244,7 +181,6 @@ console.log('shared-loan-runtime-v1-ok');
         .current_dir(&root)
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",
@@ -256,7 +192,7 @@ console.log('shared-loan-runtime-v1-ok');
 
 #[test]
 fn generated_node_adapter_rejects_every_forged_byte_range_descriptor_field() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !command_available("node") {
         return;
     }
     let program = parse(
@@ -264,11 +200,8 @@ fn generated_node_adapter_rejects_every_forged_byte_range_descriptor_field() {
         Path::new("shared-loan-adapter-hostile-v1.spx"),
     )
     .unwrap();
-    let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-shared-loan-adapter-hostile-{}-{serial}",
-        std::process::id()
-    ));
+    let dir = TempDir::new("shared-loan");
+    let root = dir.join("web");
     wasm::build_web(&program, &root).unwrap();
     std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
 
@@ -317,7 +250,6 @@ console.log('shared-loan-adapter-hostile-v1-ok');
         .current_dir(&root)
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

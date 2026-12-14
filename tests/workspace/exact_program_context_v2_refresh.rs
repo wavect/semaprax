@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -15,32 +14,17 @@ use semaprax::project::{
 };
 use serde_json::Value;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-exact-v3-refresh-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator_named(label))
     }
 
     fn replace_core(&self, before: &str, after: &str) {
-        let path = self.0.join("src/core.spx");
+        let path = self.0.path().join("src/core.spx");
         let source = std::fs::read_to_string(&path).unwrap();
         assert!(source.contains(before));
         let program = semaprax::parse(&source.replacen(before, after, 1), "src/core.spx").unwrap();
@@ -48,7 +32,7 @@ impl Fixture {
     }
 
     fn context(&self) -> Arc<ExactProgramContextV2> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&self.0.manifest(), |snapshot| {
             let revision = snapshot.retain_revision();
             let default_workspace = revision.canonical_workspace_revision()?;
             let base_root = default_workspace.program_root()?;
@@ -95,12 +79,6 @@ impl Fixture {
             .map(|source| ProjectFrontendSource::new(source.path(), source.source()).unwrap())
             .collect();
         (revision.manifest().clone(), sources)
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -162,7 +140,7 @@ fn exact_v3_refresh_matches_direct_candidate_replay_and_adopts_one_generation() 
         .to_owned();
     let old_root_v2 = current.program_root_v2().to_json().to_owned();
     let old_root_v3 = current.program_root_v3().to_json().to_owned();
-    let before_disk = inventory(&candidate_fixture.0);
+    let before_disk = inventory(candidate_fixture.0.path());
 
     let mut service = SemanticWorkspaceService::open_exact_v2(Arc::clone(&current)).unwrap();
     let old_snapshot = service.snapshot_exact_v2(&old_workspace, &old_v3).unwrap();
@@ -241,7 +219,7 @@ fn exact_v3_refresh_matches_direct_candidate_replay_and_adopts_one_generation() 
     );
     assert_eq!(current.program_root_v2().to_json(), old_root_v2);
     assert_eq!(current.program_root_v3().to_json(), old_root_v3);
-    assert_eq!(inventory(&candidate_fixture.0), before_disk);
+    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
 
     let repeated = service
         .refresh_owned_sources_exact_v2(
@@ -262,7 +240,7 @@ fn exact_v3_refresh_matches_direct_candidate_replay_and_adopts_one_generation() 
         repeated_value["frontend_work"]["work"]["checked_HIR_reused"],
         3
     );
-    assert_eq!(inventory(&candidate_fixture.0), before_disk);
+    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
 }
 
 #[test]
@@ -287,7 +265,7 @@ fn exact_v3_refresh_rejects_stale_cross_paired_and_invalid_candidates_atomically
         .program_root_v3_digest()
         .to_owned();
     let stale = format!("sha256:{}", "0".repeat(64));
-    let before_disk = inventory(&candidate_fixture.0);
+    let before_disk = inventory(candidate_fixture.0.path());
     let mut service = SemanticWorkspaceService::open_exact_v2(Arc::clone(&current)).unwrap();
     let active = Arc::clone(service.active_generation());
     let index_query =
@@ -375,7 +353,7 @@ fn exact_v3_refresh_rejects_stale_cross_paired_and_invalid_candidates_atomically
             .len(),
         0
     );
-    assert_eq!(inventory(&candidate_fixture.0), before_disk);
+    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
 
     let receipt = service
         .refresh_owned_sources_exact_v2(&manifest, &sources, &old_workspace, &old_v3, candidate)
@@ -389,5 +367,5 @@ fn exact_v3_refresh_rejects_stale_cross_paired_and_invalid_candidates_atomically
         receipt_value["frontend_work"]["work"]["checked_HIR_reused"],
         2
     );
-    assert_eq!(inventory(&candidate_fixture.0), before_disk);
+    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
 }

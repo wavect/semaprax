@@ -207,28 +207,28 @@ fn protected_law_publication_rechecks_approval_and_preserves_active_on_refusal()
         apply_protected_law_publication, prepare_candidate_publication, SemanticChange,
     };
     let fixture = Fixture::new("protected-publication");
-    let paths = fixture.0.join("paths.json");
+    let paths = fixture.path().join("paths.json");
     std::fs::write(&paths, concat!(r#"{"schema":"semaprax.workspace-semantic-path-set.v1","files":[{"path":"src/app.spx"},{"path":"src/core.spx"},{"path":"src/tests.spx"}]}"#, "\n")).unwrap();
-    semaprax::semantic_workspace::initialize(&fixture.0, &paths).unwrap();
+    semaprax::semantic_workspace::initialize(fixture.path(), &paths).unwrap();
     let base = revision(&fixture);
     let protected = baseline(&base);
     let root = ProjectCandidate::open(base.clone(), base.project_revision()).unwrap();
     let change = SemanticChange::new(base.project_revision(), &serde_json::json!({"kind":"change_function_signature","target":"calculator.add","append_parameters":[{"name":"unused","type":"i64","argument":{"kind":"i64","value":0}}]})).unwrap();
     let candidate = root.apply(root.candidate_digest(), &change).unwrap();
     let laws = set(candidate.revision(), vec![module()]);
-    let workspace = semaprax::workspace_graph::snapshot(&fixture.0, "calculator.app")
+    let workspace = semaprax::workspace_graph::snapshot(fixture.path(), "calculator.app")
         .unwrap()
         .workspace_revision()
         .to_owned();
     let proof = prepare_candidate_publication(
         &candidate,
         candidate.candidate_digest(),
-        &fixture.0,
+        fixture.path(),
         &fixture.manifest(),
         &workspace,
     )
     .unwrap();
-    let active = fixture.0.join(".semaprax-workspace/ACTIVE");
+    let active = fixture.path().join(".semaprax-workspace/ACTIVE");
     let before = std::fs::read(&active).unwrap();
     assert_code(
         apply_protected_law_publication(
@@ -237,7 +237,7 @@ fn protected_law_publication_rechecks_approval_and_preserves_active_on_refusal()
             &laws,
             None,
             candidate.candidate_digest(),
-            &fixture.0,
+            fixture.path(),
             &fixture.manifest(),
             &workspace,
             proof.to_json().as_bytes(),
@@ -253,7 +253,7 @@ fn protected_law_publication_rechecks_approval_and_preserves_active_on_refusal()
         &laws,
         Some(&approval),
         candidate.candidate_digest(),
-        &fixture.0,
+        fixture.path(),
         &fixture.manifest(),
         &workspace,
         proof.to_json().as_bytes(),

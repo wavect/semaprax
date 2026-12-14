@@ -1,16 +1,15 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectFrontendSource, ProjectManifest, ProjectRevision,
-    SemanticQuery, SemanticTransaction, SemanticTransactionRenameDisplayName,
-    SemanticWorkspaceService, MAX_SEMANTIC_QUERY_BYTES, MAX_SEMANTIC_QUERY_RESULT_BYTES,
-    SEMANTIC_QUERY_AVAILABLE_OPERATIONS_SCHEMA, SEMANTIC_QUERY_DECLARATIONS_SCHEMA,
-    SEMANTIC_QUERY_DECLARATION_CONSUMERS_SCHEMA, SEMANTIC_QUERY_OWNERSHIP_AT_EXPRESSION_SCHEMA,
-    SEMANTIC_QUERY_RESULT_SCHEMA, SEMANTIC_QUERY_SCHEMA,
+    ProjectFrontendSource, ProjectManifest, ProjectRevision, SemanticQuery, SemanticTransaction,
+    SemanticTransactionRenameDisplayName, SemanticWorkspaceService, MAX_SEMANTIC_QUERY_BYTES,
+    MAX_SEMANTIC_QUERY_RESULT_BYTES, SEMANTIC_QUERY_AVAILABLE_OPERATIONS_SCHEMA,
+    SEMANTIC_QUERY_DECLARATIONS_SCHEMA, SEMANTIC_QUERY_DECLARATION_CONSUMERS_SCHEMA,
+    SEMANTIC_QUERY_OWNERSHIP_AT_EXPRESSION_SCHEMA, SEMANTIC_QUERY_RESULT_SCHEMA,
+    SEMANTIC_QUERY_SCHEMA,
 };
 use semaprax::query::QueryFilters;
 use semaprax::workspace_analysis::{
@@ -19,28 +18,16 @@ use semaprax::workspace_analysis::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
+
 const PATHS: [&str; 3] = ["src/app.spx", "src/core.spx", "src/tests.spx"];
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new(comment: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-universal-semantic-query-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
+        let project = ProjectFixture::calculator();
+        let root = project.path();
         let core = std::fs::read_to_string(root.join("src/core.spx")).unwrap();
         let extra = r#"
 @id("calculator.identity")
@@ -67,12 +54,14 @@ record Pair
             canonical.insert_str(0, "// retained human note\n");
         }
         std::fs::write(root.join("src/core.spx"), canonical).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
 
     fn manifest(&self) -> ProjectManifest {
-        ProjectManifest::parse(&std::fs::read_to_string(self.0.join("semaprax.toml")).unwrap())
-            .unwrap()
+        ProjectManifest::parse(
+            &std::fs::read_to_string(self.0.path().join("semaprax.toml")).unwrap(),
+        )
+        .unwrap()
     }
 
     fn sources(&self) -> Vec<ProjectFrontendSource> {
@@ -81,7 +70,7 @@ record Pair
             .map(|path| {
                 ProjectFrontendSource::new(
                     path,
-                    &std::fs::read_to_string(self.0.join(path)).unwrap(),
+                    &std::fs::read_to_string(self.0.path().join(path)).unwrap(),
                 )
                 .unwrap()
             })
@@ -89,16 +78,7 @@ record Pair
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.revision()
     }
 }
 
@@ -247,7 +227,7 @@ fn checked_ownership_and_direct_consumer_facts_are_canonical_and_replayable() {
 #[test]
 fn five_query_constructors_round_trip_and_delegate_exact_payloads() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let snapshot = service
@@ -308,7 +288,7 @@ fn five_query_constructors_round_trip_and_delegate_exact_payloads() {
             .impact(kind, "calculator.add", WorkspaceImpactOptions::default())
             .unwrap()
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
@@ -361,7 +341,7 @@ fn declaration_pages_are_complete_nonoverlapping_and_match_the_direct_project_qu
 #[test]
 fn available_rename_is_truthful_but_still_requires_full_transaction_validation() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let snapshot = service
@@ -431,7 +411,7 @@ fn available_rename_is_truthful_but_still_requires_full_transaction_validation()
         service.active_generation().workspace_revision(),
         snapshot.workspace_revision()
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]

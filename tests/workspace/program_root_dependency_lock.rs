@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -11,27 +10,14 @@ use semaprax::project::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new(label: &str, changed: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-program-root-lock-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
+        let project = ProjectFixture::calculator_named(label);
+        let root = project.path();
         if changed {
             let path = root.join("src/core.spx");
             let source = std::fs::read_to_string(&path)
@@ -39,17 +25,11 @@ impl Fixture {
                 .replace("left + right", "left + right + 1");
             std::fs::write(path, source).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
 
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.manifest()
     }
 }
 
@@ -104,7 +84,7 @@ fn exact_project_lock_association_is_replayable_and_changes_no_default_bytes() {
         b"semaprax.program-root.dependency-lock-association.lock-bytes.digest.v1\0";
 
     let fixture = Fixture::new("base", false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         let workspace = snapshot.canonical_workspace_revision()?;
         let workspace_bytes = workspace.to_json().to_owned();
@@ -271,7 +251,7 @@ fn exact_project_lock_association_is_replayable_and_changes_no_default_bytes() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]

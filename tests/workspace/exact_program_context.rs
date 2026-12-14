@@ -1,7 +1,5 @@
 //! Exact Program context regressions; authored, not executed locally.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::agent_definition::compile_agent_definition;
@@ -15,36 +13,7 @@ use semaprax::project::{
 };
 use serde_json::Value;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-exact-program-context-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::image_project::ProjectFixture as Fixture;
 
 fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
     let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
@@ -53,9 +22,9 @@ fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 
 #[test]
 fn context_exactly_binds_distinct_v1_roots_extensions_and_dual_selector() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::calculator();
     let agent = super::program_root_v2::definition();
-    with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    with_authenticated_project(&fixture.manifest(), |snapshot| {
         let revision = snapshot.retain_revision();
         let default_workspace = snapshot.canonical_workspace_revision()?;
         let default_workspace_bytes = default_workspace.to_json().to_owned();

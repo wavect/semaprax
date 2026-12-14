@@ -1,51 +1,29 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::project::{
-    with_authenticated_project, ProjectRevision, SemanticTransaction,
-    SemanticTransactionMergeOrder, SemanticTransactionRenameDisplayName,
-    SemanticWorkspaceStructuralDiff,
+    ProjectRevision, SemanticTransaction, SemanticTransactionMergeOrder,
+    SemanticTransactionRenameDisplayName, SemanticWorkspaceStructuralDiff,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-universal-semantic-composition-cli-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        Self(ProjectFixture::calculator())
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
-            .unwrap()
+        self.0.revision()
     }
 
     fn rename_subtract_projection(&self) {
         for relative in ["src/core.spx", "src/app.spx", "src/tests.spx"] {
-            let path = self.0.join(relative);
+            let path = self.0.path().join(relative);
             let source = std::fs::read_to_string(&path).unwrap();
             let source = source
                 .replace("fn subtract(", "fn difference(")
@@ -58,16 +36,10 @@ impl Fixture {
 
     fn invoke(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.0)
+            .current_dir(self.0.path())
             .args(arguments)
             .output()
             .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -120,7 +92,7 @@ fn assert_success(output: &Output) {
 #[test]
 fn preview_structural_diff_is_exact_core_output_and_legacy_artifacts_stay_exact() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let base = fixture.revision();
     let transaction = rename(&base, "calculator.add", "add", "sum");
     let artifacts = transaction.validate(Arc::clone(&base)).unwrap();
@@ -133,7 +105,7 @@ fn preview_structural_diff_is_exact_core_output_and_legacy_artifacts_stay_exact(
     let common = [
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "rename-display-name",
         "calculator.add",
         "sum",
@@ -155,7 +127,7 @@ fn preview_structural_diff_is_exact_core_output_and_legacy_artifacts_stay_exact(
     let output = fixture.invoke(&evidence);
     assert_success(&output);
     assert_eq!(output.stdout, artifacts.evidence().as_bytes());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
@@ -163,8 +135,8 @@ fn rebase_is_exact_core_output_and_rechecks_both_unchanged_roots() {
     let base_fixture = Fixture::new();
     let onto_fixture = Fixture::new();
     onto_fixture.rename_subtract_projection();
-    let base_before = inventory(&base_fixture.0);
-    let onto_before = inventory(&onto_fixture.0);
+    let base_before = inventory(base_fixture.0.path());
+    let onto_before = inventory(onto_fixture.0.path());
     let base = base_fixture.revision();
     let onto = onto_fixture.revision();
     let transaction = rename(&base, "calculator.add", "add", "sum");
@@ -179,12 +151,12 @@ fn rebase_is_exact_core_output_and_rechecks_both_unchanged_roots() {
     let output = base_fixture.invoke(&[
         "change",
         "rebase",
-        base_fixture.0.to_str().unwrap(),
+        base_fixture.0.path().to_str().unwrap(),
         "rename-display-name",
         "calculator.add",
         "sum",
         "--onto",
-        onto_fixture.0.to_str().unwrap(),
+        onto_fixture.0.path().to_str().unwrap(),
         "--revision",
         transaction.expected_workspace_revision(),
         "--onto-revision",
@@ -192,14 +164,14 @@ fn rebase_is_exact_core_output_and_rechecks_both_unchanged_roots() {
     ]);
     assert_success(&output);
     assert_eq!(output.stdout, expected.to_json().as_bytes());
-    assert_eq!(inventory(&base_fixture.0), base_before);
-    assert_eq!(inventory(&onto_fixture.0), onto_before);
+    assert_eq!(inventory(base_fixture.0.path()), base_before);
+    assert_eq!(inventory(onto_fixture.0.path()), onto_before);
 }
 
 #[test]
 fn both_explicit_merge_orders_equal_the_exact_core_artifacts() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let base = fixture.revision();
     let left = rename(&base, "calculator.add", "add", "sum");
     let right = rename(&base, "calculator.subtract", "subtract", "difference");
@@ -217,7 +189,7 @@ fn both_explicit_merge_orders_equal_the_exact_core_artifacts() {
         let output = fixture.invoke(&[
             "change",
             "merge",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "rename-display-name",
             "calculator.add",
             "sum",
@@ -233,18 +205,18 @@ fn both_explicit_merge_orders_equal_the_exact_core_artifacts() {
         assert_success(&output);
         assert_eq!(output.stdout, expected.to_json().as_bytes(), "{cli_order}");
     }
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn hostile_options_orders_and_stale_revisions_fail_without_writes() {
     let fixture = Fixture::new();
     let onto = Fixture::new();
-    let fixture_before = inventory(&fixture.0);
-    let onto_before = inventory(&onto.0);
+    let fixture_before = inventory(fixture.0.path());
+    let onto_before = inventory(onto.0.path());
     let stale = format!("sha256:{}", "0".repeat(64));
-    let root = fixture.0.to_str().unwrap();
-    let onto_root = onto.0.to_str().unwrap();
+    let root = fixture.0.path().to_str().unwrap();
+    let onto_root = onto.0.path().to_str().unwrap();
     let cases = [
         vec![
             "change",
@@ -358,6 +330,6 @@ fn hostile_options_orders_and_stale_revisions_fail_without_writes() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
-    assert_eq!(inventory(&fixture.0), fixture_before);
-    assert_eq!(inventory(&onto.0), onto_before);
+    assert_eq!(inventory(fixture.0.path()), fixture_before);
+    assert_eq!(inventory(onto.0.path()), onto_before);
 }

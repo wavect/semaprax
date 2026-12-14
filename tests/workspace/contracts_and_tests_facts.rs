@@ -1,16 +1,13 @@
 //! Standalone ContractsAndTestsFacts v1 derivation and replay regressions.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use semaprax::project::{
-    with_authenticated_project, ContractsAndTestsFacts, CONTRACTS_AND_TESTS_FACTS_SCHEMA,
-    MAX_CONTRACTS_AND_TESTS_FACTS_BYTES,
+    ContractsAndTestsFacts, CONTRACTS_AND_TESTS_FACTS_SCHEMA, MAX_CONTRACTS_AND_TESTS_FACTS_BYTES,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
+
 const DIGEST_DOMAIN: &[u8] = b"semaprax.contracts-and-tests-facts.digest.v1\0";
 
 fn remint(bytes: &[u8]) -> String {
@@ -24,47 +21,25 @@ fn remint(bytes: &[u8]) -> String {
     )
 }
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-contracts-tests-facts-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/core.spx",
-            "src/app.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(file), root.join(file)).unwrap();
-        }
+        let project = ProjectFixture::calculator();
+        let root = project.path();
         std::fs::write(root.join("src/tests.spx"), TEST_SOURCE).unwrap();
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
 
     fn revision(&self) -> std::sync::Arc<semaprax::project::ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
+        self.0.revision()
     }
 
     fn replace(&self, path: &str, before: &str, after: &str) {
-        let path = self.0.join(path);
+        let path = self.0.path().join(path);
         let source = std::fs::read_to_string(&path).unwrap();
         assert!(source.contains(before));
         std::fs::write(path, source.replacen(before, after, 1)).unwrap();
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

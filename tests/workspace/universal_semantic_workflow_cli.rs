@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::project::{
-    with_authenticated_project, ProjectRevision, SemanticQuery, SemanticTransaction,
-    SemanticTransactionAddContract, SemanticTransactionRenameDisplayName, SemanticWorkspaceService,
+    ProjectRevision, SemanticQuery, SemanticTransaction, SemanticTransactionAddContract,
+    SemanticTransactionRenameDisplayName, SemanticWorkspaceService,
 };
 use semaprax::query::QueryFilters;
 use semaprax::workspace_analysis::{
@@ -15,55 +14,35 @@ use semaprax::workspace_analysis::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new(comment: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-universal-semantic-workflow-cli-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
+        let project = ProjectFixture::calculator();
+        let root = project.path();
         if comment {
             let path = root.join("src/core.spx");
             let source = std::fs::read_to_string(&path).unwrap();
             std::fs::write(path, format!("// retained human note\n{source}")).unwrap();
         }
-        Self(root.canonicalize().unwrap())
+        Self(project)
     }
 
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
-            .unwrap()
+        self.0.revision()
     }
 
     fn invoke(&self, arguments: &[&str]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
-        command.current_dir(&self.0);
+        command.current_dir(self.0.path());
         command.args(arguments);
         command.output().unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -102,7 +81,7 @@ fn assert_success(output: &Output) {
 #[test]
 fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace_revision = service.active_generation().workspace_revision().to_owned();
@@ -118,7 +97,7 @@ fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() 
         (
             vec![
                 "query",
-                fixture.0.to_str().unwrap(),
+                fixture.0.path().to_str().unwrap(),
                 "declarations",
                 "--kind",
                 "function",
@@ -134,7 +113,7 @@ fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() 
         (
             vec![
                 "query",
-                fixture.0.to_str().unwrap(),
+                fixture.0.path().to_str().unwrap(),
                 "symbol",
                 "calculator.add",
                 "--revision",
@@ -145,7 +124,7 @@ fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() 
         (
             vec![
                 "query",
-                fixture.0.to_str().unwrap(),
+                fixture.0.path().to_str().unwrap(),
                 "context",
                 "declaration",
                 "calculator.add",
@@ -171,7 +150,7 @@ fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() 
         (
             vec![
                 "query",
-                fixture.0.to_str().unwrap(),
+                fixture.0.path().to_str().unwrap(),
                 "impact",
                 "declaration",
                 "calculator.add",
@@ -195,7 +174,7 @@ fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() 
         (
             vec![
                 "query",
-                fixture.0.to_str().unwrap(),
+                fixture.0.path().to_str().unwrap(),
                 "available-operations",
                 "calculator.add",
                 "--revision",
@@ -215,13 +194,13 @@ fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() 
             "{arguments:?}"
         );
     }
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn declaration_paging_and_legacy_query_remain_exact() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace_revision = service.active_generation().workspace_revision();
@@ -237,7 +216,7 @@ fn declaration_paging_and_legacy_query_remain_exact() {
         let limit = limit.to_string();
         let output = fixture.invoke(&[
             "query",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "declarations",
             "--kind",
             "function",
@@ -268,17 +247,17 @@ fn declaration_paging_and_legacy_query_remain_exact() {
     ]);
     assert_success(&output);
     assert_eq!(output.stdout, expected.as_bytes());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn explicit_stale_revision_and_malformed_query_grammar_fail_closed() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let stale = format!("sha256:{}", "0".repeat(64));
     let output = fixture.invoke(&[
         "query",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "symbol",
         "calculator.add",
         "--revision",
@@ -289,17 +268,17 @@ fn explicit_stale_revision_and_malformed_query_grammar_fail_closed() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-G533"));
 
     for arguments in [
-        vec!["query", fixture.0.to_str().unwrap(), "symbol"],
+        vec!["query", fixture.0.path().to_str().unwrap(), "symbol"],
         vec![
             "query",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "context",
             "unknown",
             "calculator.add",
         ],
         vec![
             "query",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "impact",
             "declaration",
             "calculator.add",
@@ -308,7 +287,7 @@ fn explicit_stale_revision_and_malformed_query_grammar_fail_closed() {
         ],
         vec![
             "query",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "declarations",
             "--offset",
             "01",
@@ -319,13 +298,13 @@ fn explicit_stale_revision_and_malformed_query_grammar_fail_closed() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_targets() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -341,7 +320,7 @@ fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_ta
     let common = [
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "rename-display-name",
         "calculator.add",
         "sum",
@@ -360,7 +339,7 @@ fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_ta
     let output = fixture.invoke(&[
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "rename-display-name",
         "missing.identity",
         "sum",
@@ -368,14 +347,14 @@ fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_ta
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(!output.stderr.is_empty());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 
     let commented = Fixture::new(true);
-    let commented_before = inventory(&commented.0);
+    let commented_before = inventory(commented.0.path());
     let output = commented.invoke(&[
         "change",
         "preview",
-        commented.0.to_str().unwrap(),
+        commented.0.path().to_str().unwrap(),
         "rename-display-name",
         "calculator.add",
         "sum",
@@ -383,13 +362,13 @@ fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_ta
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-G525"));
-    assert_eq!(inventory(&commented.0), commented_before);
+    assert_eq!(inventory(commented.0.path()), commented_before);
 }
 
 #[test]
 fn add_contract_preview_prints_exact_core_result_and_evidence_without_writes() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -416,7 +395,7 @@ fn add_contract_preview_prints_exact_core_result_and_evidence_without_writes() {
     let common = [
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "add-contract",
         "calculator.add",
         "requires",
@@ -432,13 +411,13 @@ fn add_contract_preview_prints_exact_core_result_and_evidence_without_writes() {
     let output = fixture.invoke(&evidence);
     assert_success(&output);
     assert_eq!(output.stdout, artifacts.evidence().as_bytes());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn add_declaration_preview_prints_a_validated_result_without_writes() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let declaration = json!({
         "id":"calculator.increment", "name":"increment",
         "parameters":[{"mode":"value","name":"value","type":"i64"}],
@@ -451,7 +430,7 @@ fn add_declaration_preview_prints_a_validated_result_without_writes() {
     let output = fixture.invoke(&[
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "add-declaration",
         "calculator.add",
         &declaration,
@@ -464,27 +443,27 @@ fn add_declaration_preview_prints_a_validated_result_without_writes() {
         json!(["calculator.increment"])
     );
     assert_eq!(result["authority"]["commit_performed"], false);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn malformed_change_grammar_is_status_two_and_inert() {
     let fixture = Fixture::new(false);
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     for arguments in [
         vec!["change"],
-        vec!["change", "preview", fixture.0.to_str().unwrap()],
+        vec!["change", "preview", fixture.0.path().to_str().unwrap()],
         vec![
             "change",
             "preview",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "rename-display-name",
             "calculator.add",
         ],
         vec![
             "change",
             "preview",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "rename-display-name",
             "calculator.add",
             "sum",
@@ -496,5 +475,5 @@ fn malformed_change_grammar_is_status_two_and_inert() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }

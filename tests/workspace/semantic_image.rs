@@ -1,7 +1,6 @@
 //! Authored read-only image evidence; execution is deliberately left to CI.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -14,46 +13,7 @@ use semaprax::workspace_analysis::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-semantic-image-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in FILES {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
-            .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::image_project::ProjectFixture as Fixture;
 
 fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     fn visit(root: &Path, path: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
@@ -102,8 +62,8 @@ fn digest(bytes: &[u8]) -> String {
 
 #[test]
 fn exact_image_binds_declared_sources_graph_and_typed_indexes_without_writes() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = Fixture::calculator();
+    let before = inventory(fixture.path());
     let revision = fixture.revision();
     let image = derive(&revision);
     let wire: Value = serde_json::from_str(image.to_json()).unwrap();
@@ -176,7 +136,7 @@ fn exact_image_binds_declared_sources_graph_and_typed_indexes_without_writes() {
     assert!(!image.to_json().ends_with("\n\n"));
     assert_eq!(image.image_digest(), digest(image.to_json().as_bytes()));
     assert_eq!(image.to_json(), derive(&revision).to_json());
-    let other_root = Fixture::new();
+    let other_root = Fixture::calculator();
     assert_eq!(image.to_json(), derive(&other_root.revision()).to_json());
     let replay = ProjectSemanticImage::replay(
         Arc::clone(&revision),
@@ -185,13 +145,13 @@ fn exact_image_binds_declared_sources_graph_and_typed_indexes_without_writes() {
     )
     .unwrap();
     assert_eq!(image.image_digest(), replay.image_digest());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.path()), before);
 }
 
 #[test]
 fn symbol_and_analysis_use_existing_revision_indexes_and_image_selection() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = Fixture::calculator();
+    let before = inventory(fixture.path());
     let revision = fixture.revision();
     let image = derive(&revision);
     let symbol = image
@@ -265,13 +225,13 @@ fn symbol_and_analysis_use_existing_revision_indexes_and_image_selection() {
         assert_code(image.symbol(image.image_digest(), id), "SPX-G219");
     }
     assert_code(image.symbol("bad-digest", "calculator.add"), "SPX-G219");
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.path()), before);
 }
 
 #[test]
 fn replay_rejects_noncanonical_tampered_reminted_stale_and_oversized_inputs() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = Fixture::calculator();
+    let before = inventory(fixture.path());
     let revision = fixture.revision();
     let image = derive(&revision);
     let replay = |bytes: &[u8]| {
@@ -311,20 +271,20 @@ fn replay_rejects_noncanonical_tampered_reminted_stale_and_oversized_inputs() {
         ProjectSemanticImage::replay(Arc::clone(&revision), &stale, canonical.as_bytes()),
         "SPX-G221",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.path()), before);
 }
 
 #[test]
 fn old_image_remains_immutable_but_live_held_snapshot_rejects_source_drift() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::calculator();
     let revision = fixture.revision();
     let image = derive(&revision);
     let original = image.to_json().to_owned();
-    let core = fixture.0.join("src/core.spx");
+    let core = fixture.path().join("src/core.spx");
     let source = std::fs::read_to_string(&core).unwrap();
     let changed = source.replace("fn add(", "fn sum(");
     assert_ne!(source, changed);
-    let mut expected_after = inventory(&fixture.0);
+    let mut expected_after = inventory(fixture.path());
     expected_after.insert(PathBuf::from("src/core.spx"), changed.as_bytes().to_vec());
     let result = with_authenticated_project(&fixture.manifest(), |snapshot| {
         let retained = snapshot.retain_revision();
@@ -350,5 +310,5 @@ fn old_image_remains_immutable_but_live_held_snapshot_rejects_source_drift() {
         ),
         "SPX-G221",
     );
-    assert_eq!(inventory(&fixture.0), expected_after);
+    assert_eq!(inventory(fixture.path()), expected_after);
 }

@@ -1,56 +1,17 @@
 //! Source-interface and generated-artifact fact bundle regressions.
 //! Authored for the workspace harness; not executed during implementation.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, InterfaceArtifactFacts, ProjectSemanticImage,
+    ImageArtifactKind, InterfaceArtifactFacts, ProjectSemanticImage,
     INTERFACE_ARTIFACT_FACTS_SCHEMA, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 use serde_json::Value;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-interface-artifact-facts-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/core.spx",
-            "src/app.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn revision(&self) -> std::sync::Arc<semaprax::project::ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::image_project::ProjectFixture as Fixture;
 
 #[test]
 fn exact_interface_and_artifact_facts_replay_without_changing_legacy_roots() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::calculator();
     let revision = fixture.revision();
     let canonical_before = revision.canonical_workspace_revision().unwrap();
     let canonical_bytes = canonical_before.to_json().as_bytes().to_vec();
@@ -118,7 +79,7 @@ fn exact_interface_and_artifact_facts_replay_without_changing_legacy_roots() {
 
 #[test]
 fn stale_malformed_and_noncanonical_fact_inputs_fail_closed() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::calculator();
     let revision = fixture.revision();
     let kinds = [ImageArtifactKind::Web];
     let facts = InterfaceArtifactFacts::derive(

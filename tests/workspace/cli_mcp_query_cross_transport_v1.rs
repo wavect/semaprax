@@ -19,48 +19,13 @@
 //! transport).
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{with_authenticated_project, SemanticQuery, SemanticWorkspaceService};
 use semaprax::query::QueryFilters;
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-cli-mcp-query-cross-transport-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::image_project::ProjectFixture as Fixture;
 
 /// Run the real CLI binary's one-shot Universal Semantic Query v1 client and
 /// return the exact stdout bytes, parsed.
@@ -68,7 +33,7 @@ fn cli_declarations_result(fixture: &Fixture, revision: &str) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .args([
             "query",
-            fixture.0.to_str().unwrap(),
+            fixture.path().to_str().unwrap(),
             "declarations",
             "--kind",
             "function",
@@ -177,7 +142,7 @@ fn mcp_declarations_result(fixture: &Fixture, query: &SemanticQuery) -> Value {
 
 #[test]
 fn cli_and_mcp_answer_the_same_declarations_query_byte_identically() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::calculator();
     let revision = with_authenticated_project(&fixture.manifest(), |snapshot| {
         Ok(snapshot.retain_revision())
     })

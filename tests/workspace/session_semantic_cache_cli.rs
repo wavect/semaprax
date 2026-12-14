@@ -1,105 +1,31 @@
-//! Closed host-policy v4 regressions authored, deliberately unrun locally.
+//! Closed host-policy v4 regressions.
+use crate::session_fixture::{policy, rows, Fixture};
 use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::with_authenticated_project;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-#[path = "../support/piped_command.rs"]
-mod piped_command;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-v5-semantic-cache-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn run(&self, policy: &Value, input: &str) -> Output {
-        let path = self.0.join("host.json");
-        std::fs::write(&path, policy.to_string()).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
-        command
-            .arg("serve-workspace")
-            .arg(self.0.join("semaprax.toml"))
-            .arg(path);
-        let (output, written) = piped_command::run(&mut command, input.as_bytes());
-        written.unwrap();
-        output
-    }
-    fn refresh_input(&self) -> String {
-        let manifest = self.0.join("semaprax.toml");
-        let cold = VNextSession::open(&manifest, VNextPolicy::default()).unwrap();
-        let revision = with_authenticated_project(&manifest, |snapshot| {
-            Ok(snapshot.project_revision().to_owned())
-        })
-        .unwrap();
-        [
-            json!({"jsonrpc":"2.0","id":1,"method":"protocol/capabilities","params":{}}),
-            json!({"jsonrpc":"2.0","id":2,"method":"workspace/open","params":{}}),
-            json!({"jsonrpc":"2.0","id":3,"method":"workspace/refresh","params":{"image_revision":cold.image_revision(),"expected_new_project_revision":revision}}),
-            json!({"jsonrpc":"2.0","id":4,"method":"workspace/open","params":{"semantic_cache":true}}),
-        ].into_iter().map(|frame|format!("{frame}\n")).collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn policy(version: u8) -> Value {
-    let mut value = json!({"schema":format!("semaprax.workspace-host-policy.v{version}"),"candidate_prepare":false,"diagnostics":false,"build_enabled":false,"test_policy":null,"git_commit":null});
-    if version >= 2 {
-        value["frontend_cache"] = json!(false);
-    }
-    if version >= 3 {
-        value["candidate_archives"] = json!([]);
-    }
-    if version >= 4 {
-        value["semantic_cache"] = json!(false);
-    }
-    value
-}
-fn rows(output: Output) -> Vec<Value> {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect()
+fn refresh_frames(fixture: &Fixture) -> [Value; 4] {
+    let cold = fixture.session();
+    let revision = fixture.0.project_revision();
+    [
+        json!({"jsonrpc":"2.0","id":1,"method":"protocol/capabilities","params":{}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"workspace/open","params":{}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"workspace/refresh","params":{"image_revision":cold.image_revision(),"expected_new_project_revision":revision}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"workspace/open","params":{"semantic_cache":true}}),
+    ]
 }
 
 #[test]
 fn explicit_semantic_cache_reuses_checked_modules_without_changing_identity_or_authority() {
     let fixture = Fixture::new();
-    let input = fixture.refresh_input();
-    let cold = rows(fixture.run(&policy(1), &input));
+    let frames = refresh_frames(&fixture);
+    let cold = rows(fixture.run_frames(&policy(1), &frames));
     assert_eq!(cold.len(), 4);
     assert!(cold[2]["result"]["payload"].get("frontend_work").is_none());
     for (frontend, semantic) in [(false, false), (true, false), (true, true)] {
         let mut selected = policy(4);
         selected["frontend_cache"] = json!(frontend);
         selected["semantic_cache"] = json!(semantic);
-        let observed = rows(fixture.run(&selected, &input));
+        let observed = rows(fixture.run_frames(&selected, &frames));
         assert_eq!(observed.len(), 4);
         assert_eq!(observed[0], cold[0]);
         assert_eq!(observed[1], cold[1]);
@@ -204,15 +130,12 @@ fn checked_work(report: &Value, resolved: usize, reused: usize) {
 #[test]
 fn semantic_refresh_preview_and_wrong_expectation_do_not_adopt_or_revive_stale_state() {
     let fixture = Fixture::new();
-    let manifest = fixture.0.join("semaprax.toml");
+    let manifest = fixture.0.manifest();
     let mut session =
         VNextSession::open_with_semantic_cache(&manifest, VNextPolicy::default()).unwrap();
     let original_image = session.image_revision().to_owned();
-    let original_revision = with_authenticated_project(&manifest, |snapshot| {
-        Ok(snapshot.project_revision().to_owned())
-    })
-    .unwrap();
-    let app = fixture.0.join("src/app.spx");
+    let original_revision = fixture.0.project_revision();
+    let app = fixture.0.path().join("src/app.spx");
     let source = std::fs::read_to_string(&app).unwrap();
     assert!(source.contains("multiply(6, 7)"));
     let changed = source.replace("multiply(6, 7)", "multiply(6, 8)");

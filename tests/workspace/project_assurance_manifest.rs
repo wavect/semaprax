@@ -4,8 +4,7 @@
 //! fixture deliberately small but exercise the provider source as well as the
 //! entry, public-API, and test roots selected by the manifest.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::PathBuf;
 
 use semaprax::architecture_claims::{ArchitectureClaim, ArchitectureClaimSet};
 use semaprax::assurance_manifest::project::{
@@ -15,42 +14,25 @@ use semaprax::diagnostic::Diagnostic;
 use semaprax::project::with_authenticated_project;
 use serde_json::Value;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-project-assurance-manifest-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator_named(label))
     }
 
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
+    }
+
+    fn path(&self) -> &std::path::Path {
+        self.0.path()
     }
 
     fn source(&self, path: &str) -> PathBuf {
-        self.0.join(path)
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.path().join(path)
     }
 }
 

@@ -1,53 +1,14 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
 use semaprax::agent_definition::{compile_agent_definition, CompiledAgentDefinition};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProgramRoot, ProjectRevision, SemanticWorkspaceRevision,
-    MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITIONS,
+    ProgramRoot, SemanticWorkspaceRevision, MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITIONS,
 };
 use serde_json::Value;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-agent-definition-association-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::image_project::ProjectFixture as Fixture;
 
 fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut entries = BTreeMap::new();
@@ -136,8 +97,8 @@ fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 
 #[test]
 fn explicit_agent_definitions_populate_workspace_and_program_root_with_exact_replay() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = Fixture::calculator();
+    let before = inventory(fixture.path());
     let revision = fixture.revision();
     let legacy_before = SemanticWorkspaceRevision::derive(&revision).unwrap();
     let first = definition("alpha.agent");
@@ -209,12 +170,12 @@ fn explicit_agent_definitions_populate_workspace_and_program_root_with_exact_rep
         legacy_after.workspace_revision(),
         legacy_before.workspace_revision()
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.path()), before);
 }
 
 #[test]
 fn association_rejects_stale_unordered_duplicate_and_cross_paired_inputs() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::calculator();
     let revision = fixture.revision();
     let first = definition("alpha.agent");
     let second = definition("beta.agent");
@@ -273,7 +234,7 @@ fn association_rejects_stale_unordered_duplicate_and_cross_paired_inputs() {
 
 #[test]
 fn default_empty_derivation_and_replay_bytes_remain_unchanged() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::calculator();
     let revision = fixture.revision();
     let via_project = revision.canonical_workspace_revision().unwrap();
     let direct = SemanticWorkspaceRevision::derive(&revision).unwrap();

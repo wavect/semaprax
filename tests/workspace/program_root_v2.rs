@@ -1,6 +1,3 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use semaprax::agent_definition::compile_agent_definition;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -12,40 +9,7 @@ use semaprax::project::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-program-root-v2-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::image_project::ProjectFixture as Fixture;
 
 fn nonclaims() -> &'static str {
     r#"["no_compiler_determinism_from_model_output","no_model_output_authority","no_provider_identity_provenance_or_quality_truth","no_secret_input_or_secret_leakage_guarantee_for_caller_supplied_content","no_credential_prompt_state_trace_or_diagnostic_exposure","no_ambient_network_filesystem_process_home_or_environment_authority","no_write_apply_mutation_or_target_execution_tool_authority","no_capability_minting_delegation_or_self_approval","no_human_approval_ui_or_policy","no_semantic_prompt_injection_proof","no_forced_cancellation_or_preemption","no_exactly_once_provider_billing_or_retry","no_durable_memory_persistence_recovery_or_resume","no_crash_reboot_or_power_loss_durability","no_distributed_or_parallel_execution","no_model_quality_accuracy_or_completion_guarantee","no_live_price_or_cost_accuracy_guarantee","no_reusable_authorization_token","no_signature_attestation_or_authenticated_provenance","no_wallet_payment_signing_asset_or_economic_authority","no_privacy_compliance_or_data_residency_guarantee","no_general_formal_proof","no_new_language_graph_cleanup_backend_or_runtime_semantics","no_current_schema_api_or_kat_modification"]"#
@@ -141,7 +105,7 @@ fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 
 #[test]
 fn v2_retains_v1_segments_and_appends_exact_typed_facts() {
-    let fixture = Fixture::new("exact");
+    let fixture = Fixture::calculator_named("exact");
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         let revision = snapshot.retain_revision();
         let base_workspace = snapshot.canonical_workspace_revision()?;
@@ -228,9 +192,9 @@ fn v2_retains_v1_segments_and_appends_exact_typed_facts() {
 
 #[test]
 fn empty_agents_wrong_project_and_hostile_v2_wires_fail_closed() {
-    let first = Fixture::new("first");
-    let second = Fixture::new("second");
-    let second_core = second.0.join("src/core.spx");
+    let first = Fixture::calculator_named("first");
+    let second = Fixture::calculator_named("second");
+    let second_core = second.path().join("src/core.spx");
     let changed = std::fs::read_to_string(&second_core)
         .unwrap()
         .replace("left + right", "left + right + 1");

@@ -86,7 +86,7 @@ fn proof_work_inventory_distinguishes_unproved_and_missing_without_cache_authori
         )]),
     )
     .unwrap();
-    let cache = ProofTaskCache::for_project(&fixture.0).unwrap();
+    let cache = ProofTaskCache::for_project(fixture.path()).unwrap();
     for (candidate, outcome, missing, inconclusive) in [
         (baseline.clone(), "inconclusive", 0, 1),
         (inventory(&fixture, vec![]), "missing", 1, 0),
@@ -168,7 +168,7 @@ web = ["fixture.public"]
                 RequiredLawEvidence::CompilerStatic,
             )]),
         )?;
-        let cache = ProofTaskCache::for_project(&fixture.0)?;
+        let cache = ProofTaskCache::for_project(fixture.path())?;
         let report = work_inventory::derive(&revision, &laws, &policy, &[], &[], &cache)?;
         let parsed = wire(&report);
         assert_eq!(parsed["counts"]["unsupported"], 1);

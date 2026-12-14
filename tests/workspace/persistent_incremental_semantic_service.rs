@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectFrontendSource, ProjectManifest, ProjectRevision,
-    SemanticQuery, SemanticServiceIndexItemKind, SemanticServiceIndexQuery, SemanticTransaction,
+    ProjectFrontendSource, ProjectManifest, ProjectRevision, SemanticQuery,
+    SemanticServiceIndexItemKind, SemanticServiceIndexQuery, SemanticTransaction,
     SemanticTransactionRenameDisplayName, SemanticWorkspaceService,
     SemanticWorkspaceServiceHistoryQuery,
 };
@@ -15,7 +14,8 @@ use semaprax::workspace_analysis::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
+
 const PATHS: [&str; 4] = [
     "src/app.spx",
     "src/core.spx",
@@ -23,43 +23,28 @@ const PATHS: [&str; 4] = [
     "src/tests.spx",
 ];
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-persistent-incremental-semantic-service-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in ["src/app.spx", "src/core.spx", "src/tests.spx"] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        let manifest = std::fs::read_to_string(sample.join("semaprax.toml"))
+        let project = ProjectFixture::calculator();
+        let root = project.path();
+        let manifest = std::fs::read_to_string(root.join("semaprax.toml"))
             .unwrap()
             .replace(
                 "\"src/tests.spx\"]",
                 "\"src/spare.spx\", \"src/tests.spx\"]",
             );
         std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        let program = semaprax::parse(
-            "module calculator.spare; @id(\"calculator.spare.value\") fn value() -> i64 { 3 }",
+        project.write_source(
             "src/spare.spx",
-        )
-        .unwrap();
-        std::fs::write(
-            fixture.0.join("src/spare.spx"),
-            semaprax::format::canonical(&program),
-        )
-        .unwrap();
-        fixture
+            "module calculator.spare; @id(\"calculator.spare.value\") fn value() -> i64 { 3 }",
+        );
+        Self(project)
     }
 
     fn read(&self, path: &str) -> String {
-        std::fs::read_to_string(self.0.join(path)).unwrap()
+        std::fs::read_to_string(self.0.path().join(path)).unwrap()
     }
 
     fn manifest(&self) -> ProjectManifest {
@@ -74,16 +59,7 @@ impl Fixture {
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.revision()
     }
 }
 
@@ -312,7 +288,7 @@ fn index_refresh_is_atomic_and_old_queries_stale_while_snapshots_remain_exact() 
 #[test]
 fn cold_open_snapshot_and_revision_bound_queries_are_exact_and_deterministic() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let explicit = SemanticWorkspaceService::open_with_semantic_cache(
@@ -368,13 +344,13 @@ fn cold_open_snapshot_and_revision_bound_queries_are_exact_and_deterministic() {
         service.snapshot(&format!("sha256:{}", "0".repeat(64))),
         "SPX-G530",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn refresh_is_incremental_cold_equivalent_and_rolls_back_stale_or_failed_work() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let manifest = fixture.manifest();
     let sources = fixture.sources();
     let mut service = SemanticWorkspaceService::open(fixture.revision()).unwrap();
@@ -471,13 +447,13 @@ fn refresh_is_incremental_cold_equivalent_and_rolls_back_stale_or_failed_work() 
         .unwrap();
     let warm_value: Value = serde_json::from_str(warm.to_json()).unwrap();
     frontend_work(&warm_value["frontend_work"], 0, 4);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn transaction_validation_is_direct_exact_read_only_and_stales_after_refresh() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let manifest = fixture.manifest();
     let sources = fixture.sources();
     let base = fixture.revision();
@@ -530,7 +506,7 @@ fn transaction_validation_is_direct_exact_read_only_and_stales_after_refresh() {
         service.validate_transaction(transaction.to_json().as_bytes()),
         "SPX-G530",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]

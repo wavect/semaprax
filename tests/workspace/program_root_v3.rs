@@ -1,6 +1,3 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ContractsAndTestsFacts, ImageArtifactKind,
@@ -11,40 +8,7 @@ use semaprax::project::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-program-root-v3-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::image_project::ProjectFixture as Fixture;
 
 fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
     let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
@@ -75,7 +39,7 @@ fn remint_v3(value: &mut Value) -> String {
 
 #[test]
 fn v3_retains_v1_v2_bytes_and_appends_exact_contract_test_facts() {
-    let fixture = Fixture::new("exact");
+    let fixture = Fixture::calculator_named("exact");
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         let revision = snapshot.retain_revision();
         let default_workspace = snapshot.canonical_workspace_revision()?;
@@ -159,9 +123,9 @@ fn v3_retains_v1_v2_bytes_and_appends_exact_contract_test_facts() {
 
 #[test]
 fn v3_rejects_cross_subject_stale_reminted_mutated_and_over_bound_inputs() {
-    let first = Fixture::new("first");
-    let second = Fixture::new("second");
-    let core = second.0.join("src/core.spx");
+    let first = Fixture::calculator_named("first");
+    let second = Fixture::calculator_named("second");
+    let core = second.path().join("src/core.spx");
     std::fs::write(
         &core,
         std::fs::read_to_string(&core)

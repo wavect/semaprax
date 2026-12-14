@@ -339,9 +339,9 @@ fn strict_law_publication_binds_report_and_policy_before_active_pivot() {
         }
     }
     let fixture = Fixture::new("strict-law-publication");
-    let paths = fixture.0.join("paths.json");
+    let paths = fixture.path().join("paths.json");
     std::fs::write(&paths,concat!(r#"{"schema":"semaprax.workspace-semantic-path-set.v1","files":[{"path":"src/app.spx"},{"path":"src/core.spx"},{"path":"src/tests.spx"}]}"#,"\n")).unwrap();
-    semaprax::semantic_workspace::initialize(&fixture.0, &paths).unwrap();
+    semaprax::semantic_workspace::initialize(fixture.path(), &paths).unwrap();
     let base = revision(&fixture);
     let baseline = LawSet::derive(&base, "checked-v1", vec![architecture_module()]).unwrap();
     let selected = policy(
@@ -369,17 +369,17 @@ fn strict_law_publication_binds_report_and_policy_before_active_pivot() {
         native_proofs: &[],
         specification_approval: Some(&approval),
     };
-    let workspace = semaprax::workspace_graph::snapshot(&fixture.0, "calculator.app")
+    let workspace = semaprax::workspace_graph::snapshot(fixture.path(), "calculator.app")
         .unwrap()
         .workspace_revision()
         .to_owned();
-    let active = fixture.0.join(".semaprax-workspace/ACTIVE");
+    let active = fixture.path().join(".semaprax-workspace/ACTIVE");
     let before = std::fs::read(&active).unwrap();
     let proposal = prepare_strict_law_publication(
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &fixture.0,
+        fixture.path(),
         &fixture.manifest(),
         &workspace,
     )
@@ -394,7 +394,7 @@ fn strict_law_publication_binds_report_and_policy_before_active_pivot() {
             &candidate,
             &inputs,
             candidate.candidate_digest(),
-            &fixture.0,
+            fixture.path(),
             &fixture.manifest(),
             &workspace,
             forged.as_bytes(),
@@ -406,7 +406,7 @@ fn strict_law_publication_binds_report_and_policy_before_active_pivot() {
         &candidate,
         &inputs,
         candidate.candidate_digest(),
-        &fixture.0,
+        fixture.path(),
         &fixture.manifest(),
         &workspace,
         proposal.to_json().as_bytes(),

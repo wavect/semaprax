@@ -67,11 +67,11 @@ fn assert_inert(fixture: &Fixture, before: &[(String, Vec<u8>)]) {
         );
     }
     assert!(
-        !fixture.0.join(".semaprax-workspace/ACTIVE").exists(),
+        !fixture.path().join(".semaprax-workspace/ACTIVE").exists(),
         "a read-only law refusal must not publish ACTIVE"
     );
     assert!(
-        !fixture.0.join(".git").exists(),
+        !fixture.path().join(".git").exists(),
         "a read-only law refusal must not create a Git side effect"
     );
 }

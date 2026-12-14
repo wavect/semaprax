@@ -1,7 +1,5 @@
 //! Additive ExactProgramContext v2 selection and replay regressions.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -15,33 +13,19 @@ use semaprax::project::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
+
 const CONTEXT_V2_DOMAIN: &[u8] = b"semaprax.exact-program-context.digest.v2\0";
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-exact-program-context-v2-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
 
     fn context(&self) -> Arc<ExactProgramContext> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&self.0.manifest(), |snapshot| {
             let revision = snapshot.retain_revision();
             let default_workspace = snapshot.canonical_workspace_revision()?;
             let base_root = default_workspace.program_root()?;
@@ -77,12 +61,6 @@ impl Fixture {
             .map(Arc::new)
         })
         .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -371,7 +349,7 @@ fn v2_service_query_transaction_and_history_preserve_v1_wires_and_root_precedenc
     );
 
     let second = Fixture::new();
-    let second_source_path = second.0.join("src/core.spx");
+    let second_source_path = second.0.path().join("src/core.spx");
     let second_source = std::fs::read_to_string(&second_source_path)
         .unwrap()
         .replacen("left + right", "left - right", 1);

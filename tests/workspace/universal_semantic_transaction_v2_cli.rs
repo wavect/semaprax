@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::project::{
@@ -14,37 +13,21 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-universal-semantic-transaction-v2-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
 
     fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        self.0.manifest()
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
-            .unwrap()
+        self.0.revision()
     }
 
     fn exact_context(&self) -> Arc<ExactProgramContext> {
@@ -88,16 +71,10 @@ impl Fixture {
 
     fn invoke(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.0)
+            .current_dir(self.0.path())
             .args(arguments)
             .output()
             .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -169,7 +146,7 @@ fn assert_code<T>(result: Result<T, Vec<semaprax::diagnostic::Diagnostic>>, code
 #[test]
 fn replace_expression_preview_matches_core_and_service_exactly_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -223,7 +200,7 @@ fn replace_expression_preview_matches_core_and_service_exactly_without_writes() 
     let common = [
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "replace-expression",
         "calculator.add",
         &expression_id,
@@ -249,13 +226,13 @@ fn replace_expression_preview_matches_core_and_service_exactly_without_writes() 
     )
     .unwrap();
     assert_eq!(output.stdout, expected_diff.to_json().as_bytes());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let (expression_id, _) = selection(&revision, "calculator.add", "left + right");
     let stale = format!("sha256:{}", "0".repeat(64));
@@ -263,7 +240,7 @@ fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() 
     let output = fixture.invoke(&[
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "replace-expression",
         "calculator.add",
         &expression_id,
@@ -278,7 +255,7 @@ fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() 
     let output = fixture.invoke(&[
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "replace-expression",
         "calculator.add",
         "caller-invented-expression-id",
@@ -292,7 +269,7 @@ fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() 
         vec![
             "change",
             "preview",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "replace-expression",
             "calculator.add",
             &expression_id,
@@ -301,7 +278,7 @@ fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() 
         vec![
             "change",
             "preview",
-            fixture.0.to_str().unwrap(),
+            fixture.0.path().to_str().unwrap(),
             "replace-expression",
             "calculator.add",
             &expression_id,
@@ -313,13 +290,13 @@ fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() 
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert!(output.stdout.is_empty());
     }
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn replace_expression_preview_admits_explicit_monomorphic_main_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -331,7 +308,7 @@ fn replace_expression_preview_admits_explicit_monomorphic_main_without_writes() 
     let output = fixture.invoke(&[
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "replace-expression",
         "calculator.app.main",
         &expression_id,
@@ -346,7 +323,7 @@ fn replace_expression_preview_admits_explicit_monomorphic_main_without_writes() 
         "calculator.app.main"
     );
     assert_eq!(result["operation_results"][0]["outcome"], "validated");
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
@@ -462,7 +439,7 @@ fn additive_route_leaves_legacy_v1_preview_bytes_unchanged() {
     let output = fixture.invoke(&[
         "change",
         "preview",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "rename-display-name",
         "calculator.add",
         "sum",
@@ -503,57 +480,38 @@ fn swap_op(op: &str, left: &str, right: &str) -> Value {
 /// genuinely DIFFERENT file without tripping
 /// `require_canonical_comment_free_sources_except`'s "outside the edited
 /// file must already be canonical" requirement.
-struct CommentedFixture(PathBuf);
+struct CommentedFixture(ProjectFixture);
 
 impl CommentedFixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-universal-semantic-transaction-v2-cli-workflow-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        std::fs::copy(sample.join("semaprax.toml"), root.join("semaprax.toml")).unwrap();
-        std::fs::copy(sample.join("src/app.spx"), root.join("src/app.spx")).unwrap();
-        std::fs::copy(sample.join("src/tests.spx"), root.join("src/tests.spx")).unwrap();
-        let core_source = std::fs::read_to_string(sample.join("src/core.spx")).unwrap();
+        let project = ProjectFixture::calculator();
+        let root = project.path();
+        let core_source = std::fs::read_to_string(root.join("src/core.spx")).unwrap();
         std::fs::write(
             root.join("src/core.spx"),
             format!("// core-owner note: keep me above add\n{core_source}"),
         )
         .unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
+        Self(project)
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
-            .unwrap()
+        self.0.revision()
     }
 
     fn invoke(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.0)
+            .current_dir(self.0.path())
             .args(arguments)
             .output()
             .unwrap()
     }
 }
 
-impl Drop for CommentedFixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn workflow_over_two_files_matches_the_direct_core_when_the_first_files_comment_is_admitted() {
     let fixture = CommentedFixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let base = fixture.revision();
     let workspace_revision = base
         .canonical_workspace_revision()
@@ -626,7 +584,7 @@ fn workflow_over_two_files_matches_the_direct_core_when_the_first_files_comment_
     let common = [
         "change",
         "workflow",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "replace-expression",
         "calculator.multiply",
         &expression_id_0,
@@ -656,13 +614,13 @@ fn workflow_over_two_files_matches_the_direct_core_when_the_first_files_comment_
         direct.structural_diff().to_json().as_bytes()
     );
 
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn workflow_grammar_rejects_a_malformed_second_step_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let base = fixture.revision();
     let workspace_revision = base
         .canonical_workspace_revision()
@@ -678,7 +636,7 @@ fn workflow_grammar_rejects_a_malformed_second_step_without_writes() {
     let output = fixture.invoke(&[
         "change",
         "workflow",
-        fixture.0.to_str().unwrap(),
+        fixture.0.path().to_str().unwrap(),
         "replace-expression",
         "calculator.multiply",
         &expression_id_0,
@@ -694,5 +652,5 @@ fn workflow_grammar_rejects_a_malformed_second_step_without_writes() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-G527"));
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }

@@ -1,4 +1,4 @@
-//! Isolated on-disk project inputs shared by candidate and image tests.
+//! Isolated on-disk project inputs shared by candidate, image and workspace tests.
 use super::temp_dir::TempDir;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectRevision};
@@ -18,11 +18,15 @@ pub(crate) struct ProjectFixture(TempDir);
 
 #[allow(
     dead_code,
-    reason = "candidate and image harnesses use different parts of the fixture"
+    reason = "integration harnesses use different parts of the fixture"
 )]
 impl ProjectFixture {
     pub(crate) fn calculator() -> Self {
-        Self::from_example("image-calculator", "calculator-project", &CALCULATOR_FILES)
+        Self::calculator_named("image-calculator")
+    }
+
+    pub(crate) fn calculator_named(label: &str) -> Self {
+        Self::from_example(label, "calculator-project", &CALCULATOR_FILES)
     }
 
     pub(crate) fn from_example(label: &str, name: &str, files: &[&str]) -> Self {

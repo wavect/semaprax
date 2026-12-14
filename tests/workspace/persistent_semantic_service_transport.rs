@@ -2,14 +2,13 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectFrontendSource, ProjectManifest,
-    ProjectRevision, SemanticQuery, SemanticServiceIndexQuery, SemanticTransaction,
-    SemanticTransactionRenameDisplayName, SemanticTransactionReplaceExpression,
-    SemanticTransactionV2, SemanticWorkspaceService, SemanticWorkspaceServiceHistoryQuery,
+    ProjectCandidate, ProjectFrontendSource, ProjectManifest, ProjectRevision, SemanticQuery,
+    SemanticServiceIndexQuery, SemanticTransaction, SemanticTransactionRenameDisplayName,
+    SemanticTransactionReplaceExpression, SemanticTransactionV2, SemanticWorkspaceService,
+    SemanticWorkspaceServiceHistoryQuery,
 };
 use semaprax::semantic_service_transport::{
     SemanticWorkspaceStdioSession, MAX_SEMANTIC_SERVICE_REQUEST_BYTES,
@@ -18,41 +17,26 @@ use semaprax::semantic_service_transport::{
 };
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use crate::image_project::ProjectFixture;
+
 const PATHS: [&str; 3] = ["src/app.spx", "src/core.spx", "src/tests.spx"];
 
-struct Fixture(PathBuf);
+struct Fixture(ProjectFixture);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-persistent-semantic-transport-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator())
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
+        self.0.revision()
     }
 
     fn manifest(&self) -> ProjectManifest {
-        ProjectManifest::parse(&std::fs::read_to_string(self.0.join("semaprax.toml")).unwrap())
-            .unwrap()
+        ProjectManifest::parse(
+            &std::fs::read_to_string(self.0.path().join("semaprax.toml")).unwrap(),
+        )
+        .unwrap()
     }
 
     fn sources(&self) -> Vec<ProjectFrontendSource> {
@@ -61,17 +45,11 @@ impl Fixture {
             .map(|path| {
                 ProjectFrontendSource::new(
                     path,
-                    &std::fs::read_to_string(self.0.join(path)).unwrap(),
+                    &std::fs::read_to_string(self.0.path().join(path)).unwrap(),
                 )
                 .unwrap()
             })
             .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -170,7 +148,7 @@ fn transaction(revision: &str) -> SemanticTransaction {
 #[test]
 fn one_session_retains_one_generation_and_delegates_exact_query_and_transaction_results() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let direct = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace = direct.active_generation().workspace_revision().to_owned();
@@ -396,13 +374,13 @@ fn one_session_retains_one_generation_and_delegates_exact_query_and_transaction_
         session.service().active_generation().workspace_revision(),
         workspace
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn refresh_is_atomic_reusable_cold_equivalent_and_rolls_back_stale_or_failed_inputs() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let manifest = fixture.manifest();
     let manifest_text = manifest.to_canonical_toml();
     let sources = fixture.sources();
@@ -483,13 +461,13 @@ fn refresh_is_atomic_reusable_cold_equivalent_and_rolls_back_stale_or_failed_inp
     );
     let status = result(&call(&mut session, json!(7), "workspace/status", json!({}))).clone();
     assert_eq!(status["workspace_revision"], current);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 #[test]
 fn malformed_unknown_oversized_and_lifecycle_inputs_fail_closed_without_mutation() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let mut session = SemanticWorkspaceStdioSession::open(fixture.revision()).unwrap();
     let initial = session
         .service()
@@ -532,7 +510,7 @@ fn malformed_unknown_oversized_and_lifecycle_inputs_fail_closed_without_mutation
     assert!(session
         .handle_frame(br#"{"jsonrpc":"2.0","method":"shutdown","params":{}}"#)
         .is_none());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 }
 
 struct LiveService {
@@ -545,7 +523,7 @@ impl LiveService {
     fn start(fixture: &Fixture) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("service")
-            .arg(fixture.0.join("semaprax.toml"))
+            .arg(fixture.0.path().join("semaprax.toml"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -590,7 +568,7 @@ impl LiveService {
 #[test]
 fn real_service_cli_retains_the_same_process_generation_across_multiple_requests() {
     let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let before = inventory(fixture.0.path());
     let revision = fixture.revision();
     let direct = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace = direct.active_generation().workspace_revision().to_owned();
@@ -616,7 +594,7 @@ fn real_service_cli_retains_the_same_process_generation_across_multiple_requests
         json!({"opened":true,"state":"ready"})
     );
     live.finish();
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(inventory(fixture.0.path()), before);
 
     // The new protocol is additive and does not reuse or replace frozen v5.
     assert_eq!(

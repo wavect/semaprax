@@ -43,6 +43,8 @@ mod exact_program_context_v2_refresh;
 mod function_values;
 #[path = "workspace/graph_phase_a_surface.rs"]
 mod graph_phase_a_surface;
+#[path = "support/image_project.rs"]
+mod image_project;
 #[path = "workspace/interface_artifact_facts.rs"]
 mod interface_artifact_facts;
 #[path = "workspace/modular_law.rs"]
@@ -87,6 +89,8 @@ mod semantic_structural_change;
 mod semantic_transaction_hostile;
 #[path = "workspace/session_cli.rs"]
 mod session_cli;
+#[path = "workspace/session_fixture.rs"]
+mod session_fixture;
 #[path = "workspace/session_read_batch_cli.rs"]
 mod session_read_batch_cli;
 #[path = "workspace/session_semantic_cache_cli.rs"]

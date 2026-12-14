@@ -1,58 +1,13 @@
-//! Host-selected v5 CLI regressions, authored and deliberately unrun.
+//! Host-selected v5 CLI regressions.
+use crate::session_fixture::{policy, Fixture};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-#[path = "../support/piped_command.rs"]
-mod piped_command;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-v5-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root)
-    }
-    fn run(&self, policy: &Value, input: &str) -> std::process::Output {
-        let path = self.0.join("host.json");
-        std::fs::write(&path, policy.to_string()).unwrap();
-        let manifest = std::fs::canonicalize(self.0.join("semaprax.toml")).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
-        command.arg("serve-workspace").arg(manifest).arg(path);
-        let (output, written) = piped_command::run(&mut command, input.as_bytes());
-        written.unwrap();
-        output
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn policy() -> Value {
-    json!({"schema":"semaprax.workspace-host-policy.v1","candidate_prepare":false,"diagnostics":false,"build_enabled":false,"test_policy":null,"git_commit":null})
-}
 #[test]
 fn host_read_only_profile_is_discovered_and_cannot_be_elevated_by_rpc() {
     let fixture = Fixture::new();
     let input=concat!("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"protocol/capabilities\",\"params\":{}}\n",
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"candidate/open\",\"params\":{\"candidate_prepare\":true}}\n");
-    let output = fixture.run(&policy(), input);
+    let output = fixture.run(&policy(1), input);
     assert!(
         output.status.success(),
         "{}",
@@ -80,10 +35,10 @@ fn host_read_only_profile_is_discovered_and_cannot_be_elevated_by_rpc() {
 #[test]
 fn startup_policy_rejects_unknown_fields_and_dependent_capabilities() {
     let fixture = Fixture::new();
-    let mut unknown = policy();
+    let mut unknown = policy(1);
     unknown["grant_all"] = json!(true);
     for policy in [unknown, {
-        let mut value = policy();
+        let mut value = policy(1);
         value["build_enabled"] = json!(true);
         value
     }] {
@@ -103,10 +58,10 @@ fn cached_host_policy_preserves_v1_and_cannot_be_selected_by_request() {
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"protocol/capabilities\",\"params\":{}}\n",
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"workspace/open\",\"params\":{\"frontend_cache\":true}}\n"
     );
-    let cold = fixture.run(&policy(), input);
+    let cold = fixture.run(&policy(1), input);
     assert!(cold.status.success());
     for enabled in [false, true] {
-        let mut selected = policy();
+        let mut selected = policy(1);
         selected["schema"] = json!("semaprax.workspace-host-policy.v2");
         selected["frontend_cache"] = json!(enabled);
         let output = fixture.run(&selected, input);
@@ -127,9 +82,9 @@ fn cached_host_policy_preserves_v1_and_cannot_be_selected_by_request() {
 #[test]
 fn cache_policy_is_versioned_closed_and_strictly_boolean() {
     let fixture = Fixture::new();
-    let mut v1_extension = policy();
+    let mut v1_extension = policy(1);
     v1_extension["frontend_cache"] = json!(true);
-    let mut missing = policy();
+    let mut missing = policy(1);
     missing["schema"] = json!("semaprax.workspace-host-policy.v2");
     let mut values = vec![v1_extension, missing.clone()];
     for invalid in [Value::Null, json!(1), json!("true"), json!({})] {

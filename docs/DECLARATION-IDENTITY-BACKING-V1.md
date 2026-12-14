@@ -68,9 +68,11 @@ The constructor proof has eight independently checked consumers:
 | Cleanup plan | `finish_call` clones the callee into `StatusProducer::PropagatedCall`; it does not reconstruct its text. |
 | Retained call edges | Workspace call edges and independent call-site text reconstruction select authored function imports. The certificate excludes every imported alias; graph call-set entries clone `DeclarationId`. |
 
-Serialized text is independent. `graph::render_graph_json` also constructs a
-fresh local-callee `BTreeSet<String>`; quoted output's `CappedString` payer does
-not pay that temporary set. The final uncached retained-output core stores
+Serialized text is independent. `graph::render_graph_json` deduplicates
+borrowed callee text in a temporary `BTreeSet<&str>` while the resolved
+function remains live. Agent views also borrow the selected identity text
+when quoting calls and callers. The quoted output's `CappedString` payer
+does not pay the temporary set. The final uncached retained-output core stores
 `WorkspaceModule` without invoking this serializer. The separate
 `workspace_graph/source_callables.rs` route invokes `graph::to_hir_json` only
 after charging `synthetic_builder_bytes`' unchanged mode-zero full prebound.

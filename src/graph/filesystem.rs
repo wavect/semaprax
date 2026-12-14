@@ -194,12 +194,12 @@ pub(super) fn graph_json(
         serde_json::to_string(&facts).expect("JSON values serialize")
     ))
 }
-pub(super) fn string_array(values: &[String]) -> String {
+pub(super) fn string_array(values: impl IntoIterator<Item = impl AsRef<str>>) -> String {
     format!(
         "[{}]",
         values
-            .iter()
-            .map(|value| quote_json(value))
+            .into_iter()
+            .map(|value| quote_json(value.as_ref()))
             .collect::<Vec<_>>()
             .budgeted_join(",")
     )

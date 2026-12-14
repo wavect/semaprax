@@ -1,12 +1,10 @@
-use std::fs;
+#[path = "support/context_cli.rs"]
+mod context_cli;
+use context_cli::CliFixture;
 use std::path::Path;
 use std::process::Command;
 
 use serde_json::{json, Value};
-
-#[path = "support/temp_dir.rs"]
-mod temp_dir;
-use temp_dir::TempDir;
 
 use semaprax::graph::{
     self, AgentContextFilter, AgentContextOptions, MAX_AGENT_CONTEXT_BYTES, MIN_AGENT_CONTEXT_BYTES,
@@ -548,7 +546,7 @@ fn option_api_and_cli_reject_unknown_duplicate_and_malformed_inputs() {
         "SPX-G004"
     );
 
-    let fixture = CliFixture::new();
+    let fixture = CliFixture::new("context.spx", SOURCE);
     for arguments in [
         vec!["--unknown", "1"],
         vec!["--depth", "01"],
@@ -585,6 +583,7 @@ fn option_api_and_cli_reject_unknown_duplicate_and_malformed_inputs() {
         json!(["targets"])
     );
     assert!(payload.len() <= 2048);
+    fixture.close();
 }
 
 fn declaration<'a>(page: &'a Value, section: &str, id: &str) -> &'a Value {
@@ -616,24 +615,4 @@ fn assert_independent_json_parse(json: &str) {
         "independent JSON parse failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-}
-
-struct CliFixture(TempDir);
-
-impl CliFixture {
-    fn new() -> Self {
-        let directory = TempDir::new("agent-context-cli");
-        fs::write(directory.join("context.spx"), SOURCE).unwrap();
-        Self(directory)
-    }
-
-    fn run(&self, options: &[&str]) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .arg("context")
-            .arg(self.0.join("context.spx"))
-            .arg("ctx.root")
-            .args(options)
-            .output()
-            .unwrap()
-    }
 }

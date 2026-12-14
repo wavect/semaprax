@@ -850,12 +850,7 @@ fn agent_v2_fact_json(mut base_json: String, called_by: &BTreeSet<DeclarationId>
     write!(
         base_json,
         ",\"called_by\":{}}}",
-        string_array(
-            &called_by
-                .iter()
-                .map(|id| id.as_str().to_owned())
-                .collect::<Vec<_>>()
-        )
+        string_array(called_by.iter().map(DeclarationId::as_str))
     )
     .expect("writing to a string cannot fail");
     base_json
@@ -984,12 +979,7 @@ fn agent_template_json(
         "{{\"id\":{},\"kind\":\"function_template\",\"name\":{},\"calls\":{},\"type_parameters\":[{}],\"instances\":[{}],\"body\":{}",
         quote_json(template.id.as_str()),
         quote_json(&template.name),
-        string_array(
-            &calls
-                .iter()
-                .map(|id| id.as_str().to_owned())
-                .collect::<Vec<_>>()
-        ),
+        string_array(calls.iter().map(DeclarationId::as_str)),
         type_parameters_json(&template.id, &template.type_parameters),
         instances,
         agent_contract_expr_json(&template.body)?
@@ -4451,7 +4441,7 @@ fn render_graph_json(
 
         let mut calls = BTreeSet::new();
         visit_function_calls(function, &mut |callee| {
-            calls.insert(callee.as_str().to_owned());
+            calls.insert(callee.as_str());
         });
         let params = function
             .params
@@ -4493,7 +4483,6 @@ fn render_graph_json(
         let cleanup = crate::graph_cleanup::cleanup_plan_json(&function.cleanup_plan);
         let identity_origin = identity_origin(program, &function.id)?;
         let result_ownership = result_ownership(program, &function.return_type)?;
-        let calls = calls.into_iter().collect::<Vec<_>>();
 
         write!(
             output,
@@ -4511,7 +4500,7 @@ fn render_graph_json(
             string_array(&function.effects),
             requires,
             ensures,
-            string_array(&calls),
+            string_array(calls),
             body,
             cleanup
         )
@@ -4716,7 +4705,10 @@ fn graph_reference_error(kind: &str, id: &DeclarationId) -> Diagnostic {
     )
 }
 
-fn visit_function_calls(function: &ResolvedFunction, visit: &mut impl FnMut(&DeclarationId)) {
+fn visit_function_calls<'a>(
+    function: &'a ResolvedFunction,
+    visit: &mut impl FnMut(&'a DeclarationId),
+) {
     for contract in &function.requires {
         visit_expr_calls(contract, visit);
     }
@@ -4730,150 +4722,47 @@ fn visit_expr_call_instances(
     expression: &ResolvedExpr,
     visit: &mut impl FnMut(&ResolvedExpr, &DeclarationId, &[ResolvedType], &FunctionInstanceId),
 ) {
-    if let ResolvedExprKind::Call {
-        callee,
-        type_arguments,
-        instance: Some(instance),
-        ..
-    } = &expression.kind
-    {
-        visit(expression, callee, type_arguments, instance);
-    }
-    match &expression.kind {
-        ResolvedExprKind::Closure { captures, .. } => {
-            for capture in captures {
-                visit_expr_call_instances(&capture.value, visit);
-            }
+    visit_call_sites(expression, &mut |site, callee| {
+        if let ResolvedExprKind::Call {
+            type_arguments,
+            instance: Some(instance),
+            ..
+        } = &site.kind
+        {
+            visit(site, callee, type_arguments, instance);
         }
-        ResolvedExprKind::FunctionReference { .. } => {}
-        ResolvedExprKind::Invoke { callable, args } => {
-            visit_expr_call_instances(callable, visit);
-            for arg in args {
-                visit_expr_call_instances(arg, visit);
-            }
-        }
-        ResolvedExprKind::ByteRange {
-            source, start, end, ..
-        } => {
-            visit_expr_call_instances(source, visit);
-            visit_expr_call_instances(start, visit);
-            visit_expr_call_instances(end, visit);
-        }
-        ResolvedExprKind::Int(_)
-        | ResolvedExprKind::Int32(_)
-        | ResolvedExprKind::Char(_)
-        | ResolvedExprKind::Uint8(_)
-        | ResolvedExprKind::Usize(_)
-        | ResolvedExprKind::Float32(_)
-        | ResolvedExprKind::Float64(_)
-        | ResolvedExprKind::Bool(_)
-        | ResolvedExprKind::String(_)
-        | ResolvedExprKind::BorrowedUtf8Literal(_)
-        | ResolvedExprKind::ArrayU8(_)
-        | ResolvedExprKind::RepeatArrayU8 { .. }
-        | ResolvedExprKind::Place(_)
-        | ResolvedExprKind::BorrowPlace { .. } => {}
-        ResolvedExprKind::Call { args, .. }
-        | ResolvedExprKind::LiteralFormat { args, .. }
-        | ResolvedExprKind::VecFieldRead { args, .. }
-        | ResolvedExprKind::RowLoan { args, .. } => {
-            for argument in args {
-                visit_expr_call_instances(argument, visit);
-            }
-        }
-        ResolvedExprKind::NativeRustImportCall(call) => {
-            for argument in &call.args {
-                visit_expr_call_instances(argument, visit);
-            }
-        }
-        ResolvedExprKind::HostCommandCall(call) => {
-            for argument in &call.args {
-                visit_expr_call_instances(argument, visit);
-            }
-        }
-        ResolvedExprKind::LexicalExit { value, .. } => {
-            if let Some(value) = value {
-                visit_expr_call_instances(value, visit);
-            }
-        }
-        ResolvedExprKind::Unary { value, .. } | ResolvedExprKind::Project { base: value, .. } => {
-            visit_expr_call_instances(value, visit);
-        }
-        ResolvedExprKind::Upcast { source: value } | ResolvedExprKind::Yield { request: value } => {
-            visit_expr_call_instances(value, visit);
-        }
-        ResolvedExprKind::Binary { left, right, .. } => {
-            visit_expr_call_instances(left, visit);
-            visit_expr_call_instances(right, visit);
-        }
-        ResolvedExprKind::Block { statements, tail }
-        | ResolvedExprKind::VecConstructor {
-            statements, tail, ..
-        } => {
-            for statement in statements {
-                for index in 0..statement.child_count() {
-                    if let Some(child) = statement.child(index) {
-                        visit_expr_call_instances(child, visit);
-                    }
-                }
-            }
-            visit_expr_call_instances(tail, visit);
-        }
-        ResolvedExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            visit_expr_call_instances(condition, visit);
-            visit_expr_call_instances(then_branch, visit);
-            visit_expr_call_instances(else_branch, visit);
-        }
-        ResolvedExprKind::ConstructRecord { fields, .. }
-        | ResolvedExprKind::ConstructVariant { fields, .. } => {
-            for initializer in fields {
-                visit_expr_call_instances(&initializer.value, visit);
-            }
-        }
-        ResolvedExprKind::Match {
-            scrutinee, arms, ..
-        } => {
-            visit_expr_call_instances(scrutinee, visit);
-            for arm in arms {
-                visit_expr_call_instances(&arm.value, visit);
-            }
-        }
-        ResolvedExprKind::Try { operand, .. } | ResolvedExprKind::TryOption { operand, .. } => {
-            visit_expr_call_instances(operand, visit);
-        }
-        ResolvedExprKind::UpdateRecord { base, fields, .. } => {
-            visit_expr_call_instances(base, visit);
-            for initializer in fields {
-                visit_expr_call_instances(&initializer.value, visit);
-            }
-        }
-    }
+    });
 }
 
-fn visit_expr_calls(expression: &ResolvedExpr, visit: &mut impl FnMut(&DeclarationId)) {
+fn visit_expr_calls<'a>(expression: &'a ResolvedExpr, visit: &mut impl FnMut(&'a DeclarationId)) {
+    visit_call_sites(expression, &mut |_, callee| visit(callee));
+}
+
+// Both projections use expression order. References contribute a declaration
+// edge, but only instantiated direct calls carry a call-instance fact.
+fn visit_call_sites<'a>(
+    expression: &'a ResolvedExpr,
+    visit: &mut impl FnMut(&'a ResolvedExpr, &'a DeclarationId),
+) {
     match &expression.kind {
         ResolvedExprKind::Closure { captures, .. } => {
             for capture in captures {
-                visit_expr_calls(&capture.value, visit);
+                visit_call_sites(&capture.value, visit);
             }
         }
-        ResolvedExprKind::FunctionReference { target } => visit(target),
+        ResolvedExprKind::FunctionReference { target } => visit(expression, target),
         ResolvedExprKind::Invoke { callable, args } => {
-            visit_expr_calls(callable, visit);
+            visit_call_sites(callable, visit);
             for arg in args {
-                visit_expr_calls(arg, visit);
+                visit_call_sites(arg, visit);
             }
         }
         ResolvedExprKind::ByteRange {
             source, start, end, ..
         } => {
-            visit_expr_calls(source, visit);
-            visit_expr_calls(start, visit);
-            visit_expr_calls(end, visit);
+            visit_call_sites(source, visit);
+            visit_call_sites(start, visit);
+            visit_call_sites(end, visit);
         }
         ResolvedExprKind::Int(_)
         | ResolvedExprKind::Int32(_)
@@ -4890,40 +4779,42 @@ fn visit_expr_calls(expression: &ResolvedExpr, visit: &mut impl FnMut(&Declarati
         | ResolvedExprKind::Place(_)
         | ResolvedExprKind::BorrowPlace { .. } => {}
         ResolvedExprKind::Call { callee, args, .. } => {
-            visit(callee);
+            visit(expression, callee);
             for argument in args {
-                visit_expr_calls(argument, visit);
+                visit_call_sites(argument, visit);
             }
         }
-        ResolvedExprKind::VecFieldRead { args, .. }
-        | ResolvedExprKind::RowLoan { args, .. }
-        | ResolvedExprKind::LiteralFormat { args, .. } => {
+        ResolvedExprKind::LiteralFormat { args, .. }
+        | ResolvedExprKind::VecFieldRead { args, .. }
+        | ResolvedExprKind::RowLoan { args, .. } => {
             for argument in args {
-                visit_expr_calls(argument, visit);
+                visit_call_sites(argument, visit);
             }
         }
         ResolvedExprKind::NativeRustImportCall(call) => {
             for argument in &call.args {
-                visit_expr_calls(argument, visit);
+                visit_call_sites(argument, visit);
             }
         }
         ResolvedExprKind::HostCommandCall(call) => {
             for argument in &call.args {
-                visit_expr_calls(argument, visit);
+                visit_call_sites(argument, visit);
             }
         }
         ResolvedExprKind::LexicalExit { value, .. } => {
             if let Some(value) = value {
-                visit_expr_calls(value, visit);
+                visit_call_sites(value, visit);
             }
         }
-        ResolvedExprKind::Unary { value, .. } => visit_expr_calls(value, visit),
+        ResolvedExprKind::Unary { value, .. } | ResolvedExprKind::Project { base: value, .. } => {
+            visit_call_sites(value, visit);
+        }
         ResolvedExprKind::Upcast { source: value } | ResolvedExprKind::Yield { request: value } => {
-            visit_expr_calls(value, visit)
+            visit_call_sites(value, visit);
         }
         ResolvedExprKind::Binary { left, right, .. } => {
-            visit_expr_calls(left, visit);
-            visit_expr_calls(right, visit);
+            visit_call_sites(left, visit);
+            visit_call_sites(right, visit);
         }
         ResolvedExprKind::Block { statements, tail }
         | ResolvedExprKind::VecConstructor {
@@ -4932,49 +4823,44 @@ fn visit_expr_calls(expression: &ResolvedExpr, visit: &mut impl FnMut(&Declarati
             for statement in statements {
                 for index in 0..statement.child_count() {
                     if let Some(child) = statement.child(index) {
-                        visit_expr_calls(child, visit);
+                        visit_call_sites(child, visit);
                     }
                 }
             }
-            visit_expr_calls(tail, visit);
+            visit_call_sites(tail, visit);
         }
         ResolvedExprKind::If {
             condition,
             then_branch,
             else_branch,
         } => {
-            visit_expr_calls(condition, visit);
-            visit_expr_calls(then_branch, visit);
-            visit_expr_calls(else_branch, visit);
+            visit_call_sites(condition, visit);
+            visit_call_sites(then_branch, visit);
+            visit_call_sites(else_branch, visit);
         }
-        ResolvedExprKind::ConstructRecord { fields, .. } => {
+        ResolvedExprKind::ConstructRecord { fields, .. }
+        | ResolvedExprKind::ConstructVariant { fields, .. } => {
             for initializer in fields {
-                visit_expr_calls(&initializer.value, visit);
-            }
-        }
-        ResolvedExprKind::ConstructVariant { fields, .. } => {
-            for initializer in fields {
-                visit_expr_calls(&initializer.value, visit);
+                visit_call_sites(&initializer.value, visit);
             }
         }
         ResolvedExprKind::Match {
             scrutinee, arms, ..
         } => {
-            visit_expr_calls(scrutinee, visit);
+            visit_call_sites(scrutinee, visit);
             for arm in arms {
-                visit_expr_calls(&arm.value, visit);
+                visit_call_sites(&arm.value, visit);
             }
         }
         ResolvedExprKind::Try { operand, .. } | ResolvedExprKind::TryOption { operand, .. } => {
-            visit_expr_calls(operand, visit)
+            visit_call_sites(operand, visit);
         }
         ResolvedExprKind::UpdateRecord { base, fields, .. } => {
-            visit_expr_calls(base, visit);
+            visit_call_sites(base, visit);
             for initializer in fields {
-                visit_expr_calls(&initializer.value, visit);
+                visit_call_sites(&initializer.value, visit);
             }
         }
-        ResolvedExprKind::Project { base, .. } => visit_expr_calls(base, visit),
     }
 }
 

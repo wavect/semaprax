@@ -38,12 +38,7 @@ pub(super) fn agent_function_json_for_schema(
         "{{\"id\":{},\"kind\":\"function\",\"name\":{},\"calls\":{},\"reference_index\":{}",
         quote_json(function.id.as_str()),
         quote_json(&function.name),
-        string_array(
-            &calls
-                .iter()
-                .map(|id| id.as_str().to_owned())
-                .collect::<Vec<_>>(),
-        ),
+        string_array(calls.iter().map(DeclarationId::as_str)),
         agent_reference_index_json(program, function)?
     );
     if schema == "semaprax.graph.v14" || graph_schema_includes_modern_composite_facts(schema) {

@@ -1,7 +1,8 @@
-use std::fs;
+#[path = "support/context_cli.rs"]
+mod context_cli;
+use context_cli::CliFixture;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::graph::{
     self, AgentContextDirection, AgentContextFilter, AgentContextOptions, AgentContextV2Options,
@@ -40,8 +41,6 @@ fn generic_caller(value: i64) -> i64 { phantom<bool>(value) }
 @id("app.main")
 fn main() -> i64 { caller_a(1) + caller_b(2) + generic_caller(3) }
 "#;
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
 fn program() -> semaprax::ast::Program {
     parse(SOURCE, Path::new("agent-context-v2.spx")).unwrap()
@@ -236,7 +235,7 @@ fn direction_api_and_cli_are_closed_and_v1_is_the_default() {
     assert_eq!(AgentContextDirection::from_name("Forward"), None);
     assert_eq!(AgentContextDirection::from_name("sideways"), None);
 
-    let fixture = CliFixture::new();
+    let fixture = CliFixture::new("context-v2.spx", SOURCE);
     let default = fixture.run(&[]);
     assert!(default.status.success());
     assert!(String::from_utf8(default.stdout)
@@ -259,6 +258,7 @@ fn direction_api_and_cli_are_closed_and_v1_is_the_default() {
         assert_eq!(output.status.code(), Some(2), "arguments: {arguments:?}");
         assert!(!output.stderr.is_empty());
     }
+    fixture.close();
 }
 
 #[test]
@@ -592,41 +592,6 @@ fn serde_direction(output: &str) -> AgentContextDirection {
     }
 }
 
-struct CliFixture {
-    directory: PathBuf,
-    source: PathBuf,
-}
-
-impl CliFixture {
-    fn new() -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-agent-context-v2-cli-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory).unwrap();
-        let source = directory.join("context-v2.spx");
-        fs::write(&source, SOURCE).unwrap();
-        Self { directory, source }
-    }
-
-    fn run(&self, options: &[&str]) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .arg("context")
-            .arg(&self.source)
-            .arg("ctx.root")
-            .args(options)
-            .output()
-            .unwrap()
-    }
-}
-
-impl Drop for CliFixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).unwrap();
-    }
-}
-
 #[test]
 fn generic_instance_ownership_is_exact_filter_selected_and_budgeted() {
     let source = r#"module test.context_generic_ownership;
@@ -773,4 +738,49 @@ fn session_protocol_kernel_is_envelope_level_in_v2_too_and_matches_the_public_fu
             .as_array()
             .is_some_and(|t| !t.is_empty()));
     }
+}
+
+#[test]
+fn graph_edges_deduplicate_while_generic_sites_keep_expression_order() {
+    let source = r#"module test.context_sites;
+@id("ctx.phantom") fn phantom<T>(value: i64) -> i64 { value }
+@id("ctx.leaf") fn leaf(value: i64) -> i64 { value }
+@id("app.main") fn main() -> i64 {
+    phantom<bool>(leaf(1)) + phantom<i64>(2) + phantom<bool>(3)
+}
+"#;
+    let program = parse(source, Path::new("context-sites.spx")).unwrap();
+    let graph: serde_json::Value =
+        serde_json::from_str(&graph::to_json(&program).unwrap()).unwrap();
+    let main = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == "app.main")
+        .unwrap();
+    let expected = serde_json::json!(["ctx.leaf", "ctx.phantom"]);
+    assert_eq!(main["calls"], expected);
+
+    let page = graph::agent_context_v2_json(
+        &program,
+        "app.main",
+        &options(AgentContextDirection::Both, 1),
+    )
+    .unwrap()
+    .unwrap();
+    let page: serde_json::Value = serde_json::from_str(&page).unwrap();
+    let facts = page["facts"].as_array().unwrap();
+    let main = facts.iter().find(|fact| fact["id"] == "app.main").unwrap();
+    assert_eq!(main["calls"], expected);
+    let sites = main["call_instances"].as_array().unwrap();
+    assert_eq!(sites.len(), 3);
+    assert!(sites.iter().all(|site| site["template"] == "ctx.phantom"));
+    assert_eq!(sites[0]["instance"], sites[2]["instance"]);
+    assert_ne!(sites[0]["instance"], sites[1]["instance"]);
+    assert_ne!(sites[0]["expression"], sites[2]["expression"]);
+    let template = facts
+        .iter()
+        .find(|fact| fact["id"] == "ctx.phantom")
+        .unwrap();
+    assert_eq!(template["called_by"], serde_json::json!(["app.main"]));
 }

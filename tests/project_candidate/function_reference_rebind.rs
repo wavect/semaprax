@@ -1,27 +1,15 @@
 //! Candidate-bound exact function-reference rebind evidence, authored/unrun.
 
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
-    with_authenticated_project, ImageFacet, ProjectCandidate, ProjectSemanticImage, SemanticChange,
+    ImageFacet, ProjectCandidate, ProjectSemanticImage, SemanticChange,
     PROJECT_CANDIDATE_FUNCTION_REFERENCE_REBIND_SCHEMA,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-struct Fixture(crate::temp_dir::TempDir);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("candidate-reference-rebind");
-        Self(root)
-    }
-
-    fn open(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("candidate-reference-rebind")
 }
 
 fn changed(candidate: &ProjectCandidate) -> ProjectCandidate {
@@ -46,8 +34,8 @@ fn parse(text: &str) -> Value {
 
 #[test]
 fn exact_base_reference_rebinds_to_the_candidate_image_and_requires_replay() {
-    let fixture = Fixture::new();
-    let base = fixture.open();
+    let fixture = calculator_fixture();
+    let base = crate::candidate_helpers::open(&fixture.revision());
     let base_image = ProjectSemanticImage::derive(
         Arc::clone(base.revision()),
         base.revision().project_revision(),
@@ -102,8 +90,8 @@ fn exact_base_reference_rebinds_to_the_candidate_image_and_requires_replay() {
 
 #[test]
 fn empty_candidate_reports_the_closed_identical_image_rejection() {
-    let fixture = Fixture::new();
-    let candidate = fixture.open();
+    let fixture = calculator_fixture();
+    let candidate = crate::candidate_helpers::open(&fixture.revision());
     let image = ProjectSemanticImage::derive(
         Arc::clone(candidate.revision()),
         candidate.revision().project_revision(),
@@ -128,8 +116,8 @@ fn empty_candidate_reports_the_closed_identical_image_rejection() {
 
 #[test]
 fn tampered_reference_fails_before_candidate_wrapper_publication() {
-    let fixture = Fixture::new();
-    let base = fixture.open();
+    let fixture = calculator_fixture();
+    let base = crate::candidate_helpers::open(&fixture.revision());
     let image = ProjectSemanticImage::derive(
         Arc::clone(base.revision()),
         base.revision().project_revision(),
@@ -151,19 +139,19 @@ fn tampered_reference_fails_before_candidate_wrapper_publication() {
 
 #[test]
 fn reference_from_a_different_base_fails_ordinary_source_resolution() {
-    let fixture = Fixture::new();
-    let base = fixture.open();
+    let fixture = calculator_fixture();
+    let base = crate::candidate_helpers::open(&fixture.revision());
     let candidate = changed(&base);
 
-    let other = Fixture::new();
-    let core = other.0.join("src/core.spx");
+    let other = calculator_fixture();
+    let core = other.path().join("src/core.spx");
     let source = std::fs::read_to_string(&core).unwrap();
     // Canonical formatting carries no comments, so move the foreign base with
     // an authored body edit that leaves `calculator.add` untouched.
     let foreign_source = source.replace("    value < 0\n", "    value < 1\n");
     assert_ne!(foreign_source, source);
     std::fs::write(&core, &foreign_source).unwrap();
-    let foreign = other.open();
+    let foreign = crate::candidate_helpers::open(&other.revision());
     let foreign_image = ProjectSemanticImage::derive(
         Arc::clone(foreign.revision()),
         foreign.revision().project_revision(),

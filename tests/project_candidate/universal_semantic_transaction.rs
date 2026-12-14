@@ -1,33 +1,20 @@
-use crate::image_project::inventory;
+use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use crate::diagnostic::assert_code;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectRevision, ProjectSemanticImage,
-    SemanticChange, SemanticQuery, SemanticTransaction, SemanticTransactionAddContract,
-    SemanticTransactionAddDeclaration, SemanticTransactionRenameDisplayName,
-    SemanticTransactionReplaceBlock, SemanticWorkspaceService, MAX_SEMANTIC_TRANSACTION_BYTES,
-    SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA, SEMANTIC_TRANSACTION_IMPACT_SCHEMA,
-    SEMANTIC_TRANSACTION_RESULT_SCHEMA, SEMANTIC_TRANSACTION_REVIEW_SCHEMA,
-    SEMANTIC_TRANSACTION_SCHEMA,
+    ProjectCandidate, ProjectRevision, ProjectSemanticImage, SemanticChange, SemanticQuery,
+    SemanticTransaction, SemanticTransactionAddContract, SemanticTransactionAddDeclaration,
+    SemanticTransactionRenameDisplayName, SemanticTransactionReplaceBlock,
+    SemanticWorkspaceService, MAX_SEMANTIC_TRANSACTION_BYTES, SEMANTIC_TRANSACTION_EVIDENCE_SCHEMA,
+    SEMANTIC_TRANSACTION_IMPACT_SCHEMA, SEMANTIC_TRANSACTION_RESULT_SCHEMA,
+    SEMANTIC_TRANSACTION_REVIEW_SCHEMA, SEMANTIC_TRANSACTION_SCHEMA,
 };
 use serde_json::{json, Value};
 
-struct Fixture(crate::temp_dir::TempDir);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("universal-semantic-transaction-v1");
-        Self(root)
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("universal-semantic-transaction-v1")
 }
 
 fn transaction(revision: &ProjectRevision) -> SemanticTransaction {
@@ -41,8 +28,8 @@ fn transaction(revision: &ProjectRevision) -> SemanticTransaction {
 
 #[test]
 fn rename_display_name_is_deterministic_authority_free_and_candidate_equivalent() {
-    let fixture = Fixture::new();
-    let disk_before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let project_before = revision.project_revision().to_owned();
     let workspace_before = revision.workspace_revision().to_owned();
@@ -133,12 +120,12 @@ fn rename_display_name_is_deterministic_authority_free_and_candidate_equivalent(
             .collect::<Vec<_>>(),
         source_before
     );
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn stale_old_value_base_and_reminted_evidence_fail_closed() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let stale_base = SemanticTransaction::rename_display_name(
@@ -198,8 +185,8 @@ fn stale_old_value_base_and_reminted_evidence_fail_closed() {
 /// (issue #274) must not weaken this.
 #[test]
 fn comment_bearing_source_is_outside_the_bounded_v1_rewrite_domain() {
-    let fixture = Fixture::new();
-    let core = fixture.0.join("src/core.spx");
+    let fixture = calculator_fixture();
+    let core = fixture.path().join("src/core.spx");
     let source = std::fs::read_to_string(&core).unwrap();
     std::fs::write(&core, format!("// retained human note\n{source}")).unwrap();
     let revision = fixture.revision();
@@ -220,8 +207,8 @@ fn comment_bearing_source_is_outside_the_bounded_v1_rewrite_domain() {
 /// package, whose source no project can edit.
 #[test]
 fn a_comment_outside_the_rewritten_source_is_admitted_and_preserved_verbatim() {
-    let fixture = Fixture::new();
-    let app = fixture.0.join("src/app.spx");
+    let fixture = calculator_fixture();
+    let app = fixture.path().join("src/app.spx");
     let commented = format!(
         "// retained human note\n{}",
         std::fs::read_to_string(&app).unwrap()
@@ -279,9 +266,9 @@ fn a_comment_outside_the_rewritten_source_is_admitted_and_preserved_verbatim() {
 
 /// Appends `one`, `two` and a caller whose body is `caller_body` to the
 /// fixture's `src/core.spx` and returns the resulting revision.
-fn capture_fixture(caller_body: &str) -> (Fixture, Arc<ProjectRevision>) {
-    let fixture = Fixture::new();
-    let core = fixture.0.join("src/core.spx");
+fn capture_fixture(caller_body: &str) -> (ProjectFixture, Arc<ProjectRevision>) {
+    let fixture = calculator_fixture();
+    let core = fixture.path().join("src/core.spx");
     let mut source = std::fs::read_to_string(&core).unwrap();
     source.push_str(&format!(
         "\n@id(\"calculator.one\")\nfn one() -> i64\n{{\n    1\n}}\n\n\
@@ -323,7 +310,7 @@ fn assert_capture_refused<T>(result: Result<T, Vec<Diagnostic>>) {
 #[test]
 fn rename_display_name_refuses_a_call_captured_by_or_from_a_local_value() {
     let (fixture, revision) = capture_fixture("    let f = two;\n    one() * 10 + f()");
-    let disk_before = inventory(&fixture.0);
+    let disk_before = fixture.inventory();
     assert_capture_refused(rename_one(&revision, "f").validate(Arc::clone(&revision)));
     let open = ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
     let change = SemanticChange::new(
@@ -346,12 +333,12 @@ fn rename_display_name_refuses_a_call_captured_by_or_from_a_local_value() {
         .sources()
         .iter()
         .any(|source| source.source().contains("uno() * 10 + f()")));
-    assert_eq!(disk_before, inventory(&fixture.0));
+    assert_eq!(disk_before, fixture.inventory());
 
     let (fixture, revision) = capture_fixture("    let one = two;\n    one()");
-    let disk_before = inventory(&fixture.0);
+    let disk_before = fixture.inventory();
     assert_capture_refused(rename_one(&revision, "uno").validate(Arc::clone(&revision)));
-    assert_eq!(disk_before, inventory(&fixture.0));
+    assert_eq!(disk_before, fixture.inventory());
 }
 
 fn replacement_block() -> Value {
@@ -364,8 +351,8 @@ fn replacement_block() -> Value {
 
 #[test]
 fn replace_block_preserves_source_outside_the_selected_span_and_exact_replays() {
-    let fixture = Fixture::new();
-    let disk_before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let transaction = SemanticTransaction::replace_block(
@@ -422,12 +409,12 @@ fn replace_block_preserves_source_outside_the_selected_span_and_exact_replays() 
         .result(),
         artifacts.result()
     );
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn replace_block_rejects_stale_old_source_and_malformed_replacements() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let stale = SemanticTransaction::replace_block(
@@ -489,8 +476,8 @@ fn expected_old_module(revision: Arc<ProjectRevision>, target: &str) -> Value {
 
 #[test]
 fn add_declaration_authenticates_the_module_and_preserves_source_outside_one_insertion() {
-    let fixture = Fixture::new();
-    let disk_before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let old_module = expected_old_module(Arc::clone(&revision), "calculator.add");
@@ -548,12 +535,12 @@ fn add_declaration_authenticates_the_module_and_preserves_source_outside_one_ins
         .result(),
         artifacts.result()
     );
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn add_declaration_rejects_stale_module_and_project_wide_identity_collision() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let mut old_module = expected_old_module(Arc::clone(&revision), "calculator.add");
@@ -578,7 +565,7 @@ fn add_declaration_rejects_stale_module_and_project_wide_identity_collision() {
 
 #[test]
 fn add_declaration_allows_main_as_an_unchanged_module_anchor() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let old_module = expected_old_module(Arc::clone(&revision), "calculator.app.main");
@@ -606,8 +593,8 @@ fn add_declaration_allows_main_as_an_unchanged_module_anchor() {
 
 #[test]
 fn add_contract_exactly_appends_a_typed_predicate_and_replays_without_writes() {
-    let fixture = Fixture::new();
-    let disk_before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let old_contract = json!({"ensures":[],"requires":[]});
@@ -666,12 +653,12 @@ fn add_contract_exactly_appends_a_typed_predicate_and_replays_without_writes() {
         .result(),
         artifacts.result()
     );
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn add_contract_rejects_stale_inventory_bad_phase_and_non_boolean_predicate() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let stale = SemanticTransaction::add_contract(

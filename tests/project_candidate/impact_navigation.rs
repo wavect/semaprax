@@ -1,43 +1,19 @@
 //! Candidate-bound semantic-impact navigation; authored and intentionally unrun.
 use crate::candidate_helpers::open;
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
-    with_authenticated_project, CandidateImpactPageOptions, CandidateImpactView, ProjectCandidate,
-    ProjectRevision, SemanticChange, MAX_PROJECT_CANDIDATE_IMPACT_PAGE_BYTES,
-    MAX_PROJECT_CANDIDATE_IMPACT_SUMMARY_BYTES, PROJECT_CANDIDATE_IMPACT_ITEM_SCHEMA,
-    PROJECT_CANDIDATE_IMPACT_PAGE_SCHEMA, PROJECT_CANDIDATE_IMPACT_SUMMARY_SCHEMA,
+    CandidateImpactPageOptions, CandidateImpactView, ProjectCandidate, SemanticChange,
+    MAX_PROJECT_CANDIDATE_IMPACT_PAGE_BYTES, MAX_PROJECT_CANDIDATE_IMPACT_SUMMARY_BYTES,
+    PROJECT_CANDIDATE_IMPACT_ITEM_SCHEMA, PROJECT_CANDIDATE_IMPACT_PAGE_SCHEMA,
+    PROJECT_CANDIDATE_IMPACT_SUMMARY_SCHEMA,
 };
 use semaprax::workspace_analysis::{WorkspaceAnalysisTargetKind, WorkspaceImpactOptions};
 use serde_json::{json, Value};
-use std::sync::Arc;
 
 const TARGET: &str = "calculator.add";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
 
-struct Fixture(crate::temp_dir::TempDir);
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("candidate-impact-navigation");
-        Self(root)
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("candidate-impact-navigation")
 }
 
 fn introduce(candidate: &ProjectCandidate, id: &str) -> ProjectCandidate {
@@ -192,8 +168,8 @@ fn failed<T>(result: Result<T, Vec<semaprax::diagnostic::Diagnostic>>, code: &st
 
 #[test]
 fn summary_and_pages_preserve_the_exact_candidate_impact_artifact_and_compiler_order() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = calculator_fixture();
+    let disk = fixture.calculator_bytes();
     let revision = fixture.revision();
     let base = open(&revision);
     let candidate = introduce(&base, "impact.generated");
@@ -263,13 +239,13 @@ fn summary_and_pages_preserve_the_exact_candidate_impact_artifact_and_compiler_o
     )));
     assert_eq!(base.to_json(), base_json);
     assert_eq!(candidate.to_json(), candidate_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn underlying_truncation_is_preserved_and_navigation_never_claims_omitted_impact() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = calculator_fixture();
+    let disk = fixture.calculator_bytes();
     let revision = fixture.revision();
     let candidate = introduce(&open(&revision), "impact.truncated");
     let options = WorkspaceImpactOptions::new(0, 65_536, 128).unwrap();
@@ -289,13 +265,13 @@ fn underlying_truncation_is_preserved_and_navigation_never_claims_omitted_impact
     assert!(compact["nonclaims"].as_array().unwrap().contains(&json!(
         "potential_reverse_dependencies_over_the_existing_six_edge_families_only"
     )));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn candidate_target_query_view_handles_cursors_and_options_fail_closed() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = calculator_fixture();
+    let disk = fixture.calculator_bytes();
     let revision = fixture.revision();
     let base = open(&revision);
     let left = introduce(&base, "impact.left");
@@ -417,13 +393,13 @@ fn candidate_target_query_view_handles_cursors_and_options_fail_closed() {
     assert_eq!(MAX_PROJECT_CANDIDATE_IMPACT_PAGE_BYTES, 1_048_576);
     assert_eq!(left.to_json(), left_json);
     assert_eq!(right.to_json(), right_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn sibling_histories_have_distinct_artifacts_and_repeated_reads_retain_nothing() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = calculator_fixture();
+    let disk = fixture.calculator_bytes();
     let revision = fixture.revision();
     let base = open(&revision);
     let left = introduce(&base, "impact.sibling-left");
@@ -451,5 +427,5 @@ fn sibling_histories_have_distinct_artifacts_and_repeated_reads_retain_nothing()
     assert_eq!(base.to_json(), base_json);
     assert_eq!(left.to_json(), left_json);
     assert_eq!(right.to_json(), right_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

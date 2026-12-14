@@ -132,3 +132,34 @@ pub(crate) fn try_apply(
 pub(crate) fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
     try_apply(base, intent).unwrap()
 }
+
+/// Locate the selected body by stable ID so unrelated formatting and other
+/// functions containing the same expression cannot change the edit target.
+#[track_caller]
+pub(crate) fn set_function_body(source: &mut String, target: &str, body: &str) {
+    let program = semaprax::parse(source, "src/core.spx").unwrap();
+    let span = &function(&program, target).body.span;
+    source.replace_range(span.start..span.end, body);
+}
+
+#[track_caller]
+pub(crate) fn calculator_with_add(label: &str, body: &str) -> crate::image_project::ProjectFixture {
+    let fixture = crate::image_project::ProjectFixture::calculator_named(label);
+    let mut source = std::fs::read_to_string(fixture.path().join("src/core.spx")).unwrap();
+    let original = source.clone();
+    set_function_body(&mut source, "calculator.add", &format!("{{\n{body}\n}}"));
+    assert_ne!(source, original);
+    fixture.write_source("src/core.spx", &source);
+    fixture
+}
+
+#[test]
+fn body_edit_uses_exact_id_with_duplicate_expressions_and_noncanonical_spacing() {
+    let prefix = r#"module fixture.core;
+@id("other") fn other(left:i64,right:i64)->i64 { left + right }
+@id("calculator.add") fn add(left:i64,right:i64)->i64 "#;
+    let suffix = "\n@id(\"trailing\") fn trailing()->i64 { 2 }\n";
+    let mut source = format!("{prefix}{{left+right}}{suffix}");
+    set_function_body(&mut source, "calculator.add", "{ right }");
+    assert_eq!(source, format!("{prefix}{{ right }}{suffix}"));
+}

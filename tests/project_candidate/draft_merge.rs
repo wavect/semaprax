@@ -1,36 +1,14 @@
 //! Unfinished sibling draft merge evidence, authored and intentionally unrun.
 use crate::candidate_helpers::integer;
 use crate::diagnostic::assert_code as code;
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
-    ProjectCandidateDraftArchive, SemanticChange,
+    ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
-struct Fixture(crate::temp_dir::TempDir);
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("draft-merge");
-        Self(root)
-    }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("draft-merge")
 }
 fn apply(candidate: &ProjectCandidate, intent: Value) -> Arc<ProjectCandidate> {
     let change = SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap();
@@ -91,9 +69,9 @@ fn context(draft: &ProjectCandidateDraft, hole: &str) -> Value {
 }
 #[test]
 fn disjoint_checked_histories_union_all_kinds_coalesce_shared_hole_and_regenerate_contexts() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = calculator_fixture();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let prefix = apply(
         &base,
         json!({"kind":"rename_declaration","target":"calculator.is-negative","name":"negative"}),
@@ -226,14 +204,14 @@ fn disjoint_checked_histories_union_all_kinds_coalesce_shared_hole_and_regenerat
     assert_eq!(recovery["changes"].as_array().unwrap().len(), 9);
     assert_eq!(archive(&left).to_json(), left_saved.to_json());
     assert_eq!(archive(&right).to_json(), right_saved.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn identical_expression_and_contract_holes_coalesce_but_same_id_different_meaning_and_overlap_reject(
 ) {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = calculator_fixture();
+    let base = Arc::new(fixture.open_candidate());
     for contract in [false, true] {
         let (target, snippet) = if contract {
             ("calculator.divide", "right != 0")
@@ -323,9 +301,9 @@ fn identical_expression_and_contract_holes_coalesce_but_same_id_different_meanin
 
 #[test]
 fn no_op_fill_and_edit_restore_history_cannot_silently_discharge_the_other_pending_intention() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = calculator_fixture();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let pending = body_hole(&base, "calculator.multiply", "multiply");
     let saved = archive(&pending);
     let original = json!({"kind":"binary","op":"*","left":{"kind":"place","name":"left"},"right":{"kind":"place","name":"right"}});
@@ -357,13 +335,13 @@ fn no_op_fill_and_edit_restore_history_cannot_silently_discharge_the_other_pendi
         "SPX-G348",
     );
     assert_eq!(archive(&pending).to_json(), saved.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn contract_protected_history_and_changed_pending_regions_are_conflicts_without_mutation() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = calculator_fixture();
+    let base = Arc::new(fixture.open_candidate());
     let initial = open(&base);
     let expression = selected(&base, "calculator.divide", true, "right != 0");
     let pending = initial
@@ -397,8 +375,8 @@ fn contract_protected_history_and_changed_pending_regions_are_conflicts_without_
 
 #[test]
 fn stale_different_original_base_and_union_above_sixteen_holes_fail_closed() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("src/core.spx");
+    let fixture = calculator_fixture();
+    let path = fixture.path().join("src/core.spx");
     let mut text = std::fs::read_to_string(&path).unwrap();
     for index in 0..17 {
         text.push_str(&format!(
@@ -407,7 +385,7 @@ fn stale_different_original_base_and_union_above_sixteen_holes_fail_closed() {
     }
     let parsed = semaprax::parse(&text, "src/core.spx").unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
-    let base = fixture.candidate();
+    let base = Arc::new(fixture.open_candidate());
     let mut left = open(&base);
     let mut right = open(&base);
     for index in 0..17 {
@@ -451,8 +429,8 @@ fn stale_different_original_base_and_union_above_sixteen_holes_fail_closed() {
 
 #[test]
 fn empty_and_ready_siblings_merge_checked_histories_but_release_candidate_only_on_completion() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = calculator_fixture();
+    let base = Arc::new(fixture.open_candidate());
     let empty = open(&base);
     let left = body_hole(&base, "calculator.add", "add");
     let left = left

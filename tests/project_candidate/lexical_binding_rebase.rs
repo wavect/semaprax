@@ -1,32 +1,12 @@
 //! Scoped binding rebase/recovery regressions, authored and intentionally unrun.
 use crate::candidate_helpers::apply;
-use semaprax::project::{with_authenticated_project, ProjectCandidate};
+use crate::image_project::ProjectFixture;
+use semaprax::project::ProjectCandidate;
 use serde_json::json;
 use std::sync::Arc;
 
-struct Fixture(crate::temp_dir::TempDir);
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("let-rebase");
-        Self(root)
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("let-rebase")
 }
 fn binding(candidate: &ProjectCandidate) -> ProjectCandidate {
     apply(
@@ -53,9 +33,9 @@ fn computed_signature(candidate: &ProjectCandidate) -> ProjectCandidate {
 
 #[test]
 fn computed_signature_arguments_rebase_callee_display_names_and_recover_exactly() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let before = fixture.calculator_bytes();
+    let root = fixture.open_candidate();
     let left = computed_signature(&root);
     let right = apply(
         &root,
@@ -90,14 +70,14 @@ fn computed_signature_arguments_rebase_callee_display_names_and_recover_exactly(
         .unwrap()
         .source();
     assert!(app.contains("let computed = subtract("));
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn computed_signature_call_dependencies_reject_concurrent_callee_signature_changes() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let before = fixture.calculator_bytes();
+    let root = fixture.open_candidate();
     let left = computed_signature(&root);
     let right = apply(
         &root,
@@ -110,14 +90,14 @@ fn computed_signature_call_dependencies_reject_concurrent_callee_signature_chang
             "{errors:?}"
         ),
     }
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn nested_initializer_call_tracks_callee_rename_through_merge_and_source_recovery() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let before = fixture.calculator_bytes();
+    let root = fixture.open_candidate();
     let left = binding(&root);
     let right = apply(
         &root,
@@ -150,14 +130,14 @@ fn nested_initializer_call_tracks_callee_rename_through_merge_and_source_recover
     .unwrap();
     assert_eq!(restored.to_json(), candidate.to_json());
     assert_eq!(restored.candidate_digest(), candidate.candidate_digest());
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn changed_signature_inside_a_let_initializer_remains_a_semantic_dependency_conflict() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let before = fixture.calculator_bytes();
+    let root = fixture.open_candidate();
     let left = binding(&root);
     let retained = left.to_json().to_owned();
     let right = apply(
@@ -173,5 +153,5 @@ fn changed_signature_inside_a_let_initializer_remains_a_semantic_dependency_conf
         ),
     }
     assert_eq!(left.to_json(), retained);
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }

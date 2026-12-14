@@ -1,27 +1,13 @@
 //! Candidate integration evidence authored without executing local gates.
-use crate::image_project::inventory;
+use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use crate::diagnostic::assert_code;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
-};
+use semaprax::project::{ProjectCandidate, ProjectRevision, SemanticChange};
 use serde_json::{json, Value};
 
-struct Fixture(crate::temp_dir::TempDir);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("candidates-v1");
-        Self(root)
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("candidates-v1")
 }
 
 fn append(revision: &ProjectRevision) -> SemanticChange {
@@ -37,7 +23,7 @@ fn append(revision: &ProjectRevision) -> SemanticChange {
 
 #[test]
 fn change_catalog_is_revision_bound_and_omits_unsupported_targets() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let candidate =
         ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
@@ -117,8 +103,8 @@ fn source<'a>(revision: &'a ProjectRevision, path: &str) -> &'a str {
 
 #[test]
 fn contract_insertion_preserves_existing_predicates_and_replays_without_writes() {
-    let fixture = Fixture::new();
-    let untouched = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let untouched = fixture.inventory();
     let revision = fixture.revision();
     let original =
         ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
@@ -158,12 +144,12 @@ fn contract_insertion_preserves_existing_predicates_and_replays_without_writes()
         original.revision().project_revision(),
         revision.project_revision()
     );
-    assert_eq!(inventory(&fixture.0), untouched);
+    assert_eq!(fixture.inventory(), untouched);
 }
 
 #[test]
 fn contract_insertion_rejects_wrong_phase_result_scope_and_non_boolean_predicates() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let candidate =
         ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
@@ -193,8 +179,8 @@ fn contract_insertion_rejects_wrong_phase_result_scope_and_non_boolean_predicate
 
 #[test]
 fn append_signature_rebuilds_all_declared_callers_without_changing_live_sources() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let candidate =
         ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
@@ -245,13 +231,13 @@ fn append_signature_rebuilds_all_declared_callers_without_changing_live_sources(
     )
     .unwrap();
     assert_eq!(replayed.candidate_digest(), amended.candidate_digest());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn branches_are_immutable_and_sequential_changes_bind_the_current_revision() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let root = ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
     let left = root
@@ -288,13 +274,13 @@ fn branches_are_immutable_and_sequential_changes_bind_the_current_revision() {
     let combined = left.apply(left.candidate_digest(), &change).unwrap();
     assert!(source(combined.revision(), "src/core.spx").contains("left + right + offset"));
     assert!(!source(left.revision(), "src/core.spx").contains("left + right + offset"));
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn typed_invalid_body_and_stale_selection_leave_candidate_and_disk_unchanged() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let root = ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
     let original = root.to_json().to_owned();
@@ -311,13 +297,13 @@ fn typed_invalid_body_and_stale_selection_leave_candidate_and_disk_unchanged() {
     );
     assert_code(root.apply(&stale, &append(&revision)), "SPX-G224");
     assert_eq!(root.to_json(), original);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn replay_rejects_canonical_tampered_diff_and_noncanonical_or_weakened_change() {
-    let fixture = Fixture::new();
-    let before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let root = ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap();
     let change = append(&revision);
@@ -359,5 +345,5 @@ fn replay_rejects_canonical_tampered_diff_and_noncanonical_or_weakened_change() 
         ),
         "SPX-G222",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }

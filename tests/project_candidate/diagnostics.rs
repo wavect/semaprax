@@ -1,27 +1,13 @@
 //! Rejected candidate attempt and typed repair evidence, authored and intentionally unrun.
 use crate::diagnostic::assert_code as code;
+use crate::image_project::ProjectFixture;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateAttempt,
-    ProjectCandidateAttemptOutcome, ProjectRevision, SemanticChange,
+    ProjectCandidate, ProjectCandidateAttempt, ProjectCandidateAttemptOutcome, SemanticChange,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
-struct Fixture(crate::temp_dir::TempDir);
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("candidate-attempt");
-        Self(root)
-    }
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = self.revision();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("candidate-attempt")
 }
 fn rejected(base: &Arc<ProjectCandidate>, intent: &Value) -> Arc<ProjectCandidateAttempt> {
     match ProjectCandidateAttempt::apply(Arc::clone(base), base.candidate_digest(), intent).unwrap()
@@ -42,9 +28,9 @@ fn wire_repair(base: &Arc<ProjectCandidate>) -> Value {
 
 #[test]
 fn repair_wire_preserves_actual_intention_history_and_rederives_on_recovery() {
-    let fixture = Fixture::new();
-    let base = Arc::new(fixture.candidate());
-    let source_before = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let fixture = calculator_fixture();
+    let base = Arc::new(crate::candidate_helpers::open(&fixture.revision()));
+    let source_before = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let intent = wire_repair(&base);
     let change = SemanticChange::new(base.revision().project_revision(), &intent).unwrap();
     let repaired = base.apply(base.candidate_digest(), &change).unwrap();
@@ -75,15 +61,15 @@ fn repair_wire_preserves_actual_intention_history_and_rederives_on_recovery() {
     );
     assert_ne!(ordinary.candidate_digest(), repaired.candidate_digest());
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         source_before
     );
 }
 
 #[test]
 fn repair_wire_rejects_tampering_recursion_and_successful_attempts() {
-    let fixture = Fixture::new();
-    let base = Arc::new(fixture.candidate());
+    let fixture = calculator_fixture();
+    let base = Arc::new(crate::candidate_helpers::open(&fixture.revision()));
     let intent = wire_repair(&base);
     let mut changed_literal = intent.clone();
     changed_literal["rejected_intent"]["body"]["value"] = json!(43);
@@ -111,8 +97,8 @@ fn repair_wire_rejects_tampering_recursion_and_successful_attempts() {
 
 #[test]
 fn repair_selector_is_exact_predecessor_bound_and_rebase_requires_rediscovery() {
-    let fixture = Fixture::new();
-    let base = Arc::new(fixture.candidate());
+    let fixture = calculator_fixture();
+    let base = Arc::new(crate::candidate_helpers::open(&fixture.revision()));
     let intent = wire_repair(&base);
     let repaired = base
         .apply(
@@ -138,10 +124,10 @@ fn repair_selector_is_exact_predecessor_bound_and_rebase_requires_rediscovery() 
 
 #[test]
 fn rejected_attempt_retains_exact_diagnostics_and_one_fully_admitted_numeric_repair() {
-    let fixture = Fixture::new();
-    let base = Arc::new(fixture.candidate());
+    let fixture = calculator_fixture();
+    let base = Arc::new(crate::candidate_helpers::open(&fixture.revision()));
     let original = base.to_json().to_owned();
-    let source = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let source = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let intent = json!({"kind":"replace_function_body","target":"calculator.add","body":{"kind":"i32","value":42}});
     let change = SemanticChange::new(base.revision().project_revision(), &intent).unwrap();
     let expected = base
@@ -214,15 +200,15 @@ fn rejected_attempt_retains_exact_diagnostics_and_one_fully_admitted_numeric_rep
     );
     assert_eq!(base.to_json(), original);
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         source
     );
 }
 
 #[test]
 fn unsupported_or_out_of_range_repairs_are_explicit_and_bound_to_the_attempt() {
-    let fixture = Fixture::new();
-    let base = Arc::new(fixture.candidate());
+    let fixture = calculator_fixture();
+    let base = Arc::new(crate::candidate_helpers::open(&fixture.revision()));
     for body in [
         json!({"kind":"bool","value":true}),
         json!({"kind":"place","name":"missing"}),
@@ -250,8 +236,8 @@ fn unsupported_or_out_of_range_repairs_are_explicit_and_bound_to_the_attempt() {
 
 #[test]
 fn successful_attempts_return_normal_candidates_and_capacity_stays_an_outer_error() {
-    let fixture = Fixture::new();
-    let base = Arc::new(fixture.candidate());
+    let fixture = calculator_fixture();
+    let base = Arc::new(crate::candidate_helpers::open(&fixture.revision()));
     let intent = json!({"kind":"rename_declaration","target":"calculator.add","name":"sum"});
     let accepted =
         ProjectCandidateAttempt::apply(Arc::clone(&base), base.candidate_digest(), &intent)

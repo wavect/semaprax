@@ -1,33 +1,16 @@
 //! Authored extraction evidence. This change did not run tests or compilers.
 use crate::candidate_helpers::open;
-use crate::image_project::inventory;
+use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use crate::diagnostic::assert_code;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectExecutionOptions, ProjectRevision,
-    SemanticChange,
+    ProjectCandidate, ProjectExecutionOptions, ProjectRevision, SemanticChange,
 };
 use serde_json::{json, Value};
 
-struct Fixture(crate::temp_dir::TempDir);
-impl Fixture {
-    fn new(body: &str) -> Self {
-        let root = crate::calculator_project::calculator("extraction-v1");
-        let path = root.join("src/core.spx");
-        let original = std::fs::read_to_string(&path).unwrap();
-        let changed = original.replacen("{\n    left + right\n}", &format!("{{\n{body}\n}}"), 1);
-        assert_ne!(original, changed);
-        let program = semaprax::parse(&changed, &path).unwrap();
-        std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
-        Self(root)
-    }
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
+fn calculator_fixture(body: &str) -> ProjectFixture {
+    crate::candidate_helpers::calculator_with_add("extraction-v1", body)
 }
 fn core(revision: &ProjectRevision) -> &str {
     revision
@@ -86,8 +69,8 @@ fn same_outcome(before: &ProjectRevision, after: &ProjectRevision) {
 #[test]
 fn repeated_capture_is_one_copy_parameter_and_replay_preserves_source_authority() {
     let fixture =
-        Fixture::new("    let subtotal = left + right;\n    subtotal + subtotal - subtotal");
-    let before = inventory(&fixture.0);
+        calculator_fixture("    let subtotal = left + right;\n    subtotal + subtotal - subtotal");
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let root = open(&revision);
     let selected = expression(&root, "calculator.add", "subtotal + subtotal");
@@ -125,12 +108,12 @@ fn repeated_capture_is_one_copy_parameter_and_replay_preserves_source_authority(
         candidate.apply(candidate.candidate_digest(), &change),
         "SPX-G224",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn extracted_failing_expression_stays_inside_its_original_lazy_branch() {
-    let fixture = Fixture::new("    if left >= 0 { left + right } else { 1 / 0 }");
+    let fixture = calculator_fixture("    if left >= 0 { left + right } else { 1 / 0 }");
     let revision = fixture.revision();
     let root = open(&revision);
     let selected = expression(&root, "calculator.add", "1 / 0");
@@ -153,8 +136,8 @@ fn internal_let_and_match_value_id_bindings_are_not_external_captures() {
         ("    let subtotal = left + right;\n    { let doubled = subtotal + subtotal; doubled - subtotal }","{ let doubled = subtotal + subtotal; doubled - subtotal }","fn selected_core(subtotal: i64) -> i64"),
         ("    match left { n if n >= 0 => n + right, _ => left + right, }","match left { n if n >= 0 => n + right, _ => left + right, }","fn selected_core(left: i64, right: i64) -> i64"),
     ] {
-        let fixture = Fixture::new(body);
-        let manifest = fixture.0.join("semaprax.toml");
+        let fixture = calculator_fixture(body);
+        let manifest = fixture.path().join("semaprax.toml");
         let source = std::fs::read_to_string(&manifest).unwrap()
             .replace("semaprax.project.v1", "semaprax.project.v8")
             .replace("name = \"calculator\"", "name = \"calculator\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"")
@@ -171,8 +154,8 @@ fn internal_let_and_match_value_id_bindings_are_not_external_captures() {
 
 #[test]
 fn mutable_captures_contracts_and_identity_collisions_fail_without_mutation() {
-    let fixture = Fixture::new("    let mut subtotal = left + right;\n    subtotal");
-    let before = inventory(&fixture.0);
+    let fixture = calculator_fixture("    let mut subtotal = left + right;\n    subtotal");
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let root = open(&revision);
     let original = root.to_json().to_owned();
@@ -203,12 +186,12 @@ fn mutable_captures_contracts_and_identity_collisions_fail_without_mutation() {
         assert_code(root.apply(root.candidate_digest(), &change), "SPX-G225");
     }
     assert_eq!(root.to_json(), original);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn extraction_rebase_reauthenticates_expression_after_unrelated_source_shift() {
-    let fixture = Fixture::new("    let subtotal = left + right;\n    subtotal");
+    let fixture = calculator_fixture("    let subtotal = left + right;\n    subtotal");
     let revision = fixture.revision();
     let root = open(&revision);
     let selected = expression(&root, "calculator.multiply", "left * right");

@@ -2,29 +2,13 @@
 use crate::candidate_helpers::apply;
 use crate::candidate_helpers::source_at as source;
 use crate::diagnostic::assert_code as code;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectRevision};
+use crate::image_project::ProjectFixture;
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-struct Fixture(crate::temp_dir::TempDir);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("package-dependency-rebase");
-        Self(root)
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = self.revision();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("package-dependency-rebase")
 }
 
 /// `calculator.app.main` is a main function, so the candidate catalogue exposes
@@ -80,8 +64,8 @@ fn provider_body(value: i64) -> Value {
 
 #[test]
 fn imported_provider_contract_drift_conflicts_before_rebase_or_merge() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let root = crate::candidate_helpers::open(&fixture.revision());
     let caller = apply(&root, imported_call(&root));
     let provider = apply(&root, added_provider_contract());
     let caller_bytes = caller.to_json().to_owned();
@@ -112,8 +96,8 @@ fn imported_provider_contract_drift_conflicts_before_rebase_or_merge() {
 
 #[test]
 fn imported_provider_body_only_change_merges_through_complete_canonical_replay() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let root = crate::candidate_helpers::open(&fixture.revision());
     let caller = apply(&root, imported_call(&root));
     let provider = apply(&root, provider_body(21));
 

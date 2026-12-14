@@ -1,24 +1,13 @@
 use crate::candidate_helpers::apply;
+use crate::image_project::ProjectFixture;
 use crate::report_json::canonical_bytes as canonical;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectPatchReceiptComparisonInput,
-    ProjectPatchReceiptEvidencePageOptions,
+    ProjectCandidate, ProjectPatchReceiptComparisonInput, ProjectPatchReceiptEvidencePageOptions,
 };
 use serde_json::{json, Value};
 
-struct Fixture(crate::temp_dir::TempDir);
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("patch-receipt");
-        Self(root)
-    }
-
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("patch-receipt")
 }
 
 fn receipt_digest(content: &Value) -> String {
@@ -27,8 +16,8 @@ fn receipt_digest(content: &Value) -> String {
 
 #[test]
 fn receipt_is_compact_bound_and_independently_replay_verified() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let root = fixture.open_candidate();
     let candidate = apply(
         &root,
         json!({"kind":"add_declaration","target":"calculator.add","declaration":{
@@ -66,8 +55,8 @@ fn receipt_is_compact_bound_and_independently_replay_verified() {
 
 #[test]
 fn receipt_derives_and_pages_bounded_dependency_affected_declarations() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let root = fixture.open_candidate();
     let candidate = apply(
         &root,
         json!({"kind":"rename_declaration","target":"calculator.add","name":"sum"}),
@@ -121,8 +110,8 @@ fn receipt_derives_and_pages_bounded_dependency_affected_declarations() {
 
 #[test]
 fn recomputed_outer_digest_cannot_make_a_tampered_receipt_verify() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let root = fixture.open_candidate();
     let candidate = apply(
         &root,
         json!({"kind":"rename_declaration","target":"calculator.add","name":"sum"}),
@@ -142,8 +131,8 @@ fn recomputed_outer_digest_cannot_make_a_tampered_receipt_verify() {
 
 #[test]
 fn stale_selector_has_a_bound_refusal_without_a_result_candidate_or_successful_checks() {
-    let fixture = Fixture::new();
-    let candidate = fixture.candidate();
+    let fixture = calculator_fixture();
+    let candidate = fixture.open_candidate();
     let stale = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
     let receipt = candidate.patch_receipt_refusal(stale).unwrap();
     let value: Value = serde_json::from_str(&receipt).unwrap();
@@ -172,8 +161,8 @@ fn stale_selector_has_a_bound_refusal_without_a_result_candidate_or_successful_c
 
 #[test]
 fn receipt_comparison_verifies_both_routes_and_refuses_incompatible_inputs() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let root = fixture.open_candidate();
     let left = apply(
         &root,
         json!({"kind":"rename_declaration","target":"calculator.add","name":"sum"}),
@@ -227,8 +216,8 @@ fn receipt_comparison_verifies_both_routes_and_refuses_incompatible_inputs() {
 
 #[test]
 fn receipt_set_comparison_verifies_three_receipts_and_keeps_incompatibility_indexed() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = calculator_fixture();
+    let root = fixture.open_candidate();
     let left = apply(
         &root,
         json!({"kind":"rename_declaration","target":"calculator.add","name":"sum"}),
@@ -306,8 +295,8 @@ fn receipt_set_comparison_verifies_three_receipts_and_keeps_incompatibility_inde
 
 #[test]
 fn retained_evidence_pages_are_closed_bounded_and_preserve_cross_file_declaration_ids() {
-    let fixture = Fixture::new();
-    let core_path = fixture.0.join("src/core.spx");
+    let fixture = calculator_fixture();
+    let core_path = fixture.path().join("src/core.spx");
     let core_source = std::fs::read_to_string(&core_path).unwrap();
     let contracted_core = core_source.replace(
         "fn subtract(left: i64, right: i64) -> i64\n{",
@@ -316,14 +305,14 @@ fn retained_evidence_pages_are_closed_bounded_and_preserve_cross_file_declaratio
     assert_ne!(contracted_core, core_source);
     let core = semaprax::parse(&contracted_core, &core_path).unwrap();
     std::fs::write(core_path, semaprax::format::canonical(&core)).unwrap();
-    let app_path = fixture.0.join("src/app.spx");
+    let app_path = fixture.path().join("src/app.spx");
     let mut app_source = std::fs::read_to_string(&app_path).unwrap();
     app_source.push_str(
         "\n@id(\"calculator.app.helper\")\nfn helper() -> i64\n    ensures result == 1\n{ subtract(2, 1) }\n",
     );
     let app = semaprax::parse(&app_source, &app_path).unwrap();
     std::fs::write(app_path, semaprax::format::canonical(&app)).unwrap();
-    let root = fixture.candidate();
+    let root = fixture.open_candidate();
     let first = apply(
         &root,
         json!({"kind":"rename_declaration","target":"calculator.subtract","name":"difference"}),

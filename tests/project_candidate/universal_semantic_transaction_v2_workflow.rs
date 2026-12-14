@@ -1,29 +1,16 @@
-use crate::image_project::inventory;
+use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use crate::diagnostic::assert_code;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectRevision,
-    SemanticTransactionReplaceExpression, SemanticTransactionV2, SemanticTransactionV2Workflow,
-    MAX_SEMANTIC_TRANSACTION_V2_WORKFLOW_STEPS, SEMANTIC_TRANSACTION_V2_WORKFLOW_SCHEMA,
+    ProjectCandidate, ProjectRevision, SemanticTransactionReplaceExpression, SemanticTransactionV2,
+    SemanticTransactionV2Workflow, MAX_SEMANTIC_TRANSACTION_V2_WORKFLOW_STEPS,
+    SEMANTIC_TRANSACTION_V2_WORKFLOW_SCHEMA,
 };
 use serde_json::{json, Value};
 
-struct Fixture(crate::temp_dir::TempDir);
-
-impl Fixture {
-    fn new() -> Self {
-        let root =
-            crate::calculator_project::calculator("universal-semantic-transaction-v2-workflow");
-        Self(root)
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
+fn calculator_fixture() -> ProjectFixture {
+    ProjectFixture::calculator_named("universal-semantic-transaction-v2-workflow")
 }
 
 /// Exact snippet match, mirroring `universal_semantic_transaction_v2.rs`'s
@@ -84,8 +71,8 @@ fn literal(value: i64) -> Value {
 
 #[test]
 fn three_file_feature_workflow_produces_one_deterministic_reviewable_candidate() {
-    let fixture = Fixture::new();
-    let disk_before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let disk_before = fixture.inventory();
     let base = fixture.revision();
 
     let step0 = transaction(
@@ -172,13 +159,13 @@ fn three_file_feature_workflow_produces_one_deterministic_reviewable_candidate()
     assert_eq!(replayed.to_json(), workflow.to_json());
 
     // Composition is authority-free and never touched the filesystem.
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn invalid_middle_operation_cannot_publish_a_prefix_or_execute_a_draft() {
-    let fixture = Fixture::new();
-    let disk_before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let disk_before = fixture.inventory();
     let base = fixture.revision();
 
     let step0 = transaction(
@@ -238,12 +225,12 @@ fn invalid_middle_operation_cannot_publish_a_prefix_or_execute_a_draft() {
     // The workflow published no prefix: every original source, including
     // `calculator.multiply`, which step 0 would have changed on its own, is
     // byte-identical to what was on disk before the workflow ran.
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn stale_expression_id_after_an_earlier_step_is_rejected_not_misapplied() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let base = fixture.revision();
 
     // Captured against the shared original base, before any step ran.
@@ -292,7 +279,7 @@ fn stale_expression_id_after_an_earlier_step_is_rejected_not_misapplied() {
 
 #[test]
 fn empty_and_oversized_step_sequences_are_rejected() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let base = fixture.revision();
 
     assert_code(
@@ -315,7 +302,7 @@ fn empty_and_oversized_step_sequences_are_rejected() {
 
 #[test]
 fn replay_rejects_tampering() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let base = fixture.revision();
 
     let step0 = transaction(
@@ -418,7 +405,7 @@ fn two_file_steps(base: &Arc<ProjectRevision>) -> [SemanticTransactionV2; 2] {
 /// penultimate step's revision to the final one.
 #[test]
 fn aggregate_review_is_derived_from_the_original_base() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let base = fixture.revision();
     let transactions = two_file_steps(&base);
     let workflow = SemanticTransactionV2Workflow::derive(Arc::clone(&base), &transactions).unwrap();
@@ -463,7 +450,7 @@ fn aggregate_review_is_derived_from_the_original_base() {
 /// DV-24: a first-step edit that a later step reverts nets out of the review.
 #[test]
 fn aggregate_review_nets_reverted_edits() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let base = fixture.revision();
     let [step0, step1] = two_file_steps(&base);
     let revision2 = {

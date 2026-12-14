@@ -832,16 +832,7 @@ fn authenticated_field_fingerprints_preserve_real_body_edits_owner_ids_and_opera
         let before = candidate.to_json().to_owned();
         let mut changed = source(&base, "src/core.spx").to_owned();
         if let Some(replacement) = replacement_body {
-            let parsed = semaprax::parse(&changed, "src/core.spx").unwrap();
-            let function = parsed
-                .functions
-                .iter()
-                .find(|f| f.stable_id == target)
-                .unwrap();
-            changed.replace_range(
-                function.body.span.start..function.body.span.end,
-                replacement,
-            );
+            crate::candidate_helpers::set_function_body(&mut changed, target, replacement);
         }
         if let Some(identity) = changed_identity {
             let old = format!("@id(\"{identity}\")");

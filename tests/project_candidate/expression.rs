@@ -1,6 +1,6 @@
 //! Authored expression-selection evidence. No local test execution was used
 //! when introducing this surface.
-use crate::image_project::inventory;
+use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use crate::diagnostic::assert_code;
@@ -9,25 +9,8 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 
-struct Fixture(crate::temp_dir::TempDir);
-
-impl Fixture {
-    fn new(add_body: &str) -> Self {
-        let root = crate::calculator_project::calculator("expression-v1");
-        let core_path = root.join("src/core.spx");
-        let core = std::fs::read_to_string(&core_path).unwrap();
-        let changed = core.replacen("{\n    left + right\n}", &format!("{{\n{add_body}\n}}"), 1);
-        assert_ne!(core, changed);
-        let parsed = semaprax::parse(&changed, &core_path).unwrap();
-        std::fs::write(core_path, semaprax::format::canonical(&parsed)).unwrap();
-        Self(root)
-    }
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
+fn calculator_fixture(body: &str) -> ProjectFixture {
+    crate::candidate_helpers::calculator_with_add("expression-v1", body)
 }
 
 fn root(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
@@ -65,10 +48,10 @@ fn change(
 }
 #[test]
 fn actual_hir_expression_ids_expose_local_scope_and_replace_without_writing_sources() {
-    let fixture = Fixture::new(
+    let fixture = calculator_fixture(
         "    let subtotal = left + right;\n    let bonus = 1;\n    subtotal + bonus - 1",
     );
-    let before = inventory(&fixture.0);
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let candidate = root(&revision);
     let catalogue = catalog(&candidate, "calculator.add");
@@ -116,14 +99,14 @@ fn actual_hir_expression_ids_expose_local_scope_and_replace_without_writing_sour
         applied.apply(applied.candidate_digest(), &request),
         "SPX-G224",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn initializer_does_not_see_later_bindings_and_inferred_type_drift_is_rejected() {
     let fixture =
-        Fixture::new("    let unused = 1;\n    let subtotal = left + right;\n    subtotal");
-    let before = inventory(&fixture.0);
+        calculator_fixture("    let unused = 1;\n    let subtotal = left + right;\n    subtotal");
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let candidate = root(&revision);
     let catalogue = catalog(&candidate, "calculator.add");
@@ -156,13 +139,13 @@ fn initializer_does_not_see_later_bindings_and_inferred_type_drift_is_rejected()
         candidate.apply(candidate.candidate_digest(), &wrong_type),
         "SPX-G225",
     );
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn contract_and_forged_selectors_are_rejected_while_main_expressions_are_available() {
-    let fixture = Fixture::new("    let subtotal = left + right;\n    subtotal");
-    let before = inventory(&fixture.0);
+    let fixture = calculator_fixture("    let subtotal = left + right;\n    subtotal");
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let candidate = root(&revision);
     let catalogue = catalog(&candidate, "calculator.divide");
@@ -220,15 +203,15 @@ fn contract_and_forged_selectors_are_rejected_while_main_expressions_are_availab
     candidate
         .apply(candidate.candidate_digest(), &request)
         .unwrap();
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn match_binding_is_visible_only_in_its_guard_and_arm() {
-    let fixture = Fixture::new(
+    let fixture = calculator_fixture(
         "    let subtotal = left + right;\n    match subtotal { n if n >= 0 => n, _ => subtotal, }",
     );
-    let manifest = fixture.0.join("semaprax.toml");
+    let manifest = fixture.path().join("semaprax.toml");
     assert_code(
         with_authenticated_project(&manifest, |_| Ok(())),
         "SPX-W115",
@@ -288,8 +271,8 @@ fn match_binding_is_visible_only_in_its_guard_and_arm() {
 
 #[test]
 fn sequential_expression_rebase_uses_each_original_intermediate_revision() {
-    let fixture = Fixture::new("    let subtotal = left + right;\n    subtotal");
-    let before = inventory(&fixture.0);
+    let fixture = calculator_fixture("    let subtotal = left + right;\n    subtotal");
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let candidate = root(&revision);
     let first_catalog = catalog(&candidate, "calculator.multiply");
@@ -342,5 +325,5 @@ fn sequential_expression_rebase_uses_each_original_intermediate_revision() {
         .source();
     assert!(core.contains("fn addition("));
     assert!(core.contains("left * (right + 2)"));
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }

@@ -4,21 +4,13 @@ use semaprax::project::{
     ContractsAndTestsFacts, CONTRACTS_AND_TESTS_FACTS_SCHEMA, MAX_CONTRACTS_AND_TESTS_FACTS_BYTES,
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture;
 
 const DIGEST_DOMAIN: &[u8] = b"semaprax.contracts-and-tests-facts.digest.v1\0";
 
 fn remint(bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(DIGEST_DOMAIN);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    )
+    crate::report_digest::domain_digest(DIGEST_DOMAIN, bytes)
 }
 
 struct Fixture(ProjectFixture);

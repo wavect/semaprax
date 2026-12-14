@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     ProjectFrontendSource, ProjectManifest, ProjectRevision, SemanticQuery, SemanticTransaction,
     SemanticTransactionRenameDisplayName, SemanticWorkspaceService, MAX_SEMANTIC_QUERY_BYTES,
@@ -14,7 +14,6 @@ use semaprax::workspace_analysis::{
     WorkspaceAnalysisTargetKind, WorkspaceContextOptions, WorkspaceImpactOptions,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture;
 
@@ -78,11 +77,6 @@ record Pair
     fn revision(&self) -> Arc<ProjectRevision> {
         self.0.revision()
     }
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 fn value(source: &str) -> Value {
@@ -507,13 +501,9 @@ fn malformed_noncanonical_reminted_and_oversize_documents_fail_closed() {
     tampered["payload"]["symbol"]["name"] = json!("forged");
     let mut bytes = serde_json::to_string(&tampered).unwrap();
     bytes.push('\n');
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.semantic-query.result.digest.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes.as_bytes());
-    let digest = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
+    let digest = crate::report_digest::domain_digest(
+        b"semaprax.semantic-query.result.digest.v1\0",
+        bytes.as_bytes(),
     );
     assert_code(
         SemanticQuery::replay(

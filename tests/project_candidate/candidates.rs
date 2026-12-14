@@ -2,7 +2,7 @@
 use crate::image_project::inventory;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
 };
@@ -104,13 +104,6 @@ fn change_catalog_is_revision_bound_and_omits_unsupported_targets() {
     assert!(unknown["operations"].as_array().unwrap().is_empty());
     assert_code(candidate.change_catalog(""), "SPX-G222");
     assert_code(candidate.change_catalog(&"x".repeat(4097)), "SPX-G223");
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    match result {
-        Ok(_) => panic!("expected {code}"),
-        Err(errors) => assert!(errors.iter().any(|error| error.code == code), "{errors:?}"),
-    }
 }
 
 fn source<'a>(revision: &'a ProjectRevision, path: &str) -> &'a str {

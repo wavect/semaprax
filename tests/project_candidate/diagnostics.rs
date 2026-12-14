@@ -1,5 +1,5 @@
 //! Rejected candidate attempt and typed repair evidence, authored and intentionally unrun.
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateAttempt,
     ProjectCandidateAttemptOutcome, ProjectRevision, SemanticChange,
@@ -30,16 +30,6 @@ fn rejected(base: &Arc<ProjectCandidate>, intent: &Value) -> Arc<ProjectCandidat
         ProjectCandidateAttemptOutcome::Accepted(_) => panic!("expected rejected intention"),
     }
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
-
 fn wire_repair(base: &Arc<ProjectCandidate>) -> Value {
     let attempt = rejected(
         base,

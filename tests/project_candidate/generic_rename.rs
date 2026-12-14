@@ -1,7 +1,7 @@
 //! Authored, unrun evidence for candidate-bound generic template renames.
 
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ImageFacetOptions, ProjectCandidate, ProjectRevision, ProjectSemanticImage, SemanticChange,
 };
@@ -108,16 +108,6 @@ fn descriptors(report: &Value) -> Vec<Value> {
             row
         })
         .collect()
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let diagnostics = result.err().expect("unsupported generic change accepted");
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == expected),
-        "{diagnostics:?}"
-    );
 }
 
 #[test]

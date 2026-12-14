@@ -1,5 +1,6 @@
 //! Contract-region hole context, editing and recovery regressions.
 use super::temp_dir::TempDir;
+use crate::diagnostic::assert_code as code;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
@@ -168,16 +169,6 @@ fn replay(candidate: &ProjectCandidate) {
     assert_eq!(candidate.to_json(), restored.to_json());
     assert_eq!(candidate.candidate_digest(), restored.candidate_digest());
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
-
 fn remint(value: Value) -> String {
     crate::report_json::remint(
         value,

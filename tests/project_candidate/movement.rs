@@ -1,4 +1,5 @@
 //! Relocation evidence authored without running compiler or test gates.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
@@ -46,12 +47,6 @@ fn source<'a>(candidate: &'a ProjectCandidate, module: &str) -> &'a str {
         .find(|source| source.path() == path)
         .unwrap()
         .source()
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(errors.iter().any(|d| d.code == expected), "{errors:?}"),
-    }
 }
 fn replay(candidate: &ProjectCandidate) {
     let report: Value = serde_json::from_str(candidate.to_json()).unwrap();

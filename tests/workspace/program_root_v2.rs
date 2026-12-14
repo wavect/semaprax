@@ -1,5 +1,5 @@
+use crate::diagnostic::assert_code;
 use semaprax::agent_definition::compile_agent_definition;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ImageArtifactKind, InterfaceArtifactFacts,
     ProgramRootV2, SemanticWorkspaceRevision, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
@@ -7,7 +7,6 @@ use semaprax::project::{
     PROGRAM_ROOT_V2_SCHEMA,
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture as Fixture;
 
@@ -70,37 +69,13 @@ pub(super) fn definition() -> semaprax::agent_definition::CompiledAgentDefinitio
     compile_agent_definition(&source).unwrap()
 }
 
-fn framed(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
+fn remint_v2(value: Value) -> String {
+    crate::report_json::remint(
+        value,
+        "program_root_v2_digest",
+        b"semaprax.program-root.digest.v2\0",
     )
-}
-
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    serde_json::to_string(&value).unwrap() + "\n"
-}
-
-fn remint_v2(value: &mut Value) -> String {
-    const DOMAIN: &[u8] = b"semaprax.program-root.digest.v2\0";
-    value
-        .as_object_mut()
-        .unwrap()
-        .remove("program_root_v2_digest");
-    let identity = canonical(value.clone());
-    let digest = framed(DOMAIN, identity.as_bytes());
-    value["program_root_v2_digest"] = Value::String(digest);
-    canonical(value.clone())
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
+    .0
 }
 
 #[test]
@@ -252,7 +227,7 @@ fn empty_agents_wrong_project_and_hostile_v2_wires_fail_closed() {
 
         let mut reordered: Value = serde_json::from_str(v2.to_json()).unwrap();
         reordered["segments"].as_array_mut().unwrap().swap(9, 10);
-        let reordered = remint_v2(&mut reordered);
+        let reordered = remint_v2(reordered);
         let digest = serde_json::from_str::<Value>(&reordered).unwrap()["program_root_v2_digest"]
             .as_str()
             .unwrap()
@@ -272,7 +247,7 @@ fn empty_agents_wrong_project_and_hostile_v2_wires_fail_closed() {
         let mut cycle: Value = serde_json::from_str(v2.to_json()).unwrap();
         cycle["relationships"][0]["binding"] = Value::String("bound".to_owned());
         cycle["relationships"][0]["digest"] = Value::String(v2.program_root_v2_digest().to_owned());
-        let cycle = remint_v2(&mut cycle);
+        let cycle = remint_v2(cycle);
         let digest = serde_json::from_str::<Value>(&cycle).unwrap()["program_root_v2_digest"]
             .as_str()
             .unwrap()

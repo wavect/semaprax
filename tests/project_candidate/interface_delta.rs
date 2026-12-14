@@ -1,4 +1,5 @@
 //! Candidate-wide static-conformance evidence, authored and intentionally unrun.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use crate::report_json::canonical;
 use semaprax::diagnostic::Diagnostic;
@@ -87,15 +88,6 @@ fn report(candidate: &ProjectCandidate) -> Value {
             .unwrap(),
     )
     .unwrap()
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
 }
 fn implementation_row<'a>(value: &'a Value, id: &str) -> &'a Value {
     value["implementations"]

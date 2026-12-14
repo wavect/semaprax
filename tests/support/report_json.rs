@@ -1,4 +1,4 @@
-//! Independent candidate report encoding for replay and tampering tests.
+//! Independent report encoding for replay and tampering tests.
 use crate::report_digest::domain_digest;
 use serde_json::Value;
 

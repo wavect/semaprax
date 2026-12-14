@@ -23,6 +23,8 @@ mod calculator_project;
 #[allow(dead_code)]
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;
+#[path = "support/diagnostic.rs"]
+mod diagnostic;
 #[path = "support/image_project.rs"]
 mod image_project;
 #[path = "support/report_digest.rs"]
@@ -156,7 +158,7 @@ mod record_projection;
 mod record_update;
 #[path = "project_candidate/recovery.rs"]
 mod recovery;
-#[path = "project_candidate/report_json.rs"]
+#[path = "support/report_json.rs"]
 mod report_json;
 #[path = "project_candidate/scalar_literal_constructors.rs"]
 mod scalar_literal_constructors;

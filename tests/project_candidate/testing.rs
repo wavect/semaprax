@@ -1,6 +1,6 @@
 //! Candidate test execution.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     verify_execution_envelope, CandidateTestPolicy, ProjectCandidate,
     ProjectCandidateTestTaskOutcome, ProjectExecutionCancellation, ProjectExecutionOutcome,
@@ -38,13 +38,6 @@ fn plan(candidate: &ProjectCandidate) -> Value {
 fn policy(steps: usize) -> CandidateTestPolicy {
     CandidateTestPolicy::new(steps, 65_536, 262_144).unwrap()
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(errors.iter().any(|d| d.code == expected), "{errors:?}"),
-    }
-}
-
 #[test]
 fn static_selection_traverses_local_and_imported_calls_but_excludes_unused_same_module_function() {
     let fixture = new_fixture();

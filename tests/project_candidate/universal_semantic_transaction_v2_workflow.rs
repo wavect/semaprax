@@ -1,7 +1,7 @@
 use crate::image_project::inventory;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision,
     SemanticTransactionReplaceExpression, SemanticTransactionV2, SemanticTransactionV2Workflow,
@@ -23,13 +23,6 @@ impl Fixture {
             Ok(snapshot.retain_revision())
         })
         .unwrap()
-    }
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    match result {
-        Ok(_) => panic!("expected {code}"),
-        Err(errors) => assert!(errors.iter().any(|error| error.code == code), "{errors:?}"),
     }
 }
 

@@ -1,4 +1,5 @@
 //! Compiler-derived field-borrow repairs.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -115,11 +116,6 @@ fn rejected(base: &Arc<ProjectCandidate>, intent: &Value) -> Arc<ProjectCandidat
 fn catalog(attempt: &ProjectCandidateAttempt) -> Value {
     serde_json::from_str(&attempt.repair_catalog(attempt.attempt_digest()).unwrap()).unwrap()
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
-}
-
 #[test]
 fn actual_t266_nested_projection_has_one_exact_fully_admitted_field_place_repair() {
     let fixture = new_fixture();

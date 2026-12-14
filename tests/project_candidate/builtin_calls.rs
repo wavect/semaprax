@@ -1,4 +1,5 @@
 //! Typed byte builtins and name collisions.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, SemanticChange};
@@ -84,10 +85,6 @@ fn source(candidate: &ProjectCandidate) -> &str {
         .find(|s| s.path() == "src/core.spx")
         .unwrap()
         .source()
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn replay(candidate: &ProjectCandidate) {
     let restored = ProjectCandidate::restore(

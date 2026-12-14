@@ -1,4 +1,5 @@
 //! Authored, unrun regressions. Source replay is not a claim of runtime proof.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, Function, ParamMode, Statement, Type};
 use semaprax::cleanup_plan::{CleanupResultSource, ExitContinuation, StorageId};
@@ -150,10 +151,6 @@ fn extract(
         candidate.apply(candidate.candidate_digest(), &change)?,
         change,
     ))
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("unsupported extraction accepted");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, change: &SemanticChange) {
     let replayed = ProjectCandidate::replay(

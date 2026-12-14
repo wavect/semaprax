@@ -1,7 +1,7 @@
 use crate::image_project::inventory;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     with_authenticated_project, ProjectRevision, SemanticTransaction, SemanticTransactionMerge,
     SemanticTransactionMergeOrder, SemanticTransactionRebase, SemanticTransactionRenameDisplayName,
@@ -51,16 +51,6 @@ fn source(revision: &ProjectRevision, path: &str) -> String {
         .unwrap()
         .source()
         .to_owned()
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let diagnostics = result.err().expect("expected composition rejection");
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == expected),
-        "{diagnostics:?}"
-    );
 }
 
 fn assert_canonical_document(text: &str, schema: &str) -> Value {

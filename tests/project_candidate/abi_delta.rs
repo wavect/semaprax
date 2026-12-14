@@ -1,6 +1,6 @@
 //! Candidate ABI changes.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -48,14 +48,6 @@ fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
     )
     .unwrap()
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("hostile ABI delta accepted");
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
-}
-
 #[test]
 fn exported_record_shape_and_retained_targets_are_exact_and_replayable() {
     let fixture = new_fixture();

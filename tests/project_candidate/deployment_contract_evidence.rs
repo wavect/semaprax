@@ -1,8 +1,8 @@
 //! Caller-declared deployment-contract coverage evidence, authored and unrun.
 
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, CALCULATOR_FILES};
 use crate::report_json::canonical_bytes as canonical;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
 
@@ -46,16 +46,6 @@ fn area<'a>(value: &'a Value, name: &str) -> &'a Value {
         .collect::<Vec<_>>();
     assert_eq!(rows.len(), 1);
     rows[0]
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let diagnostics = result.err().expect("hostile declaration was admitted");
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == expected),
-        "{diagnostics:?}"
-    );
 }
 
 #[test]

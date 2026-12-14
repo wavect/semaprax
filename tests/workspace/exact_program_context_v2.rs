@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
+use crate::report_json::canonical;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ExactProgramContext, ExactProgramContextV2,
     ImageArtifactKind, InterfaceArtifactFacts, ProgramRootV2, SemanticQuery, SemanticTransaction,
@@ -11,7 +12,6 @@ use semaprax::project::{
     MAX_EXACT_PROGRAM_CONTEXT_V2_BYTES, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture;
 
@@ -64,28 +64,8 @@ impl Fixture {
     }
 }
 
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
-}
-
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    serde_json::to_string(&value).unwrap() + "\n"
-}
-
-fn remint(value: &mut Value) -> String {
-    value.as_object_mut().unwrap().remove("context_v2_digest");
-    let identity = canonical(value.clone());
-    let mut digest = Sha256::new();
-    digest.update(CONTEXT_V2_DOMAIN);
-    digest.update((identity.len() as u64).to_le_bytes());
-    digest.update(identity.as_bytes());
-    value["context_v2_digest"] = Value::String(format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    ));
-    canonical(value.clone())
+fn remint(value: Value) -> String {
+    crate::report_json::remint(value, "context_v2_digest", CONTEXT_V2_DOMAIN).0
 }
 
 #[test]
@@ -178,7 +158,7 @@ fn v2_fails_closed_on_selectors_malformed_reminted_and_over_bound_bytes() {
 
     let mut forged: Value = serde_json::from_str(context_v2.to_json()).unwrap();
     forged["contracts_and_tests_facts_digest"] = Value::String(stale);
-    let forged = remint(&mut forged);
+    let forged = remint(forged);
     let forged_value: Value = serde_json::from_str(&forged).unwrap();
     let forged_digest = forged_value["context_v2_digest"].as_str().unwrap();
     assert_code(

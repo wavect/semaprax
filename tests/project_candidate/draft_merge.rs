@@ -1,5 +1,5 @@
 //! Unfinished sibling draft merge evidence, authored and intentionally unrun.
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
     ProjectCandidateDraftArchive, SemanticChange,
@@ -91,16 +91,6 @@ fn archive(draft: &ProjectCandidateDraft) -> ProjectCandidateDraftArchive {
 fn context(draft: &ProjectCandidateDraft, hole: &str) -> Value {
     serde_json::from_str(&draft.hole_context(draft.draft_digest(), hole).unwrap()).unwrap()
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
-
 #[test]
 fn disjoint_checked_histories_union_all_kinds_coalesce_shared_hole_and_regenerate_contexts() {
     let fixture = Fixture::new();

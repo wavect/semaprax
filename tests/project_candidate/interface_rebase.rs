@@ -1,6 +1,6 @@
 //! Conservative interface-intention rebase evidence, authored and intentionally unrun.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, ProjectRevision, SemanticChange};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -90,16 +90,6 @@ fn source(candidate: &ProjectCandidate) -> &str {
         .find(|source| source.path() == "src/core.spx")
         .unwrap()
         .source()
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
 }
 
 #[test]

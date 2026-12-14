@@ -1,4 +1,5 @@
 //! Ownership changes across a candidate.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use crate::report_json::canonical;
 use semaprax::diagnostic::Diagnostic;
@@ -134,11 +135,6 @@ fn fact_digest(value: &Value) -> String {
         canonical(value.clone()).as_bytes(),
     )
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("hostile ownership report accepted");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
-}
-
 #[test]
 fn owning_nominal_transition_reports_exact_members_type_facts_and_cleanup_consequences() {
     let fixture = new_fixture();

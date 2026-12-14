@@ -5,7 +5,7 @@ use crate::image_project::inventory;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     apply_approved_owned_workflow_publication, apply_candidate_publication,
     prepare_approved_owned_workflow_publication, require_owned_targets_unchanged,
@@ -42,13 +42,6 @@ impl Fixture {
             .unwrap()
             .workspace_revision()
             .to_owned()
-    }
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    match result {
-        Ok(_) => panic!("expected {code}"),
-        Err(errors) => assert!(errors.iter().any(|error| error.code == code), "{errors:?}"),
     }
 }
 

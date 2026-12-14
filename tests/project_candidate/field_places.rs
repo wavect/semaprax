@@ -1,4 +1,5 @@
 //! Direct field-place evidence, authored without running compiler/test gates.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{DeclarationId, PlaceProjection};
@@ -142,13 +143,6 @@ fn body(
         base,
         json!({"kind":"replace_function_body","target":target,"body":value}),
     )
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
 }
 fn replay(candidate: &ProjectCandidate) {
     let restored = ProjectCandidate::restore(

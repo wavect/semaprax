@@ -1,4 +1,5 @@
 //! Data-bearing type additions: authored regression sources, deliberately unrun.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{Type, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
@@ -100,13 +101,6 @@ fn apply(
 ) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
     let change = SemanticChange::new(base.revision().project_revision(), &intent)?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let diagnostics = result.err().expect("expected unchanged failed candidate");
-    assert!(
-        diagnostics.iter().any(|row| row.code == expected),
-        "{diagnostics:?}"
-    );
 }
 fn fact(candidate: &ProjectCandidate, id: &str, kind: &str, owner: Option<&str>) {
     let graph: Value = serde_json::from_str(candidate.revision().semantic_graph()).unwrap();

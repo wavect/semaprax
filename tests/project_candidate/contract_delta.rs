@@ -1,4 +1,5 @@
 //! Contract changes across a candidate.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use crate::report_json::canonical;
 use semaprax::diagnostic::Diagnostic;
@@ -100,11 +101,6 @@ fn replay(candidate: &ProjectCandidate) {
             .unwrap()
     );
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("invalid contract delta input accepted");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
-}
-
 fn row<'a>(report: &'a Value, id: &str) -> &'a Value {
     report["functions"]
         .as_array()

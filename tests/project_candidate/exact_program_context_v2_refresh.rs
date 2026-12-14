@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::diagnostic::assert_code;
 use semaprax::agent_definition::{compile_agent_definition, CompiledAgentDefinition};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ExactProgramContext, ExactProgramContextV2,
     ImageArtifactKind, InterfaceArtifactFacts, ProgramRootV2, ProjectRevision,
@@ -121,11 +121,6 @@ fn definition() -> CompiledAgentDefinition {
     )
     .replace("RUNTIME", &format!("{{{runtime}}}"));
     compile_agent_definition(&source).unwrap()
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Pathless artifact-delta evidence, authored and intentionally unrun.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{module_files, ProjectFixture};
 use crate::report_json::canonical;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ImageArtifactKind, ProjectCandidate, ProjectRevision, SemanticChange,
     MAX_IMAGE_ARTIFACT_BUILD_BYTES,
@@ -170,11 +170,6 @@ fn replay(candidate: &ProjectCandidate, kind: ImageArtifactKind) {
         bytes
     );
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("hostile artifact delta accepted");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
-}
-
 fn fact_digest(value: &Value) -> String {
     crate::report_digest::domain_digest(
         b"semaprax.candidate-artifact-delta.fact.v1\0",

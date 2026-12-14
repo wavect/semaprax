@@ -25,7 +25,7 @@
 
 use crate::image_project::ProjectFixture;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::hir::{ResolvedExprKind, ResolvedFunction, ResolvedStatement};
 use semaprax::project::{
     ProjectRevision, SemanticQuery, SemanticWorkspaceService,
@@ -147,11 +147,6 @@ fn value_position_expression_id(function: &ResolvedFunction) -> String {
         panic!("expected the then branch to be a block");
     };
     inner.id.as_str().to_owned()
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 fn value(source: &str) -> Value {

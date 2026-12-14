@@ -1,4 +1,5 @@
 //! Owned movement boundaries.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, ModuleUseKind, ParamMode, Program, Type};
 use semaprax::diagnostic::Diagnostic;
@@ -158,10 +159,6 @@ fn apply(base: &ProjectCandidate, intent: &Value) -> Result<ProjectCandidate, Ve
         base.candidate_digest(),
         &SemanticChange::new(base.revision().project_revision(), intent)?,
     )
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn replay(candidate: &ProjectCandidate) {
     let report: Value = serde_json::from_str(candidate.to_json()).unwrap();

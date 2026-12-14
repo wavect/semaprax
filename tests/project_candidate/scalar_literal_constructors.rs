@@ -1,4 +1,5 @@
 //! Exact Copy-scalar literals in candidate edits.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Expr, ExprKind, Type, UnaryOp};
 use semaprax::diagnostic::Diagnostic;
@@ -173,14 +174,6 @@ fn replace(
         base,
         json!({"kind":"replace_function_body","target":target,"body":expression}),
     )
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("invalid scalar literal accepted");
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
 }
 
 fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, changes: &[SemanticChange]) {

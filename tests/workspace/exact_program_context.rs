@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::diagnostic::assert_code;
 use semaprax::agent_definition::compile_agent_definition;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ExactProgramContext, ImageArtifactKind,
     InterfaceArtifactFacts, ProgramRootV2, SemanticQuery, SemanticTransaction,
@@ -14,11 +14,6 @@ use semaprax::project::{
 use serde_json::Value;
 
 use crate::image_project::ProjectFixture as Fixture;
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
-}
 
 #[test]
 fn context_exactly_binds_distinct_v1_roots_extensions_and_dual_selector() {

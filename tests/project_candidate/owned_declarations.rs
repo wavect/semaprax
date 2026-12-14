@@ -1,4 +1,5 @@
 //! Local owning function declarations: authored tests, never executed here.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ParamMode, Type};
 use semaprax::diagnostic::Diagnostic;
@@ -117,12 +118,6 @@ fn apply(
 ) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
     let change = SemanticChange::new(base.revision().project_revision(), &intent)?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result
-        .err()
-        .expect("invalid owning declaration was accepted");
-    assert!(errors.iter().any(|row| row.code == expected), "{errors:?}");
 }
 fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, changes: &[SemanticChange]) {
     let rebuilt = ProjectCandidate::replay(

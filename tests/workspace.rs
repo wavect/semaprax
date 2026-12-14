@@ -33,6 +33,8 @@ mod canonical_revision;
 mod cli_mcp_query_cross_transport_v1;
 #[path = "workspace/contracts_and_tests_facts.rs"]
 mod contracts_and_tests_facts;
+#[path = "support/diagnostic.rs"]
+mod diagnostic;
 #[path = "workspace/exact_program_context.rs"]
 mod exact_program_context;
 #[path = "workspace/exact_program_context_v2.rs"]
@@ -69,6 +71,10 @@ mod program_root_v2;
 mod program_root_v3;
 #[path = "workspace/project_assurance_manifest.rs"]
 mod project_assurance_manifest;
+#[path = "support/report_digest.rs"]
+mod report_digest;
+#[path = "support/report_json.rs"]
+mod report_json;
 #[path = "workspace/semantic_change.rs"]
 mod semantic_change;
 #[path = "workspace/semantic_fixture.rs"]

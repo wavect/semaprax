@@ -3,7 +3,7 @@ use crate::image_project::ProjectFixture;
 use std::path::Path;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
     SemanticTransaction, SemanticTransactionRenameDisplayName,
@@ -46,13 +46,6 @@ impl Fixture {
             crate::calculator_project::calculator("universal-semantic-transaction-v2-comments");
         std::fs::write(root.join("src/core.spx"), core_source).unwrap();
         Self(root)
-    }
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    match result {
-        Ok(_) => panic!("expected {code}"),
-        Err(errors) => assert!(errors.iter().any(|error| error.code == code), "{errors:?}"),
     }
 }
 

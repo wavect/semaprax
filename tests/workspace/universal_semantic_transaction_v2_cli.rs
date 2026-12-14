@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     self, render_project_lock, with_authenticated_project, ExactProgramContext,
     ExactProgramContextV2, ImageArtifactKind, InterfaceArtifactFacts, ProgramRootV2,
@@ -113,11 +114,6 @@ fn assert_success(output: &Output) {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.stderr.is_empty());
-}
-
-fn assert_code<T>(result: Result<T, Vec<semaprax::diagnostic::Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 #[test]

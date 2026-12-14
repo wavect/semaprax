@@ -1,7 +1,7 @@
 //! Candidate recovery from authenticated revisions and complete source history.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use crate::report_json::canonical;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -21,16 +21,6 @@ fn apply(candidate: &ProjectCandidate, name: &str) -> ProjectCandidate {
     candidate
         .apply(candidate.candidate_digest(), &change)
         .unwrap()
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
 }
 
 #[test]

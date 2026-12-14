@@ -33,7 +33,7 @@
 //! template identity, ordered arguments, and substituted owned fields on a
 //! genuinely admitted generic export, alongside a real descriptor digest.
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, SemanticChange,
     MAX_PROJECT_CANDIDATE_PUBLIC_GENERIC_DELTA_BYTES,
@@ -259,14 +259,6 @@ fn delta_boundary(candidate: &ProjectCandidate, subjects: &[String]) -> (String,
         .unwrap();
     let value = serde_json::from_str(&bytes).unwrap();
     (bytes, value)
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("hostile public generic delta accepted");
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
 }
 
 /// A byte-different, JSON-equal re-serialization: the same members, emitted in

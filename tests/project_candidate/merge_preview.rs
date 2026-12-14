@@ -1,4 +1,5 @@
 //! Merge previews in both application orders.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
@@ -70,10 +71,6 @@ fn sources(candidate: &ProjectCandidate) -> Vec<(String, String)> {
         .iter()
         .map(|source| (source.path().to_owned(), source.source().to_owned()))
         .collect()
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejected selection");
-    assert!(errors.iter().any(|row| row.code == expected), "{errors:?}");
 }
 fn preview(left: &ProjectCandidate, right: &ProjectCandidate) -> (String, Value) {
     let raw = left

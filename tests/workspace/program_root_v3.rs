@@ -1,4 +1,4 @@
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ContractsAndTestsFacts, ImageArtifactKind,
     InterfaceArtifactFacts, ProgramRootV3, SemanticWorkspaceRevision,
@@ -6,35 +6,16 @@ use semaprax::project::{
     PROGRAM_ROOT_V3_SCHEMA,
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture as Fixture;
 
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
-}
-
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    serde_json::to_string(&value).unwrap() + "\n"
-}
-
-fn remint_v3(value: &mut Value) -> String {
-    value
-        .as_object_mut()
-        .unwrap()
-        .remove("program_root_v3_digest");
-    let identity = canonical(value.clone());
-    let mut digest = Sha256::new();
-    digest.update(b"semaprax.program-root.digest.v3\0");
-    digest.update((identity.len() as u64).to_le_bytes());
-    digest.update(identity.as_bytes());
-    value["program_root_v3_digest"] = Value::String(format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    ));
-    canonical(value.clone())
+fn remint_v3(value: Value) -> String {
+    crate::report_json::remint(
+        value,
+        "program_root_v3_digest",
+        b"semaprax.program-root.digest.v3\0",
+    )
+    .0
 }
 
 #[test]
@@ -199,7 +180,7 @@ fn v3_rejects_cross_subject_stale_reminted_mutated_and_over_bound_inputs() {
 
         let mut reordered: Value = serde_json::from_str(v3.to_json()).unwrap();
         reordered["segments"].as_array_mut().unwrap().swap(10, 11);
-        let reordered = remint_v3(&mut reordered);
+        let reordered = remint_v3(reordered);
         let digest = serde_json::from_str::<Value>(&reordered).unwrap()["program_root_v3_digest"]
             .as_str()
             .unwrap()
@@ -219,7 +200,7 @@ fn v3_rejects_cross_subject_stale_reminted_mutated_and_over_bound_inputs() {
 
         let mut mutated: Value = serde_json::from_str(v3.to_json()).unwrap();
         mutated["segments"][11]["node_digest"] = Value::String(stale.clone());
-        let mutated = remint_v3(&mut mutated);
+        let mutated = remint_v3(mutated);
         let digest = serde_json::from_str::<Value>(&mutated).unwrap()["program_root_v3_digest"]
             .as_str()
             .unwrap()

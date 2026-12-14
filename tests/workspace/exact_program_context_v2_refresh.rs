@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ExactProgramContext, ExactProgramContextV2,
     ImageArtifactKind, InterfaceArtifactFacts, ProgramRootV2, ProjectFrontendSource,
@@ -78,11 +78,6 @@ impl Fixture {
             .collect();
         (revision.manifest().clone(), sources)
     }
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 #[test]

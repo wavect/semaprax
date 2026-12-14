@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     with_authenticated_project, ProjectRevision, ProjectSemanticImage, MAX_SEMANTIC_IMAGE_BYTES,
 };
@@ -10,32 +10,15 @@ use semaprax::workspace_analysis::{
     WorkspaceAnalysisTargetKind, WorkspaceContextOptions, WorkspaceImpactOptions,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture as Fixture;
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    match result {
-        Ok(_) => panic!("expected {code}, operation succeeded"),
-        Err(errors) => assert!(errors.iter().any(|error| error.code == code), "{errors:?}"),
-    }
-}
 
 fn derive(revision: &Arc<ProjectRevision>) -> ProjectSemanticImage {
     ProjectSemanticImage::derive(Arc::clone(revision), revision.project_revision()).unwrap()
 }
 
 fn digest(bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.semantic-workspace-image.digest.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    let hex = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    format!("sha256:{hex}")
+    crate::report_digest::domain_digest(b"semaprax.semantic-workspace-image.digest.v1\0", bytes)
 }
 
 #[test]

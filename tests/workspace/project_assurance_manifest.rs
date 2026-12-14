@@ -6,11 +6,11 @@
 
 use std::path::PathBuf;
 
+use crate::diagnostic::assert_code;
 use semaprax::architecture_claims::{ArchitectureClaim, ArchitectureClaimSet};
 use semaprax::assurance_manifest::project::{
     derive, generate, generate_from_snapshot, verify_against_revision, ProjectAssuranceOptions,
 };
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::with_authenticated_project;
 use serde_json::Value;
 
@@ -38,14 +38,6 @@ impl Fixture {
 
 fn wire(document: &str) -> Value {
     serde_json::from_str(document).unwrap()
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = match result {
-        Err(errors) => errors,
-        Ok(_) => panic!("expected {code}"),
-    };
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 fn held_claims() -> ArchitectureClaimSet {

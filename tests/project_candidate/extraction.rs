@@ -2,7 +2,7 @@
 use crate::image_project::inventory;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectExecutionOptions, ProjectRevision,
     SemanticChange,
@@ -71,12 +71,6 @@ fn request(
     name: &str,
 ) -> SemanticChange {
     SemanticChange::new(candidate.revision().project_revision(),&json!({"kind":"extract_function","target":target,"expression_id":expression["expression_id"],"new_id":id,"new_name":name})).unwrap()
-}
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    match result {
-        Ok(_) => panic!("expected {code}"),
-        Err(errors) => assert!(errors.iter().any(|error| error.code == code), "{errors:?}"),
-    }
 }
 fn same_outcome(before: &ProjectRevision, after: &ProjectRevision) {
     assert_eq!(

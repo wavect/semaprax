@@ -1,7 +1,7 @@
 //! Source-backed draft archives.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use crate::report_json::remint;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
@@ -136,16 +136,6 @@ fn mint(value: Value) -> (String, String) {
         b"semaprax.project-candidate-draft-archive.payload.v1\0",
     )
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
-
 #[test]
 fn deleted_sources_rebuild_all_three_hole_kinds_and_partially_filled_history() {
     let fixture = new_fixture();

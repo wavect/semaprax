@@ -1,4 +1,5 @@
 //! Literal construction in candidate edits.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Expr, ExprKind};
 use semaprax::diagnostic::Diagnostic;
@@ -116,10 +117,6 @@ fn replace(
         base,
         json!({"kind":"replace_function_body","target":target,"body":expression}),
     )
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("invalid literal transaction accepted");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, changes: &[SemanticChange]) {
     let replayed = ProjectCandidate::replay(

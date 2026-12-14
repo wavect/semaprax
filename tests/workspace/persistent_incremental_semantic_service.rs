@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
 use semaprax::project::{
     ProjectFrontendSource, ProjectManifest, ProjectRevision, SemanticQuery,
     SemanticServiceIndexItemKind, SemanticServiceIndexQuery, SemanticTransaction,
@@ -87,11 +87,6 @@ fn replace_source(
 fn cold(manifest: &ProjectManifest, sources: &[ProjectFrontendSource]) -> Arc<ProjectRevision> {
     let mut cache = semaprax::project::ProjectFrontendCache::new_with_semantic_cache();
     cache.build(manifest, sources).unwrap().into_revision()
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 fn work(source: &str, resolved: u64, reused: u64) -> Value {

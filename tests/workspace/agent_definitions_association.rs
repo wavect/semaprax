@@ -1,5 +1,5 @@
+use crate::diagnostic::assert_code;
 use semaprax::agent_definition::{compile_agent_definition, CompiledAgentDefinition};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ProgramRoot, SemanticWorkspaceRevision, MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITIONS,
 };
@@ -70,13 +70,6 @@ fn definition(agent_id: &str) -> CompiledAgentDefinition {
     .replace("AGENT", agent_id)
     .replace("RUNTIME", &format!("{{{runtime}}}"));
     compile_agent_definition(&source).unwrap()
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    match result {
-        Ok(_) => panic!("expected {code}"),
-        Err(errors) => assert!(errors.iter().any(|error| error.code == code), "{errors:?}"),
-    }
 }
 
 #[test]

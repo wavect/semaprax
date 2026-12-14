@@ -1,5 +1,5 @@
 //! Cross-module callable-contract reconciliation.
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
 };
@@ -95,16 +95,6 @@ fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
         .find(|source| source.path() == path)
         .unwrap()
         .source()
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
 }
 
 #[test]

@@ -1,4 +1,5 @@
 //! StringOp candidate evidence. No target execution is claimed.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{self, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedType};
@@ -165,10 +166,6 @@ fn replace(
         base,
         json!({"kind":"replace_function_body","target":target,"body":body}),
     )
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("invalid string builtin accepted");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn replay(base: &ProjectCandidate, candidate: &ProjectCandidate, changes: &[SemanticChange]) {
     let replayed = ProjectCandidate::replay(

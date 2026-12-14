@@ -1,6 +1,6 @@
 //! Typed draft rebasing.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
@@ -130,16 +130,6 @@ fn context(draft: &ProjectCandidateDraft, hole: &str) -> Value {
 fn archive(draft: &ProjectCandidateDraft) -> ProjectCandidateDraftArchive {
     ProjectCandidateDraftArchive::prepare(draft, draft.draft_digest()).unwrap()
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
-
 #[test]
 fn mixed_partial_history_rebases_across_display_renames_and_disjoint_regions_then_completes() {
     let fixture = new_fixture();

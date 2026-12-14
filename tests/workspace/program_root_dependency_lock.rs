@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
+use crate::report_digest::domain_digest as framed;
+use crate::report_json::canonical;
 use semaprax::project::{
     render_project_lock, with_authenticated_project, ProgramRootDependencyLockAssociation,
     MAX_PROGRAM_ROOT_DEPENDENCY_LOCK_ASSOCIATION_BYTES,
     PROGRAM_ROOT_DEPENDENCY_LOCK_ASSOCIATION_SCHEMA, PROGRAM_ROOT_SEGMENT_SCHEMA,
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture;
 
@@ -30,27 +31,6 @@ impl Fixture {
     fn manifest(&self) -> PathBuf {
         self.0.manifest()
     }
-}
-
-fn framed(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    )
-}
-
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    serde_json::to_string(&value).unwrap() + "\n"
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 #[test]

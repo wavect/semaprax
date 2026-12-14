@@ -1,4 +1,5 @@
 //! Source-backed interface changes.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
@@ -75,16 +76,6 @@ fn apply(base: &ProjectCandidate, intent: &Value) -> Result<ProjectCandidate, Ve
         &SemanticChange::new(base.revision().project_revision(), intent)?,
     )
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
-
 #[test]
 fn discovers_real_signatures_and_records_replayable_source_conformance_without_writes() {
     let fixture = new_fixture();

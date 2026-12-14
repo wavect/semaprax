@@ -1,5 +1,5 @@
 //! Conservative semantic rebase evidence, authored and intentionally unrun.
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectRevision, SemanticChange,
 };
@@ -59,16 +59,6 @@ fn source(candidate: &ProjectCandidate) -> String {
         .source()
         .to_owned()
 }
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
-
 #[test]
 fn unchanged_type_spelling_cannot_hide_a_concurrent_nominal_identity_change() {
     let fixture = Fixture::new();

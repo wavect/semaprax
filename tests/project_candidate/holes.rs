@@ -1,5 +1,5 @@
 //! Ephemeral-hole evidence authored without running local tests or gates.
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -21,15 +21,6 @@ impl Fixture {
         let source = std::fs::read_to_string(&path).unwrap() + extra;
         let ast = semaprax::parse(&source, file).unwrap();
         std::fs::write(path, semaprax::format::canonical(&ast)).unwrap();
-    }
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
     }
 }
 fn reject_materialization_fields(value: &Value) {

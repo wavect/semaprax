@@ -2,7 +2,9 @@ use crate::image_project::ProjectFixture;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code;
+use crate::report_digest::domain_digest as framed;
+use crate::report_json::canonical;
 use semaprax::project::{
     with_authenticated_project, AgentDefinitions, AuthorityPolicies, ContractsAndTests,
     DependencyClosure, ProgramRoot, ProjectCandidate, ProjectRevision, ProjectSemanticImage,
@@ -135,17 +137,6 @@ fn canonical_revision_selects_the_exact_highest_authenticated_prelude_contract()
     }
 }
 
-fn framed(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
-}
-
 fn sequence<'a>(domain: &[u8], values: impl IntoIterator<Item = &'a str>) -> String {
     let mut hash = Sha256::new();
     hash.update(domain);
@@ -153,20 +144,7 @@ fn sequence<'a>(domain: &[u8], values: impl IntoIterator<Item = &'a str>) -> Str
         hash.update((value.len() as u64).to_le_bytes());
         hash.update(value.as_bytes());
     }
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
-}
-
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    serde_json::to_string(&value).unwrap() + "\n"
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
+    crate::report_digest::sha256_text(hash.finalize().into())
 }
 
 fn remint_source_projection(document: &str) -> (String, String) {

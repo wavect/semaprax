@@ -157,12 +157,7 @@ fn artifact(envelope: &serde_json::Value, name: &str) -> Vec<u8> {
         .filter(|row| row["path"].as_str() == Some(name))
         .collect::<Vec<_>>();
     assert_eq!(selected.len(), 1);
-    let hex = selected[0]["hex"].as_str().unwrap();
-    assert_eq!(hex.len() % 2, 0);
-    (0..hex.len())
-        .step_by(2)
-        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-        .collect()
+    crate::owned_npm_publication::artifact_bytes(selected[0])
 }
 
 fn observe(root: &Path) -> FlatOwnedRecordApiDescriptor {

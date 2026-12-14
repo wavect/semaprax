@@ -5,9 +5,7 @@
 //! direct String expressions or per-iteration allocation inside public v10 loops.
 
 use crate::native_probe::run_native_probe;
-use crate::temp_dir::TempDir;
 use std::fs;
-use std::path::Path;
 use std::process::Command;
 
 use semaprax::project::{
@@ -109,23 +107,11 @@ fn prepare() -> (ProjectNpmBuild, usize) {
     (build, capacity)
 }
 
-fn write_package(build: &ProjectNpmBuild, root: &Path) {
-    let envelope: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
-    for row in envelope["artifacts"].as_array().unwrap() {
-        let hex = row["hex"].as_str().unwrap();
-        let bytes = (0..hex.len())
-            .step_by(2)
-            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-            .collect::<Vec<_>>();
-        fs::write(root.join(row["path"].as_str().unwrap()), bytes).unwrap();
-    }
-}
-
 #[test]
 fn admitted_v10_strings_settle_with_exact_clone_call_loop_and_failure_counts() {
     let (build, capacity) = prepare();
-    let root = TempDir::new("owned-utf8-arena");
-    write_package(&build, &root);
+    let root =
+        crate::npm_package::install("owned-utf8-arena", crate::npm_package::artifacts(&build));
     // Test-only access to the exact generated private arena, after package
     // replay. No additional export is added to any production artifact.
     let runtime = fs::read_to_string(root.join("semaprax.js")).unwrap();

@@ -11,15 +11,6 @@ use std::process::Command;
 use crate::owned_mixed_arity_product as subject;
 use crate::owned_npm_publication;
 
-const FILES: [&str; 6] = [
-    "app.wasm",
-    "semaprax.js",
-    "semaprax.bindings.js",
-    "semaprax.bindings.d.ts",
-    "semaprax.api.json",
-    "package.json",
-];
-
 fn native(root: &Path, provider: &str) {
     let source = format!(
         "{}\n{}\n{}\n{}",
@@ -139,35 +130,12 @@ fn real_project_zero_through_eight_mixed_arguments_match_native_and_npm() {
         owned_npm_publication::publish(snapshot, &manifest, &root.join("package"), false)?;
         let envelope: serde_json::Value = serde_json::from_str(inline.envelope()).unwrap();
         assert_eq!(envelope["schema"], "semaprax.project-npm-build.v7");
-        let mut actual = fs::read_dir(root.join("package"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect::<Vec<_>>();
-        actual.sort();
-        let mut expected = FILES;
-        expected.sort();
-        assert_eq!(actual, expected);
-        let rows = envelope["artifacts"].as_array().unwrap();
-        assert_eq!(rows.len(), FILES.len());
         let mut retained = Vec::new();
-        for (row, name) in rows.iter().zip(FILES) {
-            assert_eq!(row["path"], name);
-            let hex = row["hex"].as_str().unwrap();
-            assert_eq!(hex.len() % 2, 0);
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-                .collect::<Vec<_>>();
-            let path = root.join("package").join(name);
-            plain_file(&path);
-            assert_eq!(fs::read(&path).unwrap(), bytes);
-            retained.push((path, bytes));
-        }
-        let metadata: serde_json::Value =
-            serde_json::from_slice(&fs::read(root.join("package/semaprax.api.json")).unwrap())
-                .unwrap();
-        assert_eq!(metadata["descriptor"].as_str().unwrap().as_bytes(), bytes);
-        assert_eq!(metadata["descriptor_digest"], digest);
+        owned_npm_publication::verify_package(
+            &root.join("package"),
+            owned_npm_publication::artifact_rows(&envelope),
+            &bytes, &digest, &mut retained,
+        );
         Ok((provider, retained))
     })
     .unwrap();

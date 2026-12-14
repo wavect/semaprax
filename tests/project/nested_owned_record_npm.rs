@@ -1,11 +1,8 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{with_authenticated_project, PROJECT_NPM_BUILD_SCHEMA_V10};
-
-static SERIAL: AtomicU64 = AtomicU64::new(1);
 
 fn configured_node() -> PathBuf {
     if let Some(path) = std::env::var_os("NODE").map(PathBuf::from) {
@@ -50,45 +47,14 @@ const SOURCE: &str = r#"module nested.npm;
 const TEST_SOURCE: &str =
     "module nested.tests;\n@id(\"nested.tests.main\") fn main() -> i64 { 0 }\n";
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-nested-npm-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-        fs::write(
-            root.join("src/app.spx"),
-            semaprax::format::canonical(
-                &semaprax::parse(SOURCE, Path::new("src/app.spx")).unwrap(),
-            ),
-        )
-        .unwrap();
-        fs::write(
-            root.join("src/tests.spx"),
-            semaprax::format::canonical(
-                &semaprax::parse(TEST_SOURCE, Path::new("src/tests.spx")).unwrap(),
-            ),
-        )
-        .unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn generated_v11_node_facade_is_atomic_bounded_and_reusable() {
-    let fixture = Fixture::new();
-    let manifest = fixture.0.join("semaprax.toml").canonicalize().unwrap();
+    let fixture = crate::image_project::ProjectFixture::from_sources(
+        "nested-npm",
+        MANIFEST,
+        &[("src/app.spx", SOURCE), ("src/tests.spx", TEST_SOURCE)],
+    );
+    let manifest = fixture.manifest().canonicalize().unwrap();
     let build = with_authenticated_project(&manifest, |snapshot| {
         snapshot.build_npm_inline(40 * 1024 * 1024)
     })
@@ -97,9 +63,9 @@ fn generated_v11_node_facade_is_atomic_bounded_and_reusable() {
     let envelope: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
     assert_eq!(envelope["schema"], PROJECT_NPM_BUILD_SCHEMA_V10);
 
-    let package = fixture.0.join("package");
+    let package = fixture.path().join("package");
     fs::create_dir(&package).unwrap();
-    for (path, bytes) in crate::npm_package::artifacts(&build) {
+    for (path, bytes) in crate::npm_package::decode(&envelope) {
         fs::write(package.join(path), bytes).unwrap();
     }
     fs::write(

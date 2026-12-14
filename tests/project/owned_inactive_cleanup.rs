@@ -16,15 +16,6 @@ mod native;
 #[path = "../support/owned_inactive_product.rs"]
 mod subject;
 
-const ARTIFACTS: [&str; 6] = [
-    "app.wasm",
-    "semaprax.js",
-    "semaprax.bindings.js",
-    "semaprax.bindings.d.ts",
-    "semaprax.api.json",
-    "package.json",
-];
-
 fn write_new(path: &Path, bytes: &[u8]) {
     OpenOptions::new()
         .create_new(true)
@@ -73,16 +64,7 @@ fn initialized_bytes_settle_before_successful_none_and_err_publication() {
         build.verify().unwrap();
         let envelope: serde_json::Value = serde_json::from_str(build.envelope()).unwrap();
         assert_eq!(envelope["schema"], "semaprax.project-npm-build.v7");
-        let rows = envelope["artifacts"].as_array().unwrap();
-        assert_eq!(rows.len(), ARTIFACTS.len());
-        for (row, name) in rows.iter().zip(ARTIFACTS) {
-            assert_eq!(row["path"], name);
-            let hex = row["hex"].as_str().unwrap();
-            assert_eq!(hex.len() % 2, 0);
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-                .collect::<Vec<_>>();
+        for (name, bytes) in crate::npm_package::decode(&envelope) {
             let path = package.join(name);
             write_new(&path, &bytes);
             retained.push((path, bytes));

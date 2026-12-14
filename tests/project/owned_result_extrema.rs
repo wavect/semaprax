@@ -122,39 +122,12 @@ fn same_source_result_extrema_match_interpreter_native_and_npm() {
         inline.verify().unwrap();
         owned_npm_publication::publish(snapshot, &manifest, &root.join("package"), false)?;
         let envelope: serde_json::Value = serde_json::from_str(inline.envelope()).unwrap();
-        let files = [
-            "app.wasm",
-            "semaprax.js",
-            "semaprax.bindings.js",
-            "semaprax.bindings.d.ts",
-            "semaprax.api.json",
-            "package.json",
-        ];
-        let mut actual = fs::read_dir(root.join("package"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect::<Vec<_>>();
-        actual.sort();
-        let mut expected = files;
-        expected.sort();
-        assert_eq!(actual, expected);
-        let rows = envelope["artifacts"].as_array().unwrap();
-        assert_eq!(rows.len(), 6);
-        for (row, name) in rows.iter().zip(files) {
-            assert_eq!(row["path"], name);
-            let hex = row["hex"].as_str().unwrap();
-            let bytes = (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                .collect::<Vec<_>>();
-            assert_eq!(fs::read(root.join("package").join(name)).unwrap(), bytes);
-        }
-        let metadata: serde_json::Value =
-            serde_json::from_slice(&fs::read(root.join("package/semaprax.api.json")).unwrap())
-                .unwrap();
-        assert_eq!(
-            metadata["descriptor"].as_str().unwrap().as_bytes(),
-            provider.descriptor()
+        owned_npm_publication::verify_package(
+            &root.join("package"),
+            owned_npm_publication::artifact_rows(&envelope),
+            provider.descriptor(),
+            provider.descriptor_digest(),
+            &mut Vec::new(),
         );
         Ok(provider)
     })

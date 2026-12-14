@@ -164,11 +164,7 @@ fn exact_descriptor_driven_package_and_v7_carrier_replay() {
         .iter_mut()
         .find(|row| row["path"] == "semaprax.api.json")
         .unwrap();
-    let hex = row["hex"].as_str().unwrap();
-    let mut bytes = (0..hex.len())
-        .step_by(2)
-        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
-        .collect::<Vec<_>>();
+    let mut bytes = crate::owned_npm_publication::artifact_bytes(row);
     let schema = b"semaprax.owned-data-api.v1";
     let position = bytes
         .windows(schema.len())

@@ -131,10 +131,49 @@ both builds spent 103,860 work units. Peak live requested bytes fell from
 201,284 to 102,980, while the debit rose from 858,730 to 869,418 and
 the allocation count rose from 22 to 24. Both runs freed all measured bytes.
 
+### Selected scalar replay
+
+The [session probe](selected_scope.rs) uses the frozen tree's primitive
+fixture to expose the four checked functions as a module. This test
+projection has no workspace authentication or renewal authority. The
+meter starts before acquiring the paid report and physical reservation.
+It covers preparation, indexing, the full `validate_scalar_paid` caller,
+and destruction after `finish_paid` or refusal. Each function runs in
+its own session and all four also run in source order on one cumulative
+owner. Successful completion must return the original ledger. After a
+validation error, a retry must return `Failed` with the same remaining
+work and ledger before the probe publishes the original refusal.
+
+Each session runs ten cases. Exact work, local bytes and enclosing bytes
+pass together, as does one extra enclosing byte with a one-byte floor.
+Reserving a byte at the exact enclosing limit or removing one byte from
+either budget yields a paid refusal. Only the enclosing shortages trip
+the outer ledger. Zero bytes at either boundary prevent report acquisition.
+Zero work and one-short work refuse after report acquisition. In the
+transcripts, `work` and `local` report the successful return values and
+are zero placeholders on refusal. The enclosing `debit` and allocation
+measurements cover failures too.
+
+| Session | Work units | Debit, baseline → sparse | Peak live requested bytes, baseline → sparse |
+| --- | ---: | ---: | ---: |
+| leaf | 3,642 | 435,246 → 436,214 | 71,617 → 71,489 |
+| nested | 18,157 | 971,993 → 980,185 | 75,508 → 75,284 |
+| tiny | 3,578 | 432,182 → 433,150 | 71,617 → 71,489 |
+| main | 12,264 | 760,019 → 765,539 | 74,025 → 73,913 |
+| Combined | 37,494 | 2,571,031 → 2,586,679 | 75,506 → 75,282 |
+
+Across the combined session the sparse design saved 1,072 cumulative
+requested bytes (530,715 → 529,643) but raised the charge by 15,648 bytes.
+Allocations rose from 747 to 752 with 150 reallocations in both runs.
+Every case released all observed allocations. All 50 outcomes and the
+successful work counts matched between builds.
+
+### Reproduce the scope checks
+
 The local measurements used Homebrew Rust 1.98.0 on Darwin arm64 and
 the original dev dependencies with workflow profiling. Direct rustc
 builds used the pinned Rust tree and private harness attachments. Both
-runs replayed byte for byte. All 5,883 files under `src` in each build
+runs replayed byte for byte. All 5,884 files under `src` in each build
 matched the corresponding prepared probe tree. The following Cargo
 runner recreates the source trees in fresh directories on the build disk.
 It prints the scratch path and retains both transcripts for inspection.
@@ -144,10 +183,10 @@ python3 -B docs/evidence/expression-fact-arena/opt946/scope.py \
   "${OPT946_SCRATCH:?set to an existing scratch directory}"
 ```
 
-These fixtures still show higher ledger charges. They cover the ordinary
-invocation and three fact producers, leaving the full Selected replay
-caller, broader hostile inputs and a design with a
-favorable complete invoice open. No production cap or implementation changed.
+These fixtures still show higher ledger charges. A favorable complete
+invoice, larger alternating workloads, broader hostile inputs and
+application qualification remain open. No production cap or implementation
+changed.
 
 ### Reproduce the comparison
 

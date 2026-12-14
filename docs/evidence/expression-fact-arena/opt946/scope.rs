@@ -167,6 +167,7 @@ fn invoice(program: &ResolvedProgram, limit: usize, floor: usize) -> (bool, usiz
 
 pub(crate) fn scope_probe() {
     let program = fixture();
+    crate::cleanup_plan::replay::selected_entry::selected_scope::run(&program);
     scopes(&program);
     duplicates();
     depth_boundaries(&program);

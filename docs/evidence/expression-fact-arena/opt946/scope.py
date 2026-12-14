@@ -28,6 +28,12 @@ def attach(root, comparison, variant):
                 out.write('\n#[path = "scope.rs"] mod scope;\n')
             out.write(f"\npub(crate) use {child}::scope_probe;\n")
     shutil.copyfile(HERE / "scope.rs", parent.parent / "scope.rs")
+    replay = src / "cleanup_plan" / "replay"
+    with replay.with_suffix(".rs").open("a") as out:
+        out.write("\n#[cfg(not(test))] mod primitive_fixture;\n")
+    with (replay / "selected_entry.rs").open("a") as out:
+        out.write('\n#[path = "selected_scope.rs"] pub(super) mod selected_scope;\n')
+    shutil.copyfile(HERE / "selected_scope.rs", replay / "selected_scope.rs")
     with (src / "lib.rs").open("a") as out:
         out.write("""
 fn main(){cleanup_plan::scope_probe()}
@@ -57,10 +63,43 @@ def run(directory, comparison, variant):
     output = subprocess.check_output([root / "target/debug/semaprax"], cwd=root, env=env)
     (directory / f"{variant}.txt").write_bytes(output)
     print(variant, output.decode(), sep="\n", flush=True)
-    return work_by_producer(output.decode()), work_by_boundary(output.decode())
+    text = output.decode()
+    return work_by_producer(text), work_by_boundary(text), session_results(text)
 
 
 ROUTES = ("ordinary", "legacy", "selected")
+
+
+def session_results(output):
+    """Check all whole-session outcomes before comparing work across layouts."""
+    cases = {
+        "ample": ("ok", "false"), "exact": ("ok", "false"), "floor": ("ok", "false"),
+        "short": ("paid", "true"), "reserved": ("paid", "true"), "zero": ("unpaid", "true"),
+        "local-short": ("paid", "false"), "local-zero": ("unpaid", "false"),
+        "work-short": ("paid", "false"), "work-zero": ("paid", "false"),
+    }
+    expected = {(name, case) for name in ("leaf", "nested", "tiny", "main", "combined")
+                for case in cases}
+    results = {}
+    for line in output.splitlines():
+        if not line.startswith("session "):
+            continue
+        match = re.fullmatch(
+            r"session (\w+) ([\w-]+) (\w+) work=(\d+) local=(\d+) debit=(\d+) "
+            r"failed=(true|false) Metrics .+", line,
+        )
+        if not match:
+            raise ValueError(f"malformed session control: {line}")
+        name, case, outcome, work, local, debit, failed = match.groups()
+        key = (name, case)
+        if key not in expected or key in results or (outcome, failed) != cases[case]:
+            raise ValueError(f"unexpected session control: {line}")
+        if outcome == "ok" and not all(map(int, (work, local, debit))):
+            raise ValueError(f"missing session charges: {line}")
+        results[key] = int(work)
+    if expected != results.keys():
+        raise ValueError(f"missing session controls: {expected - results.keys()}")
+    return results
 
 
 def work_by_boundary(output):
@@ -112,6 +151,6 @@ if __name__ == "__main__":
     candidate = run(work, comparison, "candidate")
     if baseline != candidate:
         raise ValueError(f"work changed: {baseline} -> {candidate}")
-    producers, boundaries = baseline
+    producers, boundaries, sessions = baseline
     print(f"Matched {len(producers)} producer results, {sum(producers.values())} short work limits "
-          f"and {len(boundaries)} depth controls")
+          f"{len(boundaries)} depth controls and {len(sessions)} session controls")

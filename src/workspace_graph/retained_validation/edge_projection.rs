@@ -6,20 +6,8 @@ use crate::workspace_graph::{
 
 impl super::AuthenticatedCall<'_> {
     pub(super) fn expression(&self) -> String {
-        replay_expression(self.caller, self.path)
+        crate::workspace_graph::edge_expression_text(self.caller, self.path)
     }
-}
-
-fn replay_expression(caller: &str, path: &str) -> String {
-    // The graph digest covers builder usage. Preserve the old ExpressionId
-    // carrier debit after the spelling, without allocating the intermediate Arc.
-    let text = crate::hir::budgeted_workspace_expression_identity_text(caller, path);
-    if !crate::bounded_output::reserve_active_required(
-        crate::hir::ExpressionId::OWNED_ALLOCATION_CARRIER_BYTES,
-    ) {
-        return String::new();
-    }
-    text
 }
 
 pub(super) fn call_projection_mismatch() -> Vec<Diagnostic> {
@@ -51,17 +39,50 @@ mod tests {
 
     #[test]
     fn replay_keeps_canonical_bytes_and_the_original_refusal_boundary() {
-        use crate::{bounded_output::with_limit_usage, hir};
+        use crate::bounded_output::{budgeted_format, with_limit_usage_refusal};
+        use crate::hir;
+        use crate::test_allocation_observer::measure;
+
+        // Freeze the original write boundaries independently of the shared
+        // encoder. Joining two adjacent writes changes partial refusal debits.
+        fn previous(owner: &hir::DeclarationId, kind: &str, path: &str) -> String {
+            let text = budgeted_format(format_args!(
+                "declaration:{}:{}:{kind}:{}:{path}",
+                owner.as_str().len(),
+                owner,
+                path.len()
+            ));
+            hir::ExpressionId::from_owned(text).as_str().to_owned()
+        }
+
         for (caller, path) in [("app.main", "body.tail"), ("é:命", "requires.0:β")] {
             let owner = hir::DeclarationId::new(caller);
-            let original = || hir::workspace_expression_identity(&owner, path);
-            let replay = || super::replay_expression(caller, path);
-            let (expected, overflow, debit) = with_limit_usage(usize::MAX, original);
+            let original = || previous(&owner, "expression", path);
+            let replay = || crate::workspace_graph::edge_expression_identity(caller, path);
+            let (expected, old) = measure(original);
+            let (actual, new) = measure(replay);
+            assert_eq!(expected, actual);
+            assert_eq!(actual.capacity(), actual.len());
+            assert!(!old.invalid && !new.invalid);
+            assert!(new.allocations < old.allocations);
+            let (_, overflow, debit, _) = with_limit_usage_refusal(usize::MAX, original);
             assert!(!overflow);
-            assert_eq!(with_limit_usage(debit, replay), (expected, false, debit));
-            let refused = with_limit_usage(debit - 1, replay);
-            assert!(refused.1);
-            assert_eq!(refused, with_limit_usage(debit - 1, original));
+            for limit in 0..=debit + 1 {
+                let reference = with_limit_usage_refusal(limit, original);
+                assert_eq!(reference.1, limit < debit);
+                assert_eq!(
+                    with_limit_usage_refusal(limit, replay),
+                    reference,
+                    "limit {limit}"
+                );
+                assert_eq!(
+                    with_limit_usage_refusal(limit, || hir::workspace_expression_identity(
+                        &owner, path
+                    )),
+                    reference,
+                    "canonical identity at limit {limit}"
+                );
+            }
         }
     }
 

@@ -967,60 +967,35 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool>(
                         call_ordinal += 1;
                         if let Some(module_use) = function_uses.get(name) {
                             let target = &authored[module_use.persistent_id.as_str()];
-                            let edge = WorkspaceEdge {
-                                caller_path: crate::bounded_output::budgeted_clone(&program.path),
-                                caller: crate::bounded_output::budgeted_clone(&function.stable_id),
-                                target_path: crate::bounded_output::budgeted_clone(
-                                    module_paths[target.module],
-                                ),
-                                target: crate::bounded_output::budgeted_clone(
-                                    &module_use.persistent_id,
-                                ),
-                                kind: "call",
-                                site,
-                                expression: hir::workspace_expression_identity(
-                                    &hir::DeclarationId::new(
-                                        crate::bounded_output::budgeted_clone(&function.stable_id),
-                                    ),
-                                    path,
-                                ),
-                                ast_path: crate::bounded_output::budgeted_clone(path),
-                                alias: crate::bounded_output::budgeted_clone(&module_use.alias),
-                                ordinal,
+                            let mut emit = |kind, target_path: &str, id: &str| {
+                                use crate::bounded_output::{borrowed_clone_view, budgeted_clone};
+                                push_edge(
+                                    edges,
+                                    WorkspaceEdge {
+                                        caller_path: budgeted_clone(&program.path),
+                                        caller: budgeted_clone(&function.stable_id),
+                                        target_path: budgeted_clone(target_path),
+                                        target: budgeted_clone(id),
+                                        kind,
+                                        site,
+                                        expression: super::edge_expression_identity(
+                                            borrowed_clone_view(&function.stable_id),
+                                            path,
+                                        ),
+                                        ast_path: budgeted_clone(path),
+                                        alias: budgeted_clone(&module_use.alias),
+                                        ordinal,
+                                    },
+                                )
                             };
-                            push_edge(edges, edge)?;
+                            emit(
+                                "call",
+                                module_paths[target.module],
+                                &module_use.persistent_id,
+                            )?;
                             if let Some(target_function) = target.function {
                                 for effect in &target_function.effects {
-                                    push_edge(
-                                        edges,
-                                        WorkspaceEdge {
-                                            caller_path: crate::bounded_output::budgeted_clone(
-                                                &program.path,
-                                            ),
-                                            caller: crate::bounded_output::budgeted_clone(
-                                                &function.stable_id,
-                                            ),
-                                            target_path: crate::bounded_output::budgeted_clone(
-                                                target.path,
-                                            ),
-                                            target: crate::bounded_output::budgeted_clone(effect),
-                                            kind: "effect_requirement",
-                                            site,
-                                            expression: hir::workspace_expression_identity(
-                                                &hir::DeclarationId::new(
-                                                    crate::bounded_output::budgeted_clone(
-                                                        &function.stable_id,
-                                                    ),
-                                                ),
-                                                path,
-                                            ),
-                                            ast_path: crate::bounded_output::budgeted_clone(path),
-                                            alias: crate::bounded_output::budgeted_clone(
-                                                &module_use.alias,
-                                            ),
-                                            ordinal,
-                                        },
-                                    )?;
+                                    emit("effect_requirement", target.path, effect)?;
                                 }
                             }
                         }
@@ -1204,10 +1179,7 @@ fn collect_expression_type_edges(
     // Scalar nodes only recurse. Derive their identity only if a type site
     // actually needs it, preserving its exact encoding and normal charge.
     let expression_id = std::cell::LazyCell::new(|| {
-        hir::workspace_expression_identity(
-            &hir::DeclarationId::new(crate::bounded_output::budgeted_clone(owner)),
-            path,
-        )
+        super::edge_expression_identity(crate::bounded_output::borrowed_clone_view(owner), path)
     });
     match &expression.kind {
         ExprKind::VecConstructor { .. } => {
@@ -1724,8 +1696,7 @@ pub(super) fn verify_resolved_call_edges(
     }
     let mut expected = Vec::new();
     for function in &program.functions {
-        let owner =
-            hir::DeclarationId::new(crate::bounded_output::budgeted_clone(&function.stable_id));
+        let owner = crate::bounded_output::borrowed_clone_view(&function.stable_id);
         for (root, expression) in function
             .requires
             .iter()
@@ -1755,7 +1726,7 @@ pub(super) fn verify_resolved_call_edges(
                     reserve_builder_structure(std::mem::size_of::<(&str, String, &str)>())?;
                     expected.push((
                         function.stable_id.as_str(),
-                        hir::workspace_expression_identity(&owner, path),
+                        super::edge_expression_identity(owner, path),
                         *target,
                     ));
                 }

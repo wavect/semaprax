@@ -5204,6 +5204,26 @@ fn reserve_builder_structure(bytes: usize) -> Result<(), Vec<Diagnostic>> {
     }
 }
 
+// Retained edge text has exact capacity. Transient comparisons can use the
+// formatter buffer directly, without shrinking it first.
+fn edge_expression_identity(caller: &str, path: &str) -> String {
+    edge_expression_text(caller, path)
+        .into_boxed_str()
+        .into_string()
+}
+
+fn edge_expression_text(caller: &str, path: &str) -> String {
+    // The graph digest covers builder usage. Preserve the old ExpressionId
+    // carrier debit after the spelling, without allocating the intermediate Arc.
+    let text = hir::ExpressionId::monomorphic_text(caller, path);
+    if !crate::bounded_output::reserve_active_required(
+        crate::hir::ExpressionId::OWNED_ALLOCATION_CARRIER_BYTES,
+    ) {
+        return String::new();
+    }
+    text
+}
+
 fn push_edge(edges: &mut Vec<WorkspaceEdge>, edge: WorkspaceEdge) -> Result<(), Vec<Diagnostic>> {
     if edges.len() == MAX_CROSS_FILE_EDGES {
         return Err(vec![limit_error(

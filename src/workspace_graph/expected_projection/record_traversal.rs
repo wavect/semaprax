@@ -2,7 +2,6 @@
 use crate::ast::{Function, ModuleUseKind, Program, TypeDeclaration};
 use crate::bounded_output::budgeted_format;
 use crate::diagnostic::Diagnostic;
-use crate::hir;
 use crate::workspace_graph::{graph_error, push_edge, AuthoredDeclaration, WorkspaceEdge};
 use std::collections::BTreeMap;
 
@@ -86,8 +85,8 @@ fn push(
             target: crate::bounded_output::budgeted_clone(&module_use.persistent_id),
             kind: "type_reference",
             site: "type",
-            expression: hir::workspace_expression_identity(
-                &hir::DeclarationId::new(&function.stable_id),
+            expression: crate::workspace_graph::edge_expression_identity(
+                &function.stable_id,
                 expression_path,
             ),
             ast_path: crate::bounded_output::budgeted_clone(type_path),

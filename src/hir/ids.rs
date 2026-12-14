@@ -445,6 +445,12 @@ impl ExpressionId {
     /// carrier overhead without exposing an allocation pointer.
     pub const OWNED_ALLOCATION_CARRIER_BYTES: usize = Self::SHARED_ALLOCATION_CARRIER_BYTES;
 
+    /// Spell a monomorphic expression without constructing either shared
+    /// carrier. Keep the same formatter writes at every budget boundary.
+    pub(crate) fn monomorphic_text(owner: &str, path: &str) -> String {
+        declaration_scoped_identity(owner, "expression", path)
+    }
+
     pub(crate) fn new(function: &FunctionExecutionId, path: &str) -> Self {
         Self::from_owned(scoped_identity(function, "expression", path))
     }
@@ -549,14 +555,20 @@ pub(super) fn exact_string(value: String) -> String {
     value.into_boxed_str().into_string()
 }
 
+fn declaration_scoped_identity(owner: &str, kind: &str, path: &str) -> String {
+    format!(
+        "declaration:{}:{}:{kind}:{}:{path}",
+        owner.len(),
+        owner,
+        path.len()
+    )
+}
+
 pub(super) fn scoped_identity(owner: &FunctionExecutionId, kind: &str, path: &str) -> String {
     match owner {
-        FunctionExecutionId::Monomorphic(owner) => format!(
-            "declaration:{}:{}:{kind}:{}:{path}",
-            owner.as_str().len(),
-            owner,
-            path.len()
-        ),
+        FunctionExecutionId::Monomorphic(owner) => {
+            declaration_scoped_identity(owner.as_str(), kind, path)
+        }
         FunctionExecutionId::Generic(_) => {
             let owner = owner.identity_key();
             format!(

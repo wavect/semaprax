@@ -48,8 +48,8 @@ int main() {
                     assert(first.@OUTPUT0@().size == 0 && first.@OUTPUT1@().size == 0);
                     Output last; last = std::move(second);
                     assert(second.@OUTPUT0@().size == 0 && second.@OUTPUT1@().size == 0);
-                    assert(to_owned(last.@OUTPUT0@()) == std::vector<std::uint8_t>({1, 7, 13}));
-                    assert(to_owned(last.@OUTPUT1@()) == std::vector<std::uint8_t>({2, 11, 17, 23}));
+                    @CHECK0@
+                    @CHECK1@
                 } else {
                     assert(!result && result.error().kind() == ErrorKind::ExecutionFailed);
                     assert(result.error().native_status() == 11 && result.error().release_status() == 0);

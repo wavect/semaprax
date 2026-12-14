@@ -24,45 +24,6 @@ fn provider(artifact: &AuthenticatedNativeNestedMovesArtifact) -> String {
     )
 }
 
-fn field(path: &str) -> String {
-    format!(
-        "field_{}",
-        path.bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    )
-}
-
-/// Patches the shared `same_subject_cxx.cpp` template's two output
-/// assertions (which assume an identity-shaped, unswapped result) to expect
-/// the checked nested body's actual `a`/`b` swap -- exactly the same
-/// technique `checked_moves`'s own C++ driver patch uses for its swapped
-/// branch, restated here because this module cannot reach that
-/// submodule-private helper.
-fn patch_swap(driver: &mut String, output: &RecordShape) {
-    let expected = ["[2, 11, 17, 23]", "[1, 7, 13]"];
-    let original = ["[1, 7, 13]", "[2, 11, 17, 23]"];
-    for index in 0..2 {
-        let name = field(&output.fields[index].identity);
-        let from = format!(
-            "assert(to_owned(last.{name}()) == std::vector<std::uint8_t>({{{}}}));",
-            original[index]
-                .trim_start_matches('[')
-                .trim_end_matches(']')
-        );
-        assert_eq!(driver.matches(&from).count(), 1, "template drift: {from}");
-        *driver = driver.replace(
-            &from,
-            &format!(
-                "if (to_owned(last.{name}()) != std::vector<std::uint8_t>({{{}}})) return 42;",
-                expected[index]
-                    .trim_start_matches('[')
-                    .trim_end_matches(']')
-            ),
-        );
-    }
-}
-
 fn compile_and_run(root: &Path, opt: &str) {
     let clang = env::var_os("CLANG").unwrap_or_else(|| "clang".into());
     let mut objects = Vec::new();
@@ -149,15 +110,9 @@ fn generated_cxx_executes_the_checked_nested_movement_body() {
             fs::write(path, contents).unwrap();
         }
         fs::write(directory.join("provider.c"), provider(&artifact)).unwrap();
-        super::cxx::write_driver(&directory, &input, &output, 1, guard, 14);
-        // Patched unconditionally, matching `checked_moves`'s own precedent:
-        // the template's `if (guard)` branch is ordinary compiled code, not
-        // `if constexpr`, so it type-checks -- and so must patch cleanly --
-        // whichever way `guard` runs at runtime.
-        let path = directory.join("driver.cpp");
-        let mut driver = fs::read_to_string(&path).unwrap();
-        patch_swap(&mut driver, &output);
-        fs::write(path, driver).unwrap();
+        caller_driver::Driver::new(&input, &output, 1, guard)
+            .movement(true)
+            .write_cxx(&directory);
         for opt in ["-O0", "-O2"] {
             compile_and_run(&directory, opt);
             eprintln!("R292 generated C++17 moves-nested guard={guard} {opt}: checked swap/contract-failure passed");

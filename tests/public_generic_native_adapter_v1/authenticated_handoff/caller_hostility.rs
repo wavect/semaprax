@@ -445,23 +445,12 @@ pub(super) fn run_identity_corpus(sanitized: bool) {
                 } else {
                     2
                 };
+                let driver =
+                    caller_driver::Driver::new(&input, &output, mode, guard).refusal(case.raw);
                 if cxx {
-                    super::cxx::write_driver(&directory, &input, &output, mode, guard, case.raw);
+                    driver.write_cxx(&directory);
                 } else {
-                    let field = |path: &str| {
-                        format!(
-                            "field_{}",
-                            path.bytes().map(|b| format!("{b:02x}")).collect::<String>()
-                        )
-                    };
-                    let driver = format!("#define MODE {mode}\n#define EXPECT_REFUSAL {}\n#define EXPECT_CALL_STATUS {}\n#define INPUT0 {}\n#define INPUT1 {}\n#define OUTPUT0 {}\n#define OUTPUT1 {}\n{}", case.raw,
-                        if guard {0} else {11}, field(&input.fields[0].identity), field(&input.fields[1].identity),
-                        field(&output.fields[0].identity), field(&output.fields[1].identity), include_str!("same_subject_c.c"));
-                    fs::write(
-                        directory.join("driver.c"),
-                        driver.replace("/* CANONICAL_FRAME */", &array("expected_frame", &frame)),
-                    )
-                    .unwrap();
+                    driver.write_c(&directory, Some(&frame));
                 }
                 for opt in ["-O0", "-O2"] {
                     run_sanitized(

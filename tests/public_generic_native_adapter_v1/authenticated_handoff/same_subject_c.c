@@ -47,8 +47,8 @@ int main(void) {
         assert(auth_calls() == iteration + 1);
         assert(spx_pg_authenticated_generation_v1(consumer->provider, &next) == 0 && next != generation);
         if (EXPECT_CALL_STATUS == 0) {
-            assert(output.OUTPUT0.len == sizeof(first) && memcmp(output.OUTPUT0.data, first, sizeof(first)) == 0);
-            assert(output.OUTPUT1.len == sizeof(second) && memcmp(output.OUTPUT1.data, second, sizeof(second)) == 0);
+            @CHECK0@
+            @CHECK1@
         } else { assert(!output.OUTPUT0.data && !output.OUTPUT1.data && !output.OUTPUT0.len && !output.OUTPUT1.len); }
 #elif MODE == 2
         const spx_pg_consumer_status expected = EXPECT_REFUSAL == 7 || EXPECT_REFUSAL == 8

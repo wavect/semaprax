@@ -157,25 +157,11 @@ pub(super) fn run_profile(
             };
             fs::write(directory.join("provider.c"), selected).unwrap();
             let mode = if case.id == "old-flat-refusal" { 0 } else { 2 };
+            let driver = caller_driver::Driver::new(&input, &output, mode, true).refusal(case.raw);
             if cxx {
-                super::cxx::write_driver(&directory, &input, &output, mode, true, case.raw);
+                driver.write_cxx(&directory);
             } else {
-                let field = |path: &str| {
-                    format!(
-                        "field_{}",
-                        path.bytes().map(|b| format!("{b:02x}")).collect::<String>()
-                    )
-                };
-                let driver = format!(
-                    "#define MODE {mode}\n#define EXPECT_REFUSAL {}\n#define EXPECT_CALL_STATUS 0\n#define INPUT0 {}\n#define INPUT1 {}\n#define OUTPUT0 {}\n#define OUTPUT1 {}\n{}",
-                    case.raw,
-                    field(&input.fields[0].identity),
-                    field(&input.fields[1].identity),
-                    field(&output.fields[0].identity),
-                    field(&output.fields[1].identity),
-                    include_str!("same_subject_c.c")
-                );
-                fs::write(directory.join("driver.c"), driver).unwrap();
+                driver.write_c(&directory, None);
             }
             for opt in ["-O0", "-O2"] {
                 caller_hostility::run_sanitized(

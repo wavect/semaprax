@@ -137,22 +137,8 @@ pub(super) fn observe(
             ),
         )
         .unwrap();
-        let field = |path: &str| {
-            format!(
-                "field_{}",
-                path.bytes().map(|b| format!("{b:02x}")).collect::<String>()
-            )
-        };
-        let driver = format!("#define MODE {mode}\n#define EXPECT_CALL_STATUS {}\n#define INPUT0 {}\n#define INPUT1 {}\n#define OUTPUT0 {}\n#define OUTPUT1 {}\n{}",
-            if guard { 0 } else { 11 }, field(&input.fields[0].identity), field(&input.fields[1].identity),
-            field(&output.fields[0].identity), field(&output.fields[1].identity),
-            include_str!("same_subject_c.c"));
-        // The canonical frame declaration must precede the driver body.
-        let driver = driver.replace(
-            "/* CANONICAL_FRAME */",
-            &super::super::array("expected_frame", frame),
-        );
-        fs::write(directory.join("driver.c"), driver).unwrap();
+        super::caller_driver::Driver::new(&input, &output, mode, guard)
+            .write_c(&directory, Some(frame));
         compile_and_run(&directory, label, guard);
     }
 }

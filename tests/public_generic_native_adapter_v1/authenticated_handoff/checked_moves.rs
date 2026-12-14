@@ -93,39 +93,10 @@ fn write_driver(
     };
     let input = shape(&descriptor.input_facts().owned_leaves);
     let output = shape(&descriptor.result_facts().owned_leaves);
-    let field = |path: &str| {
-        format!(
-            "field_{}",
-            path.bytes().map(|b| format!("{b:02x}")).collect::<String>()
-        )
-    };
+    let driver = caller_driver::Driver::new(&input, &output, mode, guard).movement(swap);
     if cxx {
-        super::cxx::write_driver(root, &input, &output, mode, guard, 14);
-        let path = root.join("driver.cpp");
-        let mut driver = fs::read_to_string(&path).unwrap();
-        for (index, expected) in if swap {
-            ["2, 11, 17, 23", "1, 7, 13"]
-        } else {
-            ["1, 7, 13", "2, 11, 17, 23"]
-        }
-        .iter()
-        .enumerate()
-        {
-            let original = if index == 0 {
-                "1, 7, 13"
-            } else {
-                "2, 11, 17, 23"
-            };
-            let field = field(&output.fields[index].identity);
-            let from = format!(
-                "assert(to_owned(last.{field}()) == std::vector<std::uint8_t>({{{original}}}));"
-            );
-            assert_eq!(driver.matches(&from).count(), 1);
-            driver = driver.replace(&from, &format!("if (to_owned(last.{field}()) != std::vector<std::uint8_t>({{{expected}}})) return 42;"));
-        }
-        fs::write(path, driver).unwrap();
+        driver.write_cxx(root);
     } else {
-        let mut driver = format!("#define MODE {mode}\n#define EXPECT_CALL_STATUS {}\n#define INPUT0 {}\n#define INPUT1 {}\n#define OUTPUT0 {}\n#define OUTPUT1 {}\n{}", if guard {0} else {11}, field(&input.fields[0].identity), field(&input.fields[1].identity), field(&output.fields[0].identity), field(&output.fields[1].identity), include_str!("same_subject_c.c"));
         let plan = CarrierFrameBinding::from_verified_descriptor(descriptor, Direction::Input);
         let frame = plan
             .frame_with_leaves(
@@ -136,21 +107,7 @@ fn write_driver(
                     .collect(),
             )
             .encode();
-        driver = driver.replace("/* CANONICAL_FRAME */", &array("expected_frame", &frame));
-        for (index, expected) in if swap {
-            ["second", "first"]
-        } else {
-            ["first", "second"]
-        }
-        .iter()
-        .enumerate()
-        {
-            let original = if index == 0 { "first" } else { "second" };
-            let from = format!("assert(output.OUTPUT{index}.len == sizeof({original}) && memcmp(output.OUTPUT{index}.data, {original}, sizeof({original})) == 0);");
-            assert_eq!(driver.matches(&from).count(), 1);
-            driver = driver.replace(&from, &format!("if (output.OUTPUT{index}.len != sizeof({expected}) || memcmp(output.OUTPUT{index}.data, {expected}, sizeof({expected})) != 0) return 42;"));
-        }
-        fs::write(root.join("driver.c"), driver).unwrap();
+        driver.write_c(root, Some(&frame));
     }
 }
 

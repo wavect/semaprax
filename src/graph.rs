@@ -672,80 +672,44 @@ fn render_agent_context_v2_hir(
         fact_schema: std::cell::OnceCell::new(),
     };
 
-    let mut minimum_depth = BTreeMap::from([(root.clone(), 0_usize)]);
-    let mut reached_by = BTreeMap::<DeclarationId, BTreeSet<AgentContextDirection>>::new();
-    let mut level = BTreeSet::from([root.clone()]);
-    let mut current_depth = 0_usize;
+    // A whole breadth-first layer shares its minimum depth. Only mark the
+    // next layer visited after every parent has contributed its directions.
+    let mut visited = BTreeSet::from([&root]);
+    let mut level = BTreeMap::from([(&root, BTreeSet::new())]);
     let mut ordered = Vec::new();
-    let mut depth_frontier = BTreeMap::<DeclarationId, BTreeSet<AgentContextDirection>>::new();
-    while !level.is_empty() {
-        let mut candidates = BTreeMap::<DeclarationId, BTreeSet<AgentContextDirection>>::new();
-        for function_id in &level {
-            ordered.push((function_id.clone(), current_depth));
+    let mut current_depth = 0;
+    let depth_frontier = loop {
+        let mut next = BTreeMap::<&DeclarationId, BTreeSet<AgentContextDirection>>::new();
+        for (function_id, directions) in level {
+            ordered.push((function_id, current_depth, directions));
             let calls = calls_by_id
                 .get(function_id)
                 .ok_or_else(|| graph_reference_error("function", function_id))?;
             let called_by = callers_by_id
                 .get(function_id)
                 .ok_or_else(|| graph_reference_error("function", function_id))?;
-            if options.direction().follows_forward() {
-                for neighbor in calls {
-                    candidates
-                        .entry(neighbor.clone())
-                        .or_default()
-                        .insert(AgentContextDirection::Forward);
-                }
-            }
-            if options.direction().follows_reverse() {
-                for neighbor in called_by {
-                    candidates
-                        .entry(neighbor.clone())
-                        .or_default()
-                        .insert(AgentContextDirection::Reverse);
+            for (direction, neighbors) in
+                selected_agent_relations(calls, called_by, options.direction())
+            {
+                for neighbor in neighbors {
+                    if !visited.contains(neighbor) {
+                        next.entry(neighbor).or_default().insert(direction);
+                    }
                 }
             }
         }
-        let candidate_depth = current_depth + 1;
-        let mut next_level = BTreeSet::new();
-        for (neighbor, directions) in candidates {
-            if current_depth >= options.depth() {
-                if !minimum_depth.contains_key(&neighbor) {
-                    depth_frontier
-                        .entry(neighbor)
-                        .or_default()
-                        .extend(directions);
-                }
-                continue;
-            }
-            match minimum_depth.get(&neighbor).copied() {
-                None => {
-                    minimum_depth.insert(neighbor.clone(), candidate_depth);
-                    reached_by.insert(neighbor.clone(), directions);
-                    next_level.insert(neighbor);
-                }
-                Some(known_depth) if known_depth == candidate_depth => {
-                    reached_by.entry(neighbor).or_default().extend(directions);
-                }
-                Some(known_depth) if candidate_depth < known_depth => {
-                    minimum_depth.insert(neighbor.clone(), candidate_depth);
-                    reached_by.insert(neighbor.clone(), directions);
-                    next_level.insert(neighbor);
-                }
-                Some(_) => {}
-            }
+        if current_depth >= options.depth() || next.is_empty() {
+            break next;
         }
-        level = next_level;
-        current_depth = candidate_depth;
-    }
+        visited.extend(next.keys().copied());
+        level = next;
+        current_depth += 1;
+    };
+    drop(visited);
 
     let mut facts = Vec::with_capacity(ordered.len());
-    for (id, depth) in ordered {
-        facts.push(index.build_fact(
-            &id,
-            depth,
-            reached_by.remove(&id).unwrap_or_default(),
-            &options.base.filters,
-        )?);
+    for (id, depth, directions) in ordered {
+        facts.push(index.build_fact(id, depth, directions, &options.base.filters)?);
     }
 
     let mut selection = Selection::new(&facts, options.max_nodes());
@@ -774,7 +738,7 @@ fn render_agent_context_v2_hir(
                     }
                 }
             }
-            for id in depth_frontier.keys() {
+            for &id in depth_frontier.keys() {
                 if !selected_ids.contains(id) {
                     resume_targets.insert(id, None);
                 }
@@ -846,12 +810,14 @@ fn individual_agent_v2_fact_fits(
     let mut maximum_options = options.clone();
     maximum_options.base.max_bytes = MAX_AGENT_CONTEXT_BYTES;
     maximum_options.base.max_nodes = 1;
-    let mut depth_frontier = BTreeMap::<DeclarationId, BTreeSet<AgentContextDirection>>::new();
-    for (direction, neighbors) in selected_agent_relations(fact, options.direction()) {
+    let mut depth_frontier = BTreeMap::<&DeclarationId, BTreeSet<AgentContextDirection>>::new();
+    for (direction, neighbors) in
+        selected_agent_relations(fact.calls, fact.called_by, options.direction())
+    {
         for neighbor in neighbors {
             if neighbor != &fact.id {
                 depth_frontier
-                    .entry(neighbor.clone())
+                    .entry(neighbor)
                     .or_default()
                     .insert(direction);
             }
@@ -3112,7 +3078,7 @@ fn render_agent_context_v2<'f>(
     root: &DeclarationId,
     options: &AgentContextV2Options,
     selection: &Selection<'f, AgentFunctionFactV2<'f>>,
-    depth_frontier: &BTreeMap<DeclarationId, BTreeSet<AgentContextDirection>>,
+    depth_frontier: &BTreeMap<&DeclarationId, BTreeSet<AgentContextDirection>>,
 ) -> agent_render::Response<'f, AgentFunctionFactV2<'f>> {
     let Selection {
         selected,
@@ -3124,7 +3090,7 @@ fn render_agent_context_v2<'f>(
     } = *selection;
     let omitted_traversal = depth_frontier.len() + (facts.len() - selected);
     let mut frontier = BTreeMap::<&DeclarationId, AgentTraversalFrontierV2>::new();
-    for (id, directions) in depth_frontier {
+    for (&id, directions) in depth_frontier {
         let entry = frontier.entry(id).or_default();
         entry.reasons.insert("depth");
         entry.directions.extend(directions);
@@ -3139,7 +3105,9 @@ fn render_agent_context_v2<'f>(
         entry.reasons.insert("max_bytes");
         entry.directions.extend(&facts[selected].reached_by);
         for fact in &facts[..selected] {
-            for (direction, neighbors) in selected_agent_relations(fact, options.direction()) {
+            for (direction, neighbors) in
+                selected_agent_relations(fact.calls, fact.called_by, options.direction())
+            {
                 for neighbor in neighbors {
                     if selection.omitted_fact(neighbor).is_some() {
                         let entry = frontier.entry(neighbor).or_default();
@@ -3330,16 +3298,17 @@ fn render_agent_context_v2<'f>(
 }
 
 fn selected_agent_relations<'a>(
-    fact: &AgentFunctionFactV2<'a>,
+    calls: &'a BTreeSet<DeclarationId>,
+    called_by: &'a BTreeSet<DeclarationId>,
     direction: AgentContextDirection,
 ) -> impl Iterator<Item = (AgentContextDirection, &'a BTreeSet<DeclarationId>)> {
     [
         direction
             .follows_forward()
-            .then_some((AgentContextDirection::Forward, fact.calls)),
+            .then_some((AgentContextDirection::Forward, calls)),
         direction
             .follows_reverse()
-            .then_some((AgentContextDirection::Reverse, fact.called_by)),
+            .then_some((AgentContextDirection::Reverse, called_by)),
     ]
     .into_iter()
     .flatten()

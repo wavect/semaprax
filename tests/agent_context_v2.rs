@@ -830,3 +830,41 @@ fn node_limited_diamond_resumes_each_omitted_target_once_in_id_order() {
         assert_eq!(fact_ids(&render(target)), [target]);
     }
 }
+
+#[test]
+fn same_depth_parents_merge_both_directions_before_frontier_cutoffs() {
+    // From root, main reaches middle forward and leaf reaches it in reverse.
+    let program = parse(
+        r#"
+module test.context_layers;
+@id("ctx.leaf") fn leaf() -> i64 { 1 }
+@id("ctx.middle") fn middle() -> i64 { leaf() }
+@id("ctx.root") fn root() -> i64 { leaf() }
+@id("app.main") fn main() -> i64 { root() + middle() }
+"#,
+        Path::new("context-layers.spx"),
+    )
+    .unwrap();
+    for (depth, nodes, reason) in [(1, 4, "depth"), (2, 3, "max_nodes")] {
+        let options = AgentContextV2Options::new(
+            depth,
+            MAX_AGENT_CONTEXT_BYTES,
+            nodes,
+            [AgentContextFilter::Effects],
+            AgentContextDirection::Both,
+        )
+        .unwrap();
+        let text = graph::agent_context_v2_json(&program, "ctx.root", &options)
+            .unwrap()
+            .unwrap();
+        assert_eq!(fact_ids(&text), ["ctx.root", "app.main", "ctx.leaf"]);
+        let page: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(ids(&page["frontier"]), ["ctx.middle"]);
+        let middle = &page["frontier"][0];
+        assert_eq!(
+            middle["directions"],
+            serde_json::json!(["forward", "reverse"])
+        );
+        assert_eq!(middle["reasons"], serde_json::json!([reason]));
+    }
+}

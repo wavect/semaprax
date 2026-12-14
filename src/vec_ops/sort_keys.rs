@@ -35,17 +35,59 @@ pub(super) fn part_len(value: &str) -> Option<usize> {
 pub(super) fn part(out: &mut String, value: &str) {
     write!(out, "{}:{value}", value.len()).unwrap();
 }
-pub(crate) fn selector(value: &str) -> Option<Vec<(&str, bool)>> {
+const MAX_KEYS: usize = 8;
+
+/// Borrow selector names or wire IDs until the whole ordered list is valid.
+/// Only selectors require identifier syntax. Persistent IDs are arbitrary bytes
+/// of UTF-8, including delimiters and NUL.
+struct Selection<'a> {
+    entries: [(&'a str, bool); MAX_KEYS],
+    len: usize,
+}
+
+impl<'a> Selection<'a> {
+    fn new() -> Self {
+        Self {
+            entries: [("", false); MAX_KEYS],
+            len: 0,
+        }
+    }
+
+    fn keys(&self) -> &[(&'a str, bool)] {
+        &self.entries[..self.len]
+    }
+
+    fn push(&mut self, field: &'a str, descending: bool) -> Option<()> {
+        if self.keys().iter().any(|(old, _)| *old == field) {
+            return None;
+        }
+        *self.entries.get_mut(self.len)? = (field, descending);
+        self.len += 1;
+        Some(())
+    }
+
+    fn bind(&self, mut lookup: impl FnMut(&str) -> Option<DeclarationId>) -> Option<Vec<Key>> {
+        let mut keys = Vec::with_capacity(self.len);
+        for &(name, descending) in self.keys() {
+            keys.push(Key {
+                field: lookup(name)?,
+                descending,
+            });
+        }
+        Some(keys)
+    }
+}
+
+fn selector(value: &str) -> Option<Selection<'_>> {
     if value.is_empty() || value.len() > MAX_SELECTOR_BYTES {
         return None;
     }
-    let mut keys = Vec::new();
+    let mut keys = Selection::new();
     for item in value.split(',') {
         let (name, direction) = item.split_once(':')?;
         if name.is_empty()
             || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
             || name.as_bytes()[0].is_ascii_digit()
-            || keys.iter().any(|(old, _)| *old == name)
         {
             return None;
         }
@@ -54,10 +96,7 @@ pub(crate) fn selector(value: &str) -> Option<Vec<(&str, bool)>> {
             "desc" => true,
             _ => return None,
         };
-        if keys.len() == 8 {
-            return None;
-        }
-        keys.push((name, descending));
+        keys.push(name, descending)?;
     }
     Some(keys)
 }
@@ -70,7 +109,7 @@ impl Descriptor {
     }
 
     pub(super) fn reserve_identity(&self) -> Option<usize> {
-        if !(1..=8).contains(&self.keys.len()) {
+        if !(1..=MAX_KEYS).contains(&self.keys.len()) {
             return None;
         }
         let mut length = PREFIX
@@ -177,45 +216,65 @@ impl<'a> FieldWire<'a> {
     }
 }
 
-pub(crate) fn decode(identity: &str) -> Option<Descriptor> {
-    if identity.len() > MAX_DESCRIPTOR_BYTES {
-        return None;
-    }
-    let mut input = identity.strip_prefix(PREFIX)?;
-    let element = take(&mut input)?.to_owned();
-    let layout = take(&mut input)?.to_owned();
-    let (count, tail) = input.split_once(':')?;
-    let n = canonical_decimal(count)?;
-    if !(1..=8).contains(&n) {
-        return None;
-    }
-    input = tail;
-    let mut keys = Vec::with_capacity(n);
-    for _ in 0..n {
-        let field = DeclarationId::new(take(&mut input)?);
-        let d = *input.as_bytes().first()?;
-        input = input.get(1..)?;
-        let descending = match d {
-            b'a' => false,
-            b'd' => true,
-            _ => return None,
-        };
-        if keys.iter().any(|key: &Key| key.field == field) {
+struct SortWire<'a> {
+    element: &'a str,
+    layout: &'a str,
+    selection: Selection<'a>,
+}
+
+impl<'a> SortWire<'a> {
+    fn decode(identity: &'a str) -> Option<Self> {
+        if identity.len() > MAX_DESCRIPTOR_BYTES {
             return None;
         }
-        keys.push(Key { field, descending });
+        let mut input = identity.strip_prefix(PREFIX)?;
+        let element = take(&mut input)?;
+        let layout = take(&mut input)?;
+        let (count, mut tail) = input.split_once(':')?;
+        let n = canonical_decimal(count)?;
+        if !(1..=MAX_KEYS).contains(&n) {
+            return None;
+        }
+        let mut selection = Selection::new();
+        for _ in 0..n {
+            let field = take(&mut tail)?;
+            let descending = match tail.as_bytes().first()? {
+                b'a' => false,
+                b'd' => true,
+                _ => return None,
+            };
+            tail = tail.get(1..)?;
+            selection.push(field, descending)?;
+        }
+        // Keep the canonical re-encoding charge before consulting the index.
+        (tail.is_empty() && crate::bounded_output::reserve_active_required(identity.len()))
+            .then_some(Self {
+                element,
+                layout,
+                selection,
+            })
     }
-    if !input.is_empty() {
-        return None;
+
+    fn matches(&self, expected: &Descriptor) -> bool {
+        self.element == expected.element
+            && self.layout == expected.layout
+            && self.selection.keys().iter().copied().eq(expected
+                .keys
+                .iter()
+                .map(|key| (key.field.as_str(), key.descending)))
     }
-    let result = Descriptor {
-        element,
-        layout,
-        keys,
-    };
-    // Every part was read with a canonical byte length. Keep the original
-    // re-encoding reservation and sticky refusal without copying the wire.
-    crate::bounded_output::reserve_active_required(identity.len()).then_some(result)
+}
+
+#[cfg(test)]
+pub(crate) fn decode(identity: &str) -> Option<Descriptor> {
+    let wire = SortWire::decode(identity)?;
+    Some(Descriptor {
+        element: wire.element.to_owned(),
+        layout: wire.layout.to_owned(),
+        keys: wire
+            .selection
+            .bind(|field| Some(DeclarationId::new(field)))?,
+    })
 }
 fn field_identity_key(ty: &ResolvedType) -> Option<&'static str> {
     Some(match ty {
@@ -311,16 +370,12 @@ pub(crate) fn resolve(
         if copy { "copy-record" } else { "owned-record" },
         capacity,
     )?;
-    let mut keys = Vec::new();
-    for (name, descending) in selector(value)? {
-        let field = fields
+    let keys = selector(value)?.bind(|name| {
+        fields
             .iter()
-            .find(|f| index.declaration(&f.id).is_some_and(|d| d.name == name))?;
-        keys.push(Key {
-            field: field.id.clone(),
-            descending,
-        });
-    }
+            .find(|f| index.declaration(&f.id).is_some_and(|d| d.name == name))
+            .map(|field| field.id.clone())
+    })?;
     let result = Descriptor {
         element,
         layout,
@@ -334,14 +389,14 @@ pub(crate) fn replay(
     element: &ResolvedType,
     identity: &str,
 ) -> Option<Descriptor> {
-    let descriptor = decode(identity)?;
+    let wire = SortWire::decode(identity)?;
     let ResolvedType::Nominal { declaration, .. } = element else {
         return None;
     };
     let fields = index.record_fields(declaration)?;
     let mut literal = String::new();
-    for key in &descriptor.keys {
-        let field = fields.iter().find(|f| f.id == key.field)?;
+    for &(id, descending) in wire.selection.keys() {
+        let field = fields.iter().find(|f| f.id.as_str() == id)?;
         if !literal.is_empty() {
             literal.push(',');
         }
@@ -349,12 +404,18 @@ pub(crate) fn replay(
         write!(
             literal,
             "{name}:{}",
-            if key.descending { "desc" } else { "asc" }
+            if descending { "desc" } else { "asc" }
         )
         .unwrap();
     }
-    let expected = resolve(index, element, &literal)?;
-    (expected == descriptor).then_some(descriptor)
+    let mut expected = resolve(index, element, &literal)?;
+    if !wire.matches(&expected) {
+        return None;
+    }
+    // Preserve the original exact-length result buffers.
+    expected.element.shrink_to_fit();
+    expected.layout.shrink_to_fit();
+    Some(expected)
 }
 pub(crate) fn positions(
     index: &DeclarationIndex,
@@ -443,14 +504,12 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
         if copy { "copy-record" } else { "owned-record" },
         capacity,
     )?;
-    let mut keys = Vec::new();
-    for (name, descending) in selector(value)? {
-        let field = fields.iter().find(|f| f.name == name)?;
-        keys.push(Key {
-            field: DeclarationId::new(&field.stable_id),
-            descending,
-        });
-    }
+    let keys = selector(value)?.bind(|name| {
+        fields
+            .iter()
+            .find(|f| f.name == name)
+            .map(|field| DeclarationId::new(&field.stable_id))
+    })?;
     let descriptor = Descriptor {
         element,
         layout,

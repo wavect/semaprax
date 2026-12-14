@@ -366,9 +366,9 @@ fn complete_old_preparation_and_all_three_serializer_sources_remain_authenticate
             .find(|row| row["source"] == path)
             .unwrap();
         let mut original = current.to_owned();
-        // Authenticate both the immediately preceding serializer and the
-        // earlier implementation that predates canonical decoder changes.
+        // Walk each complete predecessor back to the original serializer.
         for (inverse, digest) in [
+            ("sort_wire_inverse", "before_sort_wire_sha256"),
             ("field_wire_inverse", "before_field_wire_sha256"),
             ("decoder_inverse", "sha256"),
         ] {

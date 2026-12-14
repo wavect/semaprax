@@ -433,3 +433,99 @@ fn field_replay_borrows_wire_until_current_declarations_authenticate_it() {
         assert_eq!(observed.allocated, 0);
     }
 }
+
+#[test]
+fn sort_wire_borrows_ordered_utf8_ids_and_charges_only_complete_encodings() {
+    use crate::bounded_output::with_limit_usage_refusal;
+    use crate::test_allocation_observer::measure;
+
+    // Spell the wire independently of Descriptor::identity. IDs are not selectors.
+    let wire = format!("{PREFIX}1:r0:3:4:é:\0d0:a6:字段d");
+    let ((parts, observed), refused, paid, _) =
+        with_limit_usage_refusal(wire.len(), || measure(|| SortWire::decode(&wire).unwrap()));
+    assert!(!observed.invalid && !refused);
+    assert_eq!((observed.allocated, paid), (0, wire.len()));
+    assert_eq!(parts.element, "r");
+    assert_eq!(parts.layout, "");
+    assert_eq!(
+        parts.selection.keys(),
+        &[("é:\0", true), ("", false), ("字段", true)]
+    );
+    let (result, refused, paid, first) =
+        with_limit_usage_refusal(wire.len() - 1, || SortWire::decode(&wire));
+    assert!(result.is_none() && refused);
+    assert_eq!((paid, first.unwrap().requested), (0, wire.len()));
+
+    for malformed in [
+        wire.replace("3:4:", "03:4:"),
+        wire.replace("4:é", "1:é"),
+        wire.replace("6:字段d", "4:é:\0a"),
+        wire.replace("0:a", "0:x"),
+        wire.clone() + "x",
+        format!("{PREFIX}0:0:0:"),
+        format!("{PREFIX}0:0:9:1:aa1:ba1:ca1:da1:ea1:fa1:ga1:ha1:ia"),
+    ] {
+        let ((result, observed), refused, paid, first) =
+            with_limit_usage_refusal(0, || measure(|| SortWire::decode(&malformed)));
+        assert!(
+            result.is_none() && !refused && first.is_none(),
+            "{malformed:?}"
+        );
+        assert!(!observed.invalid);
+        assert_eq!((observed.allocated, paid), (0, 0));
+    }
+}
+
+#[test]
+fn sort_replay_reuses_declared_fields_at_the_eight_key_boundary() {
+    use crate::bounded_output::with_limit_usage_refusal;
+    use crate::test_allocation_observer::measure;
+    let fields = (0..8)
+        .map(|n| format!("@id(\"sort.é{n}\") f{n}:i64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let policy = "f7:desc,f0:asc,f1:desc,f2:asc,f3:desc,f4:asc,f5:desc,f6:asc";
+    let source = format!(
+        r#"module sort;
+@id("r") record R {{ {fields}, }}
+@id("main") fn main()->i64 {{ 0 }}"#
+    );
+    let program = crate::hir::resolve(&crate::check(&source, "sort.spx").unwrap()).unwrap();
+    let index = &program.declarations;
+    let element = ResolvedType::Nominal {
+        declaration: DeclarationId::new("r"),
+        arguments: vec![],
+    };
+    let expected = resolve(index, &element, policy).unwrap();
+    let identity = expected.identity().unwrap();
+    let run = || replay(index, &element, &identity);
+    let (actual, refused, debit, _) = with_limit_usage_refusal(usize::MAX, run);
+    assert!(!refused);
+    assert_eq!(actual.as_ref(), Some(&expected));
+    assert_eq!(
+        positions(index, &element, &identity).unwrap(),
+        [
+            (7, true),
+            (0, false),
+            (1, true),
+            (2, false),
+            (3, true),
+            (4, false),
+            (5, true),
+            (6, false)
+        ]
+    );
+    let (exact, refused, paid, _) = with_limit_usage_refusal(debit, run);
+    assert_eq!((exact, refused, paid), (actual, false, debit));
+    let (short, refused, paid, first) = with_limit_usage_refusal(debit - 1, run);
+    assert!(short.is_none() && refused);
+    assert_eq!(paid + first.unwrap().requested, debit);
+    let ((short, observed), refused, paid, first) =
+        with_limit_usage_refusal(identity.len() - 1, || measure(run));
+    assert!(short.is_none() && refused && !observed.invalid);
+    assert_eq!(
+        (paid, first.unwrap().requested, observed.allocated),
+        (0, identity.len(), 0)
+    );
+    assert!(resolve(index, &element, &format!("{policy},f8:asc")).is_none());
+}

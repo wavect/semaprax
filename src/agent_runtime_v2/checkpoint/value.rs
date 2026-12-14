@@ -3,6 +3,8 @@ use super::*;
 use crate::hir::DeclarationId;
 use crate::interpreter::retained_call::{RetainedField, RetainedRecord};
 
+const MAX_VALUE_BYTES: usize = 65536;
+
 pub(super) fn identifier(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 240
@@ -18,38 +20,61 @@ pub(super) fn encode(value: &RetainedValue) -> Result<Value, Diagnostic> {
         RetainedValue::U8(v) => json!({"kind":"u8","value":v.to_string()}),
         RetainedValue::Usize(v) => json!({"kind":"usize","value":v.to_string()}),
         RetainedValue::Bytes(v) => {
-            if v.len() > 65536 {
+            if v.len() > MAX_VALUE_BYTES {
                 return Err(rejected("value.bytes"));
             }
-            let hex: String = v.iter().map(|b| format!("{b:02x}")).collect();
-            json!({"kind":"bytes","value":hex})
+            let mut object = serde_json::Map::new();
+            object.insert("kind".into(), Value::from("bytes"));
+            object.insert(
+                "value".into(),
+                Value::String(crate::digest_hex::encode_bytes(v)),
+            );
+            Value::Object(object)
         }
         RetainedValue::Record(record) => {
-            if !identifier(record.record.as_str())
-                || record.fields.is_empty()
-                || record.fields.len() > 32
-            {
-                return Err(rejected("value.record"));
-            }
-            let mut seen = std::collections::BTreeSet::new();
             let mut fields = Vec::new();
-            for field in &record.fields {
-                if !identifier(field.field.as_str())
-                    || !seen.insert(&field.field)
-                    || matches!(
-                        field.value,
-                        RetainedValue::Record(_) | RetainedValue::Variant(_)
-                    )
-                {
-                    return Err(rejected("value.record.field"));
-                }
-                fields.push(json!({"field":field.field.as_str(),"value":encode(&field.value)?}));
-            }
-            json!({"kind":"record","record":record.record.as_str(),"fields":fields})
+            visit_fields(record, |field| {
+                fields.push(Value::from_iter([
+                    ("field", Value::from(field.field.as_str())),
+                    ("value", encode(&field.value)?),
+                ]));
+                Ok(())
+            })?;
+            Value::from_iter([
+                ("kind", Value::from("record")),
+                ("record", Value::from(record.record.as_str())),
+                ("fields", Value::Array(fields)),
+            ])
         }
         _ => return Err(rejected("value.kind")),
     })
 }
+
+// Keep validation interleaved with encoding so the first rejected field wins.
+// Decoded children have already passed the scalar codec.
+fn visit_fields(
+    record: &RetainedRecord,
+    mut visit: impl FnMut(&RetainedField) -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    if !identifier(record.record.as_str()) || record.fields.is_empty() || record.fields.len() > 32 {
+        return Err(rejected("value.record"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for field in &record.fields {
+        if !identifier(field.field.as_str())
+            || !seen.insert(&field.field)
+            || matches!(
+                field.value,
+                RetainedValue::Record(_) | RetainedValue::Variant(_)
+            )
+        {
+            return Err(rejected("value.record.field"));
+        }
+        visit(field)?;
+    }
+    Ok(())
+}
+
 pub(super) fn decode(v: &Value) -> Result<RetainedValue, Diagnostic> {
     let kind = codec::text(v, "kind")?;
     if kind == "record" {
@@ -74,12 +99,12 @@ pub(super) fn decode(v: &Value) -> Result<RetainedValue, Diagnostic> {
                 })
             })
             .collect();
-        let value = RetainedValue::Record(RetainedRecord {
+        let record = RetainedRecord {
             record: DeclarationId::new(record),
             fields: fields?,
-        });
-        encode(&value)?;
-        return Ok(value);
+        };
+        visit_fields(&record, |_| Ok(()))?;
+        return Ok(RetainedValue::Record(record));
     }
     codec::keys(v, &["kind", "value"])?;
     let integer = || v["value"].as_str().ok_or_else(|| rejected("value.integer"));
@@ -90,21 +115,10 @@ pub(super) fn decode(v: &Value) -> Result<RetainedValue, Diagnostic> {
         "u8" => RetainedValue::U8(integer()?.parse().map_err(|_| rejected("value.u8"))?),
         "usize" => RetainedValue::Usize(integer()?.parse().map_err(|_| rejected("value.usize"))?),
         "bytes" => {
-            let hex = integer()?;
-            if hex.len() > 131072
-                || hex.len() % 2 != 0
-                || !hex
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            {
-                return Err(rejected("value.hex"));
-            }
-            let mut bytes = Vec::with_capacity(hex.len() / 2);
-            for pair in hex.as_bytes().as_chunks::<2>().0 {
-                let digit = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
-                bytes.push(digit(pair[0]) * 16 + digit(pair[1]));
-            }
-            RetainedValue::Bytes(bytes)
+            // Exact keys and strict lowercase pairs already prove canonical form.
+            let bytes = crate::digest_hex::decode_bytes(integer()?, MAX_VALUE_BYTES)
+                .ok_or_else(|| rejected("value.hex"))?;
+            return Ok(RetainedValue::Bytes(bytes));
         }
         _ => return Err(rejected("value.kind")),
     };

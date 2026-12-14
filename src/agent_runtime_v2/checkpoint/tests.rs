@@ -533,3 +533,29 @@ fn metered_checkpoint_v2_binds_target_and_v1_stays_inspectable_only() {
     )
     .is_err());
 }
+
+#[test]
+fn record_byte_limits_preserve_the_first_failure_in_each_direction() {
+    let RetainedValue::Record(mut record) = state() else {
+        unreachable!()
+    };
+    record.fields[0].value = RetainedValue::Bytes(vec![0xff; 65536]);
+    let input = RetainedValue::Record(record.clone());
+    let mut wire = value::encode(&input).unwrap();
+    assert_eq!(wire["fields"][0]["value"]["value"], "ff".repeat(65536));
+    assert_eq!(value::decode(&wire).unwrap(), input);
+
+    // Encoding sees the oversized payload before the duplicate field.
+    record.fields[0].value = RetainedValue::Bytes(vec![0; 65537]);
+    record.fields[1].field = record.fields[0].field.clone();
+    let error = value::encode(&RetainedValue::Record(record)).unwrap_err();
+    assert_eq!(error.code, "SPX-G584");
+    assert_eq!(error.message, rejected("value.bytes").message);
+
+    // Decoding checks the child wire form before the record identifier.
+    wire["record"] = json!("");
+    wire["fields"][0]["value"]["value"] = json!("00".repeat(65537));
+    let error = value::decode(&wire).unwrap_err();
+    assert_eq!(error.code, "SPX-G584");
+    assert_eq!(error.message, rejected("value.hex").message);
+}

@@ -26,13 +26,7 @@ use serde_json::{json, Value};
 /// envelope.
 pub const SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V4: &str = "semaprax.source-resumable-checkpoint.v4";
 
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
+use crate::digest_hex::encode_bytes as hex;
 
 fn unhex(text: &str) -> Result<Vec<u8>, SourceCheckpointError> {
     if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {

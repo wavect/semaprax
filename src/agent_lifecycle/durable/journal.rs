@@ -139,33 +139,10 @@ impl JournalEntry {
 }
 
 /// Lowercase hexadecimal, the only byte transport the journal admits.
-pub(in crate::agent_lifecycle) fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    output
-}
+pub(in crate::agent_lifecycle) use crate::digest_hex::encode_bytes as hex;
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    let raw = text.as_bytes();
-    let mut output = Vec::with_capacity(text.len() / 2);
-    for pair in raw.chunks(2) {
-        let mut byte = 0u8;
-        for digit in pair {
-            let value = match digit {
-                b'0'..=b'9' => digit - b'0',
-                b'a'..=b'f' => digit - b'a' + 10,
-                _ => return None,
-            };
-            byte = byte * 16 + value;
-        }
-        output.push(byte);
-    }
-    Some(output)
+    crate::digest_hex::decode_bytes(text, usize::MAX)
 }
 
 /// The canonical rendering of a whole journal, as a JSON array.

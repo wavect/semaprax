@@ -1,7 +1,39 @@
-//! Allocation-free lowercase hexadecimal formatting for digest outputs.
+//! Allocation-free digest formatting and lowercase hexadecimal byte transport.
 
 use sha2::{Digest, Sha256};
 use std::fmt;
+
+const LOWER: &[u8; 16] = b"0123456789abcdef";
+
+/// Encode variable-length bytes without allocating a temporary string per byte.
+pub(crate) fn encode_bytes(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        text.push(LOWER[usize::from(byte >> 4)] as char);
+        text.push(LOWER[usize::from(byte & 15)] as char);
+    }
+    text
+}
+
+/// Validate the complete lowercase wire representation before allocating output.
+pub(crate) fn decode_bytes(text: &str, max_bytes: usize) -> Option<Vec<u8>> {
+    let (pairs, tail) = text.as_bytes().as_chunks::<2>();
+    if !tail.is_empty() || pairs.len() > max_bytes || !is_lower_hex(text) {
+        return None;
+    }
+    let digit = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
+    Some(
+        pairs
+            .iter()
+            .map(|&[hi, lo]| digit(hi) * 16 + digit(lo))
+            .collect(),
+    )
+}
+
+fn is_lower_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
 
 /// Adapts digest output bytes to the lowercase hexadecimal formatter.
 ///
@@ -12,7 +44,6 @@ pub struct LowerHex<T>(pub T);
 
 impl<T: AsRef<[u8]>> fmt::LowerHex for LowerHex<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const LOWER: &[u8; 16] = b"0123456789abcdef";
         let digest = self.0.as_ref();
         if digest.len() != 32 {
             return Err(fmt::Error);
@@ -29,11 +60,7 @@ impl<T: AsRef<[u8]>> fmt::LowerHex for LowerHex<T> {
 /// Recognize `sha256:` followed by 64 lowercase ASCII hexadecimal digits.
 pub(crate) fn is_sha256_wire_form(value: &str) -> bool {
     const PREFIX: &str = "sha256:";
-    value.len() == PREFIX.len() + 64
-        && value.strip_prefix(PREFIX).is_some_and(|hex| {
-            hex.bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        })
+    value.len() == PREFIX.len() + 64 && value.strip_prefix(PREFIX).is_some_and(is_lower_hex)
 }
 
 /// Hash the exact bytes with no framing or domain prefix.
@@ -70,6 +97,20 @@ mod tests {
     use std::fmt::{self, Write as _};
 
     use super::LowerHex;
+
+    #[test]
+    fn byte_transport_is_exact_bounded_and_lowercase_only() {
+        use super::{decode_bytes, encode_bytes};
+        let bytes: Vec<_> = (0..=255).cycle().take(65536).collect();
+        let text: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(encode_bytes(&bytes), text);
+        assert_eq!(decode_bytes(&text, bytes.len()).unwrap(), bytes);
+        assert_eq!(decode_bytes(&text, bytes.len() - 1), None);
+        assert_eq!(decode_bytes("", 0), Some(vec![]));
+        for invalid in ["a", "0A", "ff0g", "é", " 0", "0:", "00\0f"] {
+            assert_eq!(decode_bytes(invalid, usize::MAX), None);
+        }
+    }
 
     fn render(digest: &[u8]) -> Result<String, fmt::Error> {
         let mut output = String::new();

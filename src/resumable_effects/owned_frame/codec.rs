@@ -53,32 +53,10 @@ pub(super) fn canonical(value: &Value) -> Vec<u8> {
     write(value, &mut text);
     text.into_bytes()
 }
-pub(super) fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8] = b"0123456789abcdef";
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        text.push(DIGITS[(byte >> 4) as usize] as char);
-        text.push(DIGITS[(byte & 15) as usize] as char);
-    }
-    text
-}
+pub(super) use crate::digest_hex::encode_bytes as hex;
+
 pub(super) fn unhex(text: &str, max: usize) -> Result<Vec<u8>, Error> {
-    if text.len() % 2 != 0
-        || text.len() > max * 2
-        || !text
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
-        return Err(Error::Malformed);
-    }
-    Ok(text
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|pair| {
-            let digit = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
-            digit(pair[0]) * 16 + digit(pair[1])
-        })
-        .collect())
+    crate::digest_hex::decode_bytes(text, max).ok_or(Error::Malformed)
 }
 pub(super) fn digest(domain: &'static [u8], bytes: &[u8]) -> String {
     let mut hash = Sha256::new();

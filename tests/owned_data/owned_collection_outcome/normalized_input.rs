@@ -1,9 +1,7 @@
 //! Exact ordinary Input→existing outcome joins, with the old callee workaround.
 use semaprax::{codegen, interpreter, wasm};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 const SOURCE: &str = include_str!("../../fixtures/normalized-input-flat-outcome.spx");
-static NEXT: AtomicU64 = AtomicU64::new(0);
 fn source(copy: bool, failure: u32) -> String {
     let prefix = SOURCE.split("@id(\"app.main\")").next().unwrap();
     let body = if failure == 2 {
@@ -43,12 +41,7 @@ fn source(copy: bool, failure: u32) -> String {
 }
 fn run(copy: bool, failure: u32) {
     let source = source(copy, failure);
-    let root = std::env::temp_dir().join(format!(
-        "normalized-flat-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("normalized-flat");
     let path = root.join("app.spx");
     std::fs::write(&path, &source).unwrap();
     let ast = semaprax::check(&source, &path).unwrap();
@@ -127,7 +120,6 @@ fn run(copy: bool, failure: u32) {
         String::from_utf8_lossy(&output.stderr)
     );
     let _ = codegen::emit_c(&ast).unwrap();
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn both_flat_normalizer_joins_equal_workaround_and_settle_all_owners_on_three_backends() {

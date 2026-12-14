@@ -106,9 +106,9 @@ fn subtree_forwarding_allocates_no_replacement_tree_or_payload_copy_at_runtime()
                     "#define SPX_VEC_REALLOC subtree_resize",
                 );
             let generated=insert_entry_probe(&generated,"spx_decl_666f7277617264",
-                "    ++subtree_forward_entries; subtree_before_allocations=outcome_total_allocations; subtree_before_copies=subtree_payload_copies; subtree_before_resize=subtree_resize_requests; subtree_before_copy_bytes=subtree_payload_copy_bytes;");
+                "    ++subtree_forward_entries; subtree_before_allocations=spx_test_total_allocations; subtree_before_copies=subtree_payload_copies; subtree_before_resize=subtree_resize_requests; subtree_before_copy_bytes=subtree_payload_copy_bytes;");
             let generated=insert_entry_probe(&generated,"spx_decl_73636f7265",
-                &format!("    ++subtree_score_entries; if(outcome_total_allocations-subtree_before_allocations!={clones} || subtree_payload_copies-subtree_before_copies!={clones} || subtree_resize_requests!=subtree_before_resize || subtree_payload_copy_bytes-subtree_before_copy_bytes!={})abort();", 4 * u64::from(clones)));
+                &format!("    ++subtree_score_entries; if(spx_test_total_allocations-subtree_before_allocations!={clones} || subtree_payload_copies-subtree_before_copies!={clones} || subtree_resize_requests!=subtree_before_resize || subtree_payload_copy_bytes-subtree_before_copy_bytes!={})abort();", 4 * u64::from(clones)));
             let probes = r#"#include <string.h>
 static uint64_t subtree_before_allocations=0,subtree_before_copies=0,subtree_payload_copies=0;
 static uint64_t subtree_forward_entries=0,subtree_score_entries=0;

@@ -29,7 +29,6 @@ fn qualify(source: &str, label: &str) {
     // strict Wasm host rather than introducing a lighter boundary-only oracle.
     super::super::owned_collection_outcome::run_native(&ast, &root);
     super::super::owned_collection_outcome::run_strict_wasm(&ast, &root);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

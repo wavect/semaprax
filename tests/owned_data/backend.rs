@@ -9,7 +9,16 @@ pub(super) fn interpret(source: &str, function: &str) -> interpreter::Interpreta
 }
 
 pub(super) fn execute(generated: &str, probe: &str, optimization: &str) -> std::process::Output {
-    let root = TempDir::new("owned-native");
+    execute_in(&std::env::temp_dir(), generated, probe, optimization)
+}
+
+pub(super) fn execute_in(
+    parent: &std::path::Path,
+    generated: &str,
+    probe: &str,
+    optimization: &str,
+) -> std::process::Output {
+    let root = TempDir::new_in(parent, "owned-native");
     let source = root.join("probe.c");
     let executable = root.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();

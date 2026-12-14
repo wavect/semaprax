@@ -4,6 +4,7 @@
 mod postconditions;
 
 use super::*;
+use crate::public_generic_package::write_generated_package;
 use semaprax::{
     public_generic_abi::{
         descriptor::verify::VerifiedPublicGenericDescriptor,
@@ -175,11 +176,7 @@ fn run_callers(
             }
             let directory = root.join(format!("{swap}-{guard}-{cxx}-{label}"));
             fs::create_dir(&directory).unwrap();
-            for (name, bytes) in &files {
-                let path = directory.join(name);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, bytes).unwrap();
-            }
+            write_generated_package(&directory, &files);
             let client = match mode {
                 0 => {
                     &legacy

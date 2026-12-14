@@ -37,10 +37,10 @@
 //! consumer's own accessor), never a consumer's own bookkeeping.
 
 use crate::native_fixture::{compile_provider_object, run, tool};
+use crate::public_generic_package::write_generated_package;
 use crate::temp_dir::TempDir;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
 use std::process::Command;
 
 use semaprax::public_generic_abi::carrier::{CarrierBindingV1, TargetProfile};
@@ -921,26 +921,6 @@ fn cxx_malformed_result_carrier_cases() -> String {
     result
 }
 
-pub(crate) fn write_generated_files(
-    root: &Path,
-    files: &[(String, String)],
-    splice: Option<(&str, &str)>,
-) {
-    for (relative, contents) in files {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        let mut contents = contents.clone();
-        if let Some((anchor, appendix)) = splice {
-            if let Some(position) = contents.find(anchor) {
-                contents.insert_str(position, appendix);
-            }
-        }
-        fs::write(&path, &contents).unwrap();
-    }
-}
-
 /// Splice a C/C++ fixed-main test, failing closed if either anchor drifts.
 pub(crate) fn splice_main_call(contents: &mut String, call_before: &str, call: &str) {
     let position = contents
@@ -1004,7 +984,7 @@ fn result_carrier_capacity_guard_mutation_is_detected_by_native_consumers() {
         generate_c_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
     let c_root = workspace.join("c-consumer");
-    write_generated_files(&c_root, c_consumer.files(), None);
+    write_generated_package(&c_root, c_consumer.files());
     let c_codec_path = c_root.join("spx_pg_calling_consumer.c");
     let mut c_codec = fs::read_to_string(&c_codec_path).unwrap();
     replace_once(
@@ -1069,7 +1049,7 @@ fn result_carrier_capacity_guard_mutation_is_detected_by_native_consumers() {
         generate_cxx_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
     let cxx_root = workspace.join("cxx-consumer");
-    write_generated_files(&cxx_root, cxx_consumer.files(), None);
+    write_generated_package(&cxx_root, cxx_consumer.files());
     let cxx_codec_path = cxx_root.join("spx_pg_calling_consumer.c");
     let mut cxx_codec = fs::read_to_string(&cxx_codec_path).unwrap();
     replace_once(
@@ -1234,17 +1214,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
         generate_rust_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
     let rust_root = workspace.join("rust-consumer");
-    for (relative, contents) in rust_consumer.files() {
-        let path = rust_root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        let mut contents = contents.clone();
-        if relative == "tests/round_trip.rs" {
-            contents.push_str(&rust_appendix);
-        }
-        fs::write(&path, &contents).unwrap();
-    }
+    crate::native_fixture::write_rust_round_trip(&rust_root, rust_consumer.files(), &rust_appendix);
     let lib_dir = {
         let lib_dir = workspace.join("provider-lib");
         fs::create_dir_all(&lib_dir).unwrap();
@@ -1298,7 +1268,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
         generate_c_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
     let c_root = workspace.join("c-consumer");
-    write_generated_files(&c_root, c_consumer.files(), None);
+    write_generated_package(&c_root, c_consumer.files());
     // Splice the new test function in front of `int main(void) {`, then
     // register a call to it immediately before the final settlement `puts`.
     let c_round_trip_path = c_root.join("round_trip.c");
@@ -1350,7 +1320,7 @@ fn shared_hostile_corpus_agrees_across_rust_c11_and_cxx17_consumers() {
         generate_cxx_calling_consumer(baseline_descriptor_bytes(), &binding, &input, &output)
             .expect("a well-formed shape must generate");
     let cxx_root = workspace.join("cxx-consumer");
-    write_generated_files(&cxx_root, cxx_consumer.files(), None);
+    write_generated_package(&cxx_root, cxx_consumer.files());
     let cxx_round_trip_path = cxx_root.join("test/round_trip.cpp");
     let mut cxx_contents = fs::read_to_string(&cxx_round_trip_path).unwrap();
     splice_main_call(&mut cxx_contents, "int main() {", &cxx_appendix_fn);

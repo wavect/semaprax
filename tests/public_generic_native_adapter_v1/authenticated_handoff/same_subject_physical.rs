@@ -1,6 +1,7 @@
 //! Two generated callers of one checked native provider, NOT Core-Wasm parity.
 //! The existing corpus hooks observe actual native provider allocations and
 //! releases; host-side C allocations/Rust Vecs are outside this receipt.
+use crate::public_generic_package::{field_name, write_generated_package};
 use semaprax::{
     public_generic_abi::{
         compiler_endpoint::derive_admitted_public_generic_endpoint_v1,
@@ -18,10 +19,7 @@ fn fields(template: &str, input: &[String], output: &[String]) -> String {
         ("@OUTPUT0@", &output[0]),
         ("@OUTPUT1@", &output[1]),
     ] {
-        let field = format!(
-            "field_{}",
-            path.bytes().map(|b| format!("{b:02x}")).collect::<String>()
-        );
+        let field = field_name(path);
         result = result.replace(token, &field);
     }
     result
@@ -56,10 +54,8 @@ fn checked_identity_c_and_rust_share_physical_export_cleanup_receipt() {
     let rust =
         rust_calling::generate_authenticated_identity_calling_consumer_v1(descriptor, &artifact)
             .unwrap();
-    for (name, bytes) in c.files() {
-        fs::write(c_root.join(name), bytes).unwrap();
-    }
-    super::rust::write_consumer(&rust_root, &rust);
+    write_generated_package(&c_root, c.files());
+    write_generated_package(&rust_root, rust.files());
     // Reuse the owning corpus's exact instrumentation, without altering the
     // artifact source, logical labels, codec, ABI, or selected checked call.
     let provider = format!(

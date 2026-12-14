@@ -11,6 +11,7 @@
 //! own LOCAL macOS arm64 ASan/UBSan evidence).
 use super::caller_hostility::{self, replace_once, Case};
 use super::*;
+use crate::public_generic_package::write_generated_package;
 use semaprax::public_generic_abi::native::{
     authenticated::{
         render_authenticated_allocating_provider, render_authenticated_moves_provider,
@@ -128,11 +129,7 @@ pub(super) fn run_profile(
         for case in corpus {
             let directory = root.join(format!("{label}-{cxx}-{}", case.id));
             fs::create_dir(&directory).unwrap();
-            for (name, bytes) in files {
-                let path = directory.join(name);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, bytes).unwrap();
-            }
+            write_generated_package(&directory, files);
             fs::write(
                 directory.join(c_calling::CONSUMER_SOURCE_FILE_NAME),
                 &case.source,

@@ -1,4 +1,5 @@
 //! C++ owns only move/RAII wrapping; actual admission is the generated C client.
+use crate::public_generic_package::write_generated_package;
 use semaprax::{
     public_generic_abi::{
         carrier::{
@@ -75,7 +76,7 @@ pub(super) fn observe(
         ("old-flat", &legacy, 0),
     ] {
         let directory = root.join(format!("cxx-{label}"));
-        write_consumer(&directory, consumer);
+        write_generated_package(&directory, consumer.files());
         if mode == 2 {
             let path = directory.join(c_calling::CONSUMER_SOURCE_FILE_NAME);
             let source = fs::read_to_string(&path).unwrap();
@@ -152,14 +153,6 @@ fn wrong_path_template(descriptor: &VerifiedPublicGenericDescriptor) -> (String,
         )
     };
     (array(&canonical), array(&wrong))
-}
-
-fn write_consumer(root: &Path, consumer: &CallingConsumer) {
-    for (name, contents) in consumer.files() {
-        let path = root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
 }
 
 fn compile_and_run(root: &Path, opt: &str) {

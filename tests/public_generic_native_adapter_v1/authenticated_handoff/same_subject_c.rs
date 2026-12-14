@@ -1,4 +1,5 @@
 //! Actual generated caller; the driver only supplies/observes host values.
+use crate::public_generic_package::write_generated_package;
 use semaprax::{
     public_generic_abi::{
         carrier::{
@@ -11,7 +12,7 @@ use semaprax::{
     public_generic_consumer::{
         c_calling::{
             generate_authenticated_identity_calling_consumer_v1, generate_c_calling_consumer,
-            CallingConsumer, CONSUMER_SOURCE_FILE_NAME,
+            CONSUMER_SOURCE_FILE_NAME,
         },
         rust_calling::{OwnedByteField, RecordShape},
     },
@@ -117,7 +118,7 @@ pub(super) fn observe(
     ] {
         let directory = root.join(format!("c-{label}"));
         fs::create_dir(&directory).unwrap();
-        write_consumer(&directory, consumer);
+        write_generated_package(&directory, consumer.files());
         if mode == 2 {
             let path = directory.join(CONSUMER_SOURCE_FILE_NAME);
             let source = fs::read_to_string(&path).unwrap();
@@ -166,11 +167,5 @@ fn compile_and_run(directory: &Path, label: &str, guard: bool) {
             String::from_utf8_lossy(&run.stderr)
         );
         eprintln!("generated C11 requires={guard} {label} {opt}: exact result/status, dispatch and settlement assertions passed");
-    }
-}
-
-fn write_consumer(root: &Path, consumer: &CallingConsumer) {
-    for (name, contents) in consumer.files() {
-        fs::write(root.join(name), contents).unwrap();
     }
 }

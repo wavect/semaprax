@@ -28,6 +28,7 @@
 //! declared toolchain is not provisioned -- a missing toolchain proves
 //! nothing about the MSRV claim, so it must never read as a pass.
 use crate::native_fixture::{run, tool};
+use crate::public_generic_package::write_generated_package;
 use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ use std::process::Command;
 use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::rust_calling::{
-    generate_rust_calling_consumer, CallingConsumer, OwnedByteField, RecordShape, RUST_VERSION,
+    generate_rust_calling_consumer, OwnedByteField, RecordShape, RUST_VERSION,
 };
 
 use crate::public_generic_admitted_subject;
@@ -108,16 +109,6 @@ fn compile_provider_static_lib(
     );
     assert!(archive_path.is_file());
     lib_dir
-}
-
-fn write_generated_crate(root: &Path, consumer: &CallingConsumer) {
-    for (relative, contents) in consumer.files() {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(&path, contents).unwrap();
-    }
 }
 
 fn cargo_command(crate_root: &Path, target_dir: &Path, lib_dir: &Path) -> Command {
@@ -238,7 +229,7 @@ fn generated_rust_calling_consumer_executes_against_the_real_native_provider() {
     let lib_dir =
         compile_provider_static_lib(workspace.path(), &fixture_descriptor_bytes(), &binding);
     let crate_root = workspace.join("generated-rust-consumer");
-    write_generated_crate(&crate_root, &consumer);
+    write_generated_package(&crate_root, consumer.files());
     let target_dir = workspace.join("cargo-target");
 
     crate::native_fixture::lock_generated(&crate_root, &target_dir);
@@ -422,7 +413,7 @@ fn generated_rust_calling_consumer_builds_and_runs_on_the_declared_msrv_toolchai
     let lib_dir =
         compile_provider_static_lib(workspace.path(), &fixture_descriptor_bytes(), &binding);
     let crate_root = workspace.join("generated-rust-consumer");
-    write_generated_crate(&crate_root, &consumer);
+    write_generated_package(&crate_root, consumer.files());
     let target_dir = workspace.join("cargo-target");
 
     let lockfile = run(

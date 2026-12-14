@@ -9,6 +9,7 @@
 //! own third profile (it drives only refusal cases); this module supplies
 //! the positive control `profile_hostility` does not carry.
 use super::*;
+use crate::public_generic_package::write_generated_package;
 use semaprax::public_generic_abi::native::authenticated::{
     render_authenticated_nested_moves_provider, AuthenticatedNativeNestedMovesArtifact,
 };
@@ -104,11 +105,7 @@ fn generated_cxx_executes_the_checked_nested_movement_body() {
         assert_eq!(output.fields.len(), 2);
 
         let directory = root.join(format!("guard-{guard}"));
-        for (name, contents) in consumer.files() {
-            let path = directory.join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, contents).unwrap();
-        }
+        write_generated_package(&directory, consumer.files());
         fs::write(directory.join("provider.c"), provider(&artifact)).unwrap();
         caller_driver::Driver::new(&input, &output, 1, guard)
             .movement(true)

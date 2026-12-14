@@ -19,13 +19,14 @@
 //! harness assumes a Unix-like host with `clang` (or `$CLANG`) and `ar` (or
 //! `$AR`) on `PATH` -- Windows/MSVC is untried.
 use crate::native_fixture::{compile_provider_object, tool};
+use crate::public_generic_package::write_generated_package;
 use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
-use semaprax::public_generic_consumer::c_calling::{generate_c_calling_consumer, CallingConsumer};
+use semaprax::public_generic_consumer::c_calling::generate_c_calling_consumer;
 use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 
 use crate::public_generic_admitted_subject;
@@ -48,16 +49,6 @@ fn shapes() -> (RecordShape, RecordShape) {
     );
     let output = input.clone();
     (input, output)
-}
-
-fn write_generated_files(root: &Path, consumer: &CallingConsumer) {
-    for (relative, contents) in consumer.files() {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(&path, contents).unwrap();
-    }
 }
 
 fn build_and_run(sanitized: bool) {
@@ -87,7 +78,7 @@ fn build_and_run(sanitized: bool) {
         "generated C11 calling consumer workspace: {}",
         workspace.display()
     );
-    write_generated_files(workspace.path(), &consumer);
+    write_generated_package(workspace.path(), consumer.files());
     let provider_object = compile_provider_object(
         workspace.path(),
         subject.descriptor_bytes(),
@@ -207,7 +198,7 @@ fn consumer_header_compiles_standalone_as_c11() {
     .expect("a well-formed shape must generate");
 
     let workspace = TempDir::new("header-only");
-    write_generated_files(workspace.path(), &consumer);
+    write_generated_package(workspace.path(), consumer.files());
     let source = workspace.join("header_only.c");
     fs::write(
         &source,

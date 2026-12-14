@@ -3,6 +3,7 @@
 //! document or a replacement adapter. Caller heap allocations are not counted
 //! as provider allocations. No broader shape or public-support claim follows.
 use super::*;
+use crate::public_generic_package::write_generated_package;
 use semaprax::{
     public_generic_abi::{
         carrier::hostile_corpus::{self, CarrierMutation, TicketMutation},
@@ -420,11 +421,7 @@ pub(super) fn run_identity_corpus(sanitized: bool) {
             for case in corpus {
                 let directory = root.join(format!("{guard}-{cxx}-{}", case.id));
                 fs::create_dir(&directory).unwrap();
-                for (name, bytes) in &files {
-                    let path = directory.join(name);
-                    fs::create_dir_all(path.parent().unwrap()).unwrap();
-                    fs::write(path, bytes).unwrap();
-                }
+                write_generated_package(&directory, &files);
                 fs::write(
                     directory.join(c_calling::CONSUMER_SOURCE_FILE_NAME),
                     case.source,

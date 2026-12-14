@@ -7,8 +7,9 @@
 //! (`checked_nested_moves`), never a flattened stand-in. Private,
 //! native-only evidence: no Core Wasm, sanitizer, hosted or public claim.
 use super::caller_hostility::{self, replace_once, Recipe, Shift};
-use super::rust::{compile_provider, write_consumer};
+use super::rust::compile_provider;
 use super::*;
+use crate::public_generic_package::{field_name, write_generated_package};
 use semaprax::public_generic_abi::{
     descriptor::verify::VerifiedPublicGenericDescriptor,
     native::{
@@ -178,26 +179,18 @@ fn run_case(
     expected_exit: i32,
 ) -> usize {
     let directory = root.join(format!("{}-{id}", profile.label));
-    write_consumer(&directory, consumer);
+    write_generated_package(&directory, consumer.files());
     edit(&directory);
     fs::write(directory.join("provider.c"), provider).unwrap();
-    let field = |path: &str| {
-        format!(
-            "field_{}",
-            path.bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        )
-    };
     let mut driver = include_str!("profile_rust_driver.rs.txt").to_owned();
     for (token, value) in [
         ("@LIBRARY@", library.to_owned()),
         ("@MODE@", mode.to_string()),
         ("@RAW@", raw.to_string()),
-        ("@INPUT0@", field(&input.fields[0].identity)),
-        ("@INPUT1@", field(&input.fields[1].identity)),
-        ("@OUTPUT0@", field(&output.fields[0].identity)),
-        ("@OUTPUT1@", field(&output.fields[1].identity)),
+        ("@INPUT0@", field_name(&input.fields[0].identity)),
+        ("@INPUT1@", field_name(&input.fields[1].identity)),
+        ("@OUTPUT0@", field_name(&output.fields[0].identity)),
+        ("@OUTPUT1@", field_name(&output.fields[1].identity)),
         ("@EXPECT0@", profile.expected[0].to_owned()),
         ("@EXPECT1@", profile.expected[1].to_owned()),
     ] {

@@ -95,3 +95,43 @@ pub(crate) fn lock_generated(root: &Path, target: &Path) {
 }
 
 pub(crate) const LOCK_HINT: &str = "\nCheck the generated consumer cache with `cargo fetch --offline --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml` from the repository root.";
+
+/// Keep the generated test intact and attach the corpus-specific cases to it.
+pub(crate) fn write_rust_round_trip(root: &Path, files: &[(String, String)], appendix: &str) {
+    use std::io::Write;
+    const TEST: &str = "tests/round_trip.rs";
+    assert_eq!(
+        files.iter().filter(|(name, _)| name == TEST).count(),
+        1,
+        "generated package must contain exactly one round-trip test"
+    );
+    crate::public_generic_package::write_generated_package(root, files);
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(root.join(TEST))
+        .unwrap()
+        .write_all(appendix.as_bytes())
+        .unwrap();
+}
+
+#[test]
+fn round_trip_appendix_preserves_the_generated_source_and_other_files() {
+    let root = crate::temp_dir::TempDir::new("round-trip-appendix");
+    let files = [
+        ("tests/round_trip.rs".into(), "original\n".into()),
+        ("src/lib.rs".into(), "library".into()),
+    ];
+    write_rust_round_trip(&root, &files, "additional\n");
+    assert_eq!(
+        fs::read(root.join("tests/round_trip.rs")).unwrap(),
+        b"original\nadditional\n"
+    );
+    assert_eq!(fs::read(root.join("src/lib.rs")).unwrap(), b"library");
+}
+
+#[test]
+#[should_panic(expected = "generated package must contain exactly one round-trip test")]
+fn missing_round_trip_file_cannot_silently_omit_the_appendix() {
+    let root = crate::temp_dir::TempDir::new("missing-round-trip");
+    write_rust_round_trip(&root, &[], "additional\n");
+}

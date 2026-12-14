@@ -1,6 +1,7 @@
 //! #162 generated-consumer settlement. These Unix harnesses require their
 //! toolchains and never count a missing compiler as a pass. Windows/MSVC
 //! execution and Rust heap-allocation instrumentation are separate nonclaims.
+use crate::public_generic_package::write_generated_package;
 use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
@@ -25,13 +26,6 @@ fn run(command: &mut Command) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-}
-fn write_files(root: &Path, files: &[(String, String)]) {
-    for (name, contents) in files {
-        let path = root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
 }
 fn write_verified_subject(
     root: &Path,
@@ -78,7 +72,7 @@ fn generated_c_and_cpp_match_fixture_bytes_and_execute_the_settlement_matrix() {
         )
         .unwrap();
         let root = workspace.join(count.to_string());
-        write_files(&root, generated.files());
+        write_generated_package(&root, generated.files());
         write_verified_subject(&root, &subject);
     }
     // --generated compares every executed C/C++ asset byte-for-byte against
@@ -106,7 +100,7 @@ fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
         &shape,
     )
     .unwrap();
-    write_files(workspace.path(), generated.files());
+    write_generated_package(workspace.path(), generated.files());
     let field = |index: usize| {
         let identity = &subject.leaf_identities()[index];
         let suffix: String = identity.bytes().map(|byte| format!("{byte:02x}")).collect();

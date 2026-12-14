@@ -63,6 +63,7 @@
 //! missing toolchain panics, it never skips.
 
 use crate::native_fixture::{compile_provider_object, run, tool};
+use crate::public_generic_package::{field_name, write_generated_package};
 use crate::temp_dir::TempDir;
 use std::fmt::Write as _;
 use std::fs;
@@ -126,21 +127,6 @@ fn fixture_binding() -> NativeProviderBindingV1 {
         "spx_pg_endpoint_reverse_bytes_v1",
         "semaprax-0.4.1",
     )
-}
-
-/// The generated field name for one leaf identity, in every one of the
-/// three native generators: `field_` followed by the identity's bytes in
-/// lowercase hex (`public_generic_consumer::identifier`, which is
-/// `pub(crate)` and so cannot be called from here). Restated rather than
-/// imported, then checked against the generators' actual output in
-/// [`assert_field_names_present`] so a scheme change fails loudly here
-/// instead of producing source that silently does not compile.
-fn field_name(identity: &str) -> String {
-    let mut out = String::from("field_");
-    for byte in identity.bytes() {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
 }
 
 /// One leaf identity per owned leaf, exactly [`MAX_OWNED_LEAVES_PER_INSTANCE`]
@@ -237,16 +223,6 @@ fn cxx_mutation() -> Mutation {
         from: "16777216u - payload",
         to: "16777215u - payload",
         occurrences: MAX_OWNED_LEAVES_PER_INSTANCE,
-    }
-}
-
-fn write_generated_files(root: &Path, files: &[(String, String)]) {
-    for (relative, contents) in files {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(&path, contents).unwrap();
     }
 }
 
@@ -583,17 +559,7 @@ fn exercise_rust_route(label: &str, mutation: Option<Mutation>, expected: &str) 
 
     let root = workspace.join("rust-consumer");
     let appendix = rust_appendix();
-    for (relative, contents) in consumer.files() {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        let mut contents = contents.clone();
-        if relative == "tests/round_trip.rs" {
-            contents.push_str(&appendix);
-        }
-        fs::write(&path, &contents).unwrap();
-    }
+    crate::native_fixture::write_rust_round_trip(&root, consumer.files(), &appendix);
     if let Some(mutation) = &mutation {
         mutation.apply(&root);
     }
@@ -663,7 +629,7 @@ fn exercise_c_route(label: &str, mutation: Option<Mutation>, expected: &str) {
     );
 
     let root = workspace.join("c-consumer");
-    write_generated_files(&root, consumer.files());
+    write_generated_package(&root, consumer.files());
     let round_trip = root.join("round_trip.c");
     let mut contents = fs::read_to_string(&round_trip).unwrap();
     splice_before(&mut contents, "int main(void) {", &c_appendix());
@@ -736,7 +702,7 @@ fn exercise_cxx_route(label: &str, mutation: Option<Mutation>, expected: &str) {
     );
 
     let root = workspace.join("cxx-consumer");
-    write_generated_files(&root, consumer.files());
+    write_generated_package(&root, consumer.files());
     let round_trip = root.join("test/round_trip.cpp");
     let mut contents = fs::read_to_string(&round_trip).unwrap();
     splice_before(&mut contents, "int main() {", &cxx_appendix());

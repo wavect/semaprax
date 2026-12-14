@@ -24,16 +24,15 @@
 //! `$CLANG`/`$CLANGXX`) on `PATH` -- Windows/MSVC is untried, matching every
 //! other native-adapter harness in this module.
 use crate::native_fixture::{compile_provider_object, tool};
+use crate::public_generic_package::write_generated_package;
 use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
-use semaprax::public_generic_consumer::cxx_calling::{
-    generate_cxx_calling_consumer, CallingConsumer,
-};
+use semaprax::public_generic_consumer::cxx_calling::generate_cxx_calling_consumer;
 use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 
 use crate::public_generic_admitted_subject;
@@ -62,16 +61,6 @@ fn shapes() -> (RecordShape, RecordShape) {
     );
     let output = input.clone();
     (input, output)
-}
-
-fn write_generated_files(root: &Path, consumer: &CallingConsumer) {
-    for (relative, contents) in consumer.files() {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(&path, contents).unwrap();
-    }
 }
 
 fn build_and_run(sanitized: bool) {
@@ -107,7 +96,7 @@ fn build_and_run(sanitized: bool) {
         "generated C++17 calling consumer workspace: {}",
         workspace.display()
     );
-    write_generated_files(workspace.path(), &consumer);
+    write_generated_package(workspace.path(), consumer.files());
     let provider_object = compile_provider_object(
         workspace.path(),
         &fixture_descriptor_bytes(),
@@ -272,7 +261,7 @@ fn wrapper_header_compiles_standalone_as_cxx17_and_tolerates_double_inclusion() 
     .expect("a well-formed shape must generate");
 
     let workspace = TempDir::new("header-only");
-    write_generated_files(workspace.path(), &consumer);
+    write_generated_package(workspace.path(), consumer.files());
     let source = workspace.join("header_only.cpp");
     fs::write(
         &source,

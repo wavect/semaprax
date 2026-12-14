@@ -17,6 +17,7 @@
 //! envelope check from a deleted one.
 
 use crate::native_fixture::tool;
+use crate::public_generic_package::write_generated_package;
 use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
@@ -81,16 +82,6 @@ fn binding() -> NativeProviderBindingV1 {
 fn shapes() -> (RecordShape, RecordShape) {
     let input = RecordShape::new(vec![OwnedByteField::new("malformed.input")]);
     (input.clone(), input)
-}
-
-fn write_files(root: &Path, files: &[(String, String)]) {
-    for (relative, contents) in files {
-        let destination = root.join(relative);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(destination, contents).unwrap();
-    }
 }
 
 fn run(command: &mut Command, label: &str) {
@@ -299,7 +290,7 @@ fn assert_c11_and_cxx17_consumers_reject(
         .expect("generation keeps its byte-oriented API for this regression");
     let c_root = workspace.join("c");
     fs::create_dir_all(&c_root).unwrap();
-    write_files(&c_root, c.files());
+    write_generated_package(&c_root, c.files());
     fs::write(c_root.join("malformed.c"), C_DRIVER).unwrap();
     let c_binary = c_root.join(format!("malformed{}", env::consts::EXE_SUFFIX));
     run(
@@ -321,7 +312,7 @@ fn assert_c11_and_cxx17_consumers_reject(
         .expect("generation keeps its byte-oriented API for this regression");
     let cxx_root = workspace.join("cxx");
     fs::create_dir_all(&cxx_root).unwrap();
-    write_files(&cxx_root, cxx.files());
+    write_generated_package(&cxx_root, cxx.files());
     fs::write(cxx_root.join("malformed.cpp"), CXX_DRIVER).unwrap();
     let c_consumer = cxx_root.join("consumer.o");
     run(
@@ -370,7 +361,7 @@ fn assert_c11_mutation_is_detected(label: &str, bytes: &[u8], binding: &NativePr
         .expect("generation keeps its byte-oriented API for this regression");
     let root = workspace.join("c");
     fs::create_dir_all(&root).unwrap();
-    write_files(&root, consumer.files());
+    write_generated_package(&root, consumer.files());
     let source_path = root.join("spx_pg_calling_consumer.c");
     let mut source = fs::read_to_string(&source_path).unwrap();
     weaken_c11_descriptor_branch(&mut source, label);
@@ -396,7 +387,7 @@ fn assert_c11_mutation_is_detected(label: &str, bytes: &[u8], binding: &NativePr
     // prove the C++ wrapper has no independent masking refusal.
     let cxx = generate_cxx_calling_consumer(bytes, binding, &input, &output).unwrap();
     let cxx_root = workspace.join("cxx");
-    write_files(&cxx_root, cxx.files());
+    write_generated_package(&cxx_root, cxx.files());
     let cxx_source_path = cxx_root.join("spx_pg_calling_consumer.c");
     let mut cxx_source = fs::read_to_string(&cxx_source_path).unwrap();
     weaken_c11_descriptor_branch(&mut cxx_source, label);
@@ -463,7 +454,7 @@ fn assert_rust_consumer_rejects(label: &str, bytes: &[u8], binding: &NativeProvi
         "archive reference provider",
     );
     let crate_root = workspace.join("consumer");
-    write_files(&crate_root, consumer.files());
+    write_generated_package(&crate_root, consumer.files());
     fs::write(
         crate_root.join("tests/round_trip.rs"),
         r#"use spx_pg_rust_calling_consumer::{diagnostics, Error, Provider, TRUSTED_BINDING_BYTES, TRUSTED_DESCRIPTOR_BYTES};
@@ -517,7 +508,7 @@ fn assert_rust_mutation_is_detected(label: &str, bytes: &[u8], binding: &NativeP
         "archive reference provider for descriptor-envelope mutant",
     );
     let crate_root = workspace.join("consumer");
-    write_files(&crate_root, consumer.files());
+    write_generated_package(&crate_root, consumer.files());
     let descriptor_path = crate_root.join("src/descriptor.rs");
     let mut descriptor = fs::read_to_string(&descriptor_path).unwrap();
     weaken_rust_descriptor_branch(&mut descriptor, label);

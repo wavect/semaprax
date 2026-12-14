@@ -1,5 +1,6 @@
 //! Real generated C/C++ callers, checked allocating callees, and physical leases.
 use super::*;
+use crate::public_generic_package::{field_name, write_generated_package};
 use semaprax::{
     public_generic_abi::{
         descriptor::verify::VerifiedPublicGenericDescriptor,
@@ -130,24 +131,22 @@ fn write_driver(root: &Path, descriptor: &VerifiedPublicGenericDescriptor, case:
         include_str!("checked_allocating.c")
     }
     .to_owned();
-    let field = |path: &str| {
-        format!(
-            "field_{}",
-            path.bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        )
-    };
     for (token, value) in [
-        ("@INPUT0@", field(&descriptor.input_facts().owned_leaves[0])),
-        ("@INPUT1@", field(&descriptor.input_facts().owned_leaves[1])),
+        (
+            "@INPUT0@",
+            field_name(&descriptor.input_facts().owned_leaves[0]),
+        ),
+        (
+            "@INPUT1@",
+            field_name(&descriptor.input_facts().owned_leaves[1]),
+        ),
         (
             "@OUTPUT0@",
-            field(&descriptor.result_facts().owned_leaves[0]),
+            field_name(&descriptor.result_facts().owned_leaves[0]),
         ),
         (
             "@OUTPUT1@",
-            field(&descriptor.result_facts().owned_leaves[1]),
+            field_name(&descriptor.result_facts().owned_leaves[1]),
         ),
         ("@RAW@", case.raw.to_string()),
         ("@ISSUED@", case.issued.to_string()),
@@ -171,21 +170,17 @@ fn write_consumer(
     artifact: &AuthenticatedNativeAllocatingArtifact,
     cxx: bool,
 ) {
-    let files = if cxx {
-        cxx_calling::generate_authenticated_allocating_calling_consumer_v1(descriptor, artifact)
-            .unwrap()
-            .files()
-            .to_vec()
+    if cxx {
+        let consumer = cxx_calling::generate_authenticated_allocating_calling_consumer_v1(
+            descriptor, artifact,
+        )
+        .unwrap();
+        write_generated_package(directory, consumer.files());
     } else {
-        c_calling::generate_authenticated_allocating_calling_consumer_v1(descriptor, artifact)
-            .unwrap()
-            .files()
-            .to_vec()
-    };
-    for (name, bytes) in files {
-        let path = directory.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, bytes).unwrap();
+        let consumer =
+            c_calling::generate_authenticated_allocating_calling_consumer_v1(descriptor, artifact)
+                .unwrap();
+        write_generated_package(directory, consumer.files());
     }
     if cxx {
         // Observe the wrapper's actual private C carriers just after
@@ -196,20 +191,14 @@ fn write_consumer(
         let mut after =
             format!("{call}\n    assert(::spx_pg_consumer_test_live_handles(raw_) == 0);\n");
         for leaf in &descriptor.input_facts().owned_leaves {
-            let field = leaf
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+            let field = field_name(leaf);
             after.push_str(&format!(
-                "    assert(!c_input.field_{field}.data && !c_input.field_{field}.len);\n"
+                "    assert(!c_input.{field}.data && !c_input.{field}.len);\n"
             ));
         }
         for leaf in &descriptor.result_facts().owned_leaves {
-            let field = leaf
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
-            after.push_str(&format!("    if (report.native_status != 0) assert(!c_output.field_{field}.data && !c_output.field_{field}.len);\n"));
+            let field = field_name(leaf);
+            after.push_str(&format!("    if (report.native_status != 0) assert(!c_output.{field}.data && !c_output.{field}.len);\n"));
         }
         fs::write(
             path,

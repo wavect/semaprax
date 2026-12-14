@@ -1,4 +1,5 @@
 //! Generated standalone Rust package, with no workspace dependency or adapter.
+use crate::public_generic_package::{field_name, write_generated_package};
 use semaprax::{
     public_generic_abi::{
         carrier::{
@@ -10,7 +11,7 @@ use semaprax::{
     },
     public_generic_consumer::rust_calling::{
         generate_authenticated_identity_calling_consumer_v1, generate_rust_calling_consumer,
-        CallingConsumer, OwnedByteField, RecordShape,
+        OwnedByteField, RecordShape,
     },
 };
 use std::{
@@ -61,7 +62,7 @@ pub(super) fn observe(
         ("old-flat", &legacy, 0),
     ] {
         let directory = root.join(format!("rust-{label}"));
-        write_consumer(&directory, consumer);
+        write_generated_package(&directory, consumer.files());
         if mode == 2 {
             let path = directory.join("src/authenticated.rs");
             let source = fs::read_to_string(&path).unwrap();
@@ -139,37 +140,21 @@ fn malformed_template(descriptor: &VerifiedPublicGenericDescriptor) -> (String, 
     )
 }
 
-pub(super) fn write_consumer(root: &Path, consumer: &CallingConsumer) {
-    for (name, contents) in consumer.files() {
-        let path = root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
-}
-
 fn write_driver(root: &Path, input: &RecordShape, output: &RecordShape, mode: u8, guard: bool) {
     let library = if mode == 0 {
         "spx_pg_rust_calling_consumer"
     } else {
         "spx_pg_private_authenticated_rust_v1"
     };
-    let field = |path: &str| {
-        format!(
-            "field_{}",
-            path.bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        )
-    };
     let mut driver = include_str!("same_subject_rust_driver.rs.txt").to_owned();
     for (token, value) in [
         ("@LIBRARY@", library.to_owned()),
         ("@MODE@", mode.to_string()),
         ("@GUARD@", guard.to_string()),
-        ("@INPUT0@", field(&input.fields[0].identity)),
-        ("@INPUT1@", field(&input.fields[1].identity)),
-        ("@OUTPUT0@", field(&output.fields[0].identity)),
-        ("@OUTPUT1@", field(&output.fields[1].identity)),
+        ("@INPUT0@", field_name(&input.fields[0].identity)),
+        ("@INPUT1@", field_name(&input.fields[1].identity)),
+        ("@OUTPUT0@", field_name(&output.fields[0].identity)),
+        ("@OUTPUT1@", field_name(&output.fields[1].identity)),
     ] {
         driver = driver.replace(token, &value);
     }

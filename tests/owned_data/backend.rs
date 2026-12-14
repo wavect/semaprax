@@ -51,20 +51,88 @@ pub(super) fn run_web(source: &str, filename: &str, case: &str, script: &str) {
         return;
     }
     let program = semaprax::parse(source, std::path::Path::new(filename)).unwrap();
-    let directory = TempDir::new("owned-web");
-    let root = directory.join("web");
-    semaprax::wasm::build_web(&program, &root).unwrap();
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-    std::fs::write(root.join("probe.mjs"), script).unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
+    let web = WebProbe::build(&program);
+    let output = web.run(script);
     assert!(
         output.status.success(),
         "{case}: stdout={} stderr={}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+pub(super) fn generic_backend(name: &str) -> bool {
+    let available = command_available(name);
+    assert!(
+        available || std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_none(),
+        "generic ownership tests require {name}"
+    );
+    available
+}
+
+pub(super) fn generic_backends() -> (bool, bool) {
+    (generic_backend("clang"), generic_backend("node"))
+}
+
+pub(super) struct WebProbe(TempDir);
+
+impl WebProbe {
+    pub(super) fn build(program: &semaprax::ast::Program) -> Self {
+        let web = Self(TempDir::new("owned-web"));
+        semaprax::wasm::build_web(program, &web.root()).unwrap();
+        std::fs::write(web.root().join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+        web
+    }
+
+    pub(super) fn root(&self) -> std::path::PathBuf {
+        self.0.join("web")
+    }
+
+    pub(super) fn run(&self, script: impl AsRef<[u8]>) -> std::process::Output {
+        let root = self.root();
+        std::fs::write(root.join("probe.mjs"), script).unwrap();
+        Command::new("node")
+            .arg("probe.mjs")
+            .current_dir(root)
+            .output()
+            .unwrap()
+    }
+}
+
+pub(super) fn wasm_bulk_memory_counts(bytes: &[u8]) -> (usize, usize) {
+    let mut copies = 0;
+    let mut grows = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(bytes) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
+            let mut operators = body.get_operators_reader().unwrap();
+            while !operators.eof() {
+                match operators.read().unwrap() {
+                    wasmparser::Operator::MemoryCopy { .. } => copies += 1,
+                    wasmparser::Operator::MemoryGrow { .. } => grows += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    (copies, grows)
+}
+
+pub(super) fn assert_no_memory_copy(bytes: &[u8]) {
+    assert_eq!(
+        wasm_bulk_memory_counts(bytes).0,
+        0,
+        "owned variants must not use memory.copy"
+    );
+}
+
+pub(super) fn reject_invalid_tag(source: &str, probe: &str, optimization: &str) {
+    let result = execute(source, probe, optimization);
+    assert!(
+        !result.status.success(),
+        "invalid tag returned at {optimization}"
+    );
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("invalid owned variant parameter tag"),
+        "expected the tag check, got {result:?}"
     );
 }

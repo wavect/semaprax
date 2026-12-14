@@ -74,11 +74,7 @@ module test.generic_authored_variant_runtime;
 }
 #[test]
 fn authored_variants_all_scalars_cases_joins_and_failures_settle_on_every_engine() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(clang && node);
-    }
+    let (clang, node) = crate::backend::generic_backends();
     for data in [true, false] {
         for fail in std::iter::once(None).chain((0..8).map(Some)) {
             let text = source(data, fail, false);

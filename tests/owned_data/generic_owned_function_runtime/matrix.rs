@@ -102,14 +102,7 @@ fn run_{shape}_{ty}(allowed: bool) -> i64 {{
 
 #[test]
 fn all_copy_scalars_flat_and_both_nested_forwarding_settle_on_three_engines() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(
-            clang && node,
-            "the generic ownership corpus requires clang and Node"
-        );
-    }
+    let (clang, node) = crate::backend::generic_backends();
     let cases = (0..3).flat_map(|shape| {
         std::iter::once((shape, None))
             .chain((0..SCALARS.len()).map(move |scalar| (shape, Some(scalar))))

@@ -1,5 +1,6 @@
 //! Box and Vec generic calls run with exact owner settlement on every engine.
 use super::*;
+use std::process::Command;
 #[test]
 fn generic_collections_all_scalars_execute_on_every_engine() {
     for mode in 0..3 {
@@ -79,12 +80,7 @@ fn run_source_with_expected(source: &str, expected: Expected) {
     hir::validate(&resolved).unwrap();
     let graph = semaprax::graph::to_json(&parsed).unwrap();
     semaprax::graph::verify_json(&parsed, &graph).unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-generic-collections-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("generic-collections");
     run_interpreter_source("generic collections", source, expected);
     run_native_collections(&parsed, expected, None);
     let core_wasm = wasm::emit_module(&parsed).unwrap();
@@ -119,7 +115,7 @@ fn run_source_with_expected(source: &str, expected: Expected) {
     }
     let wasm_path = root.join("program.wasm");
     std::fs::write(&wasm_path, core_wasm).unwrap();
-    assert!(Command::new("node").arg("--version").output().is_ok());
+    assert!(crate::backend::generic_backend("node"));
     let script = r#"
 const fs=require('fs'),bytes=fs.readFileSync(process.argv[1]),expected=Number(process.argv[2]),expectedValue=BigInt(process.argv[3]);
 let next=1n;const entries=new Map(),key=v=>{if(typeof v!=='bigint'||v===0n)throw Error('carrier');return v.toString()};
@@ -168,7 +164,6 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){l
         "Core-Wasm: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// Test-only host refusal: the valid input carrier allocates first and the
@@ -182,12 +177,7 @@ pub(super) fn run_backend_output_allocation_refusal(source: &str) {
     let expected = Expected::Failure("semaprax.vec.v1", 3, "bounded Vec allocation failure");
     run_native_collections(&parsed, expected, Some(2));
 
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-generic-collections-refusal-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("generic-collections");
     let wasm_path = root.join("program.wasm");
     std::fs::write(&wasm_path, wasm::emit_module(&parsed).unwrap()).unwrap();
     let script = r#"
@@ -215,7 +205,6 @@ WebAssembly.instantiate(bytes,{env}).then(linked=>{instance=linked.instance;for(
         .arg(&wasm_path)
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(root);
     assert!(
         output.status.success(),
         "Core-Wasm refusal: {}",
@@ -347,29 +336,6 @@ static void spx_test_free(void *allocation) {
 }
 "#;
     for optimization in ["-O0", "-O2"] {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::temp_dir().join(format!(
-            "semaprax-generic-owned-function-native-{}-{serial}",
-            std::process::id()
-        ));
-        let c = base.with_extension("c");
-        let executable = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-        let output = Command::new("clang")
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-            .arg("-DSPX_NO_ENTRY_WRAPPER")
-            .arg(&c)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{optimization}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(Command::new(&executable).status().unwrap().success());
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(executable);
+        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
     }
 }

@@ -116,14 +116,7 @@ fn expected(success: &str, mode: usize) -> Expected {
 
 #[test]
 fn changed_success_result_preserves_error_and_settles_every_lane_on_all_engines() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(
-            clang && node,
-            "changed-success Result corpus requires clang and Node"
-        );
-    }
+    let (clang, node) = crate::backend::generic_backends();
     for success in ["bool", "i64"] {
         for mode in 0..4 {
             let text = source(success, mode, false);
@@ -148,14 +141,7 @@ fn changed_success_result_preserves_error_and_settles_every_lane_on_all_engines(
 
 #[test]
 fn changed_success_result_settles_live_bytes_when_later_allocation_is_refused() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(
-            clang && node,
-            "changed-success allocation refusal requires clang and Node"
-        );
-    }
+    let (clang, node) = crate::backend::generic_backends();
     if !clang || !node {
         return;
     }

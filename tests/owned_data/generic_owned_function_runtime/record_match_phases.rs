@@ -31,17 +31,7 @@ const SOURCE: &str = r#"module test.record_match_phases;
 
 #[test]
 fn nested_record_match_entry_and_result_phases_settle_across_engines() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(clang && node);
-    }
-    if std::env::var_os("SPX_REQUIRE_CLANG").is_some() {
-        assert!(clang);
-    }
-    if std::env::var_os("SPX_REQUIRE_NODE").is_some() {
-        assert!(node);
-    }
+    let (clang, node) = crate::backend::generic_backends();
     for allowed in [true, false] {
         let source = SOURCE.replace(
             "combine(first, second, true)",

@@ -84,11 +84,7 @@ module test.nested_composition_runtime;
 
 #[test]
 fn nested_composition_all_scalars_preserve_values_and_cleanup_on_all_engines() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(clang && node);
-    }
+    let (clang, node) = crate::backend::generic_backends();
     for (failure, choose) in [(false, true), (false, false), (true, true)] {
         let text = source(failure, false, choose);
         let parsed = semaprax::check(&text, "nested-composition-runtime.spx").unwrap();

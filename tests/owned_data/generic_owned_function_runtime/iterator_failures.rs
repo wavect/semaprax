@@ -62,41 +62,12 @@ int main(void) {{
 "#
     );
     for optimization in ["-O0", "-O2"] {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::temp_dir().join(format!(
-            "semaprax-iterator-read-{}-{serial}",
-            std::process::id()
-        ));
-        let c = base.with_extension("c");
-        let exe = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c)
-            .arg("-o")
-            .arg(&exe)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let ran = Command::new(&exe).output().unwrap();
+        let ran = crate::backend::execute(&generated, &probe, optimization);
         assert!(
             ran.status.success(),
             "{:?}: {}",
             ran.status,
             String::from_utf8_lossy(&ran.stderr)
         );
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(exe);
     }
 }

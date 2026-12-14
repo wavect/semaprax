@@ -93,11 +93,7 @@ fn inferred_owned_calls_match_explicit_instances_and_settle_on_every_engine() {
     let graph = semaprax::graph::to_json(&inferred).unwrap();
     semaprax::graph::verify_json(&inferred, &graph).unwrap();
 
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(clang && node);
-    }
+    let (clang, node) = crate::backend::generic_backends();
     let success = Expected::Value(SCALARS.len() as i64);
     run_interpreter_source("inferred owned calls", &inferred_text, success);
     if clang {
@@ -188,11 +184,7 @@ fn inferred_transitive_owned_forwarding_and_nested_calls_execute_once_on_every_e
 }
 
 fn run_nested_case(allowed: bool, inferred_text: &str, explicit_text: &str) {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(clang && node);
-    }
+    let (clang, node) = crate::backend::generic_backends();
     let inferred = semaprax::check(inferred_text, "inference-nested.spx").unwrap();
     let explicit = semaprax::check(explicit_text, "inference-nested-explicit.spx").unwrap();
     let inferred_hir = hir::resolve(&inferred).unwrap();
@@ -290,50 +282,18 @@ int main(void) {{
 "#
     );
     for optimization in ["-O0", "-O2"] {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::temp_dir().join(format!(
-            "semaprax-inference-once-{}-{serial}",
-            std::process::id()
-        ));
-        let c = base.with_extension("c");
-        let executable = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{allocator}\n{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
+        let ran =
+            crate::backend::execute(&format!("{allocator}\n{generated}"), &probe, optimization);
         assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
+            ran.status.success(),
+            "constructor evaluation count differs: {ran:?}"
         );
-        assert!(
-            Command::new(&executable).status().unwrap().success(),
-            "constructor evaluation count differs"
-        );
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(executable);
     }
 }
 
 fn wasm_copy_count(parsed: &semaprax::ast::Program, allowed: bool, copies: usize) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-inference-once-wasm-{}-{serial}",
-        std::process::id()
-    ));
-    wasm::build_web(parsed, &root).unwrap();
-    let path = root.join("semaprax.js");
+    let web = crate::backend::WebProbe::build(parsed);
+    let path = web.root().join("semaprax.js");
     let js = std::fs::read_to_string(&path).unwrap();
     let original = "spx_bytes_copy: carrier => allocate(read(decode(carrier))),";
     assert_eq!(js.matches(original).count(), 1);
@@ -343,14 +303,7 @@ fn wasm_copy_count(parsed: &semaprax::ast::Program, allowed: bool, copies: usize
     } else {
         "let failed=false;try{instance.exports.semaprax_main();}catch(error){const status=semanticStatus(error);if(status?.domain_id!=='semaprax.contract.v1'||status.code!==1)throw error;failed=true;}if(!failed)throw Error('missing failure');"
     };
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-    std::fs::write(root.join("probe.mjs"),format!("import {{readFile}} from 'node:fs/promises';\nimport {{instantiateBytes,semanticStatus}} from './semaprax.js';\nconst {{instance}}=await instantiateBytes(await readFile('./app.wasm'),{{maxOwnedByteEntries:1}});\nfor(let i=0;i<4;i++){{globalThis.inferenceCopies=0;{invocation}if(globalThis.inferenceCopies!=={copies})throw Error('constructor evaluated extra times: '+globalThis.inferenceCopies);}}\n")).unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(root);
+    let output = web.run(format!("import {{readFile}} from 'node:fs/promises';\nimport {{instantiateBytes,semanticStatus}} from './semaprax.js';\nconst {{instance}}=await instantiateBytes(await readFile('./app.wasm'),{{maxOwnedByteEntries:1}});\nfor(let i=0;i<4;i++){{globalThis.inferenceCopies=0;{invocation}if(globalThis.inferenceCopies!=={copies})throw Error('constructor evaluated extra times: '+globalThis.inferenceCopies);}}\n"));
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

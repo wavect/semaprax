@@ -63,14 +63,7 @@ fn caller<T>(value: own Pair<Bytes, T>, allowed: bool) -> Pair<Bytes, T> {
 
 #[test]
 fn explicit_forwarding_eight_owned_scalars_and_scalar_maps_settle_on_all_engines() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(
-            clang && node,
-            "explicit forwarding corpus requires clang and Node"
-        );
-    }
+    let (clang, node) = crate::backend::generic_backends();
     for failure in std::iter::once(None).chain((0..8).map(Some)) {
         let text = source(failure, false);
         let parsed = semaprax::check(&text, "explicit-forwarding-runtime.spx").unwrap();

@@ -1,15 +1,11 @@
 use crate::native_symbols::declaration as symbol;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::cleanup::FieldLivenessShape;
 use semaprax::cleanup_plan::CleanupTransition;
 use semaprax::hir::{self, DeclarationId, ResolvedExprKind, ResolvedType};
 use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{codegen, parse, verify, wasm};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use semaprax::{codegen, parse, verify};
 
 const SOURCE_PREFIX: &str = r#"
 module test.concrete_generic_update;
@@ -229,12 +225,7 @@ fn generic_update_and_both_partial_failures_settle_on_three_engines() {
         ("generic.update.update-failure", false),
     ] {
         let (_, parsed, _) = admitted(entry);
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-concrete-generic-update-{}-{serial}.spx",
-            std::process::id()
-        ));
-        std::fs::write(&path, source(entry)).unwrap();
+        let path = crate::temp_source::write_temp(&source(entry));
         let result =
             interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
         assert_eq!(result.returned, succeeds, "{entry}");
@@ -243,12 +234,11 @@ fn generic_update_and_both_partial_failures_settle_on_three_engines() {
             let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
             assert_eq!(envelope["payload"]["outcome"]["value"], "42");
         }
-        let _ = std::fs::remove_file(path);
 
-        if Command::new("clang").arg("--version").output().is_ok() {
+        if crate::backend::generic_backend("clang") {
             run_native(&parsed, succeeds);
         }
-        if Command::new("node").arg("--version").output().is_ok() {
+        if crate::backend::generic_backend("node") {
             run_wasm(&parsed, succeeds);
         }
     }
@@ -300,65 +290,25 @@ static void spx_test_free(void *allocation) {
 }
 "#;
     for optimization in ["-O0", "-O2"] {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::temp_dir().join(format!(
-            "semaprax-concrete-generic-update-native-{}-{serial}",
-            std::process::id()
-        ));
-        let c = base.with_extension("c");
-        let executable = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-        let output = Command::new("clang")
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-            .arg("-DSPX_NO_ENTRY_WRAPPER")
-            .arg(&c)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}: {}",
-            optimization,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(Command::new(&executable).status().unwrap().success());
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(executable);
+        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
     }
 }
 
 fn run_wasm(parsed: &semaprax::ast::Program, succeeds: bool) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-concrete-generic-update-wasm-{}-{serial}",
-        std::process::id()
-    ));
-    wasm::build_web(parsed, &root).unwrap();
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+    let web = crate::backend::WebProbe::build(parsed);
     let expectation = if succeeds {
         "if(instance.exports.semaprax_main()!==42n)throw Error('wrong value');"
     } else {
         "let failed=false;try{instance.exports.semaprax_main();}catch(_){failed=true;}if(!failed)throw Error('missing failure');"
     };
-    std::fs::write(
-        root.join("probe.mjs"),
-        format!(
-            r#"import {{readFile}} from 'node:fs/promises';
+    let output = web.run(format!(
+        r#"import {{readFile}} from 'node:fs/promises';
 import {{instantiateBytes}} from './semaprax.js';
 const bytes=await readFile('./app.wasm');
 const {{instance}}=await instantiateBytes(bytes,{{maxOwnedByteEntries:3}});
 for(let i=0;i<4;i+=1){{{expectation}}}
 "#
-        ),
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(root);
+    ));
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

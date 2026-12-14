@@ -1,12 +1,8 @@
 use crate::native_symbols::declaration as symbol;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{codegen, hir, parse, verify, wasm};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use semaprax::{codegen, hir, parse, verify};
 
 const SOURCE: &str = r#"
 module test.nested_generic_owned_record_runtime;
@@ -163,10 +159,6 @@ fn partial_failure() -> i64 {
 @id("app.main") fn main() -> i64 { run() }
 "#;
 
-fn require_backends() -> bool {
-    std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some()
-}
-
 fn assert_value(envelope: &str, expected: &str) {
     let envelope: serde_json::Value = serde_json::from_str(envelope).unwrap();
     assert_eq!(envelope["payload"]["outcome"]["value"], expected);
@@ -243,12 +235,7 @@ fn nested_concrete_generic_storage_replays_and_executes_on_three_engines() {
     flag.place.projections.swap(0, 1);
     assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
 
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-nested-generic-owned-interpreter-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     for _ in 0..4 {
         let success =
             interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
@@ -285,13 +272,8 @@ fn nested_concrete_generic_storage_replays_and_executes_on_three_engines() {
             interpreter::verify_envelope(&failure.envelope).unwrap();
         }
     }
-    let _ = std::fs::remove_file(path);
 
-    let clang_available = Command::new("clang").arg("--version").output().is_ok();
-    assert!(
-        clang_available || !require_backends(),
-        "required nested-generic Clang backend is unavailable"
-    );
+    let clang_available = crate::backend::generic_backend("clang");
     if clang_available {
         let generated = codegen::emit_c(&parsed).unwrap();
         assert_eq!(generated, codegen::emit_c(&parsed).unwrap());
@@ -366,49 +348,18 @@ int main(void) {{
             second_leaf_failure = symbol("nested.generic.fail-after-second-leaf"),
         );
         for optimization in ["-O0", "-O2"] {
-            let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
-                "semaprax-nested-generic-native-{}-{serial}",
-                std::process::id()
-            ));
-            let c = root.with_extension("c");
-            let executable = root.with_extension(std::env::consts::EXE_EXTENSION);
-            std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-            let output = Command::new("clang")
-                .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-                .arg("-DSPX_NO_ENTRY_WRAPPER")
-                .arg(&c)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
+            crate::backend::compile_and_run(
+                &format!("{allocator}\n{tracked}"),
+                &probe,
+                optimization,
             );
-            assert!(Command::new(&executable).status().unwrap().success());
-            let _ = std::fs::remove_file(c);
-            let _ = std::fs::remove_file(executable);
         }
     }
 
-    let node_available = Command::new("node").arg("--version").output().is_ok();
-    assert!(
-        node_available || !require_backends(),
-        "required nested-generic Node backend is unavailable"
-    );
+    let node_available = crate::backend::generic_backend("node");
     if node_available {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-nested-generic-wasm-{}-{serial}",
-            std::process::id()
-        ));
-        wasm::build_web(&parsed, &root).unwrap();
-        std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
-        std::fs::write(
-            root.join("probe.mjs"),
-            r#"import {readFile} from 'node:fs/promises';
+        let web = crate::backend::WebProbe::build(&parsed);
+        let output = web.run(r#"import {readFile} from 'node:fs/promises';
 import {instantiateBytes} from './semaprax.js';
 const bytes=await readFile('./app.wasm');
 const limited=await instantiateBytes(bytes,{maxOwnedByteEntries:1});
@@ -418,14 +369,7 @@ if(!capacityRejected)throw Error('nested generic multi-owner execution ignored i
 const {instance}=await instantiateBytes(bytes,{maxOwnedByteEntries:2});
 for(let i=0;i<4;i+=1){const value=instance.exports.semaprax_main();if(value!==42n)throw Error(`nested-generic:${value}`);}
 "#,
-        )
-        .unwrap();
-        let output = Command::new("node")
-            .arg("probe.mjs")
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(root);
+        );
         assert!(
             output.status.success(),
             "stdout={} stderr={}",
@@ -459,13 +403,7 @@ for(let i=0;i<4;i+=1){const value=instance.exports.semaprax_main();if(value!==42
                 Path::new("nested-concrete-generic-owned-record-wasm-failure.spx"),
             )
             .unwrap();
-            let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
-                "semaprax-nested-generic-wasm-failure-{}-{serial}",
-                std::process::id()
-            ));
-            wasm::build_web(&failed, &root).unwrap();
-            std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+            let web = crate::backend::WebProbe::build(&failed);
             let probe = format!(
                 r#"import {{readFile}} from 'node:fs/promises';
 import {{instantiateBytes}} from './semaprax.js';
@@ -474,13 +412,7 @@ const {{instance}}=await instantiateBytes(bytes,{{maxOwnedByteEntries:2}});
 for(let i=0;i<4;i+=1){{let failed=false;try{{instance.exports.semaprax_main();}}catch(error){{if(error.domainId!=='semaprax.arithmetic.v1'||error.code!=={expected_code}||error.message!=={expected_message:?})throw error;failed=true;}}if(!failed)throw Error('missing nested-generic failure');}}
 "#,
             );
-            std::fs::write(root.join("probe.mjs"), probe).unwrap();
-            let output = Command::new("node")
-                .arg("probe.mjs")
-                .current_dir(&root)
-                .output()
-                .unwrap();
-            let _ = std::fs::remove_dir_all(root);
+            let output = web.run(probe);
             assert!(
                 output.status.success(),
                 "{failure}: stdout={} stderr={}",

@@ -82,11 +82,7 @@ module test.generic_multi_owner_runtime;
 
 #[test]
 fn multi_owner_all_scalars_settle_reconstruction_update_and_second_argument_failure() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(clang && node);
-    }
+    let (clang, node) = crate::backend::generic_backends();
     for update in [false, true] {
         for failure in [false, true] {
             let text = source(update, failure, false);

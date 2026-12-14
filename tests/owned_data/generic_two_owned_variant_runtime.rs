@@ -1,14 +1,10 @@
 use crate::native_symbols::{declaration as symbol, variant_instance as variant_symbol};
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::cleanup::FieldLivenessShape;
 use semaprax::cleanup_plan::CleanupTransition;
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, hir, parse, verify, wasm};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.generic_two_owned_variant_runtime;
@@ -155,10 +151,6 @@ fn consume(value: own Either<Bytes, Bytes>) -> i64 {
 }
 @id("app.main") fn main() -> i64 { 42 }
 "#;
-
-fn require_backends() -> bool {
-    std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some()
-}
 
 fn checked() -> (semaprax::ast::Program, hir::ResolvedProgram) {
     let parsed = parse(
@@ -367,12 +359,7 @@ fn assert_conditional_cleanup(program: &hir::ResolvedProgram) {
 }
 
 fn run_interpreter() {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-generic-two-owned-interpreter-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     for (entry, succeeds) in [
         ("app.main", true),
         ("generic.two-owned.fail-left-arm", false),
@@ -397,15 +384,10 @@ fn run_interpreter() {
             }
         }
     }
-    let _ = std::fs::remove_file(path);
 }
 
 fn run_native(parsed: &semaprax::ast::Program, resolved: &hir::ResolvedProgram) {
-    let available = Command::new("clang").arg("--version").output().is_ok();
-    assert!(
-        available || !require_backends(),
-        "required generic two-owned Clang backend is unavailable"
-    );
+    let available = crate::backend::generic_backend("clang");
     if !available {
         return;
     }
@@ -504,13 +486,8 @@ int main(void) {{
         consume = symbol("generic.two-owned.consume"),
     );
     for optimization in ["-O0", "-O2"] {
-        compile_native(
-            &format!("{allocator}\n{tracked}"),
-            &probe,
-            optimization,
-            true,
-        );
-        compile_native(&generated, &invalid_probe, optimization, false);
+        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
+        crate::backend::reject_invalid_tag(&generated, &invalid_probe, optimization);
     }
 }
 
@@ -538,40 +515,8 @@ fn assert_native_result_tags_publish_after_owned_payloads(generated: &str) {
     }
 }
 
-fn compile_native(source: &str, probe: &str, optimization: &str, succeeds: bool) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-generic-two-owned-native-{}-{serial}",
-        std::process::id()
-    ));
-    let c = root.with_extension("c");
-    let executable = root.with_extension(std::env::consts::EXE_EXTENSION);
-    std::fs::write(&c, format!("{source}\n{probe}")).unwrap();
-    let output = Command::new("clang")
-        .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-        .arg("-DSPX_NO_ENTRY_WRAPPER")
-        .arg(&c)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{optimization}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let executed = Command::new(&executable).status().unwrap();
-    assert_eq!(executed.success(), succeeds, "{optimization}");
-    let _ = std::fs::remove_file(c);
-    let _ = std::fs::remove_file(executable);
-}
-
 fn run_wasm() {
-    let available = Command::new("node").arg("--version").output().is_ok();
-    assert!(
-        available || !require_backends(),
-        "required generic two-owned Node backend is unavailable"
-    );
+    let available = crate::backend::generic_backend("node");
     if !available {
         return;
     }
@@ -591,36 +536,20 @@ fn run_wasm() {
             Path::new("generic-two-owned-variant-runtime-wasm-v1.spx"),
         )
         .unwrap();
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-generic-two-owned-wasm-{}-{serial}",
-            std::process::id()
-        ));
-        wasm::build_web(&parsed, &root).unwrap();
-        std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+        let web = crate::backend::WebProbe::build(&parsed);
         let expectation = if succeeds {
             "if(instance.exports.semaprax_main()!==42n)throw Error('wrong value');"
         } else {
             "let failed=false;try{instance.exports.semaprax_main();}catch(error){const status=semanticStatus(error);if(status===null||status.domain_id!=='semaprax.arithmetic.v1'||status.code!==1||error.message!=='SEMAPRAX checked arithmetic failure: addition overflow')throw error;failed=true;}if(!failed)throw Error('missing failure');"
         };
-        std::fs::write(
-            root.join("probe.mjs"),
-            format!(
-                r#"import {{readFile}} from 'node:fs/promises';
+        let output = web.run(format!(
+            r#"import {{readFile}} from 'node:fs/promises';
 import {{instantiateBytes,semanticStatus}} from './semaprax.js';
 const bytes=await readFile('./app.wasm');
 const {{instance}}=await instantiateBytes(bytes,{{maxOwnedByteEntries:1}});
 for(let i=0;i<4;i+=1){{{expectation}}}
 "#
-            ),
-        )
-        .unwrap();
-        let output = Command::new("node")
-            .arg("probe.mjs")
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(root);
+        ));
         assert!(
             output.status.success(),
             "{entry}: stdout={} stderr={}",
@@ -639,18 +568,5 @@ fn assert_no_shallow_wasm_copy() {
     let diagnostics = verify::verify(&parsed);
     assert!(diagnostics.iter().all(|item| !item.severity.is_error()));
     let bytes = wasm::emit_module(&parsed).unwrap();
-    for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
-        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
-            let mut operators = body.get_operators_reader().unwrap();
-            while !operators.eof() {
-                assert!(
-                    !matches!(
-                        operators.read().unwrap(),
-                        wasmparser::Operator::MemoryCopy { .. }
-                    ),
-                    "two-owned generic variant lowering must not use memory.copy"
-                );
-            }
-        }
-    }
+    crate::backend::assert_no_memory_copy(&bytes);
 }

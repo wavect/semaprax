@@ -1,20 +1,12 @@
 use crate::native_symbols::declaration as symbol;
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hir::{
     self, DeclarationId, PlaceProjection, ResolvedExprKind, ResolvedMatchPattern, ResolvedType,
 };
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, parse, verify, wasm};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-fn backends_required() -> bool {
-    std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some()
-}
 
 const PREFIX: &str = r#"
 module test.generic_owned_expression_runtime;
@@ -165,16 +157,8 @@ fn checked(entry: &str) -> (String, semaprax::ast::Program, hir::ResolvedProgram
 
 #[test]
 fn generic_owned_expression_composition_matches_all_internal_backends() {
-    let clang_available = Command::new("clang").arg("--version").output().is_ok();
-    let node_available = Command::new("node").arg("--version").output().is_ok();
-    assert!(
-        clang_available || !backends_required(),
-        "required generic-expression Clang backend is unavailable"
-    );
-    assert!(
-        node_available || !backends_required(),
-        "required generic-expression Node backend is unavailable"
-    );
+    let clang_available = crate::backend::generic_backend("clang");
+    let node_available = crate::backend::generic_backend("node");
 
     for (entry, expected) in [
         ("success", Some(8)),
@@ -193,12 +177,7 @@ fn generic_owned_expression_composition_matches_all_internal_backends() {
 }
 
 fn run_interpreter(entry: &str, source: &str, expected: Option<i64>) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-generic-owned-expression-{}-{serial}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).unwrap();
+    let path = crate::temp_source::write_temp(source);
     for _ in 0..4 {
         let result =
             interpreter::interpret(&path, "app.main", &[], &InterpreterOptions::default()).unwrap();
@@ -219,7 +198,6 @@ fn run_interpreter(entry: &str, source: &str, expected: Option<i64>) {
             }
         }
     }
-    let _ = std::fs::remove_file(path);
 }
 
 fn run_native(entry: &str, parsed: &semaprax::ast::Program, expected: Option<i64>) {
@@ -284,60 +262,14 @@ static void spx_test_free(void *allocation) {
 }
 "#;
     for optimization in ["-O0", "-O2"] {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::temp_dir().join(format!(
-            "semaprax-generic-owned-expression-native-{}-{serial}",
-            std::process::id()
-        ));
-        let c = base.with_extension("c");
-        let executable = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-        let output = Command::new("clang")
-            .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
-            .arg("-DSPX_NO_ENTRY_WRAPPER")
-            .arg(&c)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{entry} {optimization}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(Command::new(&executable).status().unwrap().success());
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(executable);
+        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
     }
-}
-
-fn wasm_bulk_memory_counts(bytes: &[u8]) -> (usize, usize) {
-    let mut copies = 0;
-    let mut grows = 0;
-    for payload in wasmparser::Parser::new(0).parse_all(bytes) {
-        if let wasmparser::Payload::CodeSectionEntry(body) = payload.unwrap() {
-            let mut operators = body.get_operators_reader().unwrap();
-            while !operators.eof() {
-                match operators.read().unwrap() {
-                    wasmparser::Operator::MemoryCopy { .. } => copies += 1,
-                    wasmparser::Operator::MemoryGrow { .. } => grows += 1,
-                    _ => {}
-                }
-            }
-        }
-    }
-    (copies, grows)
 }
 
 fn run_wasm(entry: &str, parsed: &semaprax::ast::Program, expected: Option<i64>) {
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-generic-owned-expression-wasm-{}-{serial}",
-        std::process::id()
-    ));
-    wasm::build_web(parsed, &root).unwrap();
-    let core = std::fs::read(root.join("app.wasm")).unwrap();
-    let (copies, grows) = wasm_bulk_memory_counts(&core);
+    let web = crate::backend::WebProbe::build(parsed);
+    let core = std::fs::read(web.root().join("app.wasm")).unwrap();
+    let (copies, grows) = crate::backend::wasm_bulk_memory_counts(&core);
     assert_eq!(grows, 0, "{entry}: owned expressions must not grow memory");
     let mut baseline_source = source(entry);
     for (_, ty, _) in [
@@ -374,26 +306,22 @@ fn run_wasm(entry: &str, parsed: &semaprax::ast::Program, expected: Option<i64>)
     assert!(verify::verify(&baseline)
         .iter()
         .all(|diagnostic| !diagnostic.severity.is_error()));
-    let baseline_root = root.with_extension("baseline");
+    let baseline_root = web.root().with_extension("baseline");
     wasm::build_web(&baseline, &baseline_root).unwrap();
     let baseline_core = std::fs::read(baseline_root.join("app.wasm")).unwrap();
-    let (baseline_copies, baseline_grows) = wasm_bulk_memory_counts(&baseline_core);
+    let (baseline_copies, baseline_grows) = crate::backend::wasm_bulk_memory_counts(&baseline_core);
     assert_eq!(baseline_grows, 0);
     assert_eq!(
         copies, baseline_copies,
         "{entry}: generic owned expression lowering added memory.copy"
     );
-    let _ = std::fs::remove_dir_all(baseline_root);
-    std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
     let expectation = match expected {
         Some(value) => format!(
             "if(instance.exports.semaprax_main()!=={value}n)throw Error('wrong value');"
         ),
         None => "let failed=false;try{instance.exports.semaprax_main();}catch(error){const status=semanticStatus(error);if(status===null||status.domain_id!=='semaprax.arithmetic.v1'||status.code!==4)throw error;failed=true;}if(!failed)throw Error('missing failure');".to_owned(),
     };
-    std::fs::write(
-        root.join("probe.mjs"),
-        format!(
+    let output = web.run(format!(
             r#"import {{readFile}} from 'node:fs/promises';
 import {{instantiateBytes,semanticStatus}} from './semaprax.js';
 const bytes=await readFile('./app.wasm');
@@ -404,14 +332,7 @@ const {{instance}}=await instantiateBytes(bytes,{{maxOwnedByteEntries:1}});
 for(let i=0;i<4;i+=1){{{expectation}}}
 "#
         ),
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg("probe.mjs")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(root);
+    );
     assert!(
         output.status.success(),
         "{entry}: stdout={} stderr={}",

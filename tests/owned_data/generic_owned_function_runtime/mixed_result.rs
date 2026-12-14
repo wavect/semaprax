@@ -80,11 +80,7 @@ fn outer<E>(value: own Result<Bytes, E>, divisor: i64, allowed: bool) -> Result<
 
 #[test]
 fn generic_mixed_result_success_residual_and_failures_settle_on_all_engines() {
-    let clang = Command::new("clang").arg("--version").output().is_ok();
-    let node = Command::new("node").arg("--version").output().is_ok();
-    if std::env::var_os("SEMAPRAX_REQUIRE_GENERIC_OWNED_BACKENDS").is_some() {
-        assert!(clang && node, "mixed Result corpus requires clang and Node");
-    }
+    let (clang, node) = crate::backend::generic_backends();
     for error in [
         "i64", "i32", "u8", "usize", "char", "f32", "f64", "bool", "Bytes",
     ] {

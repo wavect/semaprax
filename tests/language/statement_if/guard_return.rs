@@ -104,7 +104,7 @@ fn normalized_guards_preserve_graph_cleanup_and_canonical_source() {
 #[test]
 fn guard_returns_run_on_interpreter_native_and_core_wasm() {
     // Both branches exercise a consumed String and a branch-local owner.
-    let source_path = super::write_source("guard-strings", SOURCE);
+    let (fixture, source_path) = super::write_source("guard-strings", SOURCE);
     let result = semaprax::interpreter::internal_strings::interpret(
         &source_path,
         "main",
@@ -115,7 +115,7 @@ fn guard_returns_run_on_interpreter_native_and_core_wasm() {
     let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     assert_eq!(envelope["payload"]["outcome"]["kind"], "returned");
     assert_eq!(envelope["payload"]["outcome"]["value"], "48");
-    std::fs::remove_dir_all(source_path.parent().unwrap()).unwrap();
+    fixture.close().unwrap();
     if super::command_available("clang") {
         assert_eq!(super::run(SOURCE, true), "48");
     }
@@ -129,7 +129,7 @@ fn guard_returns_run_on_interpreter_native_and_core_wasm() {
         semaprax::wasm::emit_module(&parse(ordinary, path).unwrap()).unwrap()
     );
     if super::command_available("node") {
-        let source_path = super::write_source("guard-wasm", scalar);
+        let (fixture, source_path) = super::write_source("guard-wasm", scalar);
         let directory = source_path.parent().unwrap();
         std::fs::write(directory.join("program.wasm"), bytes).unwrap();
         std::fs::write(directory.join("runner.mjs"), super::NODE_RUNNER).unwrap();
@@ -138,7 +138,7 @@ fn guard_returns_run_on_interpreter_native_and_core_wasm() {
             .arg(directory.join("program.wasm"))
             .output()
             .unwrap();
-        std::fs::remove_dir_all(directory).unwrap();
+        fixture.close().unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -204,7 +204,7 @@ fn returns_reject_unreachable_code_mixed_arms_and_unadmitted_contexts() {
         graph::to_json(&roundtrip).unwrap()
     );
     hir::validate(&hir::resolve(&program).unwrap()).unwrap();
-    let path = super::write_source("old-loop-return", source);
+    let (fixture, path) = super::write_source("old-loop-return", source);
     let result = semaprax::interpreter::internal_strings::interpret(
         &path,
         "main",
@@ -215,7 +215,7 @@ fn returns_reject_unreachable_code_mixed_arms_and_unadmitted_contexts() {
     let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     assert_eq!(envelope["payload"]["outcome"]["kind"], "returned");
     assert_eq!(envelope["payload"]["outcome"]["value"], "1");
-    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    fixture.close().unwrap();
     for body in [
         "let value={while false {0} return 1;};value",
         "let call=fn()->i64 {while false {0} return 1;};0",
@@ -273,7 +273,7 @@ fn return_expression_failure_precedes_postcondition_failure() {
         semaprax::codegen::emit_c(&program).unwrap(),
         semaprax::codegen::emit_c(&lowered).unwrap()
     );
-    let source_path = super::write_source("guard-failures", source);
+    let (fixture, source_path) = super::write_source("guard-failures", source);
     for (flag, domain, code) in [
         ("true", "semaprax.arithmetic.v1", 4),
         ("false", "semaprax.contract.v1", 2),
@@ -291,7 +291,7 @@ fn return_expression_failure_precedes_postcondition_failure() {
         assert_eq!(outcome["status"]["domain_id"], domain);
         assert_eq!(outcome["status"]["code"], code);
     }
-    std::fs::remove_dir_all(source_path.parent().unwrap()).unwrap();
+    fixture.close().unwrap();
 }
 
 #[test]

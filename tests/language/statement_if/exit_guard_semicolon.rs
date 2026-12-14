@@ -136,14 +136,7 @@ fn same_program(terminated: &str, control: &str) {
 
 /// Ordinary CLI execution: interpreter, or native C when requested.
 fn outcome(source: &str, native: bool) -> (Option<i32>, String, bool) {
-    let path = super::write_source(if native { "guard-native" } else { "guard-run" }, source);
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"));
-    command.arg("run").arg(&path);
-    if native {
-        command.arg("--native");
-    }
-    let output = command.output().unwrap();
-    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    let output = crate::probes::run_cli(source, "guard", native);
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).trim().to_owned(),
@@ -236,7 +229,7 @@ fn terminated_copy_for_guards_run_the_exact_latch_on_every_backend() {
     assert_eq!((status, stdout), (Some(0), FOR_LATCH_RESULT.to_string()));
     for source in [&terminated, &control] {
         let program = check(source, PATH).unwrap();
-        let path = super::write_source("for-latch", source);
+        let (fixture, path) = super::write_source("for-latch", source);
         let root = path.parent().unwrap();
         // Native O0/O2 through the checked status ABI, three entries each.
         backends::native(&program, root, Some(FOR_LATCH_RESULT));
@@ -254,7 +247,7 @@ fn terminated_copy_for_guards_run_the_exact_latch_on_every_backend() {
             "Core Wasm: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        std::fs::remove_dir_all(root).unwrap();
+        fixture.close().unwrap();
     }
 }
 

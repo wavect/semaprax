@@ -7,13 +7,9 @@
 
 use crate::backend_tools::command_available;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hir::OwnershipMode;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const STRINGS: &str = r#"
 module test.string_scalars;
@@ -289,13 +285,8 @@ fn wasm_string_programs_match_native_results_in_node() {
     let program = parse(STRINGS, Path::new("strings-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-string-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -326,16 +317,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("string-wasm-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .arg("7")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &["7".to_owned()],
+    );
     assert!(
         output.status.success(),
         "Node string program failed: {}",

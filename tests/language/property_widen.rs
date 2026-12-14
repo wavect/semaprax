@@ -5,23 +5,14 @@
 //! Read-only like the v1 tranche: no symbolic execution, no shrinking, no
 //! test running, no target execution.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::properties::{self, PropertyTestOptions};
 use serde_json::Value;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_source(name: &str, source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-property-widen-v1-{}-{}-{name}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
+fn write_source(name: &str, source: &str) -> crate::temp_source::TempSource {
+    crate::temp_source::write_named(&format!("{name}.spx"), source)
 }
 
 fn generate_value(source_path: &Path, options: &PropertyTestOptions) -> Value {

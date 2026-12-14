@@ -498,25 +498,7 @@ fn wasm_char_programs_match_native_results_in_node() {
         let program = parse(source, Path::new("chars-wasm.spx")).unwrap();
         let bytes = wasm::emit_module(&program).unwrap();
         assert_eq!(bytes, wasm::emit_module(&program).unwrap(), "{label}");
-        let output = crate::node_probe::run_node_probe(
-            &bytes,
-            r#"import { readFile } from "node:fs/promises";
-const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
-const bytes = await readFile(process.argv[2]);
-const expected = BigInt(process.argv[3]);
-const { instance } = await WebAssembly.instantiate(bytes, { env: {
-  spx_add: fail("spx_add"), spx_sub: fail("spx_sub"), spx_mul: fail("spx_mul"),
-  spx_div: fail("spx_div"), spx_rem: fail("spx_rem"), spx_neg: fail("spx_neg"),
-  spx_contract_fail: fail("spx_contract_fail"),
-} });
-for (let index = 0; index < 4096; index += 1) {
-  const observed = instance.exports.semaprax_main();
-  if (observed !== expected) throw new Error(`result mismatch ${observed}`);
-}
-console.log("char-wasm-ok");
-"#,
-            &[expected.to_string()],
-        );
+        let output = crate::probes::run_scalar_probe(&bytes, expected, "char");
         assert!(
             output.status.success(),
             "Node char {label} failed: {}",

@@ -6,11 +6,7 @@ fn tagged_source_native_o0_o2_preserve_success_and_precommit_failure() {
     if !command_available("clang") {
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-tagged-source-native-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("tagged-source-native");
     for (label, source, successful) in [
         ("one-five", SET1_OR5_LOOP, true),
         ("one-six-forty-eight", SET1_OR6_OR48_LOOP, true),
@@ -60,7 +56,7 @@ fn tagged_source_native_o0_o2_preserve_success_and_precommit_failure() {
             }
         }
     }
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]

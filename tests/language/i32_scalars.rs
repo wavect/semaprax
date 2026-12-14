@@ -1,13 +1,9 @@
 use crate::backend_tools::command_available;
 use crate::native_names::declaration as hex_symbol;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::ast;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SCALARS: &str = r#"
 module test.i32_scalars;
@@ -587,38 +583,7 @@ fn wasm_i32_programs_match_native_results_in_node() {
         let program = parse(source, Path::new("i32-wasm.spx")).unwrap();
         let bytes = wasm::emit_module(&program).unwrap();
         assert_eq!(bytes, wasm::emit_module(&program).unwrap(), "{label}");
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-i32-wasm-{label}-{}-{id}", std::process::id());
-        let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-        let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-        std::fs::write(&wasm_path, bytes).unwrap();
-        std::fs::write(
-            &script_path,
-            r#"import { readFile } from "node:fs/promises";
-const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
-const bytes = await readFile(process.argv[2]);
-const expected = BigInt(process.argv[3]);
-const { instance } = await WebAssembly.instantiate(bytes, { env: {
-  spx_add: fail("spx_add"), spx_sub: fail("spx_sub"), spx_mul: fail("spx_mul"),
-  spx_div: fail("spx_div"), spx_rem: fail("spx_rem"), spx_neg: fail("spx_neg"),
-  spx_contract_fail: fail("spx_contract_fail"),
-} });
-for (let index = 0; index < 4096; index += 1) {
-  const observed = instance.exports.semaprax_main();
-  if (observed !== expected) throw new Error(`result mismatch ${observed}`);
-}
-console.log("i32-wasm-ok");
-"#,
-        )
-        .unwrap();
-        let output = Command::new("node")
-            .arg(&script_path)
-            .arg(&wasm_path)
-            .arg(expected.to_string())
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&script_path);
-        let _ = std::fs::remove_file(&wasm_path);
+        let output = crate::probes::run_scalar_probe(&bytes, expected, "i32");
         assert!(
             output.status.success(),
             "Node i32 {label} failed: {}",
@@ -647,13 +612,8 @@ fn main() -> i64 {
 "#;
     let program = parse(source, Path::new("i32-wasm-overflow.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-i32-wasm-overflow-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
@@ -671,15 +631,8 @@ try {
 if (!trapped) throw new Error("i32 overflow must not wrap silently");
 console.log("i32-wasm-trap-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node i32 overflow probe failed: {}",

@@ -11,14 +11,9 @@
 //! every rejected shape keeps a stable diagnostic.
 
 use crate::backend_tools::command_available;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
-use semaprax::interpreter::{self, InterpreterOptions, DEFAULT_MAX_STEPS};
 use semaprax::{format, graph, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const EQUALITY: &str = r#"module app.vareq;
 
@@ -76,30 +71,12 @@ fn main() -> i64
 }
 "#;
 
-fn write_source(source: &str, stem: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-vareq-{}-{stem}-{}",
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&directory).expect("temporary directory");
-    let path = directory.join("main.spx");
-    std::fs::write(&path, source).expect("corpus source");
-    path
-}
-
 fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     verify::verify(&parse(source, Path::new("vareq-diag.spx")).unwrap())
 }
 
 fn interpret_main(source: &str, stem: &str) -> serde_json::Value {
-    let path = write_source(source, stem);
-    let options = InterpreterOptions::new(65536, DEFAULT_MAX_STEPS).unwrap();
-    let envelope = interpreter::interpret(&path, "app.main", &[], &options)
-        .expect("interpretation")
-        .envelope;
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    serde_json::from_str(&envelope).unwrap()
+    crate::probes::interpret_main(source, stem)
 }
 
 /// `semaprax run <file> --native`: stdout and the exit status.
@@ -109,67 +86,13 @@ fn run_native(source: &str, stem: &str) -> Option<(bool, String, String)> {
     if !command_available("clang") {
         return None;
     }
-    let path = write_source(source, stem);
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("run")
-        .arg(&path)
-        .arg("--native")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    Some((
-        output.status.success(),
-        String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    ))
+    Some(crate::probes::native_cli(source, stem))
 }
-
-const NODE_RUNNER: &str = r#"import { readFile } from "node:fs/promises";
-const bytes = await readFile(process.argv[2]);
-const SPX_MIN = -(2n ** 63n), SPX_MAX = 2n ** 63n - 1n;
-const bounded = (value, what) => {
-  if (value < SPX_MIN || value > SPX_MAX) throw new RangeError(`checked ${what} failure`);
-  return value;
-};
-const { instance } = await WebAssembly.instantiate(bytes, { env: {
-  spx_add: (a, b) => bounded(a + b, "addition"),
-  spx_sub: (a, b) => bounded(a - b, "subtraction"),
-  spx_mul: (a, b) => bounded(a * b, "multiplication"),
-  spx_div: (a, b) => a / b,
-  spx_rem: (a, b) => a % b,
-  spx_neg: (a) => bounded(-a, "negation"),
-  spx_contract_fail: () => { console.log("contract-failure"); process.exit(0); },
-}});
-console.log(String(instance.exports.semaprax_main()));
-"#;
 
 /// Runs `semaprax_main` of the module's Wasm bytes in Node; the printed
 /// result, or `contract-failure` when the contract import fired.
 fn run_wasm(source: &str, stem: &str) -> Option<String> {
-    if !command_available("node") {
-        return None;
-    }
-    let program = parse(source, Path::new("vareq-wasm.spx")).unwrap();
-    let bytes = semaprax::wasm::emit_module(&program).unwrap();
-    assert_eq!(bytes, semaprax::wasm::emit_module(&program).unwrap());
-    let path = write_source(source, stem);
-    let directory = path.parent().unwrap().to_owned();
-    let wasm = directory.join("main.wasm");
-    let script = directory.join("runner.mjs");
-    std::fs::write(&wasm, bytes).unwrap();
-    std::fs::write(&script, NODE_RUNNER).unwrap();
-    let output = Command::new("node")
-        .arg(&script)
-        .arg(&wasm)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&directory);
-    assert!(
-        output.status.success(),
-        "Node leg failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    crate::probes::checked_scalar_wasm(source, stem, "vareq-wasm.spx")
 }
 
 #[test]

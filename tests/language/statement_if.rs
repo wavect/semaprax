@@ -11,8 +11,6 @@
 
 use crate::backend_tools::command_available;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{format, graph, hir, parse, verify};
@@ -26,8 +24,6 @@ mod guard_return;
 
 #[path = "statement_if/exit_guard_semicolon.rs"]
 mod exit_guard_semicolon;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Copy-scalar statement `if`s in straight-line code and `while` bodies; the
 /// Core Wasm profile admits all of it.
@@ -236,27 +232,15 @@ fn statementful_literal_tail_branches_still_join_owner_availability() {
     assert_eq!((span.start, span.end), (start, start + 4));
 }
 
-fn write_source(stem: &str, source: &str) -> std::path::PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-statement-if-{}-{stem}-{}",
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("main.spx");
+fn write_source(stem: &str, source: &str) -> (crate::temp_dir::TempDir, std::path::PathBuf) {
+    let dir = crate::temp_dir::TempDir::new(stem);
+    let path = dir.join("main.spx");
     std::fs::write(&path, source).unwrap();
-    path
+    (dir, path)
 }
 
 fn run(source: &str, native: bool) -> String {
-    let path = write_source(if native { "native" } else { "run" }, source);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
-    command.arg("run").arg(&path);
-    if native {
-        command.arg("--native");
-    }
-    let output = command.output().unwrap();
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    let output = crate::probes::run_cli(source, "statement-run", native);
     assert!(
         output.status.success(),
         "native={native}: {}",
@@ -301,10 +285,9 @@ fn statement_if_canonical_source_preserves_the_verified_value_discard() {
 
 #[test]
 fn statement_if_runs_identically_on_the_interpreter_and_native_c() {
-    let path = write_source("interpret", SUGAR);
+    let (_dir, path) = write_source("statement-interpret", SUGAR);
     let result = interpreter::interpret(&path, "main", &[], &InterpreterOptions::default())
         .unwrap_or_else(|errors| panic!("{errors:?}"));
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
     let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
     assert_eq!(
         envelope["payload"]["outcome"]["value"],
@@ -349,16 +332,7 @@ fn statement_if_runs_on_core_wasm() {
     assert_eq!(bytes, semaprax::wasm::emit_module(&canonical).unwrap());
     let lowered = parse(LOWERED, Path::new("statement-if.spx")).unwrap();
     assert_eq!(bytes, semaprax::wasm::emit_module(&lowered).unwrap());
-    let path = write_source("wasm", SUGAR);
-    let directory = path.parent().unwrap();
-    std::fs::write(directory.join("program.wasm"), bytes).unwrap();
-    std::fs::write(directory.join("runner.mjs"), NODE_RUNNER).unwrap();
-    let output = Command::new("node")
-        .arg(directory.join("runner.mjs"))
-        .arg(directory.join("program.wasm"))
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(directory);
+    let output = crate::node_probe::run_node_probe(&bytes, NODE_RUNNER, &[]);
     assert!(
         output.status.success(),
         "{}",
@@ -464,26 +438,14 @@ fn statement_if_provenance_preserves_authored_names_and_explicit_zero_branches()
         assert_eq!(run(source, true), "8");
     }
     if command_available("node") {
-        let path = write_source("provenance-wasm", source);
-        let directory = path.parent().unwrap();
-        std::fs::write(
-            directory.join("program.wasm"),
-            semaprax::wasm::emit_module(&parsed).unwrap(),
-        )
-        .unwrap();
-        std::fs::write(directory.join("runner.mjs"), NODE_RUNNER).unwrap();
-        let output = Command::new("node")
-            .arg(directory.join("runner.mjs"))
-            .arg(directory.join("program.wasm"))
-            .output()
-            .unwrap();
+        let bytes = semaprax::wasm::emit_module(&parsed).unwrap();
+        let output = crate::node_probe::run_node_probe(&bytes, NODE_RUNNER, &[]);
         assert!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "8");
-        std::fs::remove_dir_all(directory).unwrap();
     }
 }
 

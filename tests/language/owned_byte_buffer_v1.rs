@@ -17,7 +17,6 @@
 //! call-argument slot for the one destruction path that exit already owns.
 
 use crate::backend_tools::command_available;
-use std::path::Path;
 use std::process::Command;
 
 use semaprax::cleanup_plan::{CleanupTransition, StorageId};
@@ -489,14 +488,7 @@ fn write_once_buffer_fills_freezes_and_reads_with_one_owner_and_one_drop() {
     if !command_available("clang") {
         return;
     }
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let output = crate::probes::run_native(&program);
     assert!(output.status.success(), "native buffer run failed");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
@@ -720,14 +712,7 @@ fn five_byte_dynamic_interval_selects_the_existing_failure_before_owner_commit()
     if !command_available("clang") {
         return;
     }
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-set5-past-end-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let output = crate::probes::run_native(&program);
     assert_eq!(output.status.code(), Some(73));
     assert!(output.stdout.is_empty());
     assert_eq!(
@@ -1003,14 +988,7 @@ fn a_loop_carried_fill_is_admitted_with_one_owner_and_one_destruction_path() {
     if !command_available("clang") {
         return;
     }
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-loop-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let output = crate::probes::run_native(&program);
     assert!(
         output.status.success(),
         "native loop-carried fill run failed"
@@ -1056,14 +1034,7 @@ fn a_decoded_string_output_buffer_fills_at_an_independent_write_cursor() {
     if !command_available("clang") {
         return;
     }
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-decode-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let output = crate::probes::run_native(&program);
     assert!(output.status.success(), "native decoder run failed");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
@@ -1093,14 +1064,7 @@ fn a_loop_carried_store_outside_the_capacity_selects_one_failure_everywhere() {
     if !command_available("clang") {
         return;
     }
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-loop-past-end-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let output = crate::probes::run_native(&program);
     assert_eq!(
         output.status.code(),
         Some(73),
@@ -1408,16 +1372,9 @@ fn innermost_allocation(chain: &mut ResolvedExpr) -> &mut ResolvedExpr {
 }
 
 fn interpret(source: &str, label: &str) -> String {
-    use semaprax::interpreter::{self, InterpreterOptions};
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-{label}-{}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, format::canonical(&parse(source, &path).unwrap())).unwrap();
-    let interpretation =
-        interpreter::interpret(&path, "buffer.main", &[], &InterpreterOptions::default()).unwrap();
-    let _ = std::fs::remove_file(Path::new(&path));
-    interpretation.envelope
+    let result = crate::probes::interpret_canonical(source, "buffer.main");
+    assert!(!result.envelope.is_empty(), "{label}");
+    result.envelope
 }
 
 #[path = "owned_byte_buffer_v1/cleanup_renewal.rs"]

@@ -83,11 +83,10 @@ fn main() -> i64 {
     assert!(c.contains("== UINT32_C(1), \"SEMAPRAX native aggregate size\""));
     assert!(c.contains("== UINT32_C(1), \"SEMAPRAX native aggregate alignment\""));
 
-    if Command::new("clang").arg("--version").output().is_ok() {
-        let stem = format!("semaprax-empty-record-{}", std::process::id());
-        let c_path = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+    if crate::backend_tools::command_available("clang") {
+        let dir = crate::temp_dir::TempDir::new("empty-record");
+        let c_path = dir.join("main.c");
+        let executable = dir.join(format!("main{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&c_path, &c).unwrap();
         let compiled = Command::new("clang")
             .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
@@ -96,8 +95,6 @@ fn main() -> i64 {
             .arg(&executable)
             .output()
             .unwrap();
-        let _ = std::fs::remove_file(&c_path);
-        let _ = std::fs::remove_file(&executable);
         assert!(
             compiled.status.success(),
             "empty-record C did not compile: {}",

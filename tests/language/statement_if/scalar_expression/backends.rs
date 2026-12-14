@@ -19,12 +19,12 @@ pub(in super::super) fn assert_execution_pair(
         "scalar statement backend evidence requires Node"
     );
     for (label, text) in [("authored", authored), ("ordinary", ordinary)] {
-        let source = super::super::write_source(label, text);
+        let (fixture, source) = super::super::write_source(label, text);
         let root = source.parent().unwrap();
         let program = check(text, super::PATH).unwrap();
         native(&program, root, expected);
         core_wasm(&program, root, expected, internal_strings);
-        std::fs::remove_dir_all(root).unwrap();
+        fixture.close().unwrap();
     }
 }
 

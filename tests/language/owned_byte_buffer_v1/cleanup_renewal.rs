@@ -282,10 +282,8 @@ fn run_wasm(
     if !command_available("node") {
         return;
     }
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-byte-cleanup-renewal-{label}-{}.wasm",
-        std::process::id()
-    ));
+    let dir = crate::temp_dir::TempDir::new("byte-cleanup-renewal");
+    let path = dir.join("program.wasm");
     std::fs::write(&path, wasm::emit_module(program).unwrap()).unwrap();
     let script = r#"
 const fs=require('fs');
@@ -335,7 +333,6 @@ const env={
         .arg(drop_order)
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(path);
     assert!(
         output.status.success(),
         "Core Wasm {label} failed: stdout={} stderr={}",
@@ -353,15 +350,8 @@ fn run_native(
     if !command_available("clang") {
         return;
     }
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-byte-cleanup-renewal-{label}-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(program, &path).unwrap();
-    let output = Command::new(&path).output().unwrap();
-    let _ = std::fs::remove_file(path);
-    assert_eq!(output.status.code(), code.or(Some(0)));
+    let output = crate::probes::run_native(program);
+    assert_eq!(output.status.code(), code.or(Some(0)), "{label}");
     if let Some(stdout) = stdout {
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), stdout);
     } else {

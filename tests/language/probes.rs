@@ -65,3 +65,96 @@ int main(void) {{
         );
     });
 }
+
+pub(super) fn run_scalar_probe(bytes: &[u8], expected: i64, label: &str) -> Output {
+    const RUNNER: &str = r#"import { readFile } from "node:fs/promises";
+const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
+const bytes = await readFile(process.argv[2]);
+const expected = BigInt(process.argv[3]);
+const { instance } = await WebAssembly.instantiate(bytes, { env: {
+  spx_add: fail("spx_add"), spx_sub: fail("spx_sub"), spx_mul: fail("spx_mul"),
+  spx_div: fail("spx_div"), spx_rem: fail("spx_rem"), spx_neg: fail("spx_neg"),
+  spx_contract_fail: fail("spx_contract_fail"),
+} });
+for (let index = 0; index < 4096; index += 1) {
+  const observed = instance.exports.semaprax_main();
+  if (observed !== expected) throw new Error(`result mismatch ${observed}`);
+}
+"#;
+    let script = format!("{RUNNER}console.log(\"{label}-wasm-ok\");\n");
+    crate::node_probe::run_node_probe(bytes, &script, &[expected.to_string()])
+}
+
+pub(super) fn interpret_main(source: &str, stem: &str) -> serde_json::Value {
+    use semaprax::interpreter::{self, InterpreterOptions, DEFAULT_MAX_STEPS};
+    let path = crate::temp_source::write_named("main.spx", source);
+    let options = InterpreterOptions::new(65536, DEFAULT_MAX_STEPS).unwrap();
+    let envelope = interpreter::interpret(&path, "app.main", &[], &options)
+        .unwrap_or_else(|errors| panic!("{stem}: {errors:?}"))
+        .envelope;
+    serde_json::from_str(&envelope).unwrap()
+}
+
+/// Keep child compiler scratch inside this invocation's fixture, including
+/// executables retained when a checked failure exits the CLI early.
+pub(super) fn run_cli(source: &str, stem: &str, native: bool) -> Output {
+    let dir = TempDir::new("language-cli");
+    let path = dir.join("main.spx");
+    std::fs::write(&path, source).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+    command.arg("run").arg(&path);
+    if native {
+        command.arg("--native");
+    }
+    for key in ["TMPDIR", "TMP", "TEMP"] {
+        command.env(key, dir.path());
+    }
+    let output = command
+        .output()
+        .unwrap_or_else(|err| panic!("{stem}: {err}"));
+    dir.close().unwrap();
+    output
+}
+
+pub(super) fn native_cli(source: &str, stem: &str) -> (bool, String, String) {
+    let output = run_cli(source, stem, true);
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+pub(super) fn checked_scalar_wasm(source: &str, stem: &str, path: &str) -> Option<String> {
+    if !crate::backend_tools::command_available("node") {
+        return None;
+    }
+    let program = semaprax::parse(source, Path::new(path)).unwrap();
+    let bytes = wasm::emit_module(&program).unwrap();
+    assert_eq!(bytes, wasm::emit_module(&program).unwrap(), "{stem}");
+    const NODE_RUNNER: &str = r#"import { readFile } from "node:fs/promises";
+const bytes = await readFile(process.argv[2]);
+const SPX_MIN = -(2n ** 63n), SPX_MAX = 2n ** 63n - 1n;
+const bounded = (value, what) => {
+  if (value < SPX_MIN || value > SPX_MAX) throw new RangeError(`checked ${what} failure`);
+  return value;
+};
+const { instance } = await WebAssembly.instantiate(bytes, { env: {
+  spx_add: (a, b) => bounded(a + b, "addition"),
+  spx_sub: (a, b) => bounded(a - b, "subtraction"),
+  spx_mul: (a, b) => bounded(a * b, "multiplication"),
+  spx_div: (a, b) => a / b,
+  spx_rem: (a, b) => a % b,
+  spx_neg: (a) => bounded(-a, "negation"),
+  spx_contract_fail: () => { console.log("contract-failure"); process.exit(0); },
+}});
+console.log(String(instance.exports.semaprax_main()));
+"#;
+    let output = crate::node_probe::run_node_probe(&bytes, NODE_RUNNER, &[]);
+    assert!(
+        output.status.success(),
+        "Node leg {stem} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}

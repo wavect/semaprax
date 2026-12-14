@@ -67,14 +67,7 @@ fn a_computed_element_index_is_admitted_and_stores_in_range_on_every_backend() {
     if !command_available("clang") {
         return;
     }
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-computed-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let output = crate::probes::run_native(&program);
     assert!(output.status.success(), "native computed-index run failed");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
@@ -107,14 +100,7 @@ fn an_out_of_range_computed_index_selects_the_same_failure_on_every_backend() {
     }
     // Native C11: the identical domain and code, nothing on stdout, and the
     // buffer released by the exit the plan already owns.
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-owned-byte-buffer-past-end-{}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let output = crate::probes::run_native(&program);
     assert_eq!(
         output.status.code(),
         Some(73),

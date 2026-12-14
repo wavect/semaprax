@@ -177,18 +177,11 @@ fn normalizer_preserves_lazy_failure_and_consumed_arguments_across_backends() {
         }
         let mut outputs = Vec::new();
         for text in [failing, ordinary_failure] {
-            let path = super::write_source("discard-failure", text);
-            let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"));
-            command.arg("run").arg(&path);
-            if native {
-                command.arg("--native");
-            }
-            let output = command.output().unwrap();
+            let output = crate::probes::run_cli(text, "discard-failure", native);
             assert!(!output.status.success());
             assert!(output.stdout.is_empty());
             assert!(!output.stderr.is_empty());
             outputs.push(output.status.code());
-            std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
         }
         assert_eq!(
             outputs[0], outputs[1],

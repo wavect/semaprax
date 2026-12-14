@@ -47,11 +47,7 @@ fn admitted_lexical(source: &str, expected: &str, stem: &str) {
         semaprax::graph::to_json(&roundtrip).unwrap()
     );
     semaprax::hir::validate(&semaprax::hir::resolve(&program).unwrap()).unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-foreign-habit-{}-{stem}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::temp_dir::TempDir::new(&format!("foreign-habit-{stem}"));
     let path = directory.join("main.spx");
     std::fs::write(&path, source).unwrap();
     let result = semaprax::interpreter::internal_strings::interpret(
@@ -64,7 +60,7 @@ fn admitted_lexical(source: &str, expected: &str, stem: &str) {
     let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     assert_eq!(envelope["payload"]["outcome"]["kind"], "returned");
     assert_eq!(envelope["payload"]["outcome"]["value"], expected);
-    std::fs::remove_dir_all(directory).unwrap();
+    directory.close().unwrap();
 }
 
 #[test]

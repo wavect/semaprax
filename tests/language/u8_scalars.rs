@@ -1,12 +1,9 @@
 use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::ast;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SCALARS: &str = r#"
 module test.u8_scalars;
@@ -577,12 +574,9 @@ int main(void) {{
 fn compile_entry_wrapper(source: &str, label: &str) -> std::process::Output {
     let program = parse(source, Path::new("native-entry-wrapper.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-u8-wrapper-{}-{id}", std::process::id());
-    let _ = label;
-    let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable_path =
-        std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+    let dir = crate::temp_dir::TempDir::new("u8-wrapper");
+    let source_path = dir.join("entry.c");
+    let executable_path = dir.join(format!("entry{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&source_path, generated).unwrap();
     let compiled = Command::new("clang")
         .args(["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"])
@@ -593,13 +587,10 @@ fn compile_entry_wrapper(source: &str, label: &str) -> std::process::Output {
         .unwrap();
     assert!(
         compiled.status.success(),
-        "u8 entry wrapper did not compile: {}",
+        "u8 entry wrapper {label} did not compile: {}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-    let executed = Command::new(&executable_path).output().unwrap();
-    let _ = std::fs::remove_file(&source_path);
-    let _ = std::fs::remove_file(&executable_path);
-    executed
+    Command::new(&executable_path).output().unwrap()
 }
 
 #[test]
@@ -615,13 +606,8 @@ fn wasm_u8_scalar_programs_match_native_results_in_node() {
         let program = parse(source, Path::new("bytes-wasm.spx")).unwrap();
         let bytes = wasm::emit_module(&program).unwrap();
         assert_eq!(bytes, wasm::emit_module(&program).unwrap(), "{label}");
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-u8-wasm-{label}-{}-{id}", std::process::id());
-        let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-        let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-        std::fs::write(&wasm_path, bytes).unwrap();
-        std::fs::write(
-            &script_path,
+        let output = crate::node_probe::run_node_probe(
+            &bytes,
             r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -637,16 +623,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("u8-wasm-ok");
 "#,
-        )
-        .unwrap();
-        let output = Command::new("node")
-            .arg(&script_path)
-            .arg(&wasm_path)
-            .arg(expected.to_string())
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&script_path);
-        let _ = std::fs::remove_file(&wasm_path);
+            &[expected.to_string()],
+        );
         assert!(
             output.status.success(),
             "Node u8 {label} failed: {}",
@@ -691,13 +669,8 @@ fn main() -> i64 {{ {body} }}
         );
         let program = parse(&source, Path::new("u8-wasm-trap.spx")).unwrap();
         let bytes = wasm::emit_module(&program).unwrap();
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-u8-wasm-trap-{}-{id}", std::process::id());
-        let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-        let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-        std::fs::write(&wasm_path, bytes).unwrap();
-        std::fs::write(
-            &script_path,
+        let output = crate::node_probe::run_node_probe(
+            &bytes,
             r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -711,15 +684,8 @@ try { instance.exports.semaprax_main(); } catch { trapped = true; }
 if (!trapped) throw new Error("checked u8 failure did not trap");
 console.log("u8-trap-ok");
 "#,
-        )
-        .unwrap();
-        let output = Command::new("node")
-            .arg(&script_path)
-            .arg(&wasm_path)
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&script_path);
-        let _ = std::fs::remove_file(&wasm_path);
+            &[],
+        );
         assert!(
             output.status.success(),
             "Node u8 {label} trap probe failed: {}",
@@ -738,12 +704,7 @@ fn identity(value: i64) -> i64 { let b = 2u8; value }
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-u8-property-{}-{id}.spx",
-        std::process::id(),
-        id = NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, source).unwrap();
+    let (_dir, path) = crate::probes::write_corpus(source);
     let report = semaprax::properties::generate(&path, &Default::default()).unwrap();
     let value: serde_json::Value = serde_json::from_str(&report).unwrap();
     let entry = value["functions"]
@@ -756,7 +717,6 @@ fn main() -> i64 { 0 }
     // otherwise scalar body is now evaluated instead of deferred.
     assert_eq!(entry["outcome"], "analyzed");
     assert!(entry["discharged_cases"].as_u64().unwrap() > 0);
-    let _ = std::fs::remove_file(&path);
 }
 
 fn hex_identity(value: &str) -> String {

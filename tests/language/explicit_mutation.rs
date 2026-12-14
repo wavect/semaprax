@@ -1,15 +1,11 @@
 use crate::backend_tools::command_available;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::cleanup_plan::CleanupPlan;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 
 #[path = "explicit_mutation/read_order.rs"]
 mod read_order;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const MUTATION: &str = r#"
 module test.explicit_mutation;
@@ -464,42 +460,11 @@ int main(void) {{
         main_fn = symbol("main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-mutation-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "native C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let status = executed.status.code();
-        let stderr = String::from_utf8_lossy(&executed.stderr).into_owned();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "native failed at {optimization}: status={status:?} stderr={stderr}"
-        );
-    }
+    crate::native_probe::run_native_probe(
+        &generated,
+        &probe,
+        "native_mutation_executes_identically_at_o0_o2",
+    );
 }
 
 #[test]
@@ -510,13 +475,8 @@ fn wasm_mutation_matches_native_results_in_node() {
     let program = parse(MUTATION, Path::new("mutation-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-mutation-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const expected = BigInt(process.argv[3]);
@@ -540,16 +500,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("mutation-wasm-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .arg("25")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &["25".into()],
+    );
     assert!(
         output.status.success(),
         "Node mutation failed: {}",
@@ -578,16 +530,8 @@ fn main() -> i64 {
 "#;
     let program = parse(source, Path::new("mutation-wasm-overflow.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-mutation-wasm-overflow-{}-{id}",
-        std::process::id()
-    );
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
@@ -605,15 +549,8 @@ try {
 if (!trapped) throw new Error("assigned overflow must not wrap silently");
 console.log("mutation-wasm-trap-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node overflow probe failed: {}",
@@ -660,41 +597,5 @@ int main(void) {{
 "#
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-mutation-native-overflow-{}-{id}",
-            std::process::id()
-        );
-        let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source_path, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "overflow C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).status().unwrap();
-        let _ = std::fs::remove_file(&source_path);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.success(),
-            "assigned overflow must surface a failure status at {optimization}"
-        );
-    }
+    crate::native_probe::run_native_probe(&generated, &probe, "checked assignment overflow");
 }

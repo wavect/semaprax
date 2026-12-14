@@ -10,15 +10,11 @@
 //! Programs without refutable-match syntax keep their exact pre-feature bytes.
 
 use crate::backend_tools::command_available;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use semaprax::hir::ResolvedExprKind;
 use semaprax::interpreter::{self, InterpreterOptions, DEFAULT_MAX_STEPS};
 use semaprax::{codegen, format, graph, hir, parse, verify};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[test]
 fn scalar_match_retains_owned_string_arm_result_classification() {
@@ -219,18 +215,6 @@ fn stable() -> i64 {
 @id("main")
 fn main() -> i64 { 0 }
 "#;
-
-fn write_corpus(source: &str, stem: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-refutable-{}-{stem}-{}",
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&directory).expect("temporary directory");
-    let path = directory.join("corpus.spx");
-    std::fs::write(&path, source).expect("corpus source");
-    path
-}
 
 fn hex_identity(value: &str) -> String {
     use std::fmt::Write as _;
@@ -624,42 +608,11 @@ int main(void) {{
         main_fn = symbol("main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-refutable-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "native C failed at {optimization}: {}\n{probe}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let stderr = String::from_utf8_lossy(&executed.stderr).into_owned();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "native failed at {optimization}: {:?} {stderr}",
-            executed.status.code()
-        );
-    }
+    crate::native_probe::run_native_probe(
+        &generated,
+        &probe,
+        "native_refutable_matches_execute_identically_at_o0_o2",
+    );
 }
 
 const NODE_RUNNER: &str = r#"import { readFile } from "node:fs/promises";
@@ -692,27 +645,14 @@ fn wasm_refutable_matches_match_native_results_in_node() {
     if !command_available("node") {
         return;
     }
-    let corpus_path = write_corpus(CORPUS, "wasm");
+    let (_dir, corpus_path) = crate::probes::write_corpus(CORPUS);
     let corpus_source = std::fs::read_to_string(&corpus_path).unwrap();
     let program = parse(&corpus_source, &corpus_path).expect("parse corpus");
     let bytes = semaprax::wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, semaprax::wasm::emit_module(&program).unwrap());
 
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-refutable-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(&script_path, NODE_RUNNER).unwrap();
     // main() = 10+1+1+1+2+1+6 = 22, matching the native probe.
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .arg("22")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+    let output = crate::node_probe::run_node_probe(&bytes, NODE_RUNNER, &["22".into()]);
     assert!(
         output.status.success(),
         "Node refutable-match leg failed: {}",
@@ -726,7 +666,7 @@ fn wasm_refutable_matches_match_native_results_in_node() {
 
 #[test]
 fn interpreter_agrees_with_backends_on_refutable_results() {
-    let path = write_corpus(CORPUS, "interpret");
+    let (_dir, path) = crate::probes::write_corpus(CORPUS);
 
     for (token, arguments, expected) in [
         ("rm.int_dispatch", vec!["0"], "10"),
@@ -770,7 +710,7 @@ fn interpreter_agrees_with_backends_on_refutable_results() {
 
 #[test]
 fn interpreter_fuel_exhaustion_fails_closed_on_recursive_guards() {
-    let path = write_corpus(CORPUS, "fuel");
+    let (_dir, path) = crate::probes::write_corpus(CORPUS);
     let options = InterpreterOptions::new(65536, 16).unwrap();
     let interpretation =
         interpreter::interpret(&path, "rm.countdown", &["1000000".to_owned()], &options)
@@ -846,7 +786,7 @@ fn usize_refutable_matches_agree_across_interpreter_native_and_wasm() {
     // main() = -1 + 2 + 3 + 4 + 1 + 1 = 10.
     const EXPECTED: i64 = 10;
 
-    let path = write_corpus(USIZE_CORPUS, "usize");
+    let (_dir, path) = crate::probes::write_corpus(USIZE_CORPUS);
     let source = std::fs::read_to_string(&path).expect("corpus source");
     let program = parse(&source, &path).expect("usize refutable corpus parses");
     let resolved = hir::resolve(&program).expect("usize refutable corpus resolves");
@@ -911,60 +851,18 @@ int main(void) {{
             expected = EXPECTED,
         );
 
-        for optimization in ["-O0", "-O2"] {
-            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            let stem = format!("semaprax-refutable-usize-{}-{id}", std::process::id());
-            let csource = std::env::temp_dir().join(format!("{stem}.c"));
-            let executable =
-                std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-            std::fs::write(&csource, format!("{generated}\n{probe}")).unwrap();
-            let compiled = Command::new("clang")
-                .args([
-                    "-std=c11",
-                    optimization,
-                    "-Wall",
-                    "-Wextra",
-                    "-Werror",
-                    "-DSPX_NO_ENTRY_WRAPPER",
-                ])
-                .arg(&csource)
-                .arg("-o")
-                .arg(&executable)
-                .output()
-                .unwrap();
-            assert!(
-                compiled.status.success(),
-                "native C failed at {optimization}: {}\n{probe}",
-                String::from_utf8_lossy(&compiled.stderr)
-            );
-            let executed = Command::new(&executable).output().unwrap();
-            let code = executed.status.code();
-            let _ = std::fs::remove_file(&csource);
-            let _ = std::fs::remove_file(&executable);
-            assert!(
-                executed.status.success(),
-                "native usize refutable match failed at {optimization}: {code:?}"
-            );
-        }
+        crate::native_probe::run_native_probe(
+            &generated,
+            &probe,
+            "usize_refutable_matches_agree_across_interpreter_native_and_wasm",
+        );
     }
 
     if command_available("node") {
         let bytes = semaprax::wasm::emit_module(&program).unwrap();
         assert_eq!(bytes, semaprax::wasm::emit_module(&program).unwrap());
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-refutable-usize-wasm-{}-{id}", std::process::id());
-        let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-        let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-        std::fs::write(&wasm_path, bytes).unwrap();
-        std::fs::write(&script_path, NODE_RUNNER).unwrap();
-        let output = Command::new("node")
-            .arg(&script_path)
-            .arg(&wasm_path)
-            .arg(EXPECTED.to_string())
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&script_path);
-        let _ = std::fs::remove_file(&wasm_path);
+        let output =
+            crate::node_probe::run_node_probe(&bytes, NODE_RUNNER, &[EXPECTED.to_string()]);
         assert!(
             output.status.success(),
             "Node usize refutable leg failed: {}",

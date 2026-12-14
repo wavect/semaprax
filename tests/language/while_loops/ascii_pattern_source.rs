@@ -178,12 +178,7 @@ fn interpret_with_identity(source: &str, stem: &str, identity: &str) {
     );
     let json = graph::to_json(&program).unwrap();
     graph::verify_json(&program, &json).unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-private-ascii-{}-{stem}-{}",
-        std::process::id(),
-        super::NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::temp_dir::TempDir::new("private-ascii");
     let path = directory.join("witness.spx");
     std::fs::write(&path, source).unwrap();
     let result = interpreter::internal_strings::interpret(
@@ -196,7 +191,7 @@ fn interpret_with_identity(source: &str, stem: &str, identity: &str) {
     let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     assert!(
         result.returned,
-        "ordinary fuel must return: {}",
+        "{stem} with ordinary fuel must return: {}",
         result.envelope
     );
     assert_eq!(
@@ -204,8 +199,6 @@ fn interpret_with_identity(source: &str, stem: &str, identity: &str) {
         "{}",
         result.envelope
     );
-    std::fs::remove_file(&path).unwrap();
-    std::fs::remove_dir(path.parent().unwrap()).unwrap();
 }
 
 #[test]

@@ -1,12 +1,8 @@
 use crate::backend_tools::command_available;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::cleanup_plan::CleanupPlan;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const CORPUS: &str = r#"
 module test.field_mutation;
@@ -654,42 +650,11 @@ int main(void) {{
         main_fn = symbol("app.main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-field-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "native C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let status = executed.status.code();
-        let stderr = String::from_utf8_lossy(&executed.stderr).into_owned();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "native failed at {optimization}: status={status:?} stderr={stderr}"
-        );
-    }
+    crate::native_probe::run_native_probe(
+        &generated,
+        &probe,
+        "native_field_mutation_executes_identically_at_o0_o2",
+    );
 }
 
 #[test]
@@ -700,28 +665,11 @@ fn wasm_field_mutation_matches_native_results_in_node() {
     let program = parse(CORPUS, Path::new("field-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root =
-        std::env::temp_dir().join(format!("semaprax-field-wasm-{}-{id}", std::process::id()));
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-field-wasm-{}-{id}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
-    codegen::build(&program, &native).unwrap();
-    let native_output = Command::new(&native).output().unwrap();
-    let _ = std::fs::remove_file(&native);
+    let native_output = crate::probes::run_native(&program);
     assert!(native_output.status.success(), "native corpus run failed");
     assert_eq!(String::from_utf8_lossy(&native_output.stdout).trim(), "134");
 
-    wasm::build_web(&program, &root).unwrap();
-    let node = Command::new("node")
-        .arg("scripts/verify-web.mjs")
-        .arg(&root)
-        .arg("134")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let node = crate::probes::verify_web(&program, &["134"]);
     assert!(
         node.status.success(),
         "Node field mutation failed: {}",
@@ -736,19 +684,7 @@ fn wasm_checked_field_overflow_traps_instead_of_wrapping() {
         return;
     }
     let program = parse(OVERFLOW_MAIN, Path::new("field-wasm-overflow.spx")).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-field-wasm-overflow-{}-{id}",
-        std::process::id()
-    ));
-    wasm::build_web(&program, &root).unwrap();
-    let node = Command::new("node")
-        .arg("scripts/verify-web.mjs")
-        .arg(&root)
-        .arg("error:SEMAPRAX checked arithmetic failure")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let node = crate::probes::verify_web(&program, &["error:SEMAPRAX checked arithmetic failure"]);
     assert!(
         node.status.success(),
         "Node field overflow probe failed: {}",
@@ -782,40 +718,11 @@ int main(void) {{
 "#
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-field-native-overflow-{}-{id}", std::process::id());
-        let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source_path, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "overflow C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).status().unwrap();
-        let _ = std::fs::remove_file(&source_path);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.success(),
-            "field-assigned overflow must surface a failure status at {optimization}"
-        );
-    }
+    crate::native_probe::run_native_probe(
+        &generated,
+        &probe,
+        "native_checked_field_overflow_selects_a_failure_status",
+    );
 }
 
 fn hex_identity(value: &str) -> String {

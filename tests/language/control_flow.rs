@@ -1,7 +1,7 @@
+use crate::backend_tools::command_available;
 use std::path::Path;
-use std::process::Command;
 
-use semaprax::{codegen, format, graph, parse, verify, wasm};
+use semaprax::{format, graph, parse, verify, wasm};
 
 const CONTROL_FLOW: &str = r#"
 module examples.control_flow;
@@ -130,15 +130,8 @@ fn native_and_wasm_execute_control_flow() {
     let program = parse(CONTROL_FLOW, Path::new("control-flow.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
 
-    if Command::new("clang").arg("--version").output().is_ok() {
-        let output = std::env::temp_dir().join(format!(
-            "semaprax-control-flow-{}{}",
-            std::process::id(),
-            std::env::consts::EXE_SUFFIX
-        ));
-        codegen::build(&program, &output).unwrap();
-        let result = Command::new(&output).output().unwrap();
-        let _ = std::fs::remove_file(output);
+    if command_available("clang") {
+        let result = crate::probes::run_native(&program);
         assert!(result.status.success());
         assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "42");
     }
@@ -147,17 +140,8 @@ fn native_and_wasm_execute_control_flow() {
     let second = wasm::emit_module(&program).unwrap();
     assert_eq!(first, second);
 
-    if Command::new("node").arg("--version").output().is_ok() {
-        let output =
-            std::env::temp_dir().join(format!("semaprax-control-flow-web-{}", std::process::id()));
-        wasm::build_web(&program, &output).unwrap();
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
-        let result = Command::new("node")
-            .arg(script)
-            .arg(&output)
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(output);
+    if command_available("node") {
+        let result = crate::probes::verify_web(&program, &[]);
         assert!(
             result.status.success(),
             "node failed: {}",
@@ -182,30 +166,13 @@ fn main() -> i64 { pick(first(), second()) }
 "#;
     let program = parse(source, Path::new("order.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
-    if Command::new("clang").arg("--version").output().is_ok() {
-        let output = std::env::temp_dir().join(format!(
-            "semaprax-order-{}{}",
-            std::process::id(),
-            std::env::consts::EXE_SUFFIX
-        ));
-        codegen::build(&program, &output).unwrap();
-        let result = Command::new(&output).output().unwrap();
-        let _ = std::fs::remove_file(output);
+    if command_available("clang") {
+        let result = crate::probes::run_native(&program);
         assert!(!result.status.success());
         assert!(String::from_utf8_lossy(&result.stderr).contains("invalid division"));
     }
-    if Command::new("node").arg("--version").output().is_ok() {
-        let output =
-            std::env::temp_dir().join(format!("semaprax-order-web-{}", std::process::id()));
-        wasm::build_web(&program, &output).unwrap();
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
-        let result = Command::new("node")
-            .arg(script)
-            .arg(&output)
-            .arg("error:invalid division")
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(output);
+    if command_available("node") {
+        let result = crate::probes::verify_web(&program, &["error:invalid division"]);
         assert!(
             result.status.success(),
             "node failed: {}",
@@ -229,30 +196,13 @@ fn main() -> i64 {
 "#;
     let program = parse(source, Path::new("short-circuit.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
-    if Command::new("clang").arg("--version").output().is_ok() {
-        let output = std::env::temp_dir().join(format!(
-            "semaprax-short-circuit-{}{}",
-            std::process::id(),
-            std::env::consts::EXE_SUFFIX
-        ));
-        codegen::build(&program, &output).unwrap();
-        let result = Command::new(&output).output().unwrap();
-        let _ = std::fs::remove_file(output);
+    if command_available("clang") {
+        let result = crate::probes::run_native(&program);
         assert!(result.status.success());
         assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "42");
     }
-    if Command::new("node").arg("--version").output().is_ok() {
-        let output =
-            std::env::temp_dir().join(format!("semaprax-short-circuit-web-{}", std::process::id()));
-        wasm::build_web(&program, &output).unwrap();
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
-        let result = Command::new("node")
-            .arg(script)
-            .arg(&output)
-            .arg("42")
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(output);
+    if command_available("node") {
+        let result = crate::probes::verify_web(&program, &["42"]);
         assert!(
             result.status.success(),
             "node failed: {}",

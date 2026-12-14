@@ -26,12 +26,7 @@ const SOURCE: &str = r#"module lexical.scalar;
 fn nested_targets_and_legacy_loop_labels_preserve_scalar_returns() {
     // Three rows, columns 1 and 3: (1+1)+(1+3)+(2+1)+(2+3)+(3+1)+(3+3)=24.
     let source = SOURCE;
-    let sequence = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root =
-        std::env::temp_dir().join(format!("lexical-scalar-{}-{sequence}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("main.spx");
-    std::fs::write(&path, source).unwrap();
+    let (_dir, path) = crate::probes::write_corpus(source);
     let envelope = envelope_for(&path, "app.main", &[], DEFAULT_MAX_STEPS);
     let parsed: serde_json::Value = serde_json::from_str(&envelope).unwrap();
     assert_eq!(parsed["payload"]["outcome"]["kind"], "returned");
@@ -42,14 +37,7 @@ fn nested_targets_and_legacy_loop_labels_preserve_scalar_returns() {
     assert_eq!(canonical, format::canonical(&reparsed));
     let bytes = semaprax::wasm::emit_module(&ast).unwrap();
     assert_eq!(bytes, semaprax::wasm::emit_module(&reparsed).unwrap());
-    std::fs::write(root.join("main.wasm"), bytes).unwrap();
-    std::fs::write(root.join("probe.mjs"), NODE_LOOP_RUNNER).unwrap();
-    let observed = Command::new("node")
-        .arg(root.join("probe.mjs"))
-        .arg(root.join("main.wasm"))
-        .arg("24")
-        .output()
-        .unwrap();
+    let observed = crate::node_probe::run_node_probe(&bytes, NODE_LOOP_RUNNER, &["24".into()]);
     assert!(
         observed.status.success(),
         "{}",
@@ -59,7 +47,6 @@ fn nested_targets_and_legacy_loop_labels_preserve_scalar_returns() {
         String::from_utf8_lossy(&observed.stdout).trim(),
         "while-wasm-ok"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

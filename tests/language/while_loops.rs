@@ -9,16 +9,16 @@
 //! stable. Programs without while syntax must stay byte-identical.
 
 use crate::backend_tools::command_available;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions, DEFAULT_MAX_STEPS};
 use semaprax::{codegen, format, graph, hir, parse, verify};
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-const CORPUS: &str = r#"
+macro_rules! loop_corpus {
+    ($entry:literal) => {
+        concat!(
+            r#"
 module test.while_loops_v1;
 
 @id("while.count_sum")
@@ -102,8 +102,14 @@ fn div_fails(start: i64) -> i64 {
 }
 
 @id("main")
-fn main() -> i64 { count_sum(4) + digit_sum(98765) }
-"#;
+fn main() -> i64 { "#,
+            $entry,
+            " }\n"
+        )
+    };
+}
+const CORPUS: &str = loop_corpus!("count_sum(4) + digit_sum(98765)");
+const FAILING: &str = loop_corpus!("div_fails(3)");
 
 const PLAIN_STABLE: &str = r#"
 module test.mutation_plain;
@@ -118,18 +124,6 @@ fn stable() -> i64 {
 @id("main")
 fn main() -> i64 { 0 }
 "#;
-
-fn write_corpus(stem: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-while-{}-{stem}-{}",
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&directory).expect("temporary directory");
-    let path = directory.join("corpus.spx");
-    std::fs::write(&path, CORPUS).expect("corpus source");
-    path
-}
 
 fn hex_identity(value: &str) -> String {
     use std::fmt::Write as _;
@@ -674,42 +668,11 @@ int main(void) {{
         main_fn = symbol("main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-while-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "native C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let stderr = String::from_utf8_lossy(&executed.stderr).into_owned();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "native failed at {optimization}: {:?} {stderr}",
-            executed.status.code()
-        );
-    }
+    crate::native_probe::run_native_probe(
+        &generated,
+        &probe,
+        "native_loops_execute_identically_at_o0_o2",
+    );
 }
 
 /// The failure probe resolves the selected normalized status directly through
@@ -749,14 +712,8 @@ fn native_condition_dependent_division_by_zero_selects_exact_status_at_o0_o2() {
     if !command_available("clang") {
         return;
     }
-    // Point `main` at the failing loop in this temporary copy of the corpus
-    // so the loop function is part of the entry closure and gets defined.
-    let failing = CORPUS.replace(
-        "@id(\"main\")\nfn main() -> i64 { count_sum(4) + digit_sum(98765) }",
-        "@id(\"main\")\nfn main() -> i64 { div_fails(3) }",
-    );
     let source_path = Path::new("native-fail.spx");
-    let program = parse(&failing, source_path).unwrap();
+    let program = parse(FAILING, source_path).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
 
     // start=3 performs three good iterations then divides by zero on the next
@@ -766,47 +723,25 @@ fn native_condition_dependent_division_by_zero_selects_exact_status_at_o0_o2() {
         "PROBE_SYMBOL",
         &format!("spx_decl_{}", hex_identity("while.div_fails_on_iteration")),
     );
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-while-native-fail-{}-{id}", std::process::id());
-        let source_path = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source_path, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "failure-probe C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let stdout = String::from_utf8_lossy(&executed.stdout).into_owned();
-        let _ = std::fs::remove_file(&source_path);
-        let _ = std::fs::remove_file(&executable);
-        assert_eq!(
-            executed.status.code(),
-            Some(66),
-            "exact normalized status probe at {optimization}: {}",
-            String::from_utf8_lossy(&executed.stderr)
-        );
-        assert!(
-            stdout.contains("semaprax.arithmetic.v1/4"),
-            "division-by-zero selects code 4 in semaprax.arithmetic.v1 at {optimization}: {stdout}"
-        );
-    }
+    crate::native_probe::with_native_probe(
+        &generated,
+        &probe,
+        "native_condition_dependent_division_by_zero_selects_exact_status_at_o0_o2",
+        |executable, optimization| {
+            let executed = Command::new(executable).output().unwrap();
+            let stdout = String::from_utf8_lossy(&executed.stdout).into_owned();
+            assert_eq!(
+                executed.status.code(),
+                Some(66),
+                "exact normalized status probe at {optimization}: {}",
+                String::from_utf8_lossy(&executed.stderr)
+            );
+            assert!(
+                stdout.contains("semaprax.arithmetic.v1/4"),
+                "division-by-zero selects code 4 in semaprax.arithmetic.v1 at {optimization}: {stdout}"
+            );
+        },
+    );
 }
 
 const NODE_LOOP_RUNNER: &str = r#"import { readFile } from "node:fs/promises";
@@ -839,28 +774,15 @@ fn wasm_loops_match_native_results_in_node() {
     if !command_available("node") {
         return;
     }
-    let corpus_path = write_corpus("wasm");
+    let (_dir, corpus_path) = crate::probes::write_corpus(CORPUS);
     let corpus_source = std::fs::read_to_string(&corpus_path).unwrap();
     let program = parse(&corpus_source, &corpus_path).expect("parse corpus");
     let bytes = semaprax::wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, semaprax::wasm::emit_module(&program).unwrap());
 
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-while-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(&script_path, NODE_LOOP_RUNNER).unwrap();
     // main() = count_sum(4) + digit_sum(98765) = 10 + 35 = 45, matching the
     // native probe exactly.
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .arg("45")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+    let output = crate::node_probe::run_node_probe(&bytes, NODE_LOOP_RUNNER, &["45".into()]);
     assert!(
         output.status.success(),
         "Node while leg failed: {}",
@@ -877,17 +799,16 @@ fn wasm_condition_dependent_division_failure_surfaces_in_node() {
     if !command_available("node") {
         return;
     }
-    let corpus_path = write_corpus("wasm-fail");
+    let (_dir, corpus_path) = crate::probes::write_corpus(CORPUS);
     let corpus_source = std::fs::read_to_string(&corpus_path).unwrap();
     let program = parse(&corpus_source, &corpus_path).expect("parse corpus");
     let bytes = semaprax::wasm::emit_module(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-while-wasm-div-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    assert!(!bytes.is_empty());
+    std::fs::write(&corpus_path, FAILING).unwrap();
+    let program = parse(FAILING, &corpus_path).expect("parse failing corpus");
+    let bytes = semaprax::wasm::emit_module(&program).unwrap();
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const SPX_MIN = -(2n ** 63n), SPX_MAX = 2n ** 63n - 1n;
@@ -916,25 +837,8 @@ try {
 if (!threw) throw new Error("loop-carried division by zero must not wrap");
 console.log("while-wasm-div-ok");
 "#,
-    )
-    .unwrap();
-    // Point `main` at the failing loop by rewriting only this temporary copy
-    // of the corpus so the exported entry runs div_fails(3).
-    let failing = CORPUS.replace(
-        "@id(\"main\")\nfn main() -> i64 { count_sum(4) + digit_sum(98765) }",
-        "@id(\"main\")\nfn main() -> i64 { div_fails(3) }",
+        &[],
     );
-    std::fs::write(&corpus_path, &failing).unwrap();
-    let program = parse(&failing, &corpus_path).expect("parse failing corpus");
-    let bytes = semaprax::wasm::emit_module(&program).unwrap();
-    std::fs::write(&wasm_path, bytes).unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
     assert!(
         output.status.success(),
         "Node division leg failed: {}",
@@ -959,7 +863,7 @@ fn envelope_for(path: &Path, token: &str, arguments: &[&str], max_steps: usize) 
 
 #[test]
 fn interpreter_agrees_with_backends_on_loop_results() {
-    let path = write_corpus("interpret");
+    let (_dir, path) = crate::probes::write_corpus(CORPUS);
 
     for (token, arguments, expected) in [
         ("while.count_sum", vec!["4"], "10"),
@@ -1003,7 +907,7 @@ fn interpreter_agrees_with_backends_on_loop_results() {
 
 #[test]
 fn interpreter_fuel_exhaustion_fails_closed_on_nonterminating_loops() {
-    let path = write_corpus("fuel");
+    let (_dir, path) = crate::probes::write_corpus(CORPUS);
     let options = InterpreterOptions::new(65536, 16).unwrap();
     let interpretation = interpreter::interpret(
         &path,

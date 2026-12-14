@@ -1,20 +1,7 @@
 pub(super) use crate::backend_tools::command_available;
+pub(super) use crate::node_probe::run_node_probe;
 use crate::temp_dir::TempDir;
-use std::process::{Command, Output};
-
-pub(super) fn run_node_probe(bytes: &[u8], script: &str, args: &[String]) -> Output {
-    let dir = TempDir::new("node-probe");
-    let module = dir.join("probe.wasm");
-    let runner = dir.join("probe.mjs");
-    std::fs::write(&module, bytes).unwrap();
-    std::fs::write(&runner, script).unwrap();
-    Command::new("node")
-        .arg(runner)
-        .arg(module)
-        .args(args)
-        .output()
-        .unwrap()
-}
+use std::process::Command;
 
 pub(super) fn check_variant_tags(generated: &str, probe: &str, label: &str) {
     crate::native_probe::with_native_probe(generated, probe, label, |executable, optimization| {

@@ -27,6 +27,8 @@
 mod backend_tools;
 #[path = "support/native_probe.rs"]
 mod native_probe;
+#[path = "support/node_probe.rs"]
+mod node_probe;
 #[path = "cleanup_backends/probes.rs"]
 mod probes;
 #[path = "support/temp_dir.rs"]

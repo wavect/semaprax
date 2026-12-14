@@ -426,6 +426,14 @@ fn source_input(domain: &str, source: &str, current: &str) -> String {
 // existing static-identity and #836 fixture tables.
 fn static_identity_predecessor(source: &str, current: &str) -> String {
     let (declared_before, static_before) = match source {
+        "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs" => (
+            Some("796162aa312f4c726c2350629590df1617de7bc891bc6c5db3e5bd3f13043fab"),
+            None,
+        ),
+        "tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs" => (
+            Some("88762ccfbd670b8aadfba5aaf6a50620519774140fc8b1596ebcb694a39a6233"),
+            None,
+        ),
         "tests/owned_data/owned_leaf_vec/copy_field_update.rs" => (
             Some("3e87c8e02332e62b7f2ba3798540f0cae16105a2e6a0bf3d05fa7382ead747b3"),
             None,
@@ -459,15 +467,25 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
     );
     let declared;
     let current = if let Some(expected) = declared_before {
-        const PART: &str = "docs/evidence/declared-history-inputs-20261105/part-45.json";
-        const COMPILED: &str = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/",
-            "docs/evidence/declared-history-inputs-20261105/part-45.json"
-        ));
-        assert_eq!(std::fs::read(root.join(PART)).unwrap(), COMPILED.as_bytes());
-        static ROWS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-        let rows = ROWS.get_or_init(|| serde_json::from_str(COMPILED).unwrap());
+        macro_rules! history {
+            ($path:literal) => {{
+                const COMPILED: &str =
+                    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", $path));
+                assert_eq!(
+                    std::fs::read(root.join($path)).unwrap(),
+                    COMPILED.as_bytes()
+                );
+                static ROWS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+                ROWS.get_or_init(|| serde_json::from_str(COMPILED).unwrap())
+            }};
+        }
+        let rows = match source {
+            "tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs"
+            | "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs" => {
+                history!("docs/evidence/declared-history-inputs-20261105/part-44.json")
+            }
+            _ => history!("docs/evidence/declared-history-inputs-20261105/part-45.json"),
+        };
         declared =
             restore_whole_predecessor(source, current, expected, rows.as_array().unwrap(), root);
         declared.as_str()
@@ -545,6 +563,18 @@ fn restore_whole_predecessor(
 #[test]
 fn static_identity_history_keeps_complete_predecessors_and_refuses_stale_or_mutated_inputs() {
     for (source, current) in [
+        (
+            "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs",
+            include_str!(
+                "../../tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs"
+            ),
+        ),
+        (
+            "tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs",
+            include_str!(
+                "../../tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs"
+            ),
+        ),
         (
             "tests/owned_data/owned_leaf_vec/copy_field_update.rs",
             include_str!("../../tests/owned_data/owned_leaf_vec/copy_field_update.rs"),

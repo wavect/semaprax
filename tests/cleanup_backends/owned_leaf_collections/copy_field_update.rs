@@ -3,9 +3,6 @@
 #[path = "../../support/record_copy_field_update.rs"]
 mod corpus;
 use semaprax::{codegen, hir};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT: AtomicU64 = AtomicU64::new(0);
 fn run(source: &str, domain: &str, code: u32, expected: i64, stores: u32, refused: u32) {
     let ast = semaprax::check(source, "field-update-native.spx").unwrap();
     let resolved = hir::resolve(&ast).unwrap();
@@ -64,54 +61,14 @@ int main(void){{
 }}
 "#
     );
-    let root = std::env::temp_dir().join(format!(
-        "field-update-native-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("case.c");
-    std::fs::write(
-        &path,
-        format!(
-            "{}\nstatic unsigned fixture_stores,fixture_store_refusals;\n{observed}\n{probe}",
+    crate::native_probe::run_native_probe(
+        format_args!(
+            "{}\nstatic unsigned fixture_stores,fixture_store_refusals;\n{observed}",
             include_str!("allocations.c")
         ),
-    )
-    .unwrap();
-    for optimization in ["-O0", "-O2"] {
-        let binary = root.join(format!(
-            "case{optimization}{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        let built = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&path)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            built.status.success(),
-            "{}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let output = Command::new(&binary).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{optimization}: {:?} {}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    std::fs::remove_dir_all(root).unwrap();
+        &probe,
+        "field update",
+    );
 }
 #[test]
 fn copy_field_updates_preserve_eight_scalar_lanes_owned_leaf_bits_and_zero_store_heap_at_o0_o2() {

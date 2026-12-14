@@ -1,6 +1,8 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs")),
+        "tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs")),
         "tests/owned_data/owned_leaf_vec/copy_field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/owned_data/owned_leaf_vec/copy_field_update.rs")),
         "tests/owned_data/owned_leaf_vec.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/owned_data/owned_leaf_vec.rs")),
         "src/hir/byte_capacity.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/byte_capacity.rs")),
@@ -671,6 +673,8 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs", "796162aa312f4c726c2350629590df1617de7bc891bc6c5db3e5bd3f13043fab") => Some((44, 47)),
+        ("tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs", "88762ccfbd670b8aadfba5aaf6a50620519774140fc8b1596ebcb694a39a6233") => Some((44, 46)),
         ("tests/owned_data/owned_leaf_vec/copy_field_update.rs", "3e87c8e02332e62b7f2ba3798540f0cae16105a2e6a0bf3d05fa7382ead747b3") => Some((45, 260)),
         ("tests/owned_data/owned_leaf_vec.rs", "2610797bf43ba8be7811d968706684b1ecc85f0dca02e7eac9e6526a571cbe3a") => Some((45, 259)),
         ("src/hir/byte_capacity.rs", "f978a9a5147ec13657454fee35c0bd7b09f0945393cc97cf704ce12fb5cb0763") => Some((20, 2)),

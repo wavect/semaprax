@@ -1,8 +1,4 @@
 use semaprax::{codegen, hir};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Failure {
@@ -128,49 +124,9 @@ int main(void) {{
 }}
 "#
     );
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-leaf-native-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    let c = root.join("case.c");
-    std::fs::write(
-        &c,
-        format!("{}\n{tracked}\n{probe}", include_str!("allocations.c")),
-    )
-    .unwrap();
-    for optimization in ["-O0", "-O2"] {
-        let binary = root.join(format!(
-            "case{optimization}{}",
-            std::env::consts::EXE_SUFFIX
-        ));
-        let built = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .expect("clang is required by this native gate");
-        assert!(
-            built.status.success(),
-            "{failure:?} {optimization}: {}",
-            String::from_utf8_lossy(&built.stderr)
-        );
-        let output = Command::new(&binary).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{failure:?} {optimization}: {:?}: {}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    std::fs::remove_dir_all(root).unwrap();
+    crate::native_probe::run_native_probe(
+        format_args!("{}\n{tracked}", include_str!("allocations.c")),
+        &probe,
+        &format!("owned leaf {failure:?}"),
+    );
 }

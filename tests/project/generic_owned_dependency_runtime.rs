@@ -1,16 +1,14 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use semaprax::hir::{self, DeclarationId, ResolvedType};
 use semaprax::project::{with_authenticated_project, ProjectExecutionOutcome};
-use semaprax::{codegen, package_lock_v3, package_report_v2, wasm};
+use semaprax::{codegen, wasm};
 use serde_json::Value;
 
-use super::owned_bounded_vec_dependencies::compile_and_run_c;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use super::project_runtime::compile_and_run_c;
 
 const DEPENDENCY: &str = r#"
 module acme.generic;
@@ -100,67 +98,19 @@ acme.generic = "^1.0.0"
 acme.generic = "vendor/acme-generic.subject.json"
 "#;
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-generic-owned-dependency-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::create_dir_all(root.join("vendor")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let dependency = root.join("dependency.spx");
-        std::fs::write(&dependency, canonical(DEPENDENCY, &dependency)).unwrap();
-        let report = package_report_v2::generate(
-            &dependency,
-            &package_report_v2::PackageReportV2Options::default(),
-        )
-        .unwrap();
-        let subject = package_lock_v3::create_subject(
-            &package_lock_v3::Coordinate {
-                package: "acme.generic".to_owned(),
-                version: "1.0.0".to_owned(),
-            },
-            &report,
-            &[],
-            &[],
-        )
-        .unwrap();
-        std::fs::write(root.join("vendor/acme-generic.subject.json"), subject).unwrap();
-        for (relative, source) in [
+fn fixture() -> crate::image_project::ProjectFixture {
+    crate::dependency_fixture::project(
+        "generic-owned-dependency",
+        "acme.generic",
+        "vendor/acme-generic.subject.json",
+        DEPENDENCY,
+        MANIFEST,
+        &[
             ("src/api.spx", API),
             ("src/app.spx", APP),
             ("src/tests.spx", TESTS),
-        ] {
-            let path = root.join(relative);
-            std::fs::write(&path, canonical(source, &path)).unwrap();
-        }
-        std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-        Self(root)
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn canonical(source: &str, path: &Path) -> String {
-    let parsed = semaprax::parse(source, path).unwrap();
-    let formatted = semaprax::format::canonical(&parsed);
-    assert_eq!(
-        semaprax::format::canonical(&semaprax::parse(&formatted, path).unwrap()),
-        formatted
-    );
-    formatted
+        ],
+    )
 }
 
 fn pair_type() -> ResolvedType {
@@ -318,7 +268,7 @@ fn dependency_internal_generic_owned_record_executes_without_public_generic_abi(
         .unwrap()
         .status
         .success());
-    let fixture = Fixture::new();
+    let fixture = fixture();
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         snapshot.check()?;
         assert_linked_identity(snapshot.entry_program());
@@ -370,7 +320,7 @@ fn dependency_internal_generic_owned_record_executes_without_public_generic_abi(
         }
         assert!(!ownership_surface.contains("memcpy("));
         for optimization in ["-O0", "-O2"] {
-            compile_and_run_c(&native, &fixture.0, optimization, "1");
+            compile_and_run_c(&native, fixture.path(), optimization, "1");
         }
 
         let core = wasm::emit_resolved_module(snapshot.entry_program())
@@ -380,7 +330,7 @@ fn dependency_internal_generic_owned_record_executes_without_public_generic_abi(
             wasm::emit_resolved_module(snapshot.entry_program())
                 .map_err(|error| vec![error])?
         );
-        run_internal_wasm(&core, &fixture.0);
+        run_internal_wasm(&core, fixture.path());
 
         let first = snapshot.build_web_inline(wasm::MAX_PROJECT_WEB_BUILD_BYTES)?;
         let second = snapshot.build_web_inline(wasm::MAX_PROJECT_WEB_BUILD_BYTES)?;
@@ -390,7 +340,7 @@ fn dependency_internal_generic_owned_record_executes_without_public_generic_abi(
         assert_eq!(first.payload_digest(), second.payload_digest());
         let package = artifacts(first.envelope());
         for (path, bytes) in &package {
-            std::fs::write(fixture.0.join(path), bytes).unwrap();
+            std::fs::write(fixture.path().join(path), bytes).unwrap();
         }
         let scalar_manifest: Value =
             serde_json::from_slice(&package["semaprax.scalar-exports.json"]).unwrap();
@@ -406,13 +356,13 @@ fn dependency_internal_generic_owned_record_executes_without_public_generic_abi(
             assert!(!public_bytes.contains("acme.generic.pair"));
         }
         std::fs::write(
-            fixture.0.join("consumer.mjs"),
+            fixture.path().join("consumer.mjs"),
             r#"import fs from 'node:fs';import {instantiateBytes} from './semaprax.bindings.js';const wasm=new Uint8Array(fs.readFileSync(new URL('./app.wasm',import.meta.url)));const runtime=await instantiateBytes(wasm);for(let i=0;i<4;i++){const result=runtime.call('consumer.evaluate');if(!result.ok||result.value!==1n)throw Error('wrong scalar result')}console.log('generic-owned-dependency-ok');"#,
         )
         .unwrap();
         let output = Command::new("node")
             .arg("consumer.mjs")
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .output()
             .unwrap();
         assert!(
@@ -432,8 +382,8 @@ fn dependency_internal_generic_owned_record_executes_without_public_generic_abi(
 
 #[test]
 fn generic_owned_dependency_subject_tamper_is_rejected_before_callback() {
-    let fixture = Fixture::new();
-    let subject = fixture.0.join("vendor/acme-generic.subject.json");
+    let fixture = fixture();
+    let subject = fixture.path().join("vendor/acme-generic.subject.json");
     let tampered = std::fs::read_to_string(&subject)
         .unwrap()
         .replacen("1.0.0", "1.0.1", 1);

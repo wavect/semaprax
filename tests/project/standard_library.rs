@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use semaprax::{codegen, format, project, verify, wasm};
 
-use super::owned_bounded_vec_dependencies::{compile_and_run_c, run_internal_wasm};
+use super::project_runtime::{compile_and_run_c, run_internal_wasm};
 
 const PACKAGES: &str = "std/packages.json";
 const AGENT_CATALOG: &str = "std/catalog.json";

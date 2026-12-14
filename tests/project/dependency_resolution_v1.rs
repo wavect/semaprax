@@ -8,43 +8,15 @@ use crate::cli_fixture::cli;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use semaprax::package_lock_v3::{self, Coordinate, DependencyRequirement};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
+use crate::dependency_fixture::{digest_hex, report, subject};
 use serde_json::Value;
-
-fn report(spx: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(spx);
-    package_report_v2::generate(&path, &PackageReportV2Options::default())
-        .unwrap_or_else(|error| panic!("report for {spx}: {error:?}"))
-}
-
-fn subject(package: &str, version: &str, report: &str, dependencies: &[(&str, &str)]) -> String {
-    package_lock_v3::create_subject(
-        &Coordinate {
-            package: package.to_owned(),
-            version: version.to_owned(),
-        },
-        report,
-        &dependencies
-            .iter()
-            .map(|(package, range)| DependencyRequirement {
-                package: (*package).to_owned(),
-                range: (*range).to_owned(),
-            })
-            .collect::<Vec<_>>(),
-        &[],
-    )
-    .unwrap_or_else(|error| panic!("subject {package}@{version}: {error:?}"))
-}
 
 /// Write a subject into the cache content-addressed: file `<hex>.json` where
 /// the envelope digest is `sha256:<hex>`.
 fn cache_subject(cache: &Path, subject: &str) -> String {
-    let envelope: Value = serde_json::from_str(subject).unwrap();
-    let digest = envelope["digest"].as_str().unwrap();
-    let hex = digest.strip_prefix("sha256:").unwrap();
+    let hex = digest_hex(subject);
     std::fs::write(cache.join(format!("{hex}.json")), subject).unwrap();
-    hex.to_owned()
+    hex
 }
 
 fn manifest(dependencies: &str, targets: Option<&str>) -> String {

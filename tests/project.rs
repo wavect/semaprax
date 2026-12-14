@@ -87,6 +87,8 @@ mod command_fixture;
 mod concrete_generic_project_prerequisites;
 #[path = "project/cxx_owned_data_package.rs"]
 mod cxx_owned_data_package;
+#[path = "project/dependency_fixture.rs"]
+mod dependency_fixture;
 #[path = "project/dependency_resolution_v1.rs"]
 mod dependency_resolution_v1;
 #[path = "project/developer_loop.rs"]
@@ -189,6 +191,8 @@ mod profile_admission;
 mod project_local_aggregates;
 #[path = "project/project_lock_v1.rs"]
 mod project_lock_v1;
+#[path = "project/project_runtime.rs"]
+mod project_runtime;
 #[path = "project/public_generic_wasm_provider.rs"]
 mod public_generic_wasm_provider;
 #[path = "project/resource_free_record_evolution.rs"]

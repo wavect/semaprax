@@ -8,46 +8,20 @@ use std::path::Path;
 
 use crate::cli_fixture::{cli, Fixture};
 
-use semaprax::package_lock_v3::{self, Coordinate, DependencyRequirement};
-use semaprax::package_report_v2::{self, PackageReportV2Options};
+use crate::dependency_fixture::{self, digest_hex};
+use semaprax::package_lock_v3;
 use semaprax::project::ProjectManifest;
 use serde_json::Value;
 
 const MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"consumer\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"consumer.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\ntests = [\"consumer.tests\"]\n\n[exports]\nweb = [\"calculator.add\"]\n";
 
-fn report(spx: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(spx);
-    package_report_v2::generate(&path, &PackageReportV2Options::default())
-        .unwrap_or_else(|error| panic!("report for {spx}: {error:?}"))
-}
-
 fn subject(package: &str, version: &str, spx: &str, dependencies: &[(&str, &str)]) -> String {
-    package_lock_v3::create_subject(
-        &Coordinate {
-            package: package.to_owned(),
-            version: version.to_owned(),
-        },
-        &report(spx),
-        &dependencies
-            .iter()
-            .map(|(package, range)| DependencyRequirement {
-                package: (*package).to_owned(),
-                range: (*range).to_owned(),
-            })
-            .collect::<Vec<_>>(),
-        &[],
+    dependency_fixture::subject(
+        package,
+        version,
+        &dependency_fixture::report(spx),
+        dependencies,
     )
-    .unwrap_or_else(|error| panic!("subject {package}@{version}: {error:?}"))
-}
-
-fn digest_hex(subject: &str) -> String {
-    let envelope: Value = serde_json::from_str(subject).unwrap();
-    envelope["digest"]
-        .as_str()
-        .unwrap()
-        .strip_prefix("sha256:")
-        .unwrap()
-        .to_owned()
 }
 
 fn fixture(label: &str, manifest: &str) -> Fixture {

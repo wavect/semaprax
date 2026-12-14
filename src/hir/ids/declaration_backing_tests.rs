@@ -588,6 +588,8 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
         ]
     );
     for path in [
+        "agent_lifecycle_typed_carrier/projection.rs",
+        "hir/type_reachability/inventory.rs",
         "byte_ops.rs",
         "hir/cache_codec.rs",
         "hir/resolve_for/bytes.rs",
@@ -620,10 +622,12 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
     assert_eq!(
         unfunded,
         [
+            "agent_lifecycle_typed_carrier/projection.rs",
             "agent_runtime_v2/checkpoint/value.rs",
             "agent_runtime_v2/checkpoint/value.rs",
             "hir/inspection.rs",
             "hir/resolve_program/agent_identity.rs",
+            "hir/type_reachability/inventory.rs",
             "interpreter/resumable/checkpoint.rs",
             "project/candidate/source_type.rs",
         ]

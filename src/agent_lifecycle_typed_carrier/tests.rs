@@ -285,6 +285,42 @@ impl Drop for OuterFixture {
 }
 
 #[test]
+fn detached_projection_allocates_only_one_backing_per_nominal_identity() {
+    use crate::test_allocation_observer::measure;
+
+    let fixture = outer_fixture(OUTER_FIXTURE, "detached-identity");
+    let (document, _) = outer_document(
+        fixture.schema.schema().digest(),
+        true,
+        7,
+        3,
+        10,
+        5,
+        &[1, 2, 3],
+    );
+    let decoded = fixture.schema.decode(document.as_bytes()).unwrap();
+    let detached = || to_retained(&fixture.graph, &decoded).unwrap();
+    let indexed = || {
+        fixture
+            .graph
+            .to_retained_with_program(&decoded, &fixture.program)
+            .unwrap()
+    };
+    assert_eq!(detached(), indexed());
+
+    // The same nested records, field vectors and Bytes leaf are built on both
+    // routes. Only the two record IDs and seven field IDs lack shared owners.
+    let (_, owned) = measure(|| drop(detached()));
+    let (_, shared) = measure(|| drop(indexed()));
+    for observation in [owned, shared] {
+        assert!(!observation.invalid);
+        assert_eq!(observation.live, 0);
+        assert_eq!(observation.allocated, observation.freed);
+    }
+    assert_eq!(owned.allocations, shared.allocations + 2 + 7);
+}
+
+#[test]
 fn admits_a_valid_value_executes_it_through_the_real_interpreter_and_settles_ownership() {
     let fixture = outer_fixture(OUTER_FIXTURE, "combined");
     let prepared = prepare_retained_call(&fixture.program, "outer.combined").expect("prepares");

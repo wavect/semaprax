@@ -41,7 +41,7 @@ impl<'a> BorrowedTypeInventory<'a> {
 
     pub(crate) fn root_identity(&self, text: &str) -> DeclarationId {
         self.declarations.get(text).map_or_else(
-            || DeclarationId::new(text),
+            || DeclarationId::new_unfunded_borrowed(text),
             |declaration| declaration.id.clone(),
         )
     }

@@ -658,3 +658,19 @@ refusal across 69 combinations of spelling, limit and floor. All matched.
 Five workspace iterator tests also passed, including imported records and
 source drift. This observation covers one validator operation. It grants no
 reduction in application reservations or limits under #785.
+
+## Detached interaction values and missing workspace types
+
+The typed Agent carrier reuses an explicitly authored ID only when the index
+contains the exact spelling. Without that owner, it copies the graph spelling
+directly into shared backing. Workspace reachability uses the same constructor
+for a missing root so the diagnostic still carries the original spelling.
+Both fallback paths retain their existing unfunded allocation policy.
+
+A local comparison against `3670c5095` projected the same decoded nested value
+with two records, seven fields and an owned byte leaf. Removing nine temporary
+strings reduced allocation requests from 22 to 13 and total requested bytes
+from 1,525 to 1,435. Peak live bytes stayed at 1,435. Both values compared
+equal and both runs released all storage. The committed test compares the
+detached route with the indexed route so unrelated vector and leaf allocations
+cancel out. The result leaves application reservations and caps unchanged.

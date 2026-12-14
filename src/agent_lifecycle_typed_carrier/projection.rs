@@ -89,7 +89,7 @@ fn retained_id(id: &str, declarations: Option<&DeclarationIndex>) -> Declaration
     {
         return declaration.id.clone();
     }
-    DeclarationId::new(id)
+    DeclarationId::new_unfunded_borrowed(id)
 }
 
 fn project_typed(

@@ -291,12 +291,22 @@ fn unknown_root_and_duplicate_identity_refusals_match_owned_oracle() {
         DeclarationId::new("reach.outer"),
         DeclarationId::new("reach.absent"),
     ];
+    let (selected, cost) = crate::test_allocation_observer::measure(|| {
+        roots
+            .each_ref()
+            .map(|id| borrowed.root_identity(id.as_str()))
+    });
+    assert_eq!(selected, roots);
+    // The existing declaration shares its backing. Only the absent spelling
+    // needs a new owner to preserve the original diagnostic.
+    assert!(!cost.invalid);
+    assert_eq!(cost.allocations, 1);
     let actual = reachable_authored_types_with_roots(
         &functions,
         &program.function_instances,
         &[],
         &borrowed,
-        &roots,
+        &selected,
     )
     .unwrap_err();
     let expected = owned_reachable_types(

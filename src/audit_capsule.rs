@@ -285,25 +285,14 @@ pub fn sha256_digest(bytes: &[u8]) -> String {
     )
 }
 
-/// Recursively sorts every JSON object's keys, leaving array order and all
-/// scalar values untouched. Used only to compute
-/// [`transparency_leaf_digest`]'s canonical bytes -- never to reinterpret or
-/// re-derive the meaning of a referenced object, which stays owned by its
-/// own schema.
-fn sorted_json(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => Value::Array(items.iter().map(sorted_json).collect()),
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            let mut result = serde_json::Map::new();
-            for key in keys {
-                result.insert(key.clone(), sorted_json(&map[key]));
-            }
-            Value::Object(result)
-        }
-        other => other.clone(),
-    }
+/// Render one compact, LF-terminated preimage line. Each caller owns its
+/// field substitutions. Sort the owned tree in place if insertion order is
+/// enabled in serde_json (the default maps are already sorted).
+fn canonical_line(mut value: Value) -> serde_json::Result<Vec<u8>> {
+    value.sort_all_objects();
+    let mut bytes = serde_json::to_vec(&value)?;
+    bytes.push(b'\n');
+    Ok(bytes)
 }
 
 /// The canonical bytes a [`TransparencyEntry::leaf_digest`] commits to: the
@@ -329,10 +318,8 @@ fn transparency_leaf_digest_bytes(manifest_bytes: &[u8]) -> Result<Vec<u8>, Diag
         ));
     };
     map.insert("transparency".to_owned(), Value::Null);
-    let mut text = serde_json::to_string(&sorted_json(&value))
-        .map_err(|_| shape_error("audit capsule cannot be canonically re-serialized".to_owned()))?;
-    text.push('\n');
-    Ok(text.into_bytes())
+    canonical_line(value)
+        .map_err(|_| shape_error("audit capsule cannot be canonically re-serialized".to_owned()))
 }
 
 /// Computes the digest a [`TransparencyEntry::leaf_digest`] must equal for

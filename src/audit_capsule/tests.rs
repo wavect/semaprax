@@ -1417,3 +1417,41 @@ fn diffing_capsules_reports_added_and_removed_signature_roles() {
 }
 
 mod hostile_matrix;
+
+#[test]
+fn preimages_sort_nested_keys_preserve_arrays_and_mask_only_their_own_field() {
+    let manifest = br#"{"transparency":{"log":"L"},"z":[{"y":"\n","a":1},0],"signatures":[2,1]}"#;
+    assert_eq!(
+        transparency_leaf_digest_bytes(manifest).unwrap(),
+        br#"{"signatures":[2,1],"transparency":null,"z":[{"a":1,"y":"\n"},0]}
+"#
+    );
+    let entry = SignatureEntry {
+        algorithm: "ed25519-entry-v2".into(),
+        role: "owner".into(),
+        identity: "one\ntwo".into(),
+        not_valid_after_unix_seconds: 42,
+        signature: "excluded".into(),
+    };
+    assert_eq!(
+        signature_verification::entry_signable_bytes(manifest, &entry).unwrap(),
+        br#"semaprax.audit-capsule.v1/signature-entry/ed25519-entry-v2
+{"algorithm":"ed25519-entry-v2","identity":"one\ntwo","not_valid_after_unix_seconds":42,"role":"owner"}
+{"signatures":[],"transparency":{"log":"L"},"z":[{"a":1,"y":"\n"},0]}
+"#
+    );
+}
+
+#[test]
+fn non_object_preimages_retain_their_distinct_diagnostics() {
+    assert_eq!(
+        transparency_leaf_digest_bytes(b"[]").unwrap_err().code,
+        "SPX-Z901"
+    );
+    assert_eq!(
+        signature_verification::signable_bytes(b"[]")
+            .unwrap_err()
+            .code,
+        "SPX-Z905"
+    );
+}

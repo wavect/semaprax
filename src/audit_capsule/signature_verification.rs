@@ -57,7 +57,8 @@ use serde_json::Value;
 use crate::diagnostic::Diagnostic;
 
 use super::{
-    parse_json, signature_error, sorted_json, ParsedCapsule, SignatureEntry, SignaturePolicyContext,
+    canonical_line, parse_json, signature_error, ParsedCapsule, SignatureEntry,
+    SignaturePolicyContext,
 };
 
 const ED25519_RAW_V1: &str = "ed25519-raw-v1";
@@ -88,11 +89,9 @@ pub(super) fn signable_bytes(manifest_bytes: &[u8]) -> Result<Vec<u8>, Diagnosti
         ));
     };
     map.insert("signatures".to_owned(), Value::Array(Vec::new()));
-    let mut text = serde_json::to_string(&sorted_json(&value)).map_err(|_| {
+    canonical_line(value).map_err(|_| {
         signature_error("audit capsule cannot be canonically re-serialized".to_owned())
-    })?;
-    text.push('\n');
-    Ok(text.into_bytes())
+    })
 }
 
 /// The exact bytes an `ed25519-entry-v2` [`SignatureEntry::signature`] must
@@ -121,15 +120,13 @@ fn entry_preimage(payload: &[u8], entry: &SignatureEntry) -> Vec<u8> {
         "not_valid_after_unix_seconds": entry.not_valid_after_unix_seconds,
         "role": entry.role,
     });
-    // `sorted_json` canonicalizes key order, and compact JSON escapes every
-    // LF inside a string, so the metadata line holds no raw newline and the
-    // domain line, metadata line, and payload stay unambiguous.
-    let line = serde_json::to_string(&sorted_json(&metadata))
-        .expect("a flat map of strings and an integer always serializes");
-    let mut bytes = Vec::with_capacity(ENTRY_V2_DOMAIN.len() + line.len() + 1 + payload.len());
+    // Compact JSON escapes embedded newlines, keeping the domain, metadata
+    // and payload boundaries unambiguous.
+    let line =
+        canonical_line(metadata).expect("a flat map of strings and an integer always serializes");
+    let mut bytes = Vec::with_capacity(ENTRY_V2_DOMAIN.len() + line.len() + payload.len());
     bytes.extend_from_slice(ENTRY_V2_DOMAIN);
-    bytes.extend_from_slice(line.as_bytes());
-    bytes.push(b'\n');
+    bytes.extend_from_slice(&line);
     bytes.extend_from_slice(payload);
     bytes
 }

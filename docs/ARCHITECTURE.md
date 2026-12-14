@@ -819,6 +819,11 @@ mints no deployment, grant or transport. `model_routing` is its runtime-facing
 boundary: an untrusted recommendation over host-admitted ids that existing
 deployment and durable-policy authority rechecks
 ([decision core](DECISION-CORE-V1.md)).
+The sorted-key JSON writer in `model_routing/engine/json.rs` also supplies
+canonical bytes for owned-frame checkpoints and the v8 owned-wait journal.
+Each reader checks its own schema, bounds and authentication. The owned-frame
+codec shares immutable declaration spellings from the checked program during
+decoding. Field order, type and binding checks still use the wire values.
 `live_invocation/policy_kernel` and `policy_kernel_v3` compose that scheduler
 with caller-owned checkpoints; the V3 journal binds exact SDK envelope-byte
 reservations beside frozen V2 policy bytes. Journal recovery validates all

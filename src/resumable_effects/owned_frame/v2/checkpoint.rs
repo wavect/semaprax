@@ -40,10 +40,6 @@ impl CheckedOwnedWaitCheckpointV8 {
         &self,
         binding: &CheckedOwnedAgentWaitBindingV8,
     ) -> Result<crate::interpreter::resumable::owned_frame::OwnedFrameInput, Error> {
-        use crate::interpreter::resumable::owned_frame::{
-            OwnedFrameInput, OwnedFrameInputField, OwnedFrameInputValue,
-        };
-        let program = binding.helper().program();
         let root = &self.payload["frame"]["owned_root"];
         codec::keys(
             root,
@@ -57,28 +53,7 @@ impl CheckedOwnedWaitCheckpointV8 {
                 "completion_cleanup",
             ],
         )?;
-        let declaration = root["declaration"].as_str().ok_or(Error::Malformed)?;
-        let fields = root["fields"].as_array().ok_or(Error::Malformed)?;
-        let fields = fields
-            .iter()
-            .map(|field| {
-                codec::keys(field, &["identity", "value"])?;
-                let identity = field["identity"].as_str().ok_or(Error::Malformed)?;
-                let value = if field["value"]["kind"] == "bytes" {
-                    codec::decode_bytes_field(&field["value"])?
-                } else {
-                    OwnedFrameInputValue::Scalar(codec::decode_scalar(&field["value"])?)
-                };
-                Ok(OwnedFrameInputField {
-                    identity: codec::input_identity(program, identity),
-                    value,
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        Ok(OwnedFrameInput {
-            declaration: codec::input_identity(program, declaration),
-            fields,
-        })
+        codec::InputSource::Checkpoint.checked_input(binding.helper().program(), root)
     }
 }
 fn frame(

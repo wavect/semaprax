@@ -528,3 +528,30 @@ funded entry for callers that require owned source results needs an explicit
 caller payer, a refusal before each initial allocation in source-field order,
 and error propagation through complete Project preparation. The public
 infallible DeclarationId constructor cannot supply that contract.
+
+## Owned-frame checkpoint and recovery inputs
+
+The v1 checkpoint, v2 checked wait and recovered authorization paths look up
+each declaration and field by exact spelling in the checked program. They
+clone the matching immutable ID. Unknown spellings keep the legacy constructor
+so that a binding mismatch cannot hide a later malformed field or change
+which error wins. The program and checkpoint validators still check ordered
+membership and types. Sharing an ID grants no restoration authority.
+
+A local Rust 1.98.0 comparison compiled the readers from `fb14d8d46` alongside
+the shared readers with the same sorted-key JSON writer on both sides. Each
+fixture has one record and three fields. The allocator observed the complete
+v1 input decode, the v2 fresh input copy, and the recovered authorization
+decode including state validation. Inputs and the checked program were live
+before observation. The table shows old and new counts or bytes per invocation.
+
+| Reader | Allocations | Reallocations | Cumulative requested bytes | Peak live requested bytes |
+| --- | ---: | ---: | ---: | ---: |
+| v1 checkpoint input | 26 → 18 | 9 → 9 | 1,640 → 1,454 | 982 → 918 |
+| v2 checked wait input | 30 → 22 | 8 → 8 | 2,015 → 1,704 | 1,021 → 917 |
+| Recovered authorization | 57 → 49 | 21 → 21 | 4,151 → 3,840 | 1,021 → 917 |
+
+These observations cover the checkpoint test fixtures only. They leave
+reservation schedules, application caps and the initial identity funding
+obligation unchanged. The tests independently check backing reuse, signed
+input rejection, field order and the recovery rule for empty byte strings.

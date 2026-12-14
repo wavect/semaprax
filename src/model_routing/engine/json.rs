@@ -10,7 +10,9 @@ pub fn canonical(value: &Value) -> String {
     String::from_utf8(canonical_bytes(value)).expect("serialized JSON is UTF-8")
 }
 
-fn canonical_bytes(value: &Value) -> Vec<u8> {
+/// Also used by authenticated owned-frame checkpoints and journal rows.
+/// This writer only renders values. Each reader owns its wire validation.
+pub(crate) fn canonical_bytes(value: &Value) -> Vec<u8> {
     let mut out = Vec::new();
     render(value, &mut out);
     out

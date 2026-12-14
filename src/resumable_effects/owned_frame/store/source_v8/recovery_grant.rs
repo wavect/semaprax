@@ -7,42 +7,7 @@ pub(crate) fn decode_recovered_authorization_state_v8(
 ) -> Result<crate::interpreter::resumable::owned_frame::OwnedFrameInput, Error> {
     crate::resumable_effects::owned_frame::v2::validate_owned_wait_state_v8(binding, state)
         .map_err(|_| Error::Binding)?;
-    let fields = state["fields"]
-        .as_array()
-        .ok_or(Error::Malformed)?
-        .iter()
-        .map(|field| {
-            let identity = field["identity"].as_str().ok_or(Error::Malformed)?;
-            let value = &field["value"];
-            let value = if value.get("kind").and_then(Value::as_str) == Some("bytes") {
-                super::super::super::codec::keys(value, &["kind", "hex"])?;
-                crate::interpreter::resumable::owned_frame::OwnedFrameInputValue::Bytes(
-                    super::super::super::codec::unhex(
-                        super::super::super::codec::text(&value["hex"], 2048)?,
-                        1024,
-                    )?,
-                )
-            } else {
-                crate::interpreter::resumable::owned_frame::OwnedFrameInputValue::Scalar(
-                    super::super::super::codec::decode_scalar(value)?,
-                )
-            };
-            Ok(
-                crate::interpreter::resumable::owned_frame::OwnedFrameInputField {
-                    identity: crate::hir::DeclarationId::new(identity),
-                    value,
-                },
-            )
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    Ok(
-        crate::interpreter::resumable::owned_frame::OwnedFrameInput {
-            declaration: crate::hir::DeclarationId::new(
-                state["declaration"].as_str().ok_or(Error::Malformed)?,
-            ),
-            fields,
-        },
-    )
+    codec::InputSource::RecoveredAuthorization.checked_input(binding.helper().program(), state)
 }
 
 /// One-use authority to cross the recovered read-only boundary. Its pins are

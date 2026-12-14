@@ -19,41 +19,8 @@ pub(super) const MAX_RECORD: usize = 163840;
 pub(super) const MAX_JOURNAL: usize = 524288;
 pub(super) const MAX_RECORDS: usize = 64;
 
-pub(super) fn canonical(value: &Value) -> Vec<u8> {
-    fn write(value: &Value, out: &mut String) {
-        match value {
-            Value::Object(map) => {
-                out.push('{');
-                let mut keys: Vec<_> = map.keys().collect();
-                keys.sort();
-                for (index, key) in keys.into_iter().enumerate() {
-                    if index != 0 {
-                        out.push(',');
-                    }
-                    out.push_str(&serde_json::to_string(key).expect("string encoding"));
-                    out.push(':');
-                    write(&map[key], out);
-                }
-                out.push('}');
-            }
-            Value::Array(values) => {
-                out.push('[');
-                for (index, value) in values.iter().enumerate() {
-                    if index != 0 {
-                        out.push(',');
-                    }
-                    write(value, out);
-                }
-                out.push(']');
-            }
-            _ => out.push_str(&value.to_string()),
-        }
-    }
-    let mut text = String::new();
-    write(value, &mut text);
-    text.into_bytes()
-}
 pub(super) use crate::digest_hex::encode_bytes as hex;
+pub(super) use crate::model_routing::engine::json::canonical_bytes as canonical;
 
 pub(super) fn unhex(text: &str, max: usize) -> Result<Vec<u8>, Error> {
     crate::digest_hex::decode_bytes(text, max).ok_or(Error::Malformed)
@@ -139,7 +106,7 @@ pub(super) fn input(plan: &CheckedOwnedFramePlan, input: &OwnedFrameInput) -> Re
 /// Reuse immutable spelling only. A matching declaration does not prove
 /// membership, position or type. Preserve unknown text for the existing
 /// binding check after all wire errors have been considered.
-pub(super) fn input_identity(program: &crate::hir::ResolvedProgram, text: &str) -> DeclarationId {
+fn input_identity(program: &crate::hir::ResolvedProgram, text: &str) -> DeclarationId {
     program
         .declarations
         .declaration_by_text(text)
@@ -150,15 +117,57 @@ pub(super) fn input_identity(program: &crate::hir::ResolvedProgram, text: &str) 
         )
 }
 
-pub(super) fn decode_bytes_field(payload: &Value) -> Result<OwnedFrameInputValue, Error> {
-    keys(payload, &["kind", "hex"])?;
-    if payload["kind"] != "bytes" {
-        return Err(Error::Malformed);
+#[derive(Clone, Copy)]
+pub(super) enum InputSource {
+    Checkpoint,
+    RecoveredAuthorization,
+}
+
+impl InputSource {
+    fn bytes(self, payload: &Value) -> Result<OwnedFrameInputValue, Error> {
+        keys(payload, &["kind", "hex"])?;
+        if payload["kind"] != "bytes" {
+            return Err(Error::Malformed);
+        }
+        let hex = match self {
+            Self::Checkpoint => payload["hex"].as_str().ok_or(Error::Malformed)?,
+            // Restart authorization requires a nonempty spelling.
+            Self::RecoveredAuthorization => text(&payload["hex"], 2048)?,
+        };
+        Ok(OwnedFrameInputValue::Bytes(unhex(hex, 1024)?))
     }
-    Ok(OwnedFrameInputValue::Bytes(unhex(
-        payload["hex"].as_str().ok_or(Error::Malformed)?,
-        1024,
-    )?))
+
+    /// The caller checks the enclosing checkpoint or authorization state.
+    /// This operation only copies its inert input, without restoring an owner.
+    pub(super) fn checked_input(
+        self,
+        program: &crate::hir::ResolvedProgram,
+        root: &Value,
+    ) -> Result<OwnedFrameInput, Error> {
+        let declaration = root["declaration"].as_str().ok_or(Error::Malformed)?;
+        let fields = root["fields"].as_array().ok_or(Error::Malformed)?;
+        let fields = fields
+            .iter()
+            .map(|field| {
+                keys(field, &["identity", "value"])?;
+                let identity = field["identity"].as_str().ok_or(Error::Malformed)?;
+                let payload = &field["value"];
+                let value = if payload["kind"] == "bytes" {
+                    self.bytes(payload)?
+                } else {
+                    OwnedFrameInputValue::Scalar(decode_scalar(payload)?)
+                };
+                Ok(OwnedFrameInputField {
+                    identity: input_identity(program, identity),
+                    value,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok(OwnedFrameInput {
+            declaration: input_identity(program, declaration),
+            fields,
+        })
+    }
 }
 
 pub(super) fn decode_input(
@@ -179,7 +188,7 @@ pub(super) fn decode_input(
             keys(field, &["identity", "value"])?;
             let payload = &field["value"];
             let value = if payload.get("kind").is_some() {
-                decode_bytes_field(payload)?
+                InputSource::Checkpoint.bytes(payload)?
             } else {
                 OwnedFrameInputValue::Scalar(decode_scalar(payload)?)
             };
@@ -348,6 +357,18 @@ pub(super) fn parse(bytes: &[u8], maximum: usize) -> Result<Value, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_input_preserves_nested_order_escaping_and_integer_extremes() {
+        let value = json!({
+            "雪": [{"z":u64::MAX,"a":i64::MIN},null,false],
+            "a\n": {"β":"\u{0}\t\\\"","":"é"},
+            "": [],
+        });
+        let expected = r#"{"":[],"a\n":{"":"é","β":"\u0000\t\\\""},"雪":[{"a":-9223372036854775808,"z":18446744073709551615},null,false]}"#;
+        assert_eq!(canonical(&value), expected.as_bytes());
+    }
+
     #[test]
     fn owned_frame_strict_json_rejects_nested_duplicate_unknown_float_and_depth() {
         assert_eq!(

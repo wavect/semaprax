@@ -261,3 +261,26 @@ fn owned_wait_checkpoint_v2_first_retry_sequence_and_full_envelope_cap_are_exact
         Some(Error::Capacity)
     );
 }
+
+#[test]
+fn recovered_authorization_preserves_its_distinct_byte_and_binding_rules() {
+    use crate::resumable_effects::owned_frame::store::source_v8::decode_recovered_authorization_state_v8;
+    let (binding, _, _, _, mut state) = fixture();
+    let recover = |state: &Value| decode_recovered_authorization_state_v8(&binding, state);
+    let restored = recover(&state).unwrap();
+    codec::assert_input_backing(binding.helper().program(), &restored);
+    state["fields"][0]["value"]["hex"] = json!("");
+    let checkpoint = codec::InputSource::Checkpoint
+        .checked_input(binding.helper().program(), &state)
+        .unwrap();
+    assert!(matches!(
+        &checkpoint.fields[0].value,
+        crate::interpreter::resumable::owned_frame::OwnedFrameInputValue::Bytes(bytes) if bytes.is_empty()
+    ));
+    assert_eq!(recover(&state).unwrap_err(), Error::Capacity);
+    state["fields"][0]["value"]["hex"] = json!("gg");
+    assert_eq!(recover(&state).unwrap_err(), Error::Binding);
+    state["fields"][0]["value"]["hex"] = json!("6162");
+    state["fields"].as_array_mut().unwrap().swap(1, 2);
+    assert_eq!(recover(&state).unwrap_err(), Error::Binding);
+}

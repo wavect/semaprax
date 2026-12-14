@@ -5,24 +5,7 @@ use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::Map;
 use std::fmt;
 
-pub(super) fn canonical(value: &Value) -> Vec<u8> {
-    fn ordered(value: &Value) -> Value {
-        match value {
-            Value::Object(fields) => {
-                let mut keys = fields.keys().collect::<Vec<_>>();
-                keys.sort_unstable();
-                let mut out = Map::new();
-                for key in keys {
-                    out.insert(key.clone(), ordered(&fields[key]));
-                }
-                Value::Object(out)
-            }
-            Value::Array(values) => Value::Array(values.iter().map(ordered).collect()),
-            _ => value.clone(),
-        }
-    }
-    serde_json::to_vec(&ordered(value)).expect("JSON values serialize")
-}
+pub(super) use crate::model_routing::engine::json::canonical_bytes as canonical;
 
 /// Created uses the frozen wire scope spelling. Registration's one generation
 /// recipe uses the independently expected scope spelling; no second identity.

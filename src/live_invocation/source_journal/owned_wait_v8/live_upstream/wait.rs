@@ -304,7 +304,7 @@ pub(crate) fn recover_first_turn_prepared_owner_v8<'j>(
         execution.wait(),
         facts
             .checkpoint
-            .fresh_owned_input()
+            .fresh_owned_input(execution.wait())
             .map_err(|_| SourceJournalError::Binding)?,
         observation,
         facts.consumed,

@@ -136,6 +136,31 @@ pub(super) fn input(plan: &CheckedOwnedFramePlan, input: &OwnedFrameInput) -> Re
     }
     Ok(value)
 }
+/// Reuse immutable spelling only. A matching declaration does not prove
+/// membership, position or type. Preserve unknown text for the existing
+/// binding check after all wire errors have been considered.
+pub(super) fn input_identity(program: &crate::hir::ResolvedProgram, text: &str) -> DeclarationId {
+    program
+        .declarations
+        .declaration_by_text(text)
+        .filter(|declaration| declaration.id.as_str() == text)
+        .map_or_else(
+            || DeclarationId::new(text),
+            |declaration| declaration.id.clone(),
+        )
+}
+
+pub(super) fn decode_bytes_field(payload: &Value) -> Result<OwnedFrameInputValue, Error> {
+    keys(payload, &["kind", "hex"])?;
+    if payload["kind"] != "bytes" {
+        return Err(Error::Malformed);
+    }
+    Ok(OwnedFrameInputValue::Bytes(unhex(
+        payload["hex"].as_str().ok_or(Error::Malformed)?,
+        1024,
+    )?))
+}
+
 pub(super) fn decode_input(
     plan: &CheckedOwnedFramePlan,
     value: &Value,
@@ -154,25 +179,18 @@ pub(super) fn decode_input(
             keys(field, &["identity", "value"])?;
             let payload = &field["value"];
             let value = if payload.get("kind").is_some() {
-                keys(payload, &["kind", "hex"])?;
-                if payload["kind"] != "bytes" {
-                    return Err(Error::Malformed);
-                }
-                OwnedFrameInputValue::Bytes(unhex(
-                    payload["hex"].as_str().ok_or(Error::Malformed)?,
-                    1024,
-                )?)
+                decode_bytes_field(payload)?
             } else {
                 OwnedFrameInputValue::Scalar(decode_scalar(payload)?)
             };
             Ok(OwnedFrameInputField {
-                identity: DeclarationId::new(text(&field["identity"], 256)?),
+                identity: input_identity(plan.program(), text(&field["identity"], 256)?),
                 value,
             })
         })
         .collect();
     let input = OwnedFrameInput {
-        declaration: DeclarationId::new(text(&value["declaration"], 256)?),
+        declaration: input_identity(plan.program(), text(&value["declaration"], 256)?),
         fields: fields?,
     };
     snapshot::validate_input(plan, &input).map_err(|_| Error::Binding)?;
@@ -360,4 +378,20 @@ pub(super) fn is_digest(text: &str) -> bool {
         && text.as_bytes()[7..]
             .iter()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+}
+
+#[cfg(test)]
+pub(super) fn assert_input_backing(program: &crate::hir::ResolvedProgram, input: &OwnedFrameInput) {
+    for id in
+        std::iter::once(&input.declaration).chain(input.fields.iter().map(|field| &field.identity))
+    {
+        let held = &program
+            .declarations
+            .declaration_by_text(id.as_str())
+            .unwrap()
+            .id;
+        assert_eq!(id, held);
+        // Physical observation only. The decoder still validates by spelling.
+        assert!(std::ptr::eq(id.as_str(), held.as_str()), "{id}");
+    }
 }

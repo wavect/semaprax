@@ -38,10 +38,12 @@ impl CheckedOwnedWaitCheckpointV8 {
     /// remains inert and this function exposes neither a root nor a key.
     pub(crate) fn fresh_owned_input(
         &self,
+        binding: &CheckedOwnedAgentWaitBindingV8,
     ) -> Result<crate::interpreter::resumable::owned_frame::OwnedFrameInput, Error> {
         use crate::interpreter::resumable::owned_frame::{
             OwnedFrameInput, OwnedFrameInputField, OwnedFrameInputValue,
         };
+        let program = binding.helper().program();
         let root = &self.payload["frame"]["owned_root"];
         codec::keys(
             root,
@@ -63,22 +65,18 @@ impl CheckedOwnedWaitCheckpointV8 {
                 codec::keys(field, &["identity", "value"])?;
                 let identity = field["identity"].as_str().ok_or(Error::Malformed)?;
                 let value = if field["value"]["kind"] == "bytes" {
-                    codec::keys(&field["value"], &["kind", "hex"])?;
-                    OwnedFrameInputValue::Bytes(codec::unhex(
-                        field["value"]["hex"].as_str().ok_or(Error::Malformed)?,
-                        1024,
-                    )?)
+                    codec::decode_bytes_field(&field["value"])?
                 } else {
                     OwnedFrameInputValue::Scalar(codec::decode_scalar(&field["value"])?)
                 };
                 Ok(OwnedFrameInputField {
-                    identity: crate::hir::DeclarationId::new(identity),
+                    identity: codec::input_identity(program, identity),
                     value,
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
         Ok(OwnedFrameInput {
-            declaration: crate::hir::DeclarationId::new(declaration),
+            declaration: codec::input_identity(program, declaration),
             fields,
         })
     }

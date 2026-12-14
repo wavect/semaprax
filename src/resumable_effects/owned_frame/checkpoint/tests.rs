@@ -99,6 +99,7 @@ fn owned_frame_inert_checkpoint_roundtrip_preserves_bytes_and_checked_metadata()
         codec::input(&plan, &inert.input).unwrap(),
         codec::input(&plan, &input).unwrap()
     );
+    codec::assert_input_backing(plan.program(), &inert.input);
     assert_eq!(inert.request, ArgumentValue::Int(4));
     assert_eq!(inert.sequence, 3);
     assert_eq!(inert.reserved_total, 100);
@@ -199,4 +200,27 @@ fn owned_frame_checkpoint_tampered_shape_scope_key_generation_and_canonical_refu
         1,
     );
     assert_eq!(decode_bytes(duplicate.as_bytes()), Error::Malformed);
+}
+
+#[test]
+fn shared_input_names_preserve_binding_checks_and_wire_error_precedence() {
+    let (plan, input, ..) = fixture();
+    let original = codec::input(&plan, &input).unwrap();
+    let rejected = |wire: &Value| codec::decode_input(&plan, wire).unwrap_err();
+    let mut reordered = original.clone();
+    reordered["fields"].as_array_mut().unwrap().swap(0, 1);
+    assert_eq!(rejected(&reordered), Error::Binding);
+    for name in [
+        "fixture.state.m",
+        "fixture.state.unknown",
+        "fixture.state.z\0",
+    ] {
+        let mut wire = original.clone();
+        wire["fields"][0]["identity"] = json!(name);
+        assert_eq!(rejected(&wire), Error::Binding);
+        wire["fields"][1]["value"]["hex"] = json!("gg");
+        assert_eq!(rejected(&wire), Error::Malformed);
+        wire["declaration"] = json!("");
+        assert_eq!(rejected(&wire), Error::Capacity);
+    }
 }

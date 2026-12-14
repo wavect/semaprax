@@ -86,6 +86,23 @@ fn owned_wait_checkpoint_v2_checks_exact_envelope_compiler_root_and_copy_commitm
     let bytes = sign(&key, value.clone());
     let checked = validate_owned_wait_checkpoint_v8(&b, &key, &e, &bytes).unwrap();
     assert_eq!(checked.payload(), &value);
+    let restored = checked.fresh_owned_input(&b).unwrap();
+    codec::assert_input_backing(b.helper().program(), &restored);
+    assert_eq!(
+        restored.declaration.as_str(),
+        argument["declaration"].as_str().unwrap()
+    );
+    assert_eq!(
+        restored.fields.len(),
+        argument["fields"].as_array().unwrap().len()
+    );
+    for (field, wire) in restored
+        .fields
+        .iter()
+        .zip(argument["fields"].as_array().unwrap())
+    {
+        assert_eq!(field.identity.as_str(), wire["identity"].as_str().unwrap());
+    }
     assert_eq!(
         checked.checkpoint_digest(),
         codec::fact_digest(b"semaprax.source-owned-frame-checkpoint.v2\0", &value)

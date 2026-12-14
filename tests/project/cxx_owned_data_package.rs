@@ -1,50 +1,14 @@
+use crate::temp_dir::TempDir;
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{with_authenticated_project, MAX_CXX_OWNED_DATA_PACKAGE_BYTES};
 
 use crate::owned_result_product as result_subject;
 
-struct Temporary(PathBuf);
-impl Temporary {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let path = std::env::temp_dir().join(format!(
-                "semaprax-cxx-owned-data-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path.canonicalize().unwrap()),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => panic!("temporary directory: {error}"),
-            }
-        }
-    }
-}
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-impl std::ops::Deref for Temporary {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-impl AsRef<std::path::Path> for Temporary {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
 #[test]
 fn package_is_exact_replayed_bounded_and_v8_only() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     let manifest = crate::owned_mixed_arity_product::write_project(&root, 4);
     with_authenticated_project(&manifest, |snapshot| {
         let package = snapshot.cxx_owned_data_package_v1()?;
@@ -70,11 +34,12 @@ fn package_is_exact_replayed_bounded_and_v8_only() {
         Ok(())
     })
     .unwrap();
+    root.close().unwrap();
 }
 
 #[test]
 fn maximum_export_inventory_fits_the_provider_wrapper_reserve() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     fs::create_dir(root.join("src")).unwrap();
     let mut source = String::from("module maximum.app;\n");
     let mut exports = Vec::new();
@@ -116,11 +81,12 @@ fn maximum_export_inventory_fits_the_provider_wrapper_reserve() {
         package.provider_c().len() <= 2 * 1024 * 1024,
         "maximum admitted export inventory exceeded the reserved structural provider budget"
     );
+    root.close().unwrap();
 }
 
 #[test]
 fn generated_provider_and_wrapper_compile_separately_at_o0_and_o2() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     let manifest = crate::owned_mixed_arity_product::write_project(&root, 4);
     let (package, method) = with_authenticated_project(&manifest, |snapshot| {
         let method = snapshot.public_api_descriptor()?.exports()[0]
@@ -143,7 +109,7 @@ fn generated_provider_and_wrapper_compile_separately_at_o0_and_o2() {
             (&cxx, "-std=c++17", "consumer.cpp", consumer_object.as_str()),
         ] {
             let result = Command::new(compiler)
-                .current_dir(&root)
+                .current_dir(root.path())
                 .args([
                     language,
                     optimization,
@@ -165,7 +131,7 @@ fn generated_provider_and_wrapper_compile_separately_at_o0_and_o2() {
         }
         let executable = format!("consumer{optimization}");
         let result = Command::new(&cxx)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 provider_object.as_str(),
                 consumer_object.as_str(),
@@ -184,11 +150,12 @@ fn generated_provider_and_wrapper_compile_separately_at_o0_and_o2() {
             .unwrap()
             .success());
     }
+    root.close().unwrap();
 }
 
 #[test]
 fn generated_provider_and_c11_consumer_compile_link_and_settle_owned_bytes() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     let manifest = crate::owned_mixed_arity_product::write_project(&root, 4);
     let (package, method) = with_authenticated_project(&manifest, |snapshot| {
         let method = snapshot.public_api_descriptor()?.exports()[4]
@@ -248,7 +215,7 @@ int main(void) {{
             ("consumer.c", consumer.as_str()),
         ] {
             let result = Command::new(&clang)
-                .current_dir(&root)
+                .current_dir(root.path())
                 .args([
                     "-std=c11",
                     optimization,
@@ -269,7 +236,7 @@ int main(void) {{
             );
         }
         let result = Command::new(&clang)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 provider.as_str(),
                 consumer.as_str(),
@@ -288,11 +255,12 @@ int main(void) {{
             .unwrap()
             .success());
     }
+    root.close().unwrap();
 }
 
 #[test]
 fn generated_c11_boundary_exposes_and_executes_owned_variant_tags() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     let manifest = crate::owned_tuple_product::write_project(&root, false);
     let (package, maybe, outcome) = with_authenticated_project(&manifest, |snapshot| {
         let descriptor = snapshot.public_api_descriptor()?;
@@ -381,7 +349,7 @@ int main(void) {{
             ("variant-consumer.c", consumer.as_str()),
         ] {
             let result = Command::new(&clang)
-                .current_dir(&root)
+                .current_dir(root.path())
                 .args([
                     "-std=c11",
                     optimization,
@@ -402,7 +370,7 @@ int main(void) {{
             );
         }
         let result = Command::new(&clang)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 provider.as_str(),
                 consumer.as_str(),
@@ -421,11 +389,12 @@ int main(void) {{
             .unwrap()
             .success());
     }
+    root.close().unwrap();
 }
 
 #[test]
 fn exact_input_and_output_limit_succeeds_plus_one_rejects_and_recovers() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     let manifest = result_subject::write_project(&root);
     let (package, method) = with_authenticated_project(&manifest, |snapshot| {
         let method = snapshot.public_api_descriptor()?.exports()[0]
@@ -496,7 +465,7 @@ int main(){{
             ),
         ] {
             let output = Command::new(compiler)
-                .current_dir(&root)
+                .current_dir(root.path())
                 .args(args)
                 .output()
                 .unwrap();
@@ -507,7 +476,7 @@ int main(){{
             );
         }
         let output = Command::new(&cxx)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args([
                 provider.as_str(),
                 consumer.as_str(),
@@ -526,11 +495,12 @@ int main(){{
             .unwrap()
             .success());
     }
+    root.close().unwrap();
 }
 
 #[test]
 fn synthetic_provider_exercises_poison_handles_and_settlement_uncertainty() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     let manifest = result_subject::write_project(&root);
     let (package, method) = with_authenticated_project(&manifest, |snapshot| {
         let method = snapshot.public_api_descriptor()?.exports()[0]
@@ -589,7 +559,7 @@ try{{auto r=c.{method}(ByteView(&x,1));if(m==1||m==4||m==8)return 10;return std:
         ),
     ] {
         let output = Command::new(compiler)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args(args)
             .output()
             .unwrap();
@@ -600,7 +570,7 @@ try{{auto r=c.{method}(ByteView(&x,1));if(m==1||m==4||m==8)return 10;return std:
         );
     }
     let output = Command::new(&cxx)
-        .current_dir(&root)
+        .current_dir(root.path())
         .args(["fault.o", "fault-cxx.o", "-o", "fault"])
         .output()
         .unwrap();
@@ -623,11 +593,12 @@ try{{auto r=c.{method}(ByteView(&x,1));if(m==1||m==4||m==8)return 10;return std:
             .unwrap()
             .success());
     }
+    root.close().unwrap();
 }
 
 #[test]
 fn synthetic_scalar_provider_preserves_poison_and_rejects_unknown_status() {
-    let root = Temporary::new();
+    let root = TempDir::new("cxx-owned-data");
     fs::create_dir(root.join("src")).unwrap();
     let source = "module scalar.app; @id(\"scalar.value\") fn value() -> i64 { 7 } @id(\"scalar.main\") fn main() -> i64 { 0 }";
     let checked = semaprax::check(source, "scalar.spx").unwrap();
@@ -690,7 +661,7 @@ extern "C" void set_mode(uint32_t);int main(int argc,char**argv){{unsigned m=arg
         ),
     ] {
         let output = Command::new(compiler)
-            .current_dir(&root)
+            .current_dir(root.path())
             .args(args)
             .output()
             .unwrap();
@@ -701,7 +672,7 @@ extern "C" void set_mode(uint32_t);int main(int argc,char**argv){{unsigned m=arg
         );
     }
     let output = Command::new(&cxx)
-        .current_dir(&root)
+        .current_dir(root.path())
         .args(["scalar.o", "scalar-cxx.o", "-o", "scalar"])
         .output()
         .unwrap();
@@ -724,4 +695,5 @@ extern "C" void set_mode(uint32_t);int main(int argc,char**argv){{unsigned m=arg
             .unwrap()
             .success());
     }
+    root.close().unwrap();
 }

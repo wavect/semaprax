@@ -5,12 +5,9 @@
 //! retain the interface and the effectful function that carries its authority
 //! instead of dropping both.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use semaprax::project::with_authenticated_project;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "schema = \"semaprax.project.v1\"\nname = \"callback\"\nentry = \"callback.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"callback.apply\"]\ntests = [\"callback.tests\"]\n";
 
@@ -37,27 +34,12 @@ fn main() -> i64 uses { host.adjust } { apply(19, 23) }
 const TESTS: &str =
     "module callback.tests;\n\n@id(\"callback.tests.main\")\nfn main() -> i64 { 0 }\n";
 
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fixture() -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-native-rust-scalar-callback-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
-    for (relative, source) in [("src/app.spx", APP), ("src/tests.spx", TESTS)] {
-        let program = semaprax::parse(source, Path::new(relative)).unwrap();
-        std::fs::write(root.join(relative), semaprax::format::canonical(&program)).unwrap();
-    }
-    Fixture(root.canonicalize().unwrap())
+fn fixture() -> crate::image_project::ProjectFixture {
+    crate::image_project::ProjectFixture::from_sources(
+        "project-native-rust-scalar-callback",
+        MANIFEST,
+        &[("src/app.spx", APP), ("src/tests.spx", TESTS)],
+    )
 }
 
 // Project v1 admission proves a callback closure without deriving any target.
@@ -69,7 +51,7 @@ fn fixture() -> Fixture {
 fn scalar_project_native_rust_callback_is_admitted_and_retains_its_interface() {
     let fixture = fixture();
     let (interfaces, imports, exports) =
-        with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&fixture.manifest(), |snapshot| {
             snapshot.with_authenticated_native_rust_sdk_subject(|subject| {
                 let program = subject.program();
                 let imports = program
@@ -99,7 +81,7 @@ fn scalar_project_native_rust_callback_is_admitted_and_retains_its_interface() {
 #[test]
 fn the_same_callback_program_is_still_refused_by_the_wasm_target() {
     let fixture = fixture();
-    let source = std::fs::read_to_string(fixture.0.join("src/app.spx")).unwrap();
+    let source = std::fs::read_to_string(fixture.path().join("src/app.spx")).unwrap();
     let program = semaprax::parse(&source, Path::new("src/app.spx")).unwrap();
     let error = semaprax::wasm::emit_module(&program).unwrap_err();
     assert_eq!(error.code, "SPX-W114");
@@ -115,7 +97,7 @@ fn authenticated_project_foreign_law_view_retains_lock_and_conditions() {
     use semaprax::native_rust_binding::{prepare_scalar_binding, SelectedRustItem};
 
     let fixture = fixture();
-    with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    with_authenticated_project(&fixture.manifest(), |snapshot| {
         let revision = snapshot.retain_revision();
         let import = revision
             .entry_program()
@@ -200,7 +182,7 @@ fn guarded_foreign_caller_certificate_retains_conditions_and_refuses_other_sourc
     let direct = APP.replace("adjust(left + right)", "adjust(left)");
     let direct =
         semaprax::format::canonical(&semaprax::parse(&direct, Path::new("src/app.spx")).unwrap());
-    std::fs::write(direct_fixture.0.join("src/app.spx"), direct).unwrap();
+    std::fs::write(direct_fixture.path().join("src/app.spx"), direct).unwrap();
     let declared = DeclaredForeignSummary {
         assumption_id: "foreign.adjust.behavior".into(),
         proposition_digest:
@@ -222,85 +204,84 @@ fn guarded_foreign_caller_certificate_retains_conditions_and_refuses_other_sourc
         require_return_guard: true,
     };
     let adapter = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
-    let certificate =
-        with_authenticated_project(&direct_fixture.0.join("semaprax.toml"), |snapshot| {
-            let revision = snapshot.retain_revision();
-            let import = revision
-                .entry_program()
-                .interfaces
-                .iter()
-                .flat_map(|interface| &interface.imports)
-                .find(|import| import.id.as_str() == "callback.host.adjust")
-                .unwrap();
-            let binding = prepare_scalar_binding(
-                import,
-                SelectedRustItem {
-                    cargo_alias: "fixture",
-                    package_name: "fixture-rust",
-                    package_version: "1.0.0",
-                    package_source_sha256:
-                        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                    index_digest:
-                        "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                    target: "x86_64-unknown-linux-gnu",
-                    feature_digest:
-                        "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-                    path: "fixture::adjust",
-                    kind: "function",
-                    receiver: "none",
-                    signature: "fn adjust(value: i64) -> i64",
-                    supported: true,
-                },
-            )
+    let certificate = with_authenticated_project(&direct_fixture.manifest(), |snapshot| {
+        let revision = snapshot.retain_revision();
+        let import = revision
+            .entry_program()
+            .interfaces
+            .iter()
+            .flat_map(|interface| &interface.imports)
+            .find(|import| import.id.as_str() == "callback.host.adjust")
             .unwrap();
-            let cert = revision.foreign_caller_certificate(
-                "callback.apply",
-                &binding,
-                "x86_64-unknown-linux-gnu",
-                adapter,
-                &declared,
-                &law,
-            )?;
-            cert.replay(&revision)?;
-            let view: serde_json::Value = serde_json::from_str(&cert.public_view()).unwrap();
-            assert_eq!(view["caller_id"], "callback.apply");
-            assert_eq!(view["source_route_proved"], true);
-            assert_eq!(view["foreign_internals_proved"], false);
-            assert_eq!(
-                view["semantic_graph_digest"],
-                revision.semantic_graph_digest()
-            );
-            assert_eq!(view["conditions"].as_array().unwrap().len(), 4);
-            assert_eq!(view["conditions"][0], "foreign.adjust.behavior:no_effects");
-            assert_eq!(view["guarded_i64_range"], serde_json::json!([0, 100]));
-            let mut strict = law.clone();
-            strict.permit_assumptions = false;
-            assert_eq!(
-                revision
-                    .foreign_caller_certificate(
-                        "callback.apply",
-                        &binding,
-                        "x86_64-unknown-linux-gnu",
-                        adapter,
-                        &declared,
-                        &strict,
-                    )
-                    .unwrap_err()[0]
-                    .code,
-                "SPX-FL303"
-            );
-            let wrong_adapter = revision.foreign_caller_certificate(
-                "callback.apply",
-                &binding,
-                "x86_64-unknown-linux-gnu",
-                "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                &declared,
-                &law,
-            )?;
-            assert_ne!(wrong_adapter.public_view(), cert.public_view());
-            Ok(cert)
-        })
+        let binding = prepare_scalar_binding(
+            import,
+            SelectedRustItem {
+                cargo_alias: "fixture",
+                package_name: "fixture-rust",
+                package_version: "1.0.0",
+                package_source_sha256:
+                    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                index_digest:
+                    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                target: "x86_64-unknown-linux-gnu",
+                feature_digest:
+                    "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                path: "fixture::adjust",
+                kind: "function",
+                receiver: "none",
+                signature: "fn adjust(value: i64) -> i64",
+                supported: true,
+            },
+        )
         .unwrap();
+        let cert = revision.foreign_caller_certificate(
+            "callback.apply",
+            &binding,
+            "x86_64-unknown-linux-gnu",
+            adapter,
+            &declared,
+            &law,
+        )?;
+        cert.replay(&revision)?;
+        let view: serde_json::Value = serde_json::from_str(&cert.public_view()).unwrap();
+        assert_eq!(view["caller_id"], "callback.apply");
+        assert_eq!(view["source_route_proved"], true);
+        assert_eq!(view["foreign_internals_proved"], false);
+        assert_eq!(
+            view["semantic_graph_digest"],
+            revision.semantic_graph_digest()
+        );
+        assert_eq!(view["conditions"].as_array().unwrap().len(), 4);
+        assert_eq!(view["conditions"][0], "foreign.adjust.behavior:no_effects");
+        assert_eq!(view["guarded_i64_range"], serde_json::json!([0, 100]));
+        let mut strict = law.clone();
+        strict.permit_assumptions = false;
+        assert_eq!(
+            revision
+                .foreign_caller_certificate(
+                    "callback.apply",
+                    &binding,
+                    "x86_64-unknown-linux-gnu",
+                    adapter,
+                    &declared,
+                    &strict,
+                )
+                .unwrap_err()[0]
+                .code,
+            "SPX-FL303"
+        );
+        let wrong_adapter = revision.foreign_caller_certificate(
+            "callback.apply",
+            &binding,
+            "x86_64-unknown-linux-gnu",
+            "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            &declared,
+            &law,
+        )?;
+        assert_ne!(wrong_adapter.public_view(), cert.public_view());
+        Ok(cert)
+    })
+    .unwrap();
 
     use semaprax::assurance_manifest::law_set::{
         self,
@@ -308,7 +289,7 @@ fn guarded_foreign_caller_certificate_retains_conditions_and_refuses_other_sourc
         EvidenceRequirement, LawDefinition, LawModule, LawPolicy, LawSelector, LawSet,
     };
     use std::collections::BTreeMap;
-    with_authenticated_project(&direct_fixture.0.join("semaprax.toml"), |snapshot| {
+    with_authenticated_project(&direct_fixture.manifest(), |snapshot| {
         let revision = snapshot.retain_revision();
         let conditions = certificate.conditions().to_vec();
         let laws = LawSet::derive(
@@ -351,7 +332,7 @@ fn guarded_foreign_caller_certificate_retains_conditions_and_refuses_other_sourc
     .unwrap();
 
     let other = fixture();
-    with_authenticated_project(&other.0.join("semaprax.toml"), |snapshot| {
+    with_authenticated_project(&other.manifest(), |snapshot| {
         let revision = snapshot.retain_revision();
         assert_eq!(
             certificate.replay(&revision).unwrap_err()[0].code,

@@ -1,6 +1,6 @@
+use crate::temp_dir::TempDir;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::project::{
@@ -9,7 +9,6 @@ use semaprax::project::{
 };
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const DIGEST_DOMAIN: &[u8] = b"semaprax.project.scalar-wit-interface.digest.v1\0";
 const WIT_DIGEST_DOMAIN: &[u8] = b"semaprax.project.scalar-wit-interface.wit-digest.v1\0";
 
@@ -30,32 +29,18 @@ world project-scalar-v1 {
 }
 "#;
 
-struct TemporaryProject(PathBuf);
-
-impl Drop for TemporaryProject {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/project_scalar_wit_interface_v1")
 }
 
-fn temporary(label: &str) -> TemporaryProject {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-scalar-wit-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    TemporaryProject(root.canonicalize().unwrap())
+fn temporary(label: &str) -> TempDir {
+    TempDir::new(&format!("project-scalar-wit-{label}"))
 }
 
-fn copy_fixture(label: &str) -> TemporaryProject {
+fn copy_fixture(label: &str) -> TempDir {
     let project = temporary(label);
     for name in ["app.spx", "semaprax.toml", "source.spx", "tests.spx"] {
-        std::fs::copy(fixture_root().join(name), project.0.join(name)).unwrap();
+        std::fs::copy(fixture_root().join(name), project.join(name)).unwrap();
     }
     project
 }
@@ -187,11 +172,11 @@ fn six_export_interface_is_an_exact_ordered_stable_id_projection() {
 #[test]
 fn display_rename_preserves_wit_but_changes_the_bound_descriptor_subject() {
     let project = copy_fixture("rename");
-    let manifest = project.0.join("semaprax.toml");
+    let manifest = project.join("semaprax.toml");
     let baseline = retain(&manifest);
     let baseline_artifact = baseline.scalar_wit_interface_v1().unwrap();
 
-    let source_path = project.0.join("source.spx");
+    let source_path = project.join("source.spx");
     let source = std::fs::read_to_string(&source_path).unwrap();
     let renamed = source
         .replace("fn invert(value: bool)", "fn negate(flag: bool)")
@@ -225,10 +210,10 @@ fn display_rename_preserves_wit_but_changes_the_bound_descriptor_subject() {
 #[test]
 fn selected_signature_change_updates_wit_facts_and_both_digests() {
     let project = copy_fixture("signature");
-    let manifest = project.0.join("semaprax.toml");
+    let manifest = project.join("semaprax.toml");
     let baseline = retain(&manifest).scalar_wit_interface_v1().unwrap();
 
-    let source_path = project.0.join("source.spx");
+    let source_path = project.join("source.spx");
     let source = std::fs::read_to_string(&source_path).unwrap();
     let changed = source.replace(
         "fn dot(value: i64) -> i64\n{\n    value\n}",
@@ -329,9 +314,9 @@ fn retained_interface_read_performs_no_write_or_artifact_publication() {
     }
 }
 
-fn owned_fixture(label: &str, manifest: &str, source: &str) -> TemporaryProject {
+fn owned_fixture(label: &str, manifest: &str, source: &str) -> TempDir {
     let project = temporary(label);
-    std::fs::write(project.0.join("semaprax.toml"), manifest).unwrap();
+    std::fs::write(project.join("semaprax.toml"), manifest).unwrap();
     let source =
         semaprax::format::canonical(&semaprax::parse(source, Path::new("source.spx")).unwrap());
     let tests = semaprax::format::canonical(
@@ -343,8 +328,8 @@ fn owned_fixture(label: &str, manifest: &str, source: &str) -> TemporaryProject 
         )
         .unwrap(),
     );
-    std::fs::write(project.0.join("source.spx"), source).unwrap();
-    std::fs::write(project.0.join("tests.spx"), tests).unwrap();
+    std::fs::write(project.join("source.spx"), source).unwrap();
+    std::fs::write(project.join("tests.spx"), tests).unwrap();
     project
 }
 
@@ -380,11 +365,11 @@ fn project_v2_through_v10_reject_before_any_interface_artifact_is_returned() {
         "module utf8wit.app;\n@id(\"utf8wit.greeting\") fn greeting() -> string { \"hello\" }\n@id(\"utf8wit.app.main\") fn main() -> i64 { 0 }\n",
     );
     for project in [&v9, &v10] {
-        let before = exact_files(&project.0);
-        let revision = retain(&project.0.join("semaprax.toml"));
+        let before = exact_files(&project);
+        let revision = retain(&project.join("semaprax.toml"));
         let error = revision.scalar_wit_interface_v1().unwrap_err();
         assert_eq!(diagnostic_code(&error), "SPX-J105");
-        assert_eq!(before, exact_files(&project.0));
+        assert_eq!(before, exact_files(&project));
     }
 }
 
@@ -398,7 +383,7 @@ fn widened_copy_scalars_project_canonical_wit_primitives() {
         "schema = \"semaprax.project.v1\"\nname = \"witwiden\"\nentry = \"witwiden.app\"\nsources = [\"source.spx\", \"tests.spx\"]\nweb_exports = [\"witwiden.char\", \"witwiden.f64\", \"witwiden.i32\", \"witwiden.mixed\", \"witwiden.u8\"]\ntests = [\"witwiden.tests\"]\n",
         "module witwiden.app;\n@id(\"witwiden.char\") fn pick_char(value: char) -> char { value }\n@id(\"witwiden.f64\") fn pick_f64(value: f64) -> f64 { value }\n@id(\"witwiden.i32\") fn pick_i32(value: i32) -> i32 { value }\n@id(\"witwiden.mixed\") fn mixed(flag: bool, small: u8, ratio: f32) -> i64 { 0 }\n@id(\"witwiden.u8\") fn pick_u8(value: u8) -> u8 { value }\n@id(\"witwiden.app.main\") fn main() -> i64 { 0 }\n",
     );
-    let artifact = retain(&project.0.join("semaprax.toml"))
+    let artifact = retain(&project.join("semaprax.toml"))
         .scalar_wit_interface_v1()
         .unwrap();
 

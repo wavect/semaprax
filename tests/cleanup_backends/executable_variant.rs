@@ -1,12 +1,10 @@
+use crate::probes::{command_available, run_node_probe};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, parse, wasm};
 use sha2::{Digest as _, Sha256};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.variant_backends;
@@ -182,10 +180,6 @@ fn generic_variant_symbol(id: &str, arguments: &[&str]) -> String {
     format!("spx_variant_{}_inst_{suffix}", hex_identity(id))
 }
 
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
-
 #[test]
 fn native_copy_variants_match_once_select_one_arm_and_preserve_poison_at_o0_o2() {
     if !command_available("clang") {
@@ -280,51 +274,7 @@ int main(int argc, char **argv) {{
         make = symbol("choice.make"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-variant-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "variant C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        assert!(
-            executed.status.success(),
-            "variant C failed at {optimization}: status={:?} stderr={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stderr)
-        );
-        let invalid = Command::new(&executable)
-            .arg("invalid-tag")
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            !invalid.status.success(),
-            "invalid native variant tag did not fail closed"
-        );
-        assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid variant tag"));
-    }
+    crate::probes::check_variant_tags(&generated, &probe, "variant");
 }
 
 #[test]
@@ -391,54 +341,7 @@ int main(int argc, char **argv) {{
         main_fn = symbol("app.main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-generic-variant-native-{}-{id}",
-            std::process::id()
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "generic variant C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let invalid = Command::new(&executable)
-            .arg("invalid-tag")
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "generic variant C failed at {optimization}: status={:?} stderr={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stderr)
-        );
-        assert!(
-            !invalid.status.success(),
-            "invalid native generic Result tag did not fail closed at {optimization}"
-        );
-        assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid variant tag"));
-    }
+    crate::probes::check_variant_tags(&generated, &probe, "generic variant");
 }
 
 #[test]
@@ -449,13 +352,8 @@ fn public_generic_and_prelude_variants_are_equivalent_in_node_wasm() {
     let program = parse(GENERIC_SOURCE, Path::new("generic-variant-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-generic-variant-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -469,15 +367,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("generic-variant-wasm-v2-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node generic/prelude variant failed: {}",
@@ -496,13 +387,8 @@ fn public_native_and_wasm_variant_results_are_equivalent() {
     }
     let program = parse(SOURCE, Path::new("variant-equivalence.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-variant-equivalence-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -514,15 +400,8 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
 if (instance.exports.semaprax_main() !== 42n) throw new Error("variant backend result mismatch");
 console.log("variant-equivalence-v1-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node public variant failed: {}",
@@ -596,45 +475,20 @@ int main(void) {{
 }}
 "#,
     );
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-variant-copy-aggregate-{}-{id}",
-            std::process::id()
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "variant copy-aggregate C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert_eq!(
-            executed.status.code(),
-            Some(42),
-            "variant copy-aggregate program exited unexpectedly at {optimization}: {}",
-            String::from_utf8_lossy(&executed.stderr)
-        );
-    }
+    crate::native_probe::with_native_probe(
+        &generated,
+        &probe,
+        "variant copy-aggregate",
+        |executable, optimization| {
+            let executed = Command::new(executable).output().unwrap();
+            assert_eq!(
+                executed.status.code(),
+                Some(42),
+                "variant copy-aggregate program exited unexpectedly at {optimization}: {}",
+                String::from_utf8_lossy(&executed.stderr)
+            );
+        },
+    );
 }
 
 #[test]
@@ -649,16 +503,8 @@ fn wasm_copy_aggregate_variant_payload_matches_native_result_in_node() {
     .unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-variant-copy-aggregate-wasm-{}-{id}",
-        std::process::id()
-    );
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -670,15 +516,8 @@ const { instance } = await WebAssembly.instantiate(bytes, { env: {
 if (instance.exports.semaprax_main() !== 42n) throw new Error("copy-aggregate variant backend result mismatch");
 console.log("variant-copy-aggregate-v1-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node copy-aggregate variant failed: {}",

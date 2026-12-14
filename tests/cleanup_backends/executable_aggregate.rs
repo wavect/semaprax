@@ -1,11 +1,9 @@
+use crate::probes::command_available;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, parse, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.aggregate_backends;
@@ -59,13 +57,9 @@ fn hex_identity(value: &str) -> String {
     output
 }
 
-fn compiler_available() -> bool {
-    Command::new("clang").arg("--version").output().is_ok()
-}
-
 #[test]
 fn native_aggregate_layout_status_out_and_source_order_execute_at_o0_o2() {
-    if !compiler_available() {
+    if !command_available("clang") {
         return;
     }
     let program = parse(SOURCE, Path::new("aggregate-native.spx")).unwrap();
@@ -141,42 +135,7 @@ int main(void) {{
         post = symbol("case.post"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-aggregate-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "aggregate C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "aggregate executable failed at {optimization}: status={:?} stderr={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stderr)
-        );
-    }
+    crate::native_probe::run_native_probe(&generated, &probe, "aggregate");
 }
 
 #[test]
@@ -185,19 +144,12 @@ fn public_native_and_node_wasm_match_the_executable_nested_record_example() {
     let program = parse(&source, Path::new("examples/records.spx")).unwrap();
     let first = wasm::emit_module(&program).unwrap();
     assert_eq!(first, wasm::emit_module(&program).unwrap());
-    if !compiler_available() || Command::new("node").arg("--version").output().is_err() {
+    if !command_available("clang") || !command_available("node") {
         return;
     }
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-aggregate-equivalence-{}-{id}",
-        std::process::id()
-    ));
-    let native = std::env::temp_dir().join(format!(
-        "semaprax-aggregate-equivalence-{}-{id}.native{}",
-        std::process::id(),
-        std::env::consts::EXE_SUFFIX
-    ));
+    let dir = crate::temp_dir::TempDir::new("aggregate-equivalence");
+    let root = dir.join("web");
+    let native = dir.join(format!("records{}", std::env::consts::EXE_SUFFIX));
     codegen::build(&program, &native).unwrap();
     let native_output = Command::new(&native).output().unwrap();
     assert!(native_output.status.success());
@@ -209,8 +161,6 @@ fn public_native_and_node_wasm_match_the_executable_nested_record_example() {
         .arg(&root)
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(&native);
-    let _ = std::fs::remove_dir_all(&root);
     assert!(
         node.status.success(),
         "Node aggregate example failed: {}",

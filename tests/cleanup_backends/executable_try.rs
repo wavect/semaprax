@@ -1,12 +1,9 @@
+use crate::probes::{command_available, run_node_probe};
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, parse, wasm};
 use sha2::{Digest as _, Sha256};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.executable_try;
@@ -208,10 +205,6 @@ fn generic_variant_symbol(id: &str, arguments: &[&str]) -> String {
     format!("spx_variant_{}_inst_{suffix}", hex_identity(id))
 }
 
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
-
 #[test]
 fn native_result_try_reconstructs_outer_layout_and_preserves_poison_at_o0_o2() {
     if !command_available("clang") {
@@ -314,51 +307,7 @@ int main(int argc, char **argv) {{
         main_fn = symbol("app.main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-try-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "typed ? C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let invalid = Command::new(&executable)
-            .arg("invalid-tag")
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "typed ? C failed at {optimization}: status={:?} stderr={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stderr)
-        );
-        assert!(
-            !invalid.status.success(),
-            "invalid Result tag did not fail closed at {optimization}"
-        );
-        assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid variant tag"));
-    }
+    crate::probes::check_variant_tags(&generated, &probe, "typed ?");
 }
 
 #[test]
@@ -369,13 +318,8 @@ fn public_result_try_is_equivalent_in_node_wasm_with_reentry() {
     let program = parse(SOURCE, Path::new("executable-try-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-try-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -389,15 +333,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("result-try-wasm-v1-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node typed ? runtime failed: {}",
@@ -507,51 +444,7 @@ int main(int argc, char **argv) {{
         main_fn = symbol("app.main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-option-try-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "Option ? C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let invalid = Command::new(&executable)
-            .arg("invalid-tag")
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "Option ? C failed at {optimization}: status={:?} stderr={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stderr)
-        );
-        assert!(
-            !invalid.status.success(),
-            "invalid Option tag did not fail closed at {optimization}"
-        );
-        assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid variant tag"));
-    }
+    crate::probes::check_variant_tags(&generated, &probe, "Option ?");
 }
 
 #[test]
@@ -562,13 +455,8 @@ fn public_option_try_is_equivalent_in_node_wasm_with_reentry() {
     let program = parse(OPTION_SOURCE, Path::new("executable-option-try-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-option-try-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -582,15 +470,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("option-try-wasm-v1-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node Option ? runtime failed: {}",

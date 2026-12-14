@@ -8,14 +8,8 @@
 //! binary, and every one statically linked the whole compiler, so seventeen
 //! executables expressed one subject.
 //!
-//! The modules stay independent. Those that write temporaries derive each path
-//! from a distinct literal prefix — `semaprax-aggregate-*`,
-//! `semaprax-generic-function-*`, `semaprax-generic-record-*`,
-//! `semaprax-generic-variant-*`, `semaprax-option-try-*`,
-//! `semaprax-owning-closure-exec-*`, `semaprax-record-pattern-*`,
-//! `semaprax-shared-loan-*`, `semaprax-try-*`, and `semaprax-variant-*` — so
-//! sharing one process id does not make two modules derive the same fixture
-//! path.
+//! Shared native and Node probes reserve a fresh directory per invocation.
+//! Their owners keep the files alive until the child processes exit.
 //!
 //! `scalar_status_backend_equivalence` is deliberately not a module here: CI
 //! names it with `--test scalar_status_backend_equivalence`, so it must remain
@@ -31,6 +25,8 @@
 
 #[path = "support/native_probe.rs"]
 mod native_probe;
+#[path = "cleanup_backends/probes.rs"]
+mod probes;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

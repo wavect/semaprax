@@ -1,12 +1,9 @@
+use crate::probes::{command_available, run_node_probe};
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hir::{DeclarationId, FunctionExecutionId, FunctionInstanceId, ResolvedType};
 use semaprax::{codegen, parse, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.executable_generic_functions;
@@ -109,10 +106,6 @@ fn body_fail<T>(value: T) -> T {
 fn main() -> i64 { FAILURE_BODY }
 "#;
 
-fn command_available(name: &str) -> bool {
-    Command::new(name).arg("--version").output().is_ok()
-}
-
 fn execution_symbol(template: &str, type_arguments: &[ResolvedType]) -> String {
     let template = DeclarationId::new(template);
     let instance = FunctionInstanceId::derive(&template, type_arguments);
@@ -136,16 +129,8 @@ fn run_node_failure(body: &str, expected_contracts: u32, expected_divisions: u32
     let source = WASM_FAILURE_SOURCE.replace("FAILURE_BODY", body);
     let program = parse(&source, Path::new("generic-function-wasm-failure.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-generic-function-wasm-failure-{}-{id}",
-        std::process::id()
-    );
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const expectedContracts = Number(process.argv[3]);
@@ -166,17 +151,11 @@ if (contracts !== expectedContracts || divisions !== expectedDivisions) {
   throw new Error(`wrong failure order contracts=${contracts} divisions=${divisions}`);
 }
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .arg(expected_contracts.to_string())
-        .arg(expected_divisions.to_string())
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[
+            expected_contracts.to_string(),
+            expected_divisions.to_string(),
+        ],
+    );
     assert!(
         output.status.success(),
         "Node generic failure runtime failed for `{body}`: {}",
@@ -299,45 +278,7 @@ int main(void) {{
         argument_failure = declaration_symbol("test.argument_failure"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!(
-            "semaprax-generic-function-native-{}-{id}",
-            std::process::id()
-        );
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "generic function C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "generic function executable failed at {optimization}: status={:?} stderr={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stderr)
-        );
-    }
+    crate::native_probe::run_native_probe(&generated, &probe, "generic function");
 }
 
 #[test]
@@ -360,13 +301,8 @@ fn generic_functions_are_equivalent_in_node_wasm_with_reentry() {
         })
         .sum::<u32>();
     assert_eq!(emitted_functions, expected_functions);
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-generic-function-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -380,15 +316,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("generic-function-wasm-v1-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node generic function runtime failed: {}",

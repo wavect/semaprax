@@ -2,6 +2,23 @@ use crate::temp_dir::TempDir;
 use std::process::Command;
 
 pub(crate) fn run_native_probe(generated: &str, probe: &str, label: &str) {
+    with_native_probe(generated, probe, label, |executable, optimization| {
+        let executed = Command::new(executable).output().unwrap();
+        assert!(
+            executed.status.success(),
+            "{label} failed at {optimization}: {} {}",
+            executed.status,
+            String::from_utf8_lossy(&executed.stderr)
+        );
+    });
+}
+
+pub(crate) fn with_native_probe(
+    generated: &str,
+    probe: &str,
+    label: &str,
+    check: impl Fn(&std::path::Path, &str),
+) {
     let dir = TempDir::new("native-probe");
     let source = dir.join("probe.c");
     let executable = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
@@ -26,12 +43,6 @@ pub(crate) fn run_native_probe(generated: &str, probe: &str, label: &str) {
             "{label} C failed at {optimization}: {}",
             String::from_utf8_lossy(&compiled.stderr)
         );
-        let executed = Command::new(&executable).output().unwrap();
-        assert!(
-            executed.status.success(),
-            "{label} failed at {optimization}: {} {}",
-            executed.status,
-            String::from_utf8_lossy(&executed.stderr)
-        );
+        check(&executable, optimization);
     }
 }

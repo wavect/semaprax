@@ -1,12 +1,9 @@
+use crate::probes::{command_available, run_node_probe};
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, parse, wasm};
 use sha2::{Digest as _, Sha256};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.executable_record_patterns;
@@ -98,10 +95,6 @@ fn main() -> i64 {
     truth + falsity - 2 + scalar + yes + no - 1 + ignored - 7 + whole_yes + whole_no - 5
 }
 "#;
-
-fn command_available(name: &str) -> bool {
-    Command::new(name).arg("--version").output().is_ok()
-}
 
 fn hex_identity(value: &str) -> String {
     let mut output = String::with_capacity(value.len() * 2);
@@ -252,42 +245,7 @@ int main(void) {{
         app_main = function("app.main"),
     );
 
-    for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-record-pattern-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "record pattern C failed at {optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "record pattern executable failed at {optimization}: status={:?} stderr={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stderr)
-        );
-    }
+    crate::native_probe::run_native_probe(&generated, &probe, "record pattern");
 }
 
 #[test]
@@ -298,13 +256,8 @@ fn node_wasm_record_patterns_match_native_success_paths_for_4096_reentries() {
     let program = parse(SOURCE, Path::new("record-pattern-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-record-pattern-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
 const bytes = await readFile(process.argv[2]);
@@ -318,15 +271,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("record-pattern-wasm-v1-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node record pattern runtime failed: {}",

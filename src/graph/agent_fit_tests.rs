@@ -306,3 +306,29 @@ fn active_builder_keeps_exact_and_one_short_response_boundaries() {
         assert!(refusal.requested > refusal.remaining);
     }
 }
+
+#[test]
+fn byte_omissions_keep_the_original_fact_and_its_own_resume_budget() {
+    let facts = ["root", "short", "café", "node-limited"].map(|name| super::AgentFunctionFact {
+        id: super::DeclarationId::new_unfunded_borrowed(name),
+        depth: 0,
+        calls: Default::default(),
+        json: format!("{{\"id\":\"{name}\"}}"),
+    });
+    let mut selection = super::Selection::new(&facts, 3);
+    selection.omit_last(5000);
+    selection.omit_last(4000);
+    assert_eq!(selection.selected_bytes, facts[0].json.len());
+    assert_eq!(
+        selection.omitted_bytes,
+        facts[1..].iter().map(|fact| fact.json.len()).sum::<usize>()
+    );
+    for (fact, budget) in facts.iter().zip([None, Some(4000), Some(5000), None]) {
+        assert_eq!(selection.required_bytes(&fact.id), budget);
+        let omitted = selection.omitted_fact(&fact.id);
+        assert_eq!(omitted.is_some(), budget.is_some());
+        if let Some(original) = omitted {
+            assert!(std::ptr::eq(original, fact));
+        }
+    }
+}

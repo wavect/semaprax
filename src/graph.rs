@@ -602,7 +602,6 @@ fn render_agent_context_hir(
             source_identity,
             &root,
             options,
-            &facts,
             &selection,
             &depth_frontier,
         );
@@ -631,7 +630,7 @@ fn render_agent_context_hir(
                 "agent context fact `{omitted}` is permanently unavailable within the {MAX_AGENT_CONTEXT_BYTES}-byte contract maximum"
             )));
         };
-        selection.omit_last(omitted, &facts[selected - 1], required);
+        selection.omit_last(required);
     }
 }
 
@@ -757,7 +756,6 @@ fn render_agent_context_v2_hir(
             source_identity,
             &root,
             options,
-            &facts,
             &selection,
             &depth_frontier,
         );
@@ -824,7 +822,7 @@ fn render_agent_context_v2_hir(
                 "agent context fact `{omitted}` is permanently unavailable within the {MAX_AGENT_CONTEXT_BYTES}-byte v2 contract maximum"
             )));
         };
-        selection.omit_last(omitted, &facts[selected - 1], required);
+        selection.omit_last(required);
     }
 }
 
@@ -848,13 +846,10 @@ fn individual_agent_v2_fact_fits(
     let mut maximum_options = options.clone();
     maximum_options.base.max_bytes = MAX_AGENT_CONTEXT_BYTES;
     maximum_options.base.max_nodes = 1;
-    let mut individual = fact.clone();
-    individual.depth = 0;
-    individual.reached_by.clear();
     let mut depth_frontier = BTreeMap::<DeclarationId, BTreeSet<AgentContextDirection>>::new();
-    for (direction, neighbors) in selected_agent_relations(&individual, options.direction()) {
+    for (direction, neighbors) in selected_agent_relations(fact, options.direction()) {
         for neighbor in neighbors {
-            if neighbor != &individual.id {
+            if neighbor != &fact.id {
                 depth_frontier
                     .entry(neighbor.clone())
                     .or_default()
@@ -862,14 +857,12 @@ fn individual_agent_v2_fact_fits(
             }
         }
     }
-    let root = individual.id.clone();
-    let facts = std::slice::from_ref(&individual);
+    let facts = std::slice::from_ref(fact);
     render_agent_context_v2(
         program,
         source_identity,
-        &root,
+        &fact.id,
         &maximum_options,
-        facts,
         &Selection::new(facts, 1),
         &depth_frontier,
     )
@@ -897,7 +890,6 @@ fn individual_agent_fact_fits(
         source_identity,
         &fact.id,
         &maximum_options,
-        facts,
         &Selection::new(facts, 1),
         &direct_frontier,
     )
@@ -2961,8 +2953,7 @@ fn render_agent_context<'f>(
     source_identity: SourceGraphIdentity<'_>,
     root: &DeclarationId,
     options: &AgentContextOptions,
-    facts: &'f [AgentFunctionFact],
-    selection: &Selection,
+    selection: &Selection<'f, AgentFunctionFact>,
     depth_frontier: &BTreeSet<DeclarationId>,
 ) -> agent_render::Response<'f, AgentFunctionFact> {
     let Selection {
@@ -2970,42 +2961,24 @@ fn render_agent_context<'f>(
         selected_bytes,
         omitted_bytes: omitted_fact_bytes,
         node_limited,
-        ref required_bytes,
+        facts,
+        ..
     } = *selection;
-    let selected_ids = facts[..selected]
-        .iter()
-        .map(|fact| fact.id.clone())
-        .collect::<BTreeSet<_>>();
-    let mut omitted_known = depth_frontier.clone();
-    omitted_known.extend(facts.iter().skip(selected).map(|fact| fact.id.clone()));
-    let mut frontier = BTreeMap::<DeclarationId, BTreeSet<&'static str>>::new();
+    // Traversal adds only unseen declarations to the depth frontier.
+    let omitted_known = depth_frontier.len() + (facts.len() - selected);
+    let mut frontier = BTreeMap::<&DeclarationId, BTreeSet<&'static str>>::new();
     for id in depth_frontier {
-        if !selected_ids.contains(id) {
-            frontier.entry(id.clone()).or_default().insert("depth");
-        }
+        frontier.entry(id).or_default().insert("depth");
     }
     for fact in facts.iter().skip(node_limited) {
-        frontier
-            .entry(fact.id.clone())
-            .or_default()
-            .insert("max_nodes");
+        frontier.entry(&fact.id).or_default().insert("max_nodes");
     }
     if selected < node_limited {
         let fact = &facts[selected];
-        frontier
-            .entry(fact.id.clone())
-            .or_default()
-            .insert("max_bytes");
-        let byte_omitted = facts[selected..node_limited]
-            .iter()
-            .map(|fact| fact.id.clone())
-            .collect::<BTreeSet<_>>();
+        frontier.entry(&fact.id).or_default().insert("max_bytes");
         for callee in facts[..selected].iter().flat_map(|fact| &fact.calls) {
-            if byte_omitted.contains(callee) {
-                frontier
-                    .entry(callee.clone())
-                    .or_default()
-                    .insert("max_bytes");
+            if selection.omitted_fact(callee).is_some() {
+                frontier.entry(callee).or_default().insert("max_bytes");
             }
         }
     }
@@ -3050,7 +3023,7 @@ fn render_agent_context<'f>(
     let frontier_json = frontier
         .iter()
         .map(|(id, why)| {
-            let required = required_bytes.get(id).copied();
+            let required = selection.required_bytes(id);
             let resume_symbol = id;
             let resume_bytes = required.unwrap_or(options.max_bytes);
             format!(
@@ -3123,8 +3096,8 @@ fn render_agent_context<'f>(
             max_depth_used,
             !reasons.is_empty() || unavailable_count != 0,
             reason_json,
-            omitted_known.len(),
-            omitted_known.len().saturating_sub(frontier.len()),
+            omitted_known,
+            omitted_known.saturating_sub(frontier.len()),
             omitted_fact_bytes,
             unavailable_count,
             session_protocol_kernel,
@@ -3138,8 +3111,7 @@ fn render_agent_context_v2<'f>(
     source_identity: SourceGraphIdentity<'_>,
     root: &DeclarationId,
     options: &AgentContextV2Options,
-    facts: &'f [AgentFunctionFactV2<'f>],
-    selection: &Selection,
+    selection: &Selection<'f, AgentFunctionFactV2<'f>>,
     depth_frontier: &BTreeMap<DeclarationId, BTreeSet<AgentContextDirection>>,
 ) -> agent_render::Response<'f, AgentFunctionFactV2<'f>> {
     let Selection {
@@ -3147,40 +3119,30 @@ fn render_agent_context_v2<'f>(
         selected_bytes,
         omitted_bytes: omitted_fact_bytes,
         node_limited,
-        ref required_bytes,
+        facts,
+        ..
     } = *selection;
-    let selected_ids = facts[..selected]
-        .iter()
-        .map(|fact| fact.id.clone())
-        .collect::<BTreeSet<_>>();
-    let mut omitted_traversal = depth_frontier.keys().cloned().collect::<BTreeSet<_>>();
-    omitted_traversal.extend(facts.iter().skip(selected).map(|fact| fact.id.clone()));
-    let mut frontier = BTreeMap::<DeclarationId, AgentTraversalFrontierV2>::new();
+    let omitted_traversal = depth_frontier.len() + (facts.len() - selected);
+    let mut frontier = BTreeMap::<&DeclarationId, AgentTraversalFrontierV2>::new();
     for (id, directions) in depth_frontier {
-        if !selected_ids.contains(id) {
-            let entry = frontier.entry(id.clone()).or_default();
-            entry.reasons.insert("depth");
-            entry.directions.extend(directions);
-        }
+        let entry = frontier.entry(id).or_default();
+        entry.reasons.insert("depth");
+        entry.directions.extend(directions);
     }
     for fact in facts.iter().skip(node_limited) {
-        let entry = frontier.entry(fact.id.clone()).or_default();
+        let entry = frontier.entry(&fact.id).or_default();
         entry.reasons.insert("max_nodes");
         entry.directions.extend(&fact.reached_by);
     }
     if selected < node_limited {
-        let entry = frontier.entry(facts[selected].id.clone()).or_default();
+        let entry = frontier.entry(&facts[selected].id).or_default();
         entry.reasons.insert("max_bytes");
         entry.directions.extend(&facts[selected].reached_by);
-        let byte_omitted = facts[selected..node_limited]
-            .iter()
-            .map(|fact| fact.id.clone())
-            .collect::<BTreeSet<_>>();
         for fact in &facts[..selected] {
             for (direction, neighbors) in selected_agent_relations(fact, options.direction()) {
                 for neighbor in neighbors {
-                    if byte_omitted.contains(neighbor) {
-                        let entry = frontier.entry(neighbor.clone()).or_default();
+                    if selection.omitted_fact(neighbor).is_some() {
+                        let entry = frontier.entry(neighbor).or_default();
                         entry.reasons.insert("max_bytes");
                         entry.directions.insert(direction);
                     }
@@ -3189,36 +3151,40 @@ fn render_agent_context_v2<'f>(
         }
     }
 
-    let reached_by = facts[selected..]
-        .iter()
-        .map(|fact| (&fact.id, &fact.reached_by))
-        .collect::<BTreeMap<_, _>>();
-    let mut reference_frontier = BTreeMap::<DeclarationId, BTreeSet<&'static str>>::new();
-    for fact in &facts[..selected] {
-        let mut add_references = |relation: &'static str, neighbors: &BTreeSet<DeclarationId>| {
-            for neighbor in neighbors {
-                if selected_ids.contains(neighbor) || frontier.contains_key(neighbor) {
-                    continue;
-                }
-                if omitted_traversal.contains(neighbor) {
-                    let entry = frontier.entry(neighbor.clone()).or_default();
-                    entry.reasons.insert("max_bytes");
-                    if let Some(&directions) = reached_by.get(neighbor) {
-                        entry.directions.extend(directions);
+    let mut reference_frontier = BTreeMap::<&DeclarationId, BTreeSet<&'static str>>::new();
+    if !options.direction().follows_forward() || !options.direction().follows_reverse() {
+        let selected_ids = facts[..selected]
+            .iter()
+            .map(|fact| &fact.id)
+            .collect::<BTreeSet<_>>();
+        let mut add_references =
+            |relation: &'static str, neighbors: &'f BTreeSet<DeclarationId>| {
+                for neighbor in neighbors {
+                    if selected_ids.contains(neighbor) || frontier.contains_key(neighbor) {
+                        continue;
                     }
-                } else {
-                    reference_frontier
-                        .entry(neighbor.clone())
-                        .or_default()
-                        .insert(relation);
+                    // Depth and node omissions already have frontier entries. A
+                    // relation in the untraversed direction can also reach a
+                    // byte-omitted fact that has no visible traversal edge.
+                    if let Some(omitted) = selection.omitted_fact(neighbor) {
+                        let entry = frontier.entry(neighbor).or_default();
+                        entry.reasons.insert("max_bytes");
+                        entry.directions.extend(&omitted.reached_by);
+                    } else {
+                        reference_frontier
+                            .entry(neighbor)
+                            .or_default()
+                            .insert(relation);
+                    }
                 }
+            };
+        for fact in &facts[..selected] {
+            if !options.direction().follows_forward() {
+                add_references("calls", fact.calls);
             }
-        };
-        if !options.direction().follows_forward() {
-            add_references("calls", fact.calls);
-        }
-        if !options.direction().follows_reverse() {
-            add_references("called_by", fact.called_by);
+            if !options.direction().follows_reverse() {
+                add_references("called_by", fact.called_by);
+            }
         }
     }
 
@@ -3267,9 +3233,7 @@ fn render_agent_context_v2<'f>(
     let frontier_json = frontier
         .iter()
         .map(|(id, item)| {
-            let resume_bytes = required_bytes
-                .get(id)
-                .copied()
+            let resume_bytes = selection.required_bytes(id)
                 .unwrap_or(MAX_AGENT_CONTEXT_BYTES);
             format!(
                 "{{\"id\":{},\"kind\":\"function\",\"reasons\":[{}],\"directions\":[{}],\"resume\":{{\"symbol\":{},\"target\":{},\"direction\":{},\"min_bytes\":{}}}}}",
@@ -3300,12 +3264,15 @@ fn render_agent_context_v2<'f>(
         .collect::<Vec<_>>()
         .budgeted_join(",");
     let facts_json = agent_render::charged_join(&facts[..selected]);
+    // The first fact is the query root, including when a resume check
+    // borrows a single fact from a deeper level of the original traversal.
     let max_depth_used = facts[..selected]
         .iter()
+        .skip(1)
         .map(|fact| fact.depth)
         .max()
         .unwrap_or(0);
-    let deferred_traversal = omitted_traversal.len().saturating_sub(frontier.len());
+    let deferred_traversal = omitted_traversal.saturating_sub(frontier.len());
     // Issue #206: envelope-level, declaration-independent reference data --
     // see `session_protocol_facet`'s module doc for exactly what this is and
     // is not a fact about. Present only when selected -- see the matching
@@ -3350,7 +3317,7 @@ fn render_agent_context_v2<'f>(
             max_depth_used,
             !reasons.is_empty() || unavailable_count != 0,
             ordered_agent_reasons(&reasons),
-            omitted_traversal.len(),
+            omitted_traversal,
             deferred_traversal,
             omitted_fact_bytes,
             unavailable_count,

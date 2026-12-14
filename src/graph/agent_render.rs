@@ -14,11 +14,16 @@ use super::*;
 /// A fact whose canonical JSON is rendered once and only borrowed afterwards.
 pub(super) trait AgentFactJson {
     fn fact_json(&self) -> &str;
+    fn id(&self) -> &DeclarationId;
 }
 
 impl AgentFactJson for AgentFunctionFact {
     fn fact_json(&self) -> &str {
         &self.json
+    }
+
+    fn id(&self) -> &DeclarationId {
+        &self.id
     }
 }
 
@@ -26,39 +31,50 @@ impl AgentFactJson for AgentFunctionFactV2<'_> {
     fn fact_json(&self) -> &str {
         &self.json
     }
+
+    fn id(&self) -> &DeclarationId {
+        &self.id
+    }
 }
 
 /// A query starts with its node-limited prefix and drops one trailing fact
 /// at a time. Lengths exclude separators, which belong to the envelope.
-pub(super) struct Selection {
+pub(super) struct Selection<'f, F> {
+    pub(super) facts: &'f [F],
     pub(super) selected: usize,
     pub(super) selected_bytes: usize,
     pub(super) omitted_bytes: usize,
     pub(super) node_limited: usize,
-    pub(super) required_bytes: BTreeMap<DeclarationId, usize>,
+    // Exactly the range selected..node_limited, indexed once as facts drop.
+    byte_omitted: BTreeMap<&'f DeclarationId, (&'f F, usize)>,
 }
 
-impl Selection {
-    pub(super) fn new(facts: &[impl AgentFactJson], max_nodes: usize) -> Self {
+impl<'f, F: AgentFactJson> Selection<'f, F> {
+    pub(super) fn new(facts: &'f [F], max_nodes: usize) -> Self {
         let selected = facts.len().min(max_nodes);
         let (included, omitted) = facts.split_at(selected);
         Self {
+            facts,
             selected,
             selected_bytes: included.iter().map(|fact| fact.fact_json().len()).sum(),
             omitted_bytes: omitted.iter().map(|fact| fact.fact_json().len()).sum(),
             node_limited: selected,
-            required_bytes: BTreeMap::new(),
+            byte_omitted: BTreeMap::new(),
         }
     }
 
-    pub(super) fn omit_last(
-        &mut self,
-        id: &DeclarationId,
-        fact: &impl AgentFactJson,
-        required: usize,
-    ) {
-        self.required_bytes.insert(id.clone(), required);
+    pub(super) fn omitted_fact(&self, id: &DeclarationId) -> Option<&'f F> {
+        self.byte_omitted.get(id).map(|&(fact, _)| fact)
+    }
+
+    pub(super) fn required_bytes(&self, id: &DeclarationId) -> Option<usize> {
+        self.byte_omitted.get(id).map(|&(_, bytes)| bytes)
+    }
+
+    pub(super) fn omit_last(&mut self, required: usize) {
         self.selected -= 1;
+        let fact = &self.facts[self.selected];
+        self.byte_omitted.insert(fact.id(), (fact, required));
         let bytes = fact.fact_json().len();
         self.selected_bytes -= bytes;
         self.omitted_bytes += bytes;

@@ -49,7 +49,7 @@ mod scope_meter;
 """)
 
 
-def run(directory, comparison, variant):
+def build(directory, comparison, variant, *, instrument=None):
     root = directory / variant
     root.mkdir()
     with subprocess.Popen(["git", "archive", comparison["baseline_revision"]],
@@ -58,6 +58,8 @@ def run(directory, comparison, variant):
         if archive.wait():
             raise RuntimeError("could not extract pinned source")
     attach(root, comparison, variant)
+    if instrument is not None:
+        instrument(root)
     env = dict(os.environ, TMPDIR=str(directory), CARGO_TARGET_DIR=str(root / "target"),
                CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0", CARGO_BUILD_JOBS="1")
     command = ["cargo", "rustc", "--locked", "--offline", "-p", "semaprax",
@@ -66,6 +68,12 @@ def run(directory, comparison, variant):
     if variant == "candidate":
         command.extend(["--cfg", "sparse_candidate"])
     subprocess.run(command, cwd=root, env=env, check=True)
+    return root, env
+
+
+def run(directory, comparison, variant):
+    root, env = build(directory, comparison, variant)
+
     def capture(suffix, *arguments):
         output = subprocess.check_output([root / "target/debug/semaprax", *arguments],
                                          cwd=root, env=env)

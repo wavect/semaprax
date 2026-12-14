@@ -1,0 +1,45 @@
+fixture	phase	old_count	new_count	old_bytes	new_bytes	delta
+small	DEBIT expression-fact sparse entry lookup controls	0	4	0	1536	1536
+small	DEBIT expression-fact sparse payload lookup	0	10	0	2560	2560
+small	DEBIT invocation fact backing acquisition and returned receiver	1	1	2472	2616	144
+small	DEBIT invocation fact complete receiving and release banks	1	1	29776	31888	2112
+small	DEBIT invocation status complete receiving and return banks	1	1	21264	21456	192
+small	DEBIT ordinary structure scratch release transport	4	4	4160	4352	192
+small	SPARSE_GROWTH_BYTES	0	3	0	816	816
+small	SPARSE_NODE_BYTES	0	12	0	3264	3264
+small	SPARSE_PAYLOAD_BYTES	0	5	0	1920	1920
+small	SPARSE_RESET_BYTES	0	3	0	864	864
+small	arena headers	4	4	544	640	96
+small	node storage	4	4	1800	840	-960
+small	owner and initial reset	0	1	0	336	336
+small	payload storage	0	3	0	504	504
+status	DEBIT expression-fact sparse entry lookup controls	0	2	0	99968	99968
+status	DEBIT expression-fact sparse payload lookup	0	7	0	1792	1792
+status	DEBIT invocation fact backing acquisition and returned receiver	1	1	2472	2616	144
+status	DEBIT invocation fact complete receiving and release banks	1	1	14888	15944	1056
+status	DEBIT invocation status complete receiving and return banks	1	1	10632	10728	96
+status	DEBIT ordinary structure scratch release transport	2	2	2080	2176	96
+status	SLOT expression-fact sparse payload lookup	0	449	0	101474	101474
+status	SPARSE_GROWTH_BYTES	0	7	0	1904	1904
+status	SPARSE_NODE_BYTES	0	781	0	212432	212432
+status	SPARSE_PAYLOAD_BYTES	0	64	0	24576	24576
+status	SPARSE_RESET_BYTES	0	1	0	288	288
+status	arena headers	2	2	272	320	48
+status	node storage	11	11	245640	114632	-131008
+status	owner and initial reset	0	1	0	336	336
+status	payload storage	0	7	0	9144	9144
+alternating	DEBIT expression-fact sparse entry lookup controls	0	9	0	105728	105728
+alternating	DEBIT expression-fact sparse payload lookup	0	47	0	12032	12032
+alternating	DEBIT invocation fact backing acquisition and returned receiver	1	1	2472	2616	144
+alternating	DEBIT invocation fact complete receiving and release banks	1	1	66996	71748	4752
+alternating	DEBIT invocation status complete receiving and return banks	1	1	47844	48276	432
+alternating	DEBIT ordinary structure scratch release transport	9	9	9360	9792	432
+alternating	SLOT expression-fact sparse payload lookup	0	765	0	172890	172890
+alternating	SPARSE_GROWTH_BYTES	0	8	0	2176	2176
+alternating	SPARSE_NODE_BYTES	0	826	0	224672	224672
+alternating	SPARSE_PAYLOAD_BYTES	0	272	0	104448	104448
+alternating	SPARSE_RESET_BYTES	0	8	0	2304	2304
+alternating	arena headers	9	9	1224	1440	216
+alternating	node storage	10	10	122760	57288	-65472
+alternating	owner and initial reset	0	1	0	336	336
+alternating	payload storage	0	8	0	18360	18360

@@ -251,6 +251,41 @@ row. Each mutation is undone before the next case.
 The malformed programs give no evidence of lookup after a failed inventory
 check. Neither route leaves live allocations in the observation.
 
+### Which reservations explain the increase?
+
+The [phase totals](attribution.tsv) reconcile the change in ordinary replay
+charges for all three fixtures. Values below are candidate minus baseline
+in bytes. Storage counts every paid replacement, including the payload
+vector. The node column covers the extra per-key controls, including
+ordered destruction. Payload controls include growth. The last group
+covers headers, reset, receiving and release.
+
+| Fixture | Storage | Node controls | Payload controls | Lookups and iteration | Other | Net |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | −456 | 3,264 | 2,736 | 4,096 | 3,936 | +13,576 |
+| Status | −121,864 | 212,432 | 26,480 | 203,234 | 2,064 | +322,346 |
+| Alternating | −47,112 | 224,672 | 106,624 | 290,650 | 8,616 | +583,450 |
+
+For the status fixture, 781 keys each incur 272 additional bytes. That
+alone exceeds the storage saving. The 449 successful slot lookups add
+101,474 bytes, seven returning lookups add 1,792 and two paid entry walks
+add 99,968. Changing vector growth alone leaves both recurring costs.
+A replacement design needs to address how each key is destroyed and how
+each borrowed result is obtained while retaining the original payer.
+
+The [attribution probe](attribution.py) inserts trace points in separate
+private builds at the arena array, replay budget and ordinary receiving
+boundaries. It compares each successful ledger total with its uninstrumented
+transcript and checks that the difference in traced charges accounts for
+the full difference in totals. Untraced charges are equal across layouts
+within each fixture. The trace cannot establish allocation counts or peak
+memory. Those figures come from the separate runs above.
+
+To generate a fresh TSV in a scratch directory, run
+`python3 -B docs/evidence/expression-fact-arena/opt946/attribution.py "$OPT946_SCRATCH"`.
+Raw events use temporary files on that disk. Only changed phase totals
+and counts appear in the TSV.
+
 ### Reproduce the scope checks
 
 To check the saved outcomes, work counts, diagnostic comparisons and

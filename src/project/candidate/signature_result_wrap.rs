@@ -277,18 +277,14 @@ fn authenticate_parameter(
 }
 
 fn source_type(program: &Program, source: &Type, work: &mut usize) -> Result<ResolvedType> {
-    use crate::project::candidate::source_type::{resolve, Error};
+    use crate::project::candidate::source_type::{resolve, Error, Prelude};
     resolve(
         program,
         source,
         work,
         0,
         super::super::MAX_WALK_NODES,
-        |name| match name {
-            "Option" => Some(crate::prelude::OPTION_ID),
-            "Result" => Some(crate::prelude::RESULT_ID),
-            _ => None,
-        },
+        Prelude::OptionResult,
     )
     .map_err(|error| match error {
         Error::WorkOverflow => authentication("owned result provider parameter type work overflow"),

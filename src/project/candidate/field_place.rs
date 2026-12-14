@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::{capacity, grammar, Result, MAX_WALK_NODES};
 use crate::ast::{Expr, ExprKind, MatchPattern, Param, Program, Statement, Type};
-use crate::hir::{DeclarationId, ResolvedType, ResolvedTypeDeclarationKind};
+use crate::hir::{ResolvedType, ResolvedTypeDeclarationKind};
 use crate::project::ProjectRevision;
 use serde_json::Value;
 
@@ -84,13 +84,8 @@ fn ast_type(
         Type::Bool => ResolvedType::Bool,
         Type::Named { name, arguments } => {
             charge(work, program.types.len() + program.module_uses.len())?;
-            let prelude = match name.as_str() {
-                "Option" => Some(crate::prelude::OPTION_ID),
-                "Result" => Some(crate::prelude::RESULT_ID),
-                _ => None,
-            };
-            let Some(id) = crate::project::candidate::unique_nominal_id(program, name, prelude)
-            else {
+            use crate::project::candidate::source_type::{nominal, Prelude};
+            let Some(binding) = nominal(program, name, Prelude::OptionResult) else {
                 return Ok(None);
             };
             let mut values = Vec::new();
@@ -103,7 +98,7 @@ fn ast_type(
             // Source bindings are already authenticated by the input Project;
             // explicit field ownership is checked separately at selection.
             ResolvedType::Nominal {
-                declaration: DeclarationId::new(id),
+                declaration: binding.into_id(),
                 arguments: values,
             }
         }

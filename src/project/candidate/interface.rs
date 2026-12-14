@@ -888,14 +888,8 @@ fn resolved_source_type(
     source: &Type,
     work: &mut usize,
 ) -> Result<ResolvedType> {
-    use crate::project::candidate::source_type::{resolve, Error};
-    resolve(program, source, work, 0, MAX_ITEMS, |name| {
-        crate::prelude::declarations()
-            .iter()
-            .find(|ty| ty.name == name)
-            .map(|ty| ty.stable_id.as_str())
-    })
-    .map_err(|error| match error {
+    use crate::project::candidate::source_type::{resolve, Error, Prelude};
+    resolve(program, source, work, 0, MAX_ITEMS, Prelude::Interface).map_err(|error| match error {
         Error::WorkOverflow => capacity("interface checked type authentication work overflow"),
         Error::WorkBound => capacity("interface checked type authentication exceeds its bound"),
         Error::Never => {

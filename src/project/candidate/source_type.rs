@@ -1,6 +1,6 @@
 //! Reconstruct checked candidate signature types using the operation's source bindings and budget.
 use crate::ast::{Program, Type};
-use crate::hir::{DeclarationId, ResolvedType};
+use crate::hir::{CompilerDeclaration as Id, DeclarationId, ResolvedType};
 
 pub(super) enum Error {
     WorkOverflow,
@@ -17,14 +17,14 @@ pub(super) fn resolve(
     work: &mut usize,
     depth: usize,
     max_work: usize,
-    prelude_id: fn(&str) -> Option<&'static str>,
+    prelude: Prelude,
 ) -> Result<ResolvedType, Error> {
     *work = work.checked_add(1).ok_or(Error::WorkOverflow)?;
     if *work > max_work || depth > 64 {
         return Err(Error::WorkBound);
     }
     let child =
-        |ty: &Type, work: &mut usize| resolve(program, ty, work, depth + 1, max_work, prelude_id);
+        |ty: &Type, work: &mut usize| resolve(program, ty, work, depth + 1, max_work, prelude);
     Ok(match source {
         Type::Never => return Err(Error::Never),
         Type::Function { parameters, result } => ResolvedType::Function {
@@ -59,9 +59,9 @@ pub(super) fn resolve(
             if *work > max_work {
                 return Err(Error::InventoryBound);
             }
-            let id = super::unique_nominal_id(program, name, prelude_id(name))
-                .ok_or(Error::NominalBinding)?;
-            let declaration = DeclarationId::new(id);
+            let declaration = nominal(program, name, prelude)
+                .ok_or(Error::NominalBinding)?
+                .into_id();
             let mut resolved = Vec::with_capacity(arguments.len());
             for argument in arguments {
                 resolved.push(child(argument, work)?);
@@ -72,4 +72,132 @@ pub(super) fn resolve(
             }
         }
     })
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Prelude {
+    OptionResult,
+    Interface,
+}
+
+/// A local declaration and imports can agree on the same identity. A source
+/// binding always keeps its dynamic backing, even if a prelude ID agrees.
+pub(super) fn nominal<'a>(
+    program: &'a Program,
+    name: &str,
+    profile: Prelude,
+) -> Option<Binding<'a>> {
+    let prelude = match profile {
+        Prelude::OptionResult => match name {
+            "Option" => Some(crate::prelude::OPTION_ID),
+            "Result" => Some(crate::prelude::RESULT_ID),
+            _ => None,
+        },
+        Prelude::Interface => crate::prelude::declarations()
+            .iter()
+            .find(|ty| ty.name == name)
+            .map(|ty| ty.stable_id.as_str()),
+    };
+    let locals = program
+        .types
+        .iter()
+        .filter(|ty| ty.name == name)
+        .map(|ty| ty.stable_id.as_str());
+    let imports = program
+        .module_uses
+        .iter()
+        .filter(|binding| binding.kind == crate::ast::ModuleUseKind::Type && binding.alias == name)
+        .map(|binding| binding.persistent_id.as_str());
+    let mut sources = locals.chain(imports);
+    if let Some(first) = sources.next() {
+        return sources
+            .chain(prelude)
+            .all(|id| id == first)
+            .then_some(Binding::Source(first));
+    }
+
+    prelude.map(Binding::Prelude)
+}
+
+/// Field places validate all nested arguments before copying a source ID.
+pub(super) enum Binding<'a> {
+    Source(&'a str),
+    Prelude(&'static str),
+}
+
+impl Binding<'_> {
+    pub(super) fn into_id(self) -> DeclarationId {
+        let id = match self {
+            Self::Source(id) => return DeclarationId::new(id),
+            Self::Prelude(id) => id,
+        };
+        // Preserve resolution for future prelude types without a closed tag.
+        let tags = [
+            Id::Option,
+            Id::Result,
+            Id::Vec,
+            Id::Box,
+            Id::Iter,
+            Id::IterStep,
+            Id::List,
+            Id::ListStep,
+            Id::StdinReader,
+            Id::Map,
+            Id::Set,
+        ];
+        tags.into_iter()
+            .find(|tag| tag.text() == id)
+            .map_or_else(|| DeclarationId::new(id), DeclarationId::compiler)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::{ModuleUse, ModuleUseKind, Span};
+
+    fn example() -> Program {
+        crate::parse("module example; fn main() -> i64 { 0 }", "example.spx").unwrap()
+    }
+
+    #[test]
+    fn prelude_profiles_select_only_their_own_static_bindings() {
+        let program = example();
+        for ty in crate::prelude::declarations() {
+            let id = nominal(&program, &ty.name, Prelude::Interface)
+                .unwrap()
+                .into_id();
+            assert_eq!(id.as_str(), ty.stable_id);
+            assert!(id.is_compiler_static());
+            let narrow = nominal(&program, &ty.name, Prelude::OptionResult).map(Binding::into_id);
+            if matches!(ty.name.as_str(), "Option" | "Result") {
+                assert!(narrow.as_ref().unwrap().is_compiler_static());
+                assert_eq!(narrow, Some(id));
+            } else {
+                assert!(narrow.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn agreeing_imports_remain_dynamic_and_conflicts_fail_closed() {
+        let mut program = example();
+        let binding = ModuleUse {
+            kind: ModuleUseKind::Type,
+            persistent_id: crate::prelude::OPTION_ID.into(),
+            target_module: "other".into(),
+            alias: "Option".into(),
+            span: Span::default(),
+        };
+        program.module_uses = vec![binding.clone(), binding];
+        for profile in [Prelude::OptionResult, Prelude::Interface] {
+            let id = nominal(&program, "Option", profile).unwrap().into_id();
+            assert_eq!(id.as_str(), crate::prelude::OPTION_ID);
+            assert!(!id.is_compiler_static());
+        }
+        program.module_uses[1].persistent_id = "different".into();
+        assert!(nominal(&program, "Option", Prelude::Interface).is_none());
+        program.module_uses.remove(0);
+        assert!(nominal(&program, "Option", Prelude::OptionResult).is_none());
+    }
 }

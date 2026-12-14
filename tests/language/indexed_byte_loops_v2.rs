@@ -9,7 +9,6 @@ use semaprax::hir::{
     ResolvedMatchPattern, ResolvedProgram, ResolvedStatement, ResolvedType,
 };
 use semaprax::{format, graph, parse, verify};
-use sha2::{Digest, Sha256};
 
 const VALID: &str = r#"
 module test.indexed_byte_loops_v2;
@@ -141,10 +140,7 @@ fn exact_indexed_byte_loop_is_canonical_graph_v17_and_legacy_bytes_stay_pinned()
 
     let legacy = parse(LEGACY, "indexed-byte-loop-legacy.spx").unwrap();
     let legacy_json = graph::to_json(&legacy).unwrap();
-    let digest = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(legacy_json.as_bytes()))
-    );
+    let digest = crate::report_support::sha256_hex(legacy_json.as_bytes());
     assert_eq!(
         digest,
         "sha256:6fe42635e96022507876aabd25acfe06f28521aba50132a5dc16b5070c45cfa7"

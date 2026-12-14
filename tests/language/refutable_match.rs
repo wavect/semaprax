@@ -222,11 +222,7 @@ fn verify_diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
 }
 
 fn digest_of(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(text.as_bytes()))
-    )
+    crate::report_support::sha256_hex(text.as_bytes())
 }
 
 #[test]

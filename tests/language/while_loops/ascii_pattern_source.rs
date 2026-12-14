@@ -1,7 +1,6 @@
 //! Private source witnesses; no package registration or completion claim.
 use semaprax::interpreter::InterpreterOptions;
 use semaprax::{format, graph, hir, interpreter, parse};
-use sha2::{Digest as _, Sha256};
 
 #[path = "../../support/private_ascii_pattern_witness.rs"]
 mod shared_witness;
@@ -380,10 +379,7 @@ fn private_ascii_pattern_precompiled_table_and_exact_work_witnesses() {
             }
         }
         assert_eq!(
-            format!(
-                "{:x}",
-                semaprax::digest_hex::LowerHex(Sha256::digest(&storage))
-            ),
+            crate::report_support::raw_sha256("", &storage),
             case["compiled_sha256"].as_str().unwrap()
         );
         let mut seed = String::new();

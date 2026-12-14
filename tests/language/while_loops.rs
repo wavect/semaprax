@@ -171,11 +171,7 @@ fn non_while_graph_bytes_are_pinned_to_pre_feature_output() {
     let program = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
     let json = graph::to_json(&program).unwrap();
     assert!(!json.contains("\"kind\":\"while\""));
-    use sha2::{Digest, Sha256};
-    let digest = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(json.as_bytes()))
-    );
+    let digest = crate::report_support::sha256_hex(json.as_bytes());
     assert_eq!(
         digest,
         "sha256:6fe42635e96022507876aabd25acfe06f28521aba50132a5dc16b5070c45cfa7"

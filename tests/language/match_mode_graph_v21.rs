@@ -2,7 +2,6 @@ use std::path::Path;
 
 use semaprax::graph;
 use semaprax::parse;
-use sha2::{Digest, Sha256};
 
 const LEGACY: &str = r#"
 module test.legacy_match_graph;
@@ -51,10 +50,7 @@ fn program(source: &str, name: &str) -> semaprax::ast::Program {
 }
 
 fn digest(text: &str) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(text.as_bytes()))
-    )
+    crate::report_support::raw_sha256("", text.as_bytes())
 }
 
 #[test]

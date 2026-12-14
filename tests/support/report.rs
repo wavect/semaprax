@@ -2,9 +2,8 @@
 //! Each suite supplies its own protocol domain and golden values.
 #[path = "report_digest.rs"]
 mod report_digest;
-pub(crate) use report_digest::domain_digest;
+pub(crate) use report_digest::{domain_digest, raw_sha256};
 
-use sha2::{Digest as _, Sha256};
 use std::process::Command;
 
 pub(crate) fn cli(args: &[&str]) -> (i32, String, String) {
@@ -20,7 +19,7 @@ pub(crate) fn cli(args: &[&str]) -> (i32, String, String) {
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    report_digest::sha256_text(Sha256::digest(bytes).into())
+    raw_sha256("sha256:", bytes)
 }
 
 /// Preserve the payload verbatim, including hostile JSON such as duplicate

@@ -3,7 +3,6 @@ use std::path::Path;
 use semaprax::graph::{self, AgentContextFilter, AgentContextOptions};
 use semaprax::hir::{self, DeclarationId, ResolvedExprKind, ResolvedType};
 use semaprax::{codegen, format, parse, semantic_trace, verify, wasm};
-use sha2::{Digest as _, Sha256};
 
 #[test]
 fn generic_string_templates_replay_owned_slots_and_reject_forged_intrinsics() {
@@ -103,10 +102,7 @@ fn error_codes(source: &str) -> Vec<&'static str> {
 }
 
 fn sha256_text(value: &str) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(value.as_bytes()))
-    )
+    crate::report_support::raw_sha256("", value.as_bytes())
 }
 
 #[test]

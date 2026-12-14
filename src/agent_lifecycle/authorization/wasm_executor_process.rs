@@ -67,13 +67,13 @@ impl WasmStageHost {
             }
         }
         let digest = digest_file(&runtime)?;
-        let hex = digest
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
         Ok(Self {
             runtime,
-            identity: format!("core-wasm-node:sha256:{hex}:{}", metadata.len()),
+            identity: format!(
+                "core-wasm-node:sha256:{:x}:{}",
+                crate::digest_hex::LowerHex(digest),
+                metadata.len()
+            ),
             digest,
             len: metadata.len(),
             #[cfg(unix)]

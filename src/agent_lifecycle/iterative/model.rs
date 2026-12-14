@@ -816,13 +816,7 @@ fn digest(domain: &[u8], bytes: &[u8]) -> String {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    let mut value = String::with_capacity(bytes.len() * 2 + 2);
-    value.push('"');
-    for byte in bytes {
-        value.push_str(&format!("{byte:02x}"));
-    }
-    value.push('"');
-    value
+    crate::digest_hex::encode_framed_bytes("\"", bytes, "\"")
 }
 
 fn json(value: &str) -> String {

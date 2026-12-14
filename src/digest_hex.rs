@@ -12,12 +12,18 @@ pub(crate) fn encode_bytes(bytes: &[u8]) -> String {
 
 /// Build a symbol from its literal prefix and the exact encoded payload.
 pub(crate) fn encode_prefixed_bytes(prefix: &str, bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(prefix.len() + bytes.len() * 2);
+    encode_framed_bytes(prefix, bytes, "")
+}
+
+/// Hex digits need no JSON escaping. Include both delimiters in the reservation.
+pub(crate) fn encode_framed_bytes(prefix: &str, bytes: &[u8], suffix: &str) -> String {
+    let mut text = String::with_capacity(prefix.len() + bytes.len() * 2 + suffix.len());
     text.push_str(prefix);
     for &byte in bytes {
         text.push(LOWER[usize::from(byte >> 4)] as char);
         text.push(LOWER[usize::from(byte & 15)] as char);
     }
+    text.push_str(suffix);
     text
 }
 
@@ -132,6 +138,11 @@ mod tests {
         let bytes: Vec<_> = (0..=255).cycle().take(65536).collect();
         let text: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(encode_bytes(&bytes), text);
+        assert_eq!(super::encode_framed_bytes("\"", &[], "\""), "\"\"");
+        assert_eq!(
+            super::encode_framed_bytes("{\"bytes\":\"", &bytes, "\"}"),
+            format!("{{\"bytes\":\"{text}\"}}")
+        );
         assert_eq!(decode_bytes(&text, bytes.len()).unwrap(), bytes);
         assert_eq!(decode_bytes(&text, bytes.len() - 1), None);
         assert_eq!(decode_bytes("", 0), Some(vec![]));

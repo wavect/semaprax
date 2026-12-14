@@ -573,11 +573,7 @@ pub(crate) fn encode_value(value: &RetainedValue) -> String {
         RetainedValue::U8(value) => quote_json(&value.to_string()),
         RetainedValue::Usize(value) => quote_json(&value.to_string()),
         RetainedValue::Bytes(bytes) => {
-            let mut hex = String::with_capacity(bytes.len() * 2);
-            for byte in bytes {
-                hex.push_str(&format!("{byte:02x}"));
-            }
-            format!("{{\"bytes\":{}}}", quote_json(&hex))
+            crate::digest_hex::encode_framed_bytes("{\"bytes\":\"", bytes, "\"}")
         }
         RetainedValue::Record(record) => format!(
             "{{\"record\":{},\"fields\":{}}}",

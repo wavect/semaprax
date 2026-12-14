@@ -41,11 +41,8 @@ impl WasmStageWorkspace {
     pub(super) fn create() -> Result<Self, Diagnostic> {
         let mut entropy = [0_u8; 16];
         getrandom::fill(&mut entropy).map_err(|_| invariant("wasm_executor.workspace.entropy"))?;
-        let nonce = entropy
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        let path = std::env::temp_dir().join(format!("semaprax-wasm-stage-{nonce}"));
+        let name = crate::digest_hex::encode_prefixed_bytes("semaprax-wasm-stage-", &entropy);
+        let path = std::env::temp_dir().join(name);
         fs::create_dir(&path).map_err(|_| invariant("wasm_executor.workspace.create"))?;
         #[cfg(unix)]
         {

@@ -7,7 +7,13 @@ const LOWER: &[u8; 16] = b"0123456789abcdef";
 
 /// Encode variable-length bytes without allocating a temporary string per byte.
 pub(crate) fn encode_bytes(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len() * 2);
+    encode_prefixed_bytes("", bytes)
+}
+
+/// Build a symbol from its literal prefix and the exact encoded payload.
+pub(crate) fn encode_prefixed_bytes(prefix: &str, bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(prefix.len() + bytes.len() * 2);
+    text.push_str(prefix);
     for &byte in bytes {
         text.push(LOWER[usize::from(byte >> 4)] as char);
         text.push(LOWER[usize::from(byte & 15)] as char);

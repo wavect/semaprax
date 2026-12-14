@@ -132,11 +132,10 @@ impl NativeStageHost {
                 return Err(invariant("native_executor.host.compiler_executable"));
             }
         }
-        let compiler_hex = compiler_digest
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        let identity = format!("native-c11:sha256:{compiler_hex}:{compiler_len}");
+        let identity = format!(
+            "native-c11:sha256:{:x}:{compiler_len}",
+            crate::digest_hex::LowerHex(compiler_digest)
+        );
         Ok(Self {
             compiler: held,
             compiler_path: canonical,
@@ -513,11 +512,7 @@ impl StageExecutor for NativeStageExecutor<'_> {
 }
 
 fn hex_symbol(prefix: &str, id: &DeclarationId) -> String {
-    let mut symbol = String::from(prefix);
-    for byte in id.as_str().bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
-    symbol
+    crate::digest_hex::encode_prefixed_bytes(prefix, id.as_str().as_bytes())
 }
 
 fn function_symbol(id: &DeclarationId) -> String {
@@ -544,27 +539,30 @@ fn field_symbol(id: &DeclarationId) -> String {
 /// identity from C and to decode it back on the Rust side without needing a
 /// second, independent naming scheme.
 fn hex_payload(id: &DeclarationId) -> String {
-    let mut out = String::new();
-    for byte in id.as_str().bytes() {
-        out.push_str(&format!("{byte:02x}"));
+    crate::digest_hex::encode_bytes(id.as_str().as_bytes())
+}
+
+// The native reader historically uses radix-16 pairs, including uppercase
+// digits. Keep that grammar separate from the strict lowercase checkpoint
+// codec. Reject non-ASCII input before slicing at byte offsets.
+fn decode_native_hex(hex: &str, field: &str) -> Result<Vec<u8>, Diagnostic> {
+    if !hex.is_ascii() || hex.len() % 2 != 0 {
+        return Err(invariant(field));
     }
-    out
+    let mut bytes = Vec::with_capacity(hex.len() / 2);
+    for index in (0..hex.len()).step_by(2) {
+        bytes.push(u8::from_str_radix(&hex[index..index + 2], 16).map_err(|_| invariant(field))?);
+    }
+    Ok(bytes)
 }
 
 fn decode_hex_payload(hex: &str) -> Result<DeclarationId, Diagnostic> {
-    if hex.is_empty() || hex.len() % 2 != 0 {
-        return Err(invariant("native_executor.decode.hex"));
+    const FIELD: &str = "native_executor.decode.hex";
+    if hex.is_empty() {
+        return Err(invariant(FIELD));
     }
-    let mut bytes = Vec::with_capacity(hex.len() / 2);
-    let chars = hex.as_bytes();
-    let mut index = 0;
-    while index < chars.len() {
-        let byte = u8::from_str_radix(&hex[index..index + 2], 16)
-            .map_err(|_| invariant("native_executor.decode.hex"))?;
-        bytes.push(byte);
-        index += 2;
-    }
-    let text = String::from_utf8(bytes).map_err(|_| invariant("native_executor.decode.hex"))?;
+    let bytes = decode_native_hex(hex, FIELD)?;
+    let text = String::from_utf8(bytes).map_err(|_| invariant(FIELD))?;
     Ok(DeclarationId::new(text))
 }
 
@@ -614,14 +612,17 @@ impl Emitter {
         }
         self.byte_ordinal += 1;
         let name = format!("spx_native_exec_bytes_{}", self.byte_ordinal);
-        let literal = bytes
-            .iter()
-            .map(|byte| format!("UINT8_C(0x{byte:02x})"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.body.push_str(&format!(
-            "    static const uint8_t {name}[] = {{ {literal} }};\n"
-        ));
+        use std::fmt::Write as _;
+        self.body
+            .reserve(bytes.len() * "UINT8_C(0x00), ".len() + name.len() + 40);
+        write!(self.body, "    static const uint8_t {name}[] = {{ ").unwrap();
+        for (index, byte) in bytes.iter().enumerate() {
+            if index != 0 {
+                self.body.push_str(", ");
+            }
+            write!(self.body, "UINT8_C(0x{byte:02x})").unwrap();
+        }
+        self.body.push_str(" };\n");
         format!(
             "spx_bytes_copy((spx_slice_u8_v1){{ .ptr = {name}, .len = UINT64_C({}) }})",
             bytes.len()
@@ -1307,19 +1308,7 @@ fn decode_field(token: &str) -> Result<RetainedField, Diagnostic> {
 }
 
 fn decode_bytes_hex(hex: &str) -> Result<Vec<u8>, Diagnostic> {
-    if hex.len() % 2 != 0 {
-        return Err(invariant("native_executor.decode.bytes"));
-    }
-    let mut bytes = Vec::with_capacity(hex.len() / 2);
-    let mut index = 0;
-    while index < hex.len() {
-        bytes.push(
-            u8::from_str_radix(&hex[index..index + 2], 16)
-                .map_err(|_| invariant("native_executor.decode.bytes"))?,
-        );
-        index += 2;
-    }
-    Ok(bytes)
+    decode_native_hex(hex, "native_executor.decode.bytes")
 }
 
 fn decode_record(
@@ -1359,3 +1348,51 @@ fn decode_variant(
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod multi_owner_cleanup_tests;
 mod semantic_work;
+
+#[cfg(test)]
+mod native_hex_tests {
+    use super::*;
+
+    #[test]
+    fn native_pairs_preserve_byte_and_identity_boundaries() {
+        assert_eq!(decode_bytes_hex("").unwrap(), Vec::<u8>::new());
+        assert_eq!(decode_bytes_hex("00AfFF").unwrap(), [0, 175, 255]);
+        let id = decode_hex_payload("612EC3A9").unwrap();
+        assert_eq!(id.as_str(), "a.é");
+        assert_eq!(hex_payload(&id), "612ec3a9");
+        assert_eq!(field_symbol(&id), "spx_field_612ec3a9");
+        for bad in ["0", "gg", "0é0", "🦀", "0a€0"] {
+            assert_eq!(
+                decode_bytes_hex(bad).unwrap_err(),
+                invariant("native_executor.decode.bytes")
+            );
+            assert_eq!(
+                decode_hex_payload(bad).unwrap_err(),
+                invariant("native_executor.decode.hex")
+            );
+        }
+        for bad in ["", "ff"] {
+            assert_eq!(
+                decode_hex_payload(bad).unwrap_err(),
+                invariant("native_executor.decode.hex")
+            );
+        }
+    }
+
+    #[test]
+    fn native_byte_arrays_keep_exact_literals_and_skip_empty_arguments() {
+        let mut emitter = Emitter::new();
+        assert!(emitter.bytes_expr(&[]).contains(".ptr = NULL"));
+        assert!(emitter.body.is_empty());
+        assert!(emitter
+            .bytes_expr(&[0, 10, 255])
+            .contains(".len = UINT64_C(3)"));
+        assert!(emitter
+            .bytes_expr(&[128])
+            .contains(".ptr = spx_native_exec_bytes_2"));
+        assert_eq!(emitter.body, concat!(
+            "    static const uint8_t spx_native_exec_bytes_1[] = { UINT8_C(0x00), UINT8_C(0x0a), UINT8_C(0xff) };\n",
+            "    static const uint8_t spx_native_exec_bytes_2[] = { UINT8_C(0x80) };\n",
+        ));
+    }
+}

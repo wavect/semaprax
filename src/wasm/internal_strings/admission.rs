@@ -3,8 +3,8 @@
 use super::{error, Export, PreparedSelection};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    self, DeclarationId, IdentityOrigin, OwnershipMode, ResolvedExprKind, ResolvedFunction,
-    ResolvedProgram, ResolvedStatement, ResolvedType, ValueId,
+    self, IdentityOrigin, OwnershipMode, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
+    ResolvedStatement, ResolvedType, ValueId,
 };
 use std::collections::BTreeSet;
 
@@ -53,22 +53,23 @@ fn prepare_profile(
     if !(1..=32).contains(&ids.len()) {
         return Err(error("standalone String selection requires 1..=32 exports"));
     }
-    let mut roots = BTreeSet::new();
-    for id in ids {
-        if !roots.insert(DeclarationId::new(id.clone())) {
-            return Err(error("standalone String selection repeats an identity"));
-        }
+    // Check the whole request before resolving any export, so a duplicate
+    // still takes precedence over an absent or unsupported function.
+    let mut roots = ids.iter().map(String::as_str).collect::<Vec<_>>();
+    roots.sort_unstable();
+    if roots.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(error("standalone String selection repeats an identity"));
     }
-    let mut exports = Vec::new();
-    for id in &roots {
+    let mut exports = Vec::with_capacity(roots.len());
+    for id in roots {
         let function = program
             .functions
             .iter()
-            .find(|function| &function.id == id)
+            .find(|function| function.id.as_str() == id)
             .ok_or_else(|| error("standalone String export is absent"))?;
         if !program
             .declarations
-            .declaration(id)
+            .declaration(&function.id)
             .is_some_and(|declaration| declaration.identity_origin == IdentityOrigin::Explicit)
             || function.params.len() > 8
             || !public_scalar(&function.return_type)
@@ -81,7 +82,7 @@ fn prepare_profile(
             ));
         }
         exports.push(Export {
-            id: id.clone(),
+            id: function.id.clone(),
             parameters: function
                 .params
                 .iter()
@@ -92,7 +93,7 @@ fn prepare_profile(
     }
     let calls = crate::call_index::PersistentCallIndex::build(program)?;
     let mut closure = BTreeSet::new();
-    let mut pending = roots.into_iter().collect::<Vec<_>>();
+    let mut pending = exports.iter().map(|export| &export.id).collect::<Vec<_>>();
     while let Some(id) = pending.pop() {
         if !closure.insert(id.clone()) {
             continue;
@@ -102,9 +103,9 @@ fn prepare_profile(
         }
         let children = calls
             .calls_by_owner()
-            .get(&id)
+            .get(id)
             .ok_or_else(|| error("standalone String callee is absent"))?;
-        pending.extend(children.iter().filter(|id| !closure.contains(*id)).cloned());
+        pending.extend(children.iter().filter(|id| !closure.contains(*id)));
     }
     let literal_format = crate::literal_format::functions_use(
         program

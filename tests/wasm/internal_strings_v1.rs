@@ -342,6 +342,32 @@ fn admission_is_additive_and_source_rejections_remain_authoritative() {
 }
 
 #[test]
+fn export_selection_uses_exact_utf8_bytes_and_checks_duplicates_before_lookup() {
+    let source = r#"module test.export_names;
+@id("é:fn") fn main() -> i64 { string_len("ok") }
+@id("e\u{301}:fn") fn other() -> i64 { 7 }
+"#;
+    let ast = semaprax::check(source, "export-names.spx").unwrap();
+    let select = |names: &[&str]| {
+        let ids = names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>();
+        emit_module(&ast, &ids, InternalStringOptions::default())
+    };
+    let module = select(&["é:fn", "e\u{301}:fn"]).unwrap();
+    let descriptor: Value = serde_json::from_str(module.descriptor()).unwrap();
+    assert_eq!(descriptor["exports"][0]["stable_id"], "e\u{301}:fn");
+    assert_eq!(descriptor["exports"][1]["stable_id"], "é:fn");
+    let error = select(&["absent", "é:fn", "é:fn"]).unwrap_err();
+    assert_eq!(error.code, "SPX-W111");
+    assert_eq!(
+        error.message,
+        "standalone String selection repeats an identity"
+    );
+}
+
+#[test]
 fn selected_function_and_export_count_limits_are_exact() {
     fn chain(count: usize) -> String {
         let mut source = "module bounded.chain;\n".to_owned();

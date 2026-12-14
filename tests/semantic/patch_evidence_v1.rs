@@ -4,7 +4,6 @@ use std::path::Path;
 use std::process::Command;
 
 use semaprax::{graph, parse, patch, patch_evidence, repair};
-use sha2::{Digest, Sha256};
 
 impl Fixture {
     fn assert_no_a0_artifacts(&self) {
@@ -20,20 +19,13 @@ fn revision(source: &str) -> String {
 }
 
 fn sha256(value: &str) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(value.as_bytes()))
-    )
+    super::report_support::raw_sha256("", value.as_bytes())
 }
 
 fn artifact_digest(value: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.semantic-patch-evidence.artifact-digest.v1\0");
-    hasher.update((value.len() as u64).to_le_bytes());
-    hasher.update(value.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
+    super::report_support::domain_digest(
+        b"semaprax.semantic-patch-evidence.artifact-digest.v1\0",
+        value.as_bytes(),
     )
 }
 
@@ -323,15 +315,11 @@ fn exact_key_order_assessments_and_digest_layers_are_frozen() {
         value["supporting_evidence"]["digest"],
         review_value["evidence"]["digest"]
     );
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.semantic-patch-evidence.review-digest.v1\0");
-    hasher.update((review.len() as u64).to_le_bytes());
-    hasher.update(review.as_bytes());
     assert_eq!(
         value["review"]["digest"],
-        format!(
-            "sha256:{:x}",
-            semaprax::digest_hex::LowerHex(hasher.finalize())
+        super::report_support::domain_digest(
+            b"semaprax.semantic-patch-evidence.review-digest.v1\0",
+            review.as_bytes()
         )
     );
 }

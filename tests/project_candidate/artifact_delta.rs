@@ -94,14 +94,7 @@ fn files(carrier: &Value, kind: ImageArtifactKind) -> BTreeMap<String, Vec<u8>> 
         .collect()
 }
 fn sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!(
-        "sha256:{}",
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    )
+    crate::report_digest::raw_sha256("sha256:", bytes)
 }
 fn assert_actual_files(candidate: &ProjectCandidate, kind: ImageArtifactKind, value: &Value) {
     let before = files(&carrier(candidate.base_revision(), kind), kind);

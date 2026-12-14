@@ -1,7 +1,6 @@
 use std::process::Command;
 
 use semaprax::{patch_evidence, workspace, workspace_patch_evidence};
-use sha2::{Digest, Sha256};
 
 use super::patch_fixture::{assert_exclusive_lock_available, Family, Fixture};
 
@@ -57,21 +56,7 @@ fn physical_identity(path: &std::path::Path) -> String {
 }
 
 fn sha256(value: &str) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(value.as_bytes()))
-    )
-}
-
-fn domain_digest(domain: &[u8], value: &str) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((value.len() as u64).to_le_bytes());
-    digest.update(value.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    )
+    crate::report_digest::raw_sha256("", value.as_bytes())
 }
 
 #[test]
@@ -184,9 +169,9 @@ fn capsule_and_receipt_v1_v2_v3_mixed_literal_kats_and_no_write() {
         );
         assert_eq!(
             receipt_value["workspace_patch_evidence"]["digest"],
-            domain_digest(
+            crate::report_digest::domain_digest(
                 b"semaprax.semantic-workspace-patch-evidence.artifact-digest.v1\0",
-                &capsule,
+                capsule.as_bytes(),
             )
         );
         assert_eq!(receipt_value["files"], value["files"]);

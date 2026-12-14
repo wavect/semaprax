@@ -91,14 +91,7 @@ fn image(revision: &Arc<ProjectRevision>) -> ProjectSemanticImage {
     ProjectSemanticImage::derive(Arc::clone(revision), revision.project_revision()).unwrap()
 }
 fn sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!(
-        "sha256:{}",
-        Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    )
+    crate::report_digest::raw_sha256("sha256:", bytes)
 }
 fn artifacts(revision: &ProjectRevision) -> (Value, BTreeMap<String, Vec<u8>>) {
     let build = revision

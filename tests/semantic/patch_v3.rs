@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use semaprax::{codegen, format, graph, impact, parse, patch, repair, wasm};
-use sha2::{Digest, Sha256};
 
 const SOURCE: &str = r#"module patch.phase_b;
 fn helper(value:i64)->i64{value+1}
@@ -33,19 +32,6 @@ fn generated_patch(path: &Path) -> (String, serde_json::Value) {
     (
         preview["patch"]["source"].as_str().unwrap().to_owned(),
         preview,
-    )
-}
-
-fn repair_id(base_revision: &str, target: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.diagnostic-repair-id.v1\0");
-    for value in [base_revision, "SPX-S103", "function", target] {
-        hasher.update((value.len() as u64).to_le_bytes());
-        hasher.update(value.as_bytes());
-    }
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
     )
 }
 
@@ -175,7 +161,7 @@ fn v3_cannot_bypass_the_reduced_repair_domain() {
     let revision = graph::revision(&parse(source, &fixture.source).unwrap());
     let patch_source = format!(
         "schema semaprax.semantic-patch.v3\nbase {revision}\nassign-function-id repair {} diagnostic SPX-S103 target {target} name helper to patch.contract.helper\n",
-        repair_id(&revision, target)
+        super::patch_fixture::repair_id(&revision, target)
     );
     std::fs::write(&fixture.patch, patch_source).unwrap();
     let error = patch::apply(&fixture.source, &fixture.patch).unwrap_err();
@@ -196,7 +182,7 @@ fn v3_function_bound_rejects_before_hir_resolution() {
     let revision = graph::revision(&parse(&source, &fixture.source).unwrap());
     let patch_source = format!(
         "schema semaprax.semantic-patch.v3\nbase {revision}\nassign-function-id repair {} diagnostic SPX-S103 target {target} name selected to patch.over.selected\n",
-        repair_id(&revision, target)
+        super::patch_fixture::repair_id(&revision, target)
     );
     std::fs::write(&fixture.patch, patch_source).unwrap();
     let error = patch::apply(&fixture.source, &fixture.patch).unwrap_err();
@@ -218,7 +204,7 @@ fn v3_structural_call_bound_rejects_before_hir_resolution() {
     let revision = graph::revision(&parse(&source, &fixture.source).unwrap());
     let patch_source = format!(
         "schema semaprax.semantic-patch.v3\nbase {revision}\nassign-function-id repair {} diagnostic SPX-S103 target {target} name selected to patch.calls.selected\n",
-        repair_id(&revision, target)
+        super::patch_fixture::repair_id(&revision, target)
     );
     std::fs::write(&fixture.patch, patch_source).unwrap();
     let error = patch::apply(&fixture.source, &fixture.patch).unwrap_err();

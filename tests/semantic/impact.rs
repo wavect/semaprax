@@ -4,7 +4,6 @@ use std::process::Command;
 
 use semaprax::hir::{self, ResolvedExprKind};
 use semaprax::{impact, parse, patch};
-use sha2::{Digest, Sha256};
 
 #[test]
 fn rename_preview_is_canonical_read_only_and_digest_bound_to_exact_patch_bytes() {
@@ -29,10 +28,7 @@ fn rename_preview_is_canonical_read_only_and_digest_bound_to_exact_patch_bytes()
 
     let parsed: serde_json::Value = serde_json::from_str(&output).unwrap();
     assert_eq!(
-        format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(output.as_bytes()))
-        ),
+        super::report_support::raw_sha256("", output.as_bytes()),
         "94bbe5dcfe02f4b80b12ba5c8faf0889ddf11a96598072e539490c71a09518e9"
     );
     assert_eq!(parsed["schema"], "semaprax.semantic-impact.v1");
@@ -53,15 +49,11 @@ fn rename_preview_is_canonical_read_only_and_digest_bound_to_exact_patch_bytes()
         .iter()
         .all(|consumer| consumer["identity_origin"] == "explicit"));
 
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.semantic-impact.patch-digest.v1\0");
-    hasher.update((patch_source.len() as u64).to_le_bytes());
-    hasher.update(patch_source.as_bytes());
     assert_eq!(
         parsed["patch"]["digest"],
-        format!(
-            "sha256:{:x}",
-            semaprax::digest_hex::LowerHex(hasher.finalize())
+        super::report_support::domain_digest(
+            b"semaprax.semantic-impact.patch-digest.v1\0",
+            patch_source.as_bytes()
         )
     );
 

@@ -147,3 +147,14 @@ pub(super) fn first_call<'a>(
         }
     }
 }
+
+pub(super) fn repair_id(base_revision: &str, target: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"semaprax.diagnostic-repair-id.v1\0");
+    for value in [base_revision, "SPX-S103", "function", target] {
+        hasher.update((value.len() as u64).to_le_bytes());
+        hasher.update(value.as_bytes());
+    }
+    super::report_support::sha256_text(hasher.finalize().into())
+}

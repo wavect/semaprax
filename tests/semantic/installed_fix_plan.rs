@@ -12,7 +12,6 @@ use semaprax::installed_fix_plan::{
 };
 use semaprax::repair::{self, DiagnosticRepairQuery, PersistentDeclarationId};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 const SOURCE: &str = "module fix.plan;\nfn helper(value:i64)->i64{value+1}\n@id(\"fix.caller\") fn caller(value:i64)->i64{helper(value)}\n@id(\"app.main\") fn main()->i64{caller(1)}\n";
 const TARGET: &str = "auto:fix.plan.helper";
@@ -328,17 +327,11 @@ fn legacy_repair_core_and_cli_bytes_remain_exact() {
     )
     .unwrap();
     assert_eq!(
-        format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(checked_report.as_bytes()))
-        ),
+        super::report_support::raw_sha256("", checked_report.as_bytes()),
         "ef689fed2c742dea6cedb0b8ec3d449e5facd8748dd00cb8a8f2e6115be82075"
     );
     assert_eq!(
-        format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(checked_preview.as_bytes()))
-        ),
+        super::report_support::raw_sha256("", checked_preview.as_bytes()),
         "ae779749b252e5d9661172dfebcd3317211b97310eed57a0a6b7a692be1053e4"
     );
 }

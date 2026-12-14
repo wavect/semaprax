@@ -9,7 +9,6 @@ use semaprax::project::{
     MAX_IMAGE_FUNCTION_REFERENCE_RESOLUTION_BYTES,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 const TARGET: &str = "calculator.add";
 const PRIVATE_TARGET: &str = "calculator.private";
@@ -108,14 +107,7 @@ fn digest(payload: &Value) -> String {
     let mut unsigned = payload.as_object().unwrap().clone();
     unsigned.remove("reference_revision");
     let bytes = serde_json::to_vec(&unsigned).unwrap();
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.image-function-reference.payload.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
+    crate::report_digest::domain_digest(b"semaprax.image-function-reference.payload.v1\0", &bytes)
 }
 fn canonical_reference(mut value: Value) -> String {
     value["reference_revision"] = Value::Null;

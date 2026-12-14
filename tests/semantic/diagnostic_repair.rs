@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use semaprax::{codegen, format, graph, hir, parse, repair, wasm};
-use sha2::{Digest, Sha256};
 
 const SOURCE: &str = r#"module repair.phase_a;
 fn helper(value:i64)->i64{let adjusted=value+1;if adjusted>1{adjusted}else{1}}
@@ -24,16 +23,6 @@ fn query() -> repair::DiagnosticRepairQuery {
 
 fn report(fixture: &Fixture) -> String {
     repair::query(&fixture.source, &query()).unwrap()
-}
-
-fn independently_derived_repair_id(base_revision: &str, target: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.diagnostic-repair-id.v1\0");
-    for value in [base_revision, "SPX-S103", "function", target] {
-        hasher.update((value.len() as u64).to_le_bytes());
-        hasher.update(value.as_bytes());
-    }
-    super::report_support::sha256_text(hasher.finalize().into())
 }
 
 #[test]
@@ -73,7 +62,7 @@ fn targeted_report_is_canonical_exact_and_read_only() {
     );
     assert_eq!(
         parsed["repair"]["id"],
-        independently_derived_repair_id(&revision, TARGET)
+        super::patch_fixture::repair_id(&revision, TARGET)
     );
     assert_eq!(
         parsed["diagnostic"]["path"],
@@ -434,17 +423,11 @@ fn checked_in_report_and_preview_are_literal_sha_kats() {
     )
     .unwrap();
     assert_eq!(
-        format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(report.as_bytes()))
-        ),
+        super::report_support::raw_sha256("", report.as_bytes()),
         "ef689fed2c742dea6cedb0b8ec3d449e5facd8748dd00cb8a8f2e6115be82075"
     );
     assert_eq!(
-        format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(preview.as_bytes()))
-        ),
+        super::report_support::raw_sha256("", preview.as_bytes()),
         "ae779749b252e5d9661172dfebcd3317211b97310eed57a0a6b7a692be1053e4"
     );
 }
@@ -468,10 +451,7 @@ fn independent_candidate_graph_and_backends_preserve_behavior() {
         independent_graph
     );
     assert_eq!(
-        format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(independent_graph.as_bytes()))
-        ),
+        super::report_support::raw_sha256("", independent_graph.as_bytes()),
         "d255c0e88ff497436ca0737ffd139cf47c2c142cf1b4f2da071514c0515ad2b3"
     );
     assert_eq!(

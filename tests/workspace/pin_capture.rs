@@ -9,11 +9,7 @@ mod macos_reporting {
 const MAX_CAPTURE_BYTES: usize = 64 * 1024;
 
 pub(super) fn sha(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
+    crate::report_digest::raw_sha256("sha256:", bytes)
 }
 
 fn frame(label: &str, bytes: &[u8], digest: &str) -> Option<String> {

@@ -258,13 +258,11 @@ mod v9_recipe_identity;
 mod source_command;
 
 fn bare_sha256(bytes: &[u8]) -> String {
-    use report_digest::sha256::{hash_parts, hex_text};
-    hex_text("", hash_parts(&[bytes]))
+    report_digest::raw_sha256("", bytes)
 }
 
 fn labeled_sha256(bytes: &[u8]) -> String {
-    use report_digest::sha256::{hash_parts, sha256_text};
-    sha256_text(hash_parts(&[bytes]))
+    report_digest::raw_sha256("sha256:", bytes)
 }
 
 #[test]

@@ -4,11 +4,7 @@
 //! recipe edits its caller's template); the compiled provider, its binding
 //! and the rest of the package are the unmodified generated artifacts.
 use super::*;
-use semaprax::public_generic_consumer::{
-    rust_calling::{OwnedByteField, RecordShape},
-    typescript_calling::generate_typescript_calling_consumer,
-};
-
+use crate::public_generic_package::{input_names, required_tsc, write_provider_package};
 const SCRIPT: &str = r#"import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Provider, SemapraxPublicGenericException } from "../dist/index.js";
@@ -36,24 +32,8 @@ fn generated_typescript_maps_wasm_v2_leaf_path_refusal_like_native() {
     let endpoint =
         derive_admitted_public_generic_endpoint_v1(&program, &revision, "auth.identity").unwrap();
     let wasm = semaprax::wasm::emit_public_generic_wasm_provider_v1(&program, &endpoint).unwrap();
-    let shape = |paths: &[String]| {
-        RecordShape::new(paths.iter().cloned().map(OwnedByteField::new).collect())
-    };
-    let input = shape(&endpoint.descriptor().input_facts().owned_leaves);
-    let output = shape(&endpoint.descriptor().result_facts().owned_leaves);
-    let consumer = generate_typescript_calling_consumer(
-        wasm.descriptor_bytes(),
-        wasm.binding(),
-        &input,
-        &output,
-    )
-    .unwrap();
     let package = root.join("package");
-    for (name, contents) in consumer.files() {
-        let path = package.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
+    let input = write_provider_package(&package, &endpoint, &wasm);
     // The native recipe flips the case of the path's final byte and remints
     // the frame; the generated encoder remints its own digest.
     let path = &input.fields[1].identity;
@@ -68,20 +48,7 @@ fn generated_typescript_maps_wasm_v2_leaf_path_refusal_like_native() {
     let mut changed = source.clone();
     changed.replace_range(at..at + literal.len(), &format!("\"{substituted}\","));
     fs::write(&carrier, changed).unwrap();
-    let names: Vec<_> = input
-        .fields
-        .iter()
-        .map(|field| {
-            format!(
-                "field_{}",
-                field
-                    .identity
-                    .bytes()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>()
-            )
-        })
-        .collect();
+    let names = input_names(&input);
     fs::write(
         package.join("test/names.json"),
         serde_json::to_vec(&names).unwrap(),
@@ -89,8 +56,7 @@ fn generated_typescript_maps_wasm_v2_leaf_path_refusal_like_native() {
     .unwrap();
     fs::write(package.join("test/replay.mjs"), SCRIPT).unwrap();
     fs::write(root.join("provider.wasm"), wasm.wasm()).unwrap();
-    let tsc =
-        super::typescript::locate_tsc().expect("generated consumer requires pinned TypeScript");
+    let tsc = required_tsc().expect("generated consumer requires pinned TypeScript");
     let built = Command::new(&tsc)
         .current_dir(&package)
         .args(["-p", "tsconfig.json"])

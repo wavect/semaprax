@@ -5,6 +5,10 @@ use super::{
     expected_cell, parse_receipts, Case, Engine, Expect, Kind, Observation, Subject,
     V2_CASES as CASES,
 };
+use crate::public_generic_package::{
+    exact_tsc_version, field_name as field, input_names, write_generated_package as write_files,
+    write_provider_package,
+};
 use semaprax::{
     conformance::{StatusClass, CONTRACT_REQUIRES_FALSE_CODE, CONTRACT_STATUS_DOMAIN_V1},
     hir::{DeclarationId, ResolvedProgram},
@@ -28,7 +32,7 @@ use semaprax::{
             binding::NativeProviderBindingV1,
         },
     },
-    public_generic_consumer::{c_calling, cxx_calling, rust_calling, typescript_calling},
+    public_generic_consumer::{c_calling, cxx_calling, rust_calling},
     wasm::PublicGenericWasmProviderArtifactV1,
 };
 use std::{
@@ -222,15 +226,6 @@ fn frame(built: &Built, case: &Case) -> Vec<u8> {
     encoded
 }
 
-fn field(path: &str) -> String {
-    format!(
-        "field_{}",
-        path.bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    )
-}
-
 fn fields(built: &Built, template: &str) -> String {
     let descriptor = built.endpoint.descriptor();
     let mut text = template.to_owned();
@@ -376,14 +371,6 @@ fn native_raw(
         probe.arg("success-small");
     }
     run(&mut probe, engine.label_for_runner())
-}
-
-fn write_files(root: &Path, files: &[(String, String)]) {
-    for (name, contents) in files {
-        let path = root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
 }
 
 fn generated_c(built: &Built, cases: &[usize], root: &Path) -> Vec<u8> {
@@ -644,9 +631,7 @@ fn checked_tsc(candidate: &Path) -> Option<PathBuf> {
         &result,
     );
     let version = result.ok()?;
-    (version.status.success()
-        && std::str::from_utf8(&version.stdout).is_ok_and(|text| text.trim() == "Version 5.8.3"))
-    .then_some(resolved)
+    (version.status.success() && exact_tsc_version(&version.stdout)).then_some(resolved)
 }
 
 fn tsc() -> PathBuf {
@@ -668,33 +653,10 @@ fn tsc() -> PathBuf {
 }
 
 fn generated_typescript(built: &Built, cases: &[usize], root: &Path) -> Vec<u8> {
-    let descriptor = built.endpoint.descriptor();
-    let shape = |paths: &[String]| {
-        rust_calling::RecordShape::new(
-            paths
-                .iter()
-                .cloned()
-                .map(rust_calling::OwnedByteField::new)
-                .collect(),
-        )
-    };
-    let input = shape(&descriptor.input_facts().owned_leaves);
-    let output = shape(&descriptor.result_facts().owned_leaves);
-    let consumer = typescript_calling::generate_typescript_calling_consumer(
-        built.wasm.descriptor_bytes(),
-        built.wasm.binding(),
-        &input,
-        &output,
-    )
-    .unwrap();
     let package = root.join("typescript");
-    write_files(&package, consumer.files());
+    let input = write_provider_package(&package, &built.endpoint, &built.wasm);
     fs::write(root.join("provider.wasm"), built.wasm.wasm()).unwrap();
-    let names = input
-        .fields
-        .iter()
-        .map(|leaf| field(&leaf.identity))
-        .collect::<Vec<_>>();
+    let names = input_names(&input);
     fs::write(
         package.join("test/matrix.json"),
         serde_json::to_vec(&(names, json_cases(built, cases, false))).unwrap(),

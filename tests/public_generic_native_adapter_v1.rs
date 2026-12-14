@@ -78,5 +78,7 @@ mod consumer_settlement;
 
 #[path = "public_generic_native_adapter_v1/native_fixture.rs"]
 mod native_fixture;
+#[path = "support/public_generic_package.rs"]
+mod public_generic_package;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;

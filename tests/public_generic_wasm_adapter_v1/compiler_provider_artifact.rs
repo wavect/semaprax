@@ -1,11 +1,9 @@
-use super::toolchain::{node_available, required_tsc, write_generated_package};
+use super::toolchain::node_available;
+use crate::public_generic_package::{input_names, required_tsc, write_provider_package};
 use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-
-use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
-use semaprax::public_generic_consumer::typescript_calling::generate_typescript_calling_consumer;
 
 const SOURCE: &str = r#"module provider.artifact;
 
@@ -58,14 +56,6 @@ fn transform(value: own Envelope<LeafPair>) -> Envelope<LeafPair>
 @id("provider.main")
 fn main() -> i64 { 0 }
 "#;
-
-fn generated_field_name(identity: &str) -> String {
-    let suffix = identity
-        .bytes()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    format!("field_{suffix}")
-}
 
 fn resolved_program(source: &str) -> semaprax::hir::ResolvedProgram {
     let program = semaprax::check(source, Path::new("compiler-provider-artifact.spx")).unwrap();
@@ -600,47 +590,17 @@ fn run_typescript_provider(
         node_available(),
         "generated compiled-provider consumer requires Node"
     );
-    let tsc = required_tsc();
+    let tsc = required_tsc()
+        .expect("generated compiled-provider consumer requires pinned TypeScript 5.8.3");
     let endpoint = endpoint_for(source);
     let artifact =
         semaprax::wasm::emit_public_generic_wasm_provider_v1(&resolved_program(source), &endpoint)
             .unwrap();
-    let input = RecordShape::new(
-        endpoint
-            .descriptor()
-            .input_facts()
-            .owned_leaves
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let output = RecordShape::new(
-        endpoint
-            .descriptor()
-            .result_facts()
-            .owned_leaves
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let consumer = generate_typescript_calling_consumer(
-        artifact.descriptor_bytes(),
-        artifact.binding(),
-        &input,
-        &output,
-    )
-    .unwrap();
     let root = TempDir::new("pg-compiled-provider");
     let package = root.join("package");
-    write_generated_package(&package, consumer.files());
+    let input = write_provider_package(&package, &endpoint, &artifact);
     fs::write(root.join("provider.wasm"), artifact.wasm()).unwrap();
-    let names = input
-        .fields
-        .iter()
-        .map(|field| generated_field_name(&field.identity))
-        .collect::<Vec<_>>();
+    let names = input_names(&input);
     assert_eq!(
         names.len(),
         2,

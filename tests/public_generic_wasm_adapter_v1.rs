@@ -36,6 +36,8 @@ mod typescript_settlement;
 mod compiled_provider;
 #[path = "support/image_project.rs"]
 mod image_project;
+#[path = "support/public_generic_package.rs"]
+mod public_generic_package;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

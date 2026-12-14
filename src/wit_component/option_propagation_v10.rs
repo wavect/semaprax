@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::aggregate_layout::AggregateTarget;
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, DeclarationId, IdentityOrigin, ResolvedType};
+use crate::hir::{self, DeclarationId, ResolvedType};
 use crate::prelude;
 use crate::variant_layout::VariantLayout;
 use crate::wasm;
@@ -438,10 +438,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
     }
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
-    let function = resolved
-        .functions
-        .iter()
-        .find(|function| function.id == DeclarationId::new("component.option-propagation.evaluate"))
+    let function = super::profile_function(&resolved, "component.option-propagation.evaluate")
         .ok_or_else(|| {
             profile_error("option-propagation component requires exact evaluate identity")
         })?;
@@ -456,12 +453,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
             .functions
             .iter()
             .any(|item| !item.effects.is_empty())
-        || resolved.types.iter().any(|declaration| {
-            !resolved
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        })
+        || !super::only_compiler_types(&resolved)
         || function.params.len() != 2
         || function.params[0].ty != option_i64
         || function.params[1].ty != ResolvedType::I64
@@ -478,11 +470,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
         prelude::OPTION_SOME_ID,
         prelude::OPTION_SOME_VALUE_ID,
     ] {
-        if !resolved
-            .declarations
-            .declaration(&DeclarationId::new(id))
-            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        {
+        if !super::compiler_owned(&resolved, id) {
             return Err(profile_error(
                 "option-propagation component does not authenticate the compiler-owned Option prelude",
             ));
@@ -512,7 +500,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
 
 fn option_type(argument: ResolvedType) -> ResolvedType {
     ResolvedType::Nominal {
-        declaration: DeclarationId::new(prelude::OPTION_ID),
+        declaration: DeclarationId::compiler(hir::CompilerDeclaration::Option),
         arguments: vec![argument],
     }
 }

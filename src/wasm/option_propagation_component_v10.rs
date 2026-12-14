@@ -8,8 +8,8 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::graph;
 use crate::hir::{
-    self, DeclarationId, IdentityOrigin, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
-    ResolvedProgram, ResolvedType,
+    self, DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
+    ResolvedType,
 };
 use crate::prelude;
 use crate::variant_layout::{VariantLayoutCache, VariantTarget};
@@ -89,7 +89,7 @@ fn emit_profile(
             })
     })?;
     hir::validate(&resolved)?;
-    let ordered_closure = validate_profile(&resolved)?;
+    let selected_function = validate_profile(&resolved)?;
     let option_i64 = option_type(ResolvedType::I64);
     let option_bool = option_type(ResolvedType::Bool);
     let layouts = VariantLayoutCache::build(&resolved, VariantTarget::Wasm32)?;
@@ -108,11 +108,13 @@ fn emit_profile(
         ));
     }
     let graph_digest = Sha256::digest(graph_json.as_bytes()).into();
-    let selected_function = function(&resolved, &DeclarationId::new(FUNCTION_ID))?;
     let plan_json = crate::graph_cleanup::cleanup_plan_json(&selected_function.cleanup_plan);
     let plan_digest = plan_digest(&plan_json);
-    let selected = DeclarationId::new(FUNCTION_ID);
-    let lowering = aggregate::lower_selected_functions(&resolved, &ordered_closure, &selected)?;
+    let lowering = aggregate::lower_selected_functions(
+        &resolved,
+        std::slice::from_ref(&selected_function.id),
+        &selected_function.id,
+    )?;
     let bytes = compose(
         lowering,
         ProfileRoots {
@@ -138,7 +140,7 @@ fn emit_profile(
 
 fn option_type(value: ResolvedType) -> ResolvedType {
     ResolvedType::Nominal {
-        declaration: DeclarationId::new(prelude::OPTION_ID),
+        declaration: DeclarationId::compiler(hir::CompilerDeclaration::Option),
         arguments: vec![value],
     }
 }
@@ -151,15 +153,15 @@ fn require_layout(
     payload_offset: u32,
 ) -> Result<(), Diagnostic> {
     if layout.instance != *expected_type
-        || layout.variant != DeclarationId::new(prelude::OPTION_ID)
+        || layout.variant.as_str() != prelude::OPTION_ID
         || layout.size != size
         || layout.align != align
         || layout.tag_size != 4
         || layout.payload_offset != payload_offset
         || layout.cases.len() != 2
-        || layout.cases[0].case != DeclarationId::new(prelude::OPTION_NONE_ID)
+        || layout.cases[0].case.as_str() != prelude::OPTION_NONE_ID
         || layout.cases[0].tag != 0
-        || layout.cases[1].case != DeclarationId::new(prelude::OPTION_SOME_ID)
+        || layout.cases[1].case.as_str() != prelude::OPTION_SOME_ID
         || layout.cases[1].tag != 1
     {
         return Err(profile_error(
@@ -169,34 +171,29 @@ fn require_layout(
     Ok(())
 }
 
-fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Diagnostic> {
+fn validate_profile(program: &ResolvedProgram) -> Result<&ResolvedFunction, Diagnostic> {
     if !program.permits.is_empty()
         || !program.interfaces.is_empty()
         || !program.function_templates.is_empty()
         || !program.function_instances.is_empty()
         || program.functions.len() != 2
-        || program.types.iter().any(|declaration| {
-            !program
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        })
+        || !crate::wit_component::only_compiler_types(program)
     {
         return Err(profile_error(
             "option-propagation v10 admits no interfaces, resources, or user nominal types",
         ));
     }
-    let selected_id = DeclarationId::new(FUNCTION_ID);
-    let selected = function(program, &selected_id)?;
+    let selected = function(program, FUNCTION_ID)?;
+    let selected_id = &selected.id;
     require_function_signature(
         selected,
         &[option_type(ResolvedType::I64), ResolvedType::I64],
         &option_type(ResolvedType::Bool),
         "selected evaluate function",
     )?;
-    let main = function(program, &DeclarationId::new("app.main"))?;
+    let main = function(program, "app.main")?;
     require_function_signature(main, &[], &ResolvedType::I64, "app.main")?;
-    if program.entrypoint != DeclarationId::new("app.main") {
+    if program.entrypoint.as_str() != "app.main" {
         return Err(profile_error(
             "option-propagation v10 requires exact app.main entrypoint",
         ));
@@ -206,8 +203,8 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         std::path::Path::new("option-propagation-v10-hir-profile.spx"),
     )?;
     let expected = hir::resolve(&expected_program).map_err(first_error)?;
-    let expected_selected = function(&expected, &selected_id)?;
-    let expected_main = function(&expected, &DeclarationId::new("app.main"))?;
+    let expected_selected = function(&expected, FUNCTION_ID)?;
+    let expected_main = function(&expected, "app.main")?;
     if selected.id != expected_selected.id
         || selected.name != expected_selected.name
         || selected.params != expected_selected.params
@@ -249,14 +246,12 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
             validate_expr(program, contract)?;
         }
     }
-    if program.functions[0].id != selected_id
-        || program.functions[1].id != DeclarationId::new("app.main")
-    {
+    if &program.functions[0].id != selected_id || program.functions[1].id.as_str() != "app.main" {
         return Err(profile_error(
             "option-propagation v10 requires evaluate index 0 and app.main index 1",
         ));
     }
-    Ok(vec![selected_id])
+    Ok(selected)
 }
 
 fn plan_digest(plan_json: &str) -> [u8; 32] {
@@ -269,12 +264,9 @@ fn plan_digest(plan_json: &str) -> [u8; 32] {
 
 fn function<'a>(
     program: &'a ResolvedProgram,
-    id: &DeclarationId,
+    id: &str,
 ) -> Result<&'a ResolvedFunction, Diagnostic> {
-    program
-        .functions
-        .iter()
-        .find(|function| function.id == *id)
+    crate::wit_component::profile_function(program, id)
         .ok_or_else(|| profile_error(format!("option-propagation v10 requires `{id}`")))
 }
 
@@ -332,15 +324,12 @@ fn validate_type(program: &ResolvedProgram, ty: &ResolvedType) -> Result<(), Dia
         ResolvedType::Nominal {
             declaration,
             arguments,
-        } if declaration == &DeclarationId::new(prelude::OPTION_ID)
+        } if declaration.as_str() == prelude::OPTION_ID
             && arguments.len() == 1
             && arguments
                 .iter()
                 .all(|argument| matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
-            && program
-                .declarations
-                .declaration(declaration)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned) =>
+            && crate::wit_component::compiler_owned(program, declaration.as_str()) =>
         {
             Ok(())
         }

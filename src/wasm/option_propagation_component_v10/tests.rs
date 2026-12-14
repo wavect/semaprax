@@ -29,10 +29,14 @@ fn adversarial_core(kind: u8) -> Vec<u8> {
     let program = program();
     let resolved = hir::resolve(&program).unwrap();
     hir::validate(&resolved).unwrap();
-    let ordered = validate_profile(&resolved).unwrap();
-    let mut lowering =
-        aggregate::lower_selected_functions(&resolved, &ordered, &DeclarationId::new(FUNCTION_ID))
-            .unwrap();
+    let selected = validate_profile(&resolved).unwrap();
+    assert_eq!(selected.id.as_str(), FUNCTION_ID);
+    let mut lowering = aggregate::lower_selected_functions(
+        &resolved,
+        std::slice::from_ref(&selected.id),
+        &selected.id,
+    )
+    .unwrap();
     let mut body = vec![0x00];
     match kind {
         0 => {
@@ -54,11 +58,7 @@ fn adversarial_core(kind: u8) -> Vec<u8> {
     let layouts = VariantLayoutCache::build(&resolved, VariantTarget::Wasm32).unwrap();
     let i64_layout = layouts.layout(&option_type(ResolvedType::I64)).unwrap();
     let bool_layout = layouts.layout(&option_type(ResolvedType::Bool)).unwrap();
-    let plan_json = crate::graph_cleanup::cleanup_plan_json(
-        &function(&resolved, &DeclarationId::new(FUNCTION_ID))
-            .unwrap()
-            .cleanup_plan,
-    );
+    let plan_json = crate::graph_cleanup::cleanup_plan_json(&selected.cleanup_plan);
     compose(
         lowering,
         ProfileRoots {
@@ -81,7 +81,7 @@ fn deterministic_core_is_upstream_valid_and_v11_v3_bound() {
     let graph_json = graph::to_json(&program()).unwrap();
     assert!(graph_json.starts_with("{\"schema\":\"semaprax.graph.v11\","));
     let resolved = hir::resolve(&program()).unwrap();
-    let selected = function(&resolved, &DeclarationId::new(FUNCTION_ID)).unwrap();
+    let selected = function(&resolved, FUNCTION_ID).unwrap();
     assert_eq!(
         selected.cleanup_plan.schema,
         crate::cleanup_plan::CLEANUP_PLAN_SCHEMA_V3

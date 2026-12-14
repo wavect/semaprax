@@ -8,6 +8,32 @@ use sha2::{Digest, Sha256};
 
 use crate::{ast::Program, diagnostic::Diagnostic, graph, wasm};
 
+use crate::hir::{IdentityOrigin, ResolvedFunction, ResolvedProgram};
+
+pub(crate) fn profile_function<'a>(
+    program: &'a ResolvedProgram,
+    id: &str,
+) -> Option<&'a ResolvedFunction> {
+    program
+        .functions
+        .iter()
+        .find(|function| function.id.as_str() == id)
+}
+
+pub(crate) fn compiler_owned(program: &ResolvedProgram, id: &str) -> bool {
+    program
+        .declarations
+        .declaration_by_text(id)
+        .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
+}
+
+pub(crate) fn only_compiler_types(program: &ResolvedProgram) -> bool {
+    program
+        .types
+        .iter()
+        .all(|ty| compiler_owned(program, ty.id.as_str()))
+}
+
 mod generic_function_v9;
 mod generic_record_v7;
 mod nested_record_v6;

@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::aggregate_layout::AggregateTarget;
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, DeclarationId, IdentityOrigin, ResolvedType};
+use crate::hir::{self, DeclarationId, ResolvedType};
 use crate::prelude;
 use crate::variant_layout::VariantLayout;
 use crate::wasm;
@@ -389,13 +389,9 @@ struct ProfileEvidence {
 fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
-    let function = resolved
-        .functions
-        .iter()
-        .find(|function| function.id == DeclarationId::new("component.evaluate"))
-        .ok_or_else(|| {
-            profile_error("source-result component requires `@id(\"component.evaluate\")`")
-        })?;
+    let function = super::profile_function(&resolved, "component.evaluate").ok_or_else(|| {
+        profile_error("source-result component requires `@id(\"component.evaluate\")`")
+    })?;
     let expected_return = result_type(&RESULT_BOOL_BOOL);
     if !resolved.permits.is_empty()
         || !resolved.interfaces.is_empty()
@@ -403,12 +399,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
             .functions
             .iter()
             .any(|item| !item.effects.is_empty())
-        || resolved.types.iter().any(|declaration| {
-            !resolved
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        })
+        || !super::only_compiler_types(&resolved)
         || function.params.len() != 3
         || function.params[0].ty != ResolvedType::I64
         || function.params[1].ty != ResolvedType::Bool
@@ -426,11 +417,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
         prelude::RESULT_ERR_ID,
         prelude::RESULT_ERR_ERROR_ID,
     ] {
-        if !resolved
-            .declarations
-            .declaration(&DeclarationId::new(id))
-            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        {
+        if !super::compiler_owned(&resolved, id) {
             return Err(profile_error(
                 "source-result component does not authenticate the compiler-owned Result prelude",
             ));
@@ -454,7 +441,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
 
 fn result_type(arguments: &[ResolvedType; 2]) -> ResolvedType {
     ResolvedType::Nominal {
-        declaration: DeclarationId::new(prelude::RESULT_ID),
+        declaration: DeclarationId::compiler(hir::CompilerDeclaration::Result),
         arguments: arguments.to_vec(),
     }
 }

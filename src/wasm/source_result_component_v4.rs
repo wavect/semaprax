@@ -6,8 +6,8 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::graph;
 use crate::hir::{
-    self, DeclarationId, IdentityOrigin, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
-    ResolvedProgram, ResolvedType,
+    self, DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
+    ResolvedType,
 };
 use crate::prelude;
 use crate::variant_layout::{VariantLayoutCache, VariantTarget};
@@ -75,8 +75,8 @@ fn emit_profile(
     let result_bool_bool_layout_digest = result_bool_bool_layout.digest();
     let prelude_digest = prelude::digest_v1();
     let source_revision = graph::revision(program);
-    let selected = DeclarationId::new(FUNCTION_ID);
-    let lowering = aggregate::lower_selected_functions(&resolved, &ordered_closure, &selected)?;
+    let lowering =
+        aggregate::lower_selected_functions(&resolved, &ordered_closure, &ordered_closure[1])?;
     let bytes = compose(
         lowering,
         &source_revision,
@@ -96,7 +96,7 @@ fn emit_profile(
 
 fn result_type(ok: ResolvedType, err: ResolvedType) -> ResolvedType {
     ResolvedType::Nominal {
-        declaration: DeclarationId::new("core.result"),
+        declaration: DeclarationId::compiler(hir::CompilerDeclaration::Result),
         arguments: vec![ok, err],
     }
 }
@@ -109,15 +109,15 @@ fn require_layout(
     payload_offset: u32,
 ) -> Result<(), Diagnostic> {
     if layout.instance != *expected_type
-        || layout.variant != DeclarationId::new("core.result")
+        || layout.variant.as_str() != "core.result"
         || layout.size != size
         || layout.align != align
         || layout.tag_size != 4
         || layout.payload_offset != payload_offset
         || layout.cases.len() != 2
-        || layout.cases[0].case != DeclarationId::new("core.result.ok")
+        || layout.cases[0].case.as_str() != "core.result.ok"
         || layout.cases[0].tag != 0
-        || layout.cases[1].case != DeclarationId::new("core.result.err")
+        || layout.cases[1].case.as_str() != "core.result.err"
         || layout.cases[1].tag != 1
     {
         return Err(profile_error(
@@ -127,23 +127,16 @@ fn require_layout(
     Ok(())
 }
 
-fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Diagnostic> {
-    if !program.interfaces.is_empty()
-        || program.types.iter().any(|declaration| {
-            !program
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        })
-    {
+fn validate_profile(program: &ResolvedProgram) -> Result<[DeclarationId; 2], Diagnostic> {
+    if !program.interfaces.is_empty() || !crate::wit_component::only_compiler_types(program) {
         return Err(profile_error(
             "source-result v4 admits no interfaces, resources, or user nominal types",
         ));
     }
-    let source_id = DeclarationId::new(SOURCE_ID);
-    let selected_id = DeclarationId::new(FUNCTION_ID);
-    let source = function(program, &source_id)?;
-    let selected = function(program, &selected_id)?;
+    let source = function(program, SOURCE_ID)?;
+    let source_id = &source.id;
+    let selected = function(program, FUNCTION_ID)?;
+    let selected_id = &selected.id;
     require_function_signature(
         source,
         &[ResolvedType::I64, ResolvedType::Bool],
@@ -158,15 +151,14 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
     )?;
     let mut visiting = BTreeSet::new();
     let mut reachable = BTreeSet::new();
-    collect_reachable(program, &selected_id, &mut visiting, &mut reachable)?;
-    let expected = BTreeSet::from([source_id.clone(), selected_id.clone()]);
-    if reachable != expected {
+    collect_reachable(program, selected_id, &mut visiting, &mut reachable)?;
+    if reachable.len() != 2 || !reachable.contains(source_id) || !reachable.contains(selected_id) {
         return Err(profile_error(
             "source-result v4 requires the exact source/evaluate reachable closure",
         ));
     }
     for id in &reachable {
-        let function = function(program, id)?;
+        let function = function(program, id.as_str())?;
         if !function.effects.is_empty() {
             return Err(profile_error(
                 "source-result v4 reachable functions must be effect-free",
@@ -184,24 +176,20 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         .functions
         .iter()
         .filter(|function| reachable.contains(&function.id))
-        .map(|function| function.id.clone())
-        .collect::<Vec<_>>();
-    if ordered.len() != 2 || ordered[0] != source_id || ordered[1] != selected_id {
+        .map(|function| &function.id);
+    if !ordered.eq([source_id, selected_id]) {
         return Err(profile_error(
             "source-result v4 requires source before evaluate in declaration order",
         ));
     }
-    Ok(ordered)
+    Ok([source_id.clone(), selected_id.clone()])
 }
 
 fn function<'a>(
     program: &'a ResolvedProgram,
-    id: &DeclarationId,
+    id: &str,
 ) -> Result<&'a ResolvedFunction, Diagnostic> {
-    program
-        .functions
-        .iter()
-        .find(|function| function.id == *id)
+    crate::wit_component::profile_function(program, id)
         .ok_or_else(|| profile_error(format!("source-result v4 requires `{id}`")))
 }
 
@@ -240,7 +228,7 @@ fn collect_reachable(
             "source-result v4 reachable closure must be acyclic",
         ));
     }
-    let function = function(program, id)?;
+    let function = function(program, id.as_str())?;
     let mut calls = Vec::new();
     for contract in &function.requires {
         collect_calls(contract, &mut calls);
@@ -299,15 +287,12 @@ fn validate_type(program: &ResolvedProgram, ty: &ResolvedType) -> Result<(), Dia
         ResolvedType::Nominal {
             declaration,
             arguments,
-        } if declaration == &DeclarationId::new("core.result")
+        } if declaration.as_str() == "core.result"
             && arguments.len() == 2
             && arguments
                 .iter()
                 .all(|argument| matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
-            && program
-                .declarations
-                .declaration(declaration)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned) =>
+            && crate::wit_component::compiler_owned(program, declaration.as_str()) =>
         {
             Ok(())
         }

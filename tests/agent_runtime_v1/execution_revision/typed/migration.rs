@@ -372,38 +372,13 @@ fn prepared_migration_consumes_actual_suspend_and_charges_old_and_new_work() {
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn selected_migration_continuation_preserves_state_usage_and_precancellation() {
-    use semaprax::agent_lifecycle::iterative::effects::{
-        NativeTargetHost, TargetStageBackend, WasmTargetHost,
-    };
-    let Some(native) = std::env::var_os("SEMAPRAX_TEST_NATIVE_STAGE_CLANG")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain(
-            [
-                "/usr/bin/clang",
-                "/usr/local/bin/clang",
-                "/opt/homebrew/bin/clang",
-            ]
-            .map(std::path::PathBuf::from),
-        )
-        .find_map(|path| NativeTargetHost::open(path).ok())
-    else {
+    let tools = crate::execution_revision::typed::stage_tools::StageTools::acquire();
+    use semaprax::agent_lifecycle::iterative::effects::TargetStageBackend;
+    let Some(native) = tools.native() else {
         eprintln!("skipping migration target parity: held clang unavailable");
         return;
     };
-    let Some(wasm) = std::env::var_os("SEMAPRAX_TEST_WASM_STAGE_NODE")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain(
-            [
-                "/usr/bin/node",
-                "/usr/local/bin/node",
-                "/opt/homebrew/bin/node",
-            ]
-            .map(std::path::PathBuf::from),
-        )
-        .find_map(|path| WasmTargetHost::open(path).ok())
-    else {
+    let Some(wasm) = tools.wasm() else {
         eprintln!("skipping migration target parity: held node unavailable");
         return;
     };

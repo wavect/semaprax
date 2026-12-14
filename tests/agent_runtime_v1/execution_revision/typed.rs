@@ -206,6 +206,10 @@ fn direct_runtime_v2_consumes_typed_product_and_binds_actual_producer() {
 #[path = "typed/durable.rs"]
 mod durable;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "typed/stage_tools.rs"]
+mod stage_tools;
+
 #[path = "typed/migration.rs"]
 pub(in crate::execution_revision) mod migration;
 

@@ -272,21 +272,10 @@ fn linked_agent_migration_selection_rejects_alias_and_unimported_stable_id() {
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn linked_wasm_pure_migration_refuses_before_reserving_or_evaluating() {
-    use semaprax::agent_lifecycle::iterative::effects::{TargetStageBackend, WasmTargetHost};
+    let tools = crate::execution_revision::typed::stage_tools::StageTools::acquire();
+    use semaprax::agent_lifecycle::iterative::effects::TargetStageBackend;
 
-    let Some(wasm) = std::env::var_os("SEMAPRAX_TEST_WASM_STAGE_NODE")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain(
-            [
-                "/usr/bin/node",
-                "/usr/local/bin/node",
-                "/opt/homebrew/bin/node",
-            ]
-            .map(std::path::PathBuf::from),
-        )
-        .find_map(|path| WasmTargetHost::open(path).ok())
-    else {
+    let Some(wasm) = tools.wasm() else {
         eprintln!("skipping linked Wasm pure-migration refusal: held node unavailable");
         return;
     };

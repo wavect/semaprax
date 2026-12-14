@@ -378,21 +378,15 @@ fn migrated_with_metered_backend(
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn selected_migration_runs_with_held_wasm_and_commits_checkpoint() {
-    use semaprax::agent_lifecycle::iterative::effects::{TargetStageBackend, WasmTargetHost};
+    let tools = crate::execution_revision::typed::stage_tools::StageTools::acquire();
+    use semaprax::agent_lifecycle::iterative::effects::TargetStageBackend;
 
     let a = first();
     let b = successor(&a, "State", "StateB", "b", &["marker"], false);
     let (migration, _, _) = migrated(&a, &b);
     // The selected route uses the destination's retained source and held Node.
-    let node = std::env::var_os("SEMAPRAX_TEST_WASM_STAGE_NODE")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain([
-            std::path::PathBuf::from("/usr/bin/node"),
-            std::path::PathBuf::from("/usr/local/bin/node"),
-            std::path::PathBuf::from("/opt/homebrew/bin/node"),
-        ])
-        .find_map(|path| WasmTargetHost::open(path).ok())
+    let node = tools
+        .wasm()
         .expect("selected migration test requires an explicit held Node runtime");
     let mut host = handler();
     let mut store = Store::default();
@@ -988,21 +982,10 @@ fn recovered_target_migration_refuses_changed_metered_profile_before_store_or_ho
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn target_migration_refuses_a_mixed_held_native_target_before_handoff() {
-    use semaprax::agent_lifecycle::iterative::effects::{NativeTargetHost, TargetStageBackend};
+    let tools = crate::execution_revision::typed::stage_tools::StageTools::acquire();
+    use semaprax::agent_lifecycle::iterative::effects::TargetStageBackend;
 
-    let Some(native) = std::env::var_os("SEMAPRAX_TEST_NATIVE_STAGE_CLANG")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain(
-            [
-                "/usr/bin/clang",
-                "/usr/local/bin/clang",
-                "/opt/homebrew/bin/clang",
-            ]
-            .map(std::path::PathBuf::from),
-        )
-        .find_map(|path| NativeTargetHost::open(path).ok())
-    else {
+    let Some(native) = tools.native() else {
         eprintln!("skipping mixed migration target refusal: held clang unavailable");
         return;
     };
@@ -1030,19 +1013,13 @@ fn target_migration_refuses_a_mixed_held_native_target_before_handoff() {
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn metered_migrated_durable_recovery_replays_same_held_wasm_target() {
-    use semaprax::agent_lifecycle::iterative::effects::{TargetStageBackend, WasmTargetHost};
+    let tools = crate::execution_revision::typed::stage_tools::StageTools::acquire();
+    use semaprax::agent_lifecycle::iterative::effects::TargetStageBackend;
 
     let a = first();
     let b = successor(&a, "State", "StateB", "b", &["marker"], false);
-    let node = std::env::var_os("SEMAPRAX_TEST_WASM_STAGE_NODE")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain([
-            std::path::PathBuf::from("/usr/bin/node"),
-            std::path::PathBuf::from("/usr/local/bin/node"),
-            std::path::PathBuf::from("/opt/homebrew/bin/node"),
-        ])
-        .find_map(|path| WasmTargetHost::open(path).ok())
+    let node = tools
+        .wasm()
         .expect("metered migration recovery requires an explicit held Node runtime");
     let (migration, before, after) =
         migrated_with_metered_backend(&a, &b, TargetStageBackend::CoreWasmHeld(&node));
@@ -1102,21 +1079,10 @@ fn metered_migrated_durable_recovery_replays_same_held_wasm_target() {
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn metered_migrated_durable_recovery_replays_same_held_native_target() {
-    use semaprax::agent_lifecycle::iterative::effects::{NativeTargetHost, TargetStageBackend};
+    let tools = crate::execution_revision::typed::stage_tools::StageTools::acquire();
+    use semaprax::agent_lifecycle::iterative::effects::TargetStageBackend;
 
-    let Some(native) = std::env::var_os("SEMAPRAX_TEST_NATIVE_STAGE_CLANG")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain(
-            [
-                "/usr/bin/clang",
-                "/usr/local/bin/clang",
-                "/opt/homebrew/bin/clang",
-            ]
-            .map(std::path::PathBuf::from),
-        )
-        .find_map(|path| NativeTargetHost::open(path).ok())
-    else {
+    let Some(native) = tools.native() else {
         eprintln!("skipping metered migration recovery: held clang unavailable");
         return;
     };

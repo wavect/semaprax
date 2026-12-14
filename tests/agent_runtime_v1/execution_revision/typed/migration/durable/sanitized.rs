@@ -5,17 +5,9 @@ use std::os::unix::ffi::OsStrExt;
 
 #[test]
 fn sanitized_held_native_migration_and_recovery() {
-    let Some(clang) = std::env::var_os("SEMAPRAX_TEST_NATIVE_STAGE_CLANG")
-        .map(std::path::PathBuf::from)
-        .into_iter()
-        .chain(
-            [
-                "/usr/bin/clang",
-                "/usr/local/bin/clang",
-                "/opt/homebrew/bin/clang",
-            ]
-            .map(std::path::PathBuf::from),
-        )
+    let tools = crate::execution_revision::typed::stage_tools::StageTools::acquire();
+    let Some(clang) = tools
+        .clang_paths()
         .find(|path| NativeTargetHost::open(path).is_ok())
     else {
         panic!("sanitized migration gate requires an explicit held clang");

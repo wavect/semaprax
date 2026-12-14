@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::aggregate_layout::{AggregateLayout, AggregateTarget};
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, IdentityOrigin, ResolvedType, ResolvedTypeDeclarationKind};
+use crate::hir::{IdentityOrigin, ResolvedType, ResolvedTypeDeclarationKind};
 use crate::wasm;
 
 use super::{
@@ -369,17 +369,13 @@ struct ProfileEvidence {
 }
 
 fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
-    let expected = crate::parse(
+    let resolved = super::resolve_profile(
+        program,
         wasm::NESTED_RECORD_COMPONENT_SOURCE_V6,
-        std::path::Path::new("nested-record-v6-profile.spx"),
+        "nested-record-v6-profile.spx",
+        || profile_error("nested-record component requires the exact frozen source semantics"),
+        first_error,
     )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "nested-record component requires the exact frozen source semantics",
-        ));
-    }
-    let resolved = hir::resolve(program).map_err(first_error)?;
-    hir::validate(&resolved)?;
     let authored = resolved
         .types
         .iter()

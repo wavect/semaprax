@@ -10,6 +10,19 @@ use crate::{ast::Program, diagnostic::Diagnostic, graph, wasm};
 
 use crate::hir::{IdentityOrigin, ResolvedFunction, ResolvedProgram};
 
+fn resolve_profile(
+    program: &Program,
+    source: &str,
+    path: &str,
+    mismatch: impl FnOnce() -> Diagnostic,
+    first_error: fn(Vec<Diagnostic>) -> Diagnostic,
+) -> Result<ResolvedProgram, Diagnostic> {
+    wasm::require_component_source(program, source, path, mismatch)?;
+    let resolved = crate::hir::resolve(program).map_err(first_error)?;
+    crate::hir::validate(&resolved)?;
+    Ok(resolved)
+}
+
 pub(crate) fn profile_function<'a>(
     program: &'a ResolvedProgram,
     id: &str,

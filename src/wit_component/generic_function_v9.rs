@@ -4,9 +4,7 @@ use sha2::{Digest, Sha256};
 
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{
-    self, FunctionInstanceId, IdentityOrigin, ResolvedFunctionInstance, ResolvedType,
-};
+use crate::hir::{FunctionInstanceId, ResolvedFunctionInstance, ResolvedType};
 use crate::wasm;
 
 use super::{
@@ -356,26 +354,17 @@ struct ProfileEvidence {
 }
 
 fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
-    let expected = crate::parse(
+    let resolved = super::resolve_profile(
+        program,
         wasm::GENERIC_FUNCTION_COMPONENT_SOURCE_V9,
-        std::path::Path::new("generic-function-v9-component-profile.spx"),
+        "generic-function-v9-component-profile.spx",
+        || profile_error("generic-function component requires exact frozen source"),
+        first_error,
     )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "generic-function component requires exact frozen source",
-        ));
-    }
-    let resolved = hir::resolve(program).map_err(first_error)?;
-    hir::validate(&resolved)?;
     if resolved.function_templates.len() != 3
         || resolved.function_instances.len() != INSTANCE_SPECS.len()
         || resolved.functions.len() != 2
-        || resolved.types.iter().any(|declaration| {
-            !resolved
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        })
+        || !super::only_compiler_types(&resolved)
     {
         return Err(profile_error(
             "generic-function component HIR cardinality or no-layout boundary changed",

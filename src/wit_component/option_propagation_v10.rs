@@ -427,17 +427,13 @@ struct ProfileEvidence {
 }
 
 fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
-    let expected = crate::parse(
+    let resolved = super::resolve_profile(
+        program,
         wasm::OPTION_PROPAGATION_SOURCE_V10,
-        std::path::Path::new("option-propagation-v10-component-profile.spx"),
+        "option-propagation-v10-component-profile.spx",
+        || profile_error("option-propagation component requires exact frozen source"),
+        first_error,
     )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "option-propagation component requires exact frozen source",
-        ));
-    }
-    let resolved = hir::resolve(program).map_err(first_error)?;
-    hir::validate(&resolved)?;
     let function = super::profile_function(&resolved, "component.option-propagation.evaluate")
         .ok_or_else(|| {
             profile_error("option-propagation component requires exact evaluate identity")

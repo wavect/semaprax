@@ -427,17 +427,13 @@ struct ProfileEvidence {
 }
 
 fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
-    let expected = crate::parse(
+    let resolved = super::resolve_profile(
+        program,
         crate::wasm::SCALAR_ALGEBRA_COMPONENT_SOURCE_V5,
-        std::path::Path::new("scalar-algebra-v5-profile.spx"),
+        "scalar-algebra-v5-profile.spx",
+        || profile_error("scalar-algebra component requires the exact frozen source semantics"),
+        first_error,
     )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "scalar-algebra component requires the exact frozen source semantics",
-        ));
-    }
-    let resolved = hir::resolve(program).map_err(first_error)?;
-    hir::validate(&resolved)?;
     if !resolved.permits.is_empty()
         || !resolved.interfaces.is_empty()
         || resolved.functions.len() != FUNCTION_EXPORTS.len() + 1

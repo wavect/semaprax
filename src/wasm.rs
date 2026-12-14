@@ -158,7 +158,7 @@ const F32: u8 = 0x7d;
 const F64: u8 = 0x7c;
 const SCALAR_IMPORT_COUNT: u32 = 7;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
-fn require_component_source(
+pub(crate) fn require_component_source(
     program: &Program,
     source: &str,
     path: &str,

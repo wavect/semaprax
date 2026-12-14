@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::aggregate_layout::{AggregateLayout, AggregateTarget};
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, DeclarationId, ResolvedType};
+use crate::hir::{DeclarationId, ResolvedType};
 use crate::wasm;
 
 use super::{
@@ -395,17 +395,13 @@ struct ProfileEvidence {
 }
 
 fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
-    let expected = crate::parse(
+    let resolved = super::resolve_profile(
+        program,
         wasm::GENERIC_RECORD_COMPONENT_SOURCE_V7,
-        std::path::Path::new("generic-record-v7-component-profile.spx"),
+        "generic-record-v7-component-profile.spx",
+        || profile_error("generic-record component requires exact frozen source"),
+        first_error,
     )?;
-    if crate::format::canonical(program) != crate::format::canonical(&expected) {
-        return Err(profile_error(
-            "generic-record component requires exact frozen source",
-        ));
-    }
-    let resolved = hir::resolve(program).map_err(first_error)?;
-    hir::validate(&resolved)?;
     let instances = [
         nominal("component.duo", vec![ResolvedType::I64, ResolvedType::Bool]),
         nominal("component.duo", vec![ResolvedType::Bool, ResolvedType::I64]),

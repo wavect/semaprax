@@ -1,14 +1,12 @@
 //! Project Lock v1: `semaprax lock`, the `semaprax.lock` it writes, and the
 //! explicit `--verify` that fails closed on drift. `check` is never involved.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::cli_fixture::{cli, example_fixture};
+use std::path::Path;
+use std::process::Output;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const CALCULATOR_TABLES: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"calculator\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"calculator.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\ntests = [\"calculator.tests\"]\n\n[exports]\nweb = [\"calculator.add\", \"calculator.divide\", \"calculator.is-negative\", \"calculator.multiply\", \"calculator.not\", \"calculator.subtract\"]\n";
 
@@ -187,11 +185,13 @@ fn write_persists_the_lock_and_verify_fails_closed_on_drift() {
         parsed["payload"]["package"]["contract"],
         "semaprax.project.v1"
     );
-    assert!(std::fs::read_dir(&fixture.root).unwrap().all(|entry| !entry
+    assert!(std::fs::read_dir(fixture.root.path())
         .unwrap()
-        .file_name()
-        .to_string_lossy()
-        .contains("staging")));
+        .all(|entry| !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("staging")));
 
     let verified = cli(&fixture.root, &["lock", "semaprax.toml", "--verify"]);
     assert!(verified.status.success(), "{}", stderr(&verified));
@@ -352,12 +352,7 @@ fn lock_reports_the_interface_kind_per_profile_and_rejects_bad_usage() {
     }
 
     // Bare lock outside a project fails with SPX-J102 and the missing-manifest hint.
-    let empty_dir = std::env::temp_dir().join(format!(
-        "semaprax-project-lock-v1-missing-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&empty_dir).unwrap();
+    let empty_dir = crate::temp_dir::TempDir::new("project-lock-v1-missing");
     let outside = cli(&empty_dir, &["lock"]);
     assert!(!outside.status.success());
     let missing_err = stderr(&outside);
@@ -366,7 +361,7 @@ fn lock_reports_the_interface_kind_per_profile_and_rejects_bad_usage() {
         missing_err.contains("no `semaprax.toml` in the current directory"),
         "{missing_err}"
     );
-    let _ = std::fs::remove_dir_all(&empty_dir);
+
     assert!(!frame.root.join("semaprax.lock").exists());
 
     let help = cli(&frame.root, &["lock", "--help"]);
@@ -375,47 +370,6 @@ fn lock_reports_the_interface_kind_per_profile_and_rejects_bad_usage() {
         stdout(&help),
         "Usage:\n  semaprax lock [<dir>|semaprax.toml] [--write|--verify|--compare <baseline.lock>|--emit-interface|--compare-interface <baseline.json>]\n"
     );
-}
-
-struct Fixture {
-    root: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn example_fixture(label: &str, example: &str, manifest: Option<&str>) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-lock-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(example);
-    for entry in std::fs::read_dir(source.join("src")).unwrap() {
-        let entry = entry.unwrap();
-        std::fs::copy(entry.path(), root.join("src").join(entry.file_name())).unwrap();
-    }
-    match manifest {
-        Some(manifest) => std::fs::write(root.join("semaprax.toml"), manifest).unwrap(),
-        None => {
-            std::fs::copy(source.join("semaprax.toml"), root.join("semaprax.toml")).unwrap();
-        }
-    }
-    Fixture {
-        root: root.canonicalize().unwrap(),
-    }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
 }
 
 // A minimal Project Lock v1 envelope carrying only the fields the compatibility

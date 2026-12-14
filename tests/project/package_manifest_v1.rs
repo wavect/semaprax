@@ -8,9 +8,9 @@
 //! matrix. The end-to-end cases run the CLI over the committed examples with
 //! their manifests rewritten into the table layout.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
+
+use crate::cli_fixture::{cli, Fixture};
 
 use semaprax::project::{
     ManifestLayout, ProjectManifest, PACKAGE_MANIFEST_RESERVED_TABLES, PACKAGE_MANIFEST_SCHEMA,
@@ -20,8 +20,6 @@ use semaprax::project::{
     PROJECT_SCHEMA_V9,
 };
 use semaprax::{audit_capsule, package_lock_v3, package_registry, package_report_v2};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const CALCULATOR_TABLES: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"calculator\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"calculator.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\ntests = [\"calculator.tests\"]\n\n[exports]\nweb = [\"calculator.add\", \"calculator.divide\", \"calculator.is-negative\", \"calculator.multiply\", \"calculator.not\", \"calculator.subtract\"]\n";
 const RI13_UNIFIED_PROJECT_MANIFEST: &str =
@@ -701,11 +699,8 @@ fn exact_semaprax_sources_and_rust_crates_are_canonical_manifest_inputs() {
 
 #[test]
 fn registry_locked_subjects_link_through_every_project_route() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-external-dependency-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
+    let directory = crate::temp_dir::TempDir::new("external-dependency");
+    let root = directory.path();
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("vendor")).unwrap();
     let provider = root.join("provider.spx");
@@ -755,7 +750,7 @@ fn registry_locked_subjects_link_through_every_project_route() {
     )
     .unwrap();
     let locked = cli(
-        &root,
+        root,
         &[
             "registry",
             "lock",
@@ -773,7 +768,7 @@ fn registry_locked_subjects_link_through_every_project_route() {
     assert!(lock_bytes.starts_with("{\"schema\":\"semaprax.registry-bound-resolution.v1\""));
     std::fs::write(root.join("registry.lock.json"), &lock_bytes).unwrap();
     let lock_verified = cli(
-        &root,
+        root,
         &[
             "registry",
             "verify",
@@ -863,7 +858,7 @@ fn registry_locked_subjects_link_through_every_project_route() {
     )
     .unwrap();
     let swapped = cli(
-        &root,
+        root,
         &[
             "registry",
             "fetch",
@@ -901,7 +896,7 @@ fn registry_locked_subjects_link_through_every_project_route() {
     );
 
     let fetched = cli(
-        &root,
+        root,
         &[
             "registry",
             "fetch",
@@ -946,14 +941,14 @@ fn registry_locked_subjects_link_through_every_project_route() {
         vec!["project-image", "semaprax.toml"],
         vec!["lock", "semaprax.toml"],
     ] {
-        let output = cli(&root, &arguments);
+        let output = cli(root, &arguments);
         assert!(
             output.status.success(),
             "{arguments:?}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let output = cli(&root, &["run", "semaprax.toml"]);
+    let output = cli(root, &["run", "semaprax.toml"]);
     assert!(
         output.status.success(),
         "{}",
@@ -961,7 +956,7 @@ fn registry_locked_subjects_link_through_every_project_route() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).starts_with("42\n"));
     let output = cli(
-        &root,
+        root,
         &[
             "build",
             "semaprax.toml",
@@ -978,7 +973,7 @@ fn registry_locked_subjects_link_through_every_project_route() {
     );
     assert!(root.join("consumer-web/app.wasm").is_file());
 
-    let image = cli(&root, &["project-image", "semaprax.toml"]);
+    let image = cli(root, &["project-image", "semaprax.toml"]);
     assert!(image.status.success());
     let image: serde_json::Value = serde_json::from_slice(&image.stdout).unwrap();
     let subject_digest = package_lock_v3::verify_dependency_subject(&subject)
@@ -997,11 +992,9 @@ fn registry_locked_subjects_link_through_every_project_route() {
 
     let tampered = subject.replacen("1.2.0", "1.3.0", 1);
     std::fs::write(root.join("vendor/acme-math.subject.json"), tampered).unwrap();
-    let output = cli(&root, &["check", "semaprax.toml"]);
+    let output = cli(root, &["check", "semaprax.toml"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-J123"));
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -1184,42 +1177,10 @@ fn specification_examples_parse_canonically() {
     }
 }
 
-struct Fixture {
-    root: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 fn calculator_fixture(label: &str, manifest: &str) -> Fixture {
     example_fixture(label, "examples/calculator-project", manifest)
 }
 
 fn example_fixture(label: &str, example: &str, manifest: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-package-manifest-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(example);
-    for entry in std::fs::read_dir(source.join("src")).unwrap() {
-        let entry = entry.unwrap();
-        std::fs::copy(entry.path(), root.join("src").join(entry.file_name())).unwrap();
-    }
-    std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
-    Fixture {
-        root: root.canonicalize().unwrap(),
-    }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
+    crate::cli_fixture::example_fixture(label, example, Some(manifest))
 }

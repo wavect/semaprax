@@ -3,54 +3,12 @@
 //! success line match the full toolchain; only the publication mechanism
 //! differs, and these cases pin what that mechanism promises.
 
+use crate::cli_fixture::{cli, Fixture};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
+use std::process::Output;
 
 use semaprax::project::{derive_project_scaffold_v1_with_layout, ScaffoldLayout};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture {
-    root: PathBuf,
-}
-
-impl Fixture {
-    fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-standalone-new-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        Self {
-            root: root.canonicalize().unwrap(),
-        }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
-}
-
-fn cli_owned(root: &Path, arguments: &[String]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
-}
 
 fn stdout(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
@@ -206,7 +164,7 @@ fn project_commands_normalize_user_spelled_manifest_paths() {
                     build_output.to_string_lossy().into_owned(),
                 ]);
             }
-            cli_owned(&caller, &arguments)
+            cli(&caller, &arguments)
         };
 
         let expected = invoke(manifest.to_str().unwrap(), false);
@@ -437,7 +395,7 @@ hint: run `semaprax new --help` for usage\n"
     assert!(!fixture.root.join("missing-parent").exists());
 
     // Nothing above created an entry besides the two fixtures.
-    let mut names: Vec<_> = std::fs::read_dir(&fixture.root)
+    let mut names: Vec<_> = std::fs::read_dir(fixture.root.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
@@ -456,5 +414,5 @@ fn standalone_new_is_listed_by_help_and_describes_its_grammar() {
     );
     let guided = cli(&fixture.root, &["--help"]);
     assert!(stdout(&guided).contains("\n  new <destination>"));
-    assert_eq!(std::fs::read_dir(&fixture.root).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(fixture.root.path()).unwrap().count(), 0);
 }

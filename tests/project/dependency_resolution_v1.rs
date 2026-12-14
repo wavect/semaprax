@@ -4,15 +4,13 @@
 //! fixtures are built from real example sources through the same library API
 //! the envelope resolver uses.
 
+use crate::cli_fixture::cli;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Output;
 
 use semaprax::package_lock_v3::{self, Coordinate, DependencyRequirement};
 use semaprax::package_report_v2::{self, PackageReportV2Options};
 use serde_json::Value;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn report(spx: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(spx);
@@ -63,42 +61,15 @@ fn manifest(dependencies: &str, targets: Option<&str>) -> String {
 }
 
 struct Fixture {
-    root: PathBuf,
+    root: crate::temp_dir::TempDir,
     cache: PathBuf,
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 fn fixture(label: &str, manifest_text: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-dependency-resolution-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    // The consumer's own sources are never read by `resolve`; a bare `.spx`
-    // keeps the fixture a real directory without needing a buildable project.
-    for file in ["app.spx", "core.spx", "tests.spx"] {
-        std::fs::write(root.join("src").join(file), "module consumer.stub;\n").unwrap();
-    }
-    std::fs::write(root.join("semaprax.toml"), manifest_text).unwrap();
+    let root = crate::cli_fixture::consumer(label, manifest_text);
     let cache = root.join("cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    let root = root.canonicalize().unwrap();
-    let cache = root.join("cache");
+    std::fs::create_dir(&cache).unwrap();
     Fixture { root, cache }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
 }
 
 fn stderr(output: &Output) -> String {
@@ -427,11 +398,13 @@ fn write_pins_the_resolution_and_verify_fails_closed_on_cache_drift() {
         printed.strip_suffix('\n').unwrap(),
         "the pin is exactly the printed evidence without the trailing newline"
     );
-    assert!(std::fs::read_dir(&primary.root).unwrap().all(|entry| !entry
+    assert!(std::fs::read_dir(primary.root.path())
         .unwrap()
-        .file_name()
-        .to_string_lossy()
-        .contains("staging")));
+        .all(|entry| !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("staging")));
 
     // --verify against the unchanged cache passes.
     let verified = cli(&primary.root, &[base.as_slice(), &["--verify"]].concat());

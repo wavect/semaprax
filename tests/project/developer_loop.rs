@@ -1,52 +1,9 @@
+use crate::cli_fixture::{calculator as fixture, cli};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
+use std::process::Output;
 
 use sha2::{Digest, Sha256};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-const PROJECT_FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture {
-    root: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn fixture(label: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-developer-loop-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-    for file in PROJECT_FILES {
-        std::fs::copy(source.join(file), root.join(file)).unwrap();
-    }
-    Fixture {
-        root: root.canonicalize().unwrap(),
-    }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
-}
 
 fn inventory(root: &Path) -> BTreeMap<String, Vec<u8>> {
     fn visit(root: &Path, directory: &Path, output: &mut BTreeMap<String, Vec<u8>>) {

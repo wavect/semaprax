@@ -5,54 +5,11 @@
 //! internal lowering-equivalence evidence consume. Publication is explicit,
 //! create-new, and rechecks every held input before and after the boundary.
 
+use crate::cli_fixture::{calculator as fixture, cli};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Command;
 
 use semaprax::project;
-
-const PROJECT_FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture {
-    root: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn fixture(label: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-native-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-    for file in PROJECT_FILES {
-        std::fs::copy(source.join(file), root.join(file)).unwrap();
-    }
-    Fixture {
-        root: root.canonicalize().unwrap(),
-    }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
-}
 
 fn executable(path: &Path) -> PathBuf {
     path.with_extension(std::env::consts::EXE_EXTENSION)
@@ -180,7 +137,7 @@ fn concurrent_native_builds_have_exactly_one_create_new_winner() {
                 "-o",
                 output.to_str().unwrap(),
             ])
-            .current_dir(&project.root)
+            .current_dir(project.root.path())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         command.spawn().unwrap()

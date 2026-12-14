@@ -4,16 +4,14 @@
 //! any rejection; `fetch` replays Subject-v3 envelopes and files them into the
 //! content-addressed cache by digest, so `resolve` can select them.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
+
+use crate::cli_fixture::{cli, Fixture};
 
 use semaprax::package_lock_v3::{self, Coordinate, DependencyRequirement};
 use semaprax::package_report_v2::{self, PackageReportV2Options};
 use semaprax::project::ProjectManifest;
 use serde_json::Value;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"consumer\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"consumer.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\ntests = [\"consumer.tests\"]\n\n[exports]\nweb = [\"calculator.add\"]\n";
 
@@ -52,38 +50,10 @@ fn digest_hex(subject: &str) -> String {
         .to_owned()
 }
 
-struct Fixture {
-    root: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 fn fixture(label: &str, manifest: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-add-fetch-v1-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    for file in ["app.spx", "core.spx", "tests.spx"] {
-        std::fs::write(root.join("src").join(file), "module consumer.stub;\n").unwrap();
-    }
-    std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
     Fixture {
-        root: root.canonicalize().unwrap(),
+        root: crate::cli_fixture::consumer(label, manifest),
     }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
 }
 
 fn text(bytes: &[u8]) -> String {

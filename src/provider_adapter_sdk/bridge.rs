@@ -2,7 +2,7 @@
 
 use crate::agent_interaction_schema::CompiledInteractionSchema;
 use crate::agent_runtime::AgentCancellation;
-use crate::diagnostic::quote_json;
+use crate::digest_hex::json_hex;
 use crate::live_invocation::budget::InvocationClock;
 use crate::live_invocation::model_invoke::{
     ModelFailure, ModelHandler, ModelInvocationOutcome, ModelInvocationRequest,
@@ -19,16 +19,6 @@ const MAX_BRIDGE_POLLS: usize = 10_000;
 const MAX_BRIDGE_INPUT_BYTES: usize = 65_536;
 const MAX_BRIDGE_SCHEMA_BYTES: usize = 262_144;
 
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        output.push(DIGITS[usize::from(byte >> 4)] as char);
-        output.push(DIGITS[usize::from(byte & 0x0f)] as char);
-    }
-    output
-}
-
 /// The exact request projection shared by live dispatch and receipt replay.
 /// Callers validate the logical request and schema bounds before constructing it.
 pub(crate) fn adapter_request_for(
@@ -38,8 +28,8 @@ pub(crate) fn adapter_request_for(
     // Hex preserves arbitrary task/observation bytes without lossy UTF-8.
     let prompt = format!(
         "{{\"task_hex\":{},\"observation_hex\":{},\"proposal_schema\":{}}}",
-        quote_json(&hex(&request.task)),
-        quote_json(&hex(&request.observation)),
+        json_hex(Some(&request.task)),
+        json_hex(Some(&request.observation)),
         provider_schema,
     );
     AdapterRequest {

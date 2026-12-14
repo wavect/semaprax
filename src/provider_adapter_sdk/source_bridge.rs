@@ -987,7 +987,7 @@ fn canonical_prompt(request: &ProposalRequest<'_>, schema: &str) -> String {
 fn canonical_prompt_parts(parts: PromptParts<'_>) -> String {
     format!(
         "{{\"schema\":\"semaprax.source-adapter-prompt.v1\",\"task_hex\":{},\"task_budget\":{},\"source_revision\":{},\"turn\":{},\"attempt\":{},\"remaining_iterations\":{},\"state\":{},\"observation\":{},\"previous_effect_hex\":{},\"previous_rejection\":{},\"proposal_schema\":{}}}",
-        quote_json(&hex(&parts.task.objective)),
+        crate::digest_hex::json_hex(Some(&parts.task.objective)),
         parts.task.budget,
         quote_json(parts.source_revision),
         parts.turn,
@@ -995,10 +995,7 @@ fn canonical_prompt_parts(parts: PromptParts<'_>) -> String {
         parts.remaining_iterations,
         parts.state,
         parts.observation,
-        parts
-            .previous_effect
-            .map(hex)
-            .map_or_else(|| "null".to_owned(), |value| quote_json(&value)),
+        crate::digest_hex::json_hex(parts.previous_effect),
         parts
             .previous_rejection
             .map_or_else(|| "null".to_owned(), quote_json),
@@ -1038,16 +1035,6 @@ fn source_failure_from_model(failure: ModelFailure) -> SourceAttemptFailure {
         ModelFailure::MalformedResponse => SourceAttemptFailure::MalformedResponse,
         ModelFailure::Refused => SourceAttemptFailure::Refused,
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        output.push(DIGITS[usize::from(byte >> 4)] as char);
-        output.push(DIGITS[usize::from(byte & 15)] as char);
-    }
-    output
 }
 
 // Refuse hostile host-constructed carriers before the recursive canonical

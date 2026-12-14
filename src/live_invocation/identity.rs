@@ -15,10 +15,11 @@
 //! rather than starting a new one, and a journal entry stamped with a
 //! different identity can never be spliced onto it.
 
-use sha2::{Digest, Sha256};
-
 use crate::diagnostic::quote_json;
-use crate::digest_hex::LowerHex;
+use crate::digest_hex::json_hex;
+pub(crate) use crate::digest_hex::{
+    domain_digest as digest, encode_bytes as hex, is_sha256_wire_form as looks_like_digest,
+};
 
 const IDENTITY_DOMAIN: &[u8] = b"semaprax.live-invocation.identity.v1\0";
 
@@ -61,7 +62,7 @@ impl LiveInvocationSeed {
             "{{\"schema\":\"semaprax.live-invocation.seed.v1\",\"program_root\":{},\"deployment_policy\":{},\"task\":{},\"budget\":{},\"interaction_schema_digest\":{},\"approved_providers\":[{}]}}",
             quote_json(&self.program_root),
             quote_json(&self.deployment_policy),
-            quote_json(&hex(&self.task)),
+            json_hex(Some(&self.task)),
             self.budget,
             quote_json(&self.interaction_schema_digest),
             providers.join(","),
@@ -83,10 +84,7 @@ impl LiveInvocationId {
     /// Derives the identity from its seed.
     #[must_use]
     pub fn derive(seed: &LiveInvocationSeed) -> Self {
-        let mut hash = Sha256::new();
-        hash.update(IDENTITY_DOMAIN);
-        hash.update(seed.canonical().as_bytes());
-        Self(format!("sha256:{:x}", LowerHex(hash.finalize())))
+        Self(digest(IDENTITY_DOMAIN, seed.canonical().as_bytes()))
     }
 
     /// The canonical `sha256:<hex>` digest string.
@@ -102,57 +100,11 @@ impl std::fmt::Display for LiveInvocationId {
     }
 }
 
-/// Lowercase hexadecimal, the only byte transport identity/journal bytes use.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    output
-}
-
 /// Decodes a lowercase-hex string produced by [`hex`]. Rejects odd length,
 /// non-hex digits and uppercase digits, so decode never silently repairs a
 /// malformed carrier.
 pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    let raw = text.as_bytes();
-    let mut output = Vec::with_capacity(text.len() / 2);
-    for pair in raw.chunks(2) {
-        let mut byte = 0u8;
-        for digit in pair {
-            let value = match digit {
-                b'0'..=b'9' => digit - b'0',
-                b'a'..=b'f' => digit - b'a' + 10,
-                _ => return None,
-            };
-            byte = byte * 16 + value;
-        }
-        output.push(byte);
-    }
-    Some(output)
-}
-
-/// A generic domain-separated sha256 digest, matching the convention every
-/// other agent module in this crate uses (`domain || bytes`).
-#[must_use]
-pub(crate) fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", LowerHex(hash.finalize()))
-}
-
-/// Returns whether `text` is a well-formed `sha256:<64 lowercase hex>` digest.
-#[must_use]
-pub(crate) fn looks_like_digest(text: &str) -> bool {
-    text.len() == "sha256:".len() + 64
-        && text.starts_with("sha256:")
-        && text[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    crate::digest_hex::decode_bytes(text, usize::MAX)
 }
 
 #[cfg(test)]

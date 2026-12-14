@@ -125,9 +125,7 @@ impl JournalEntry {
                 ",\"operation\":{},\"observation_digest\":{},\"observation\":{}",
                 quote_json(operation),
                 quote_json(observation_digest),
-                observation
-                    .as_deref()
-                    .map_or_else(|| "null".to_owned(), |bytes| quote_json(&hex(bytes)))
+                crate::digest_hex::json_hex(observation.as_deref())
             ),
             Self::Abandoned { operation } => format!(",\"operation\":{}", quote_json(operation)),
             Self::Reduced { result_digest } | Self::Delivered { result_digest } => {

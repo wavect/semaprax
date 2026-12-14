@@ -1,10 +1,9 @@
 //! The typed embedding request/response vocabulary and closed failure
 //! domain. See `docs/SEMANTIC-EMBEDDING-V1.md`.
 
-use sha2::{Digest, Sha256};
-
 use crate::diagnostic::quote_json;
-use crate::digest_hex::LowerHex;
+pub(crate) use crate::digest_hex::domain_digest as digest;
+use crate::digest_hex::json_hex;
 
 const REQUEST_DOMAIN: &[u8] = b"semaprax.semantic-embedding.request.v1\0";
 
@@ -45,33 +44,13 @@ impl EmbeddingRequest {
     pub fn digest(&self) -> String {
         let body = format!(
             "{{\"schema\":\"semaprax.semantic-embedding.request.v1\",\"input\":{},\"model_binding\":{},\"dimensions\":{},\"max_input_bytes\":{}}}",
-            quote_json(&hex(&self.input)),
+            json_hex(Some(&self.input)),
             quote_json(&self.model_binding),
             self.dimensions,
             self.max_input_bytes,
         );
         digest(REQUEST_DOMAIN, body.as_bytes())
     }
-}
-
-/// Lowercase hexadecimal, this module's only byte transport for the digest
-/// body (matches the convention `live_invocation::identity` documents).
-fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    output
-}
-
-/// A generic domain-separated sha256 digest, matching the convention every
-/// other agent/assurance module in this crate uses (`domain || bytes`).
-#[must_use]
-pub(crate) fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", LowerHex(hash.finalize()))
 }
 
 /// The closed embedding failure domain.

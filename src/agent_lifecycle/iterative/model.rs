@@ -8,12 +8,11 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use sha2::{Digest, Sha256};
-
 use super::driver::{ProposalRequest, ProposalSource};
 use crate::agent_lifecycle::canonical_retained_value_json;
 use crate::agent_runtime::AgentCancellation;
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::{domain_digest as digest, is_sha256_wire_form};
 
 pub const REQUEST_SCHEMA: &str = "semaprax.agent-model-host-request.v1";
 pub const EVIDENCE_SCHEMA: &str = "semaprax.agent-model-host-evidence.v1";
@@ -796,23 +795,11 @@ fn validate_text(value: &str) -> Result<(), ModelProtocolError> {
 }
 
 fn validate_digest(value: &str) -> Result<(), ModelProtocolError> {
-    if value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    {
+    if is_sha256_wire_form(value) {
         Ok(())
     } else {
         Err(ModelProtocolError::MalformedRequest)
     }
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn hex(bytes: &[u8]) -> String {

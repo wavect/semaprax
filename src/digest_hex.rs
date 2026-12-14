@@ -19,10 +19,7 @@ pub(crate) fn encode_prefixed_bytes(prefix: &str, bytes: &[u8]) -> String {
 pub(crate) fn encode_framed_bytes(prefix: &str, bytes: &[u8], suffix: &str) -> String {
     let mut text = String::with_capacity(prefix.len() + bytes.len() * 2 + suffix.len());
     text.push_str(prefix);
-    for &byte in bytes {
-        text.push(LOWER[usize::from(byte >> 4)] as char);
-        text.push(LOWER[usize::from(byte & 15)] as char);
-    }
+    write_hex(&mut text, bytes).expect("a String accepts all UTF-8");
     text.push_str(suffix);
     text
 }
@@ -82,13 +79,63 @@ impl<T: AsRef<[u8]>> fmt::LowerHex for LowerHex<T> {
         if digest.len() != 32 {
             return Err(fmt::Error);
         }
-        let mut encoded = [0u8; 64];
-        for (index, byte) in digest.iter().copied().enumerate() {
-            encoded[index * 2] = LOWER[usize::from(byte >> 4)];
-            encoded[index * 2 + 1] = LOWER[usize::from(byte & 0x0f)];
-        }
-        formatter.write_str(std::str::from_utf8(&encoded).map_err(|_| fmt::Error)?)
+        write_hex(formatter, digest)
     }
+}
+
+enum JsonHex<'a> {
+    Absent,
+    Borrowed(&'a [u8]),
+    Quoted(String),
+}
+
+/// Preserve the original argument evaluation order and one-byte refusal
+/// boundary under a capped builder. Outside a budget the formatter can
+/// write directly into the enclosing JSON document.
+pub(crate) fn json_hex(bytes: Option<&[u8]>) -> impl fmt::Display + '_ {
+    match bytes {
+        None => JsonHex::Absent,
+        Some(bytes) if crate::bounded_output::active_limit().is_some() => {
+            JsonHex::Quoted(crate::diagnostic::quote_json(&encode_bytes(bytes)))
+        }
+        Some(bytes) => JsonHex::Borrowed(bytes),
+    }
+}
+
+impl fmt::Display for JsonHex<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Absent => formatter.write_str("null"),
+            Self::Quoted(text) => formatter.write_str(text),
+            Self::Borrowed(bytes) => {
+                formatter.write_str("\"")?;
+                write_hex(formatter, bytes)?;
+                formatter.write_str("\"")
+            }
+        }
+    }
+}
+
+fn write_hex(output: &mut impl fmt::Write, bytes: &[u8]) -> fmt::Result {
+    let mut encoded = [0u8; 64];
+    for chunk in bytes.chunks(32) {
+        for (pair, &byte) in encoded.chunks_exact_mut(2).zip(chunk) {
+            pair[0] = LOWER[usize::from(byte >> 4)];
+            pair[1] = LOWER[usize::from(byte & 15)];
+        }
+        let text = std::str::from_utf8(&encoded[..chunk.len() * 2]).map_err(|_| fmt::Error)?;
+        output.write_str(text)?;
+    }
+    Ok(())
+}
+
+/// Hash the exact concatenation of the domain and body without length framing.
+#[must_use]
+pub(crate) fn domain_digest(domain: &[u8], body: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(domain);
+    hash.update(body);
+    format!("sha256:{:x}", LowerHex(hash.finalize()))
 }
 
 /// Recognize `sha256:` followed by 64 lowercase ASCII hexadecimal digits.
@@ -131,6 +178,42 @@ mod tests {
     use std::fmt::{self, Write as _};
 
     use super::LowerHex;
+
+    #[test]
+    fn json_hex_preserves_absence_and_partial_chunks() {
+        assert_eq!(super::json_hex(None).to_string(), "null");
+        let bytes: Vec<_> = (0..=255).collect();
+        let mut expected = String::new();
+        for n in 0..=bytes.len() {
+            let item = super::json_hex(Some(&bytes[..n]));
+            assert_eq!(item.to_string(), format!("\"{expected}\""));
+            if let Some(byte) = bytes.get(n) {
+                write!(expected, "{byte:02x}").unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn json_hex_keeps_capped_argument_order_and_first_refusal() {
+        use crate::bounded_output::{set_active_floor, with_limit_usage_refusal};
+        use crate::diagnostic::quote_json;
+        let bytes = [0, 0xab, 0xff];
+        for limit in 0..=18 {
+            for floor in 0..=limit.min(1) {
+                let render = |old| {
+                    with_limit_usage_refusal(limit, || {
+                        assert!(set_active_floor(floor));
+                        if old {
+                            format!("{}:{}", quote_json("00abff"), quote_json("λ\n"))
+                        } else {
+                            format!("{}:{}", super::json_hex(Some(&bytes)), quote_json("λ\n"))
+                        }
+                    })
+                };
+                assert_eq!(render(false), render(true));
+            }
+        }
+    }
 
     #[test]
     fn byte_transport_is_exact_bounded_and_lowercase_only() {

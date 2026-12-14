@@ -127,11 +127,11 @@ impl<'a> AstCursor<'a> {
                 _ => 0,
             };
             self.work = self.work.checked_sub(width).ok_or_else(fail)?;
-            if let Some(child) = expression.child(next) {
+            if let Some((child, resume)) = expression.next_visit_child(next) {
                 if depth == DEPTH {
                     return Err(fail());
                 }
-                self.frames[depth - 1] = Some((expression, next + 1));
+                self.frames[depth - 1] = Some((expression, resume));
                 self.frames[depth] = Some((child, usize::MAX));
                 depth += 1;
             } else {

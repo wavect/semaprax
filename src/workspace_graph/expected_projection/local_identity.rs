@@ -160,10 +160,8 @@ fn visit<'a>(
             active.remove(name);
         }
     } else {
-        let mut index = 0;
-        while let Some(child) = expression.child(index) {
+        for child in expression.children() {
             count += visit(child, context, active, depth + 1)?;
-            index += 1;
         }
     }
     Some(count)

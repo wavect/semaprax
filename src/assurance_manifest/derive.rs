@@ -246,11 +246,11 @@ fn exhaustiveness_obligations(function: &crate::ast::Function) -> Vec<Obligation
         }
     };
     for require in &function.requires {
-        walk_expr(require, &mut visit);
+        require.visit_all_nodes(&mut visit);
     }
-    walk_expr(&function.body, &mut visit);
+    function.body.visit_all_nodes(&mut visit);
     for ensure in &function.ensures {
-        walk_expr(ensure, &mut visit);
+        ensure.visit_all_nodes(&mut visit);
     }
     obligations
 }
@@ -264,25 +264,6 @@ fn exhaustiveness_obligations(function: &crate::ast::Function) -> Vec<Obligation
 fn is_variant_match(expression: &Expr) -> bool {
     matches!(&expression.kind, ExprKind::Match { arms, .. }
         if arms.iter().any(|arm| matches!(arm.pattern, MatchPattern::Variant { .. })))
-}
-
-/// Depth-first pre-order visit of every expression reachable from `root`,
-/// `root` itself first. Uses an explicit heap-allocated stack rather than
-/// plain recursion, deliberately: this crate has known stack-overflow
-/// hazards on deeply nested expressions on a default-stack debug build (see
-/// `CLAUDE.md` "Known conditions"), and `Expr::child`/`Statement::child`
-/// already define the exact left-to-right child order this traversal needs.
-fn walk_expr<'a>(root: &'a Expr, visit: &mut impl FnMut(&'a Expr)) {
-    let mut stack = vec![(root, 0usize)];
-    while let Some((expression, next_child)) = stack.pop() {
-        if next_child == 0 {
-            visit(expression);
-        }
-        if let Some(child) = expression.child(next_child) {
-            stack.push((expression, next_child + 1));
-            stack.push((child, 0));
-        }
-    }
 }
 
 fn exhaustiveness_obligation(declaration_id: &str, index: usize) -> Obligation {

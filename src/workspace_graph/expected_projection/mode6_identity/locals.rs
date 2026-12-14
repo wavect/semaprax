@@ -203,13 +203,11 @@ fn visit(
             }
         }
     } else {
-        let mut index = 0;
-        while let Some(child) = expression.child(index) {
+        for child in expression.children() {
             let Some(child_count) = visit(child, context, active_count, depth + 1)? else {
                 return Some(None);
             };
             count = count.checked_add(child_count)?;
-            index += 1;
         }
     }
     Some(Some(count))

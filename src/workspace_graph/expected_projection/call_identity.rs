@@ -225,8 +225,8 @@ macro_rules! walk_nodes {
                 if child_index == 0 && !$callback(expression) {
                     break 'walk false;
                 }
-                if let Some(child) = expression.child(child_index) {
-                    $stack[length - 1] = Some((expression, child_index + 1));
+                if let Some((child, resume)) = expression.next_visit_child(child_index) {
+                    $stack[length - 1] = Some((expression, resume));
                     if length == $stack.len() {
                         break 'walk false;
                     }

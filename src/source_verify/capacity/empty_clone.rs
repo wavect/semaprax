@@ -19,11 +19,11 @@ fn walk<'a>(root: &'a Expr, mut visitor: impl FnMut(&'a Expr)) -> bool {
             work -= 1;
             visitor(expr);
         }
-        if let Some(child) = expr.child(next) {
+        if let Some((child, resume)) = expr.next_visit_child(next) {
             if len == DEPTH {
                 return false;
             }
-            stack[len - 1] = Some((expr, next + 1));
+            stack[len - 1] = Some((expr, resume));
             stack[len] = Some((child, 0));
             len += 1;
         } else {

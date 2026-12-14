@@ -210,24 +210,15 @@ fn has_traversal(expression: &Expr) -> bool {
     {
         return true;
     }
-    let mut index = 0;
-    while let Some(child) = expression.child(index) {
-        if has_traversal(child) {
-            return true;
-        }
-        index += 1;
-    }
-    false
+    expression.children().any(has_traversal)
 }
 
 fn reserve_replay(function: &Function) -> Result<()> {
     fn census(expression: &Expr, depth: usize, total: &mut usize) -> Option<()> {
         let bytes = depth.checked_mul(32)?.checked_add(512)?;
         *total = total.checked_add(bytes)?;
-        let mut index = 0;
-        while let Some(child) = expression.child(index) {
+        for child in expression.children() {
             census(child, depth.checked_add(1)?, total)?;
-            index += 1;
         }
         Some(())
     }

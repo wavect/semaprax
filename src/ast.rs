@@ -1303,7 +1303,9 @@ impl Expr {
     // step. Give each two slots in the existing one-word frame cursor. Both
     // element types occupy more than two bytes, so twice the length fits.
     // Other expressions already support constant-time indexed access.
-    fn next_visit_child(&self, cursor: usize) -> Option<(&Expr, usize)> {
+    // The returned cursor is opaque. Pass it back unchanged to resume
+    // this node. Zero starts a walk and usize::MAX stays free for entry.
+    pub(crate) fn next_visit_child(&self, cursor: usize) -> Option<(&Expr, usize)> {
         match &self.kind {
             ExprKind::Block { statements, tail } => {
                 let index = cursor / 2;
@@ -1338,12 +1340,17 @@ impl Expr {
     }
 
     /// Enumerate immediate children in source order without scanning prefixes.
-    pub(crate) fn for_each_child<'a>(&'a self, mut visit: impl FnMut(&'a Expr)) {
+    pub(crate) fn children(&self) -> impl Iterator<Item = &Expr> {
         let mut cursor = 0;
-        while let Some((child, next)) = self.next_visit_child(cursor) {
-            visit(child);
+        std::iter::from_fn(move || {
+            let (child, next) = self.next_visit_child(cursor)?;
             cursor = next;
-        }
+            Some(child)
+        })
+    }
+
+    pub(crate) fn for_each_child<'a>(&'a self, visit: impl FnMut(&'a Expr)) {
+        self.children().for_each(visit);
     }
 
     pub(crate) fn child(&self, index: usize) -> Option<&Expr> {

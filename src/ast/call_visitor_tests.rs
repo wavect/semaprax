@@ -297,6 +297,12 @@ fn sequential_visit_matches_indexed_children_for_mixed_blocks_and_guards() {
             expected.push(child.span.start);
             index += 1;
         }
+        let mut children = expression.children();
+        for marker in &expected {
+            assert_eq!(children.next().unwrap().span.start, *marker);
+        }
+        assert!(children.next().is_none());
+        assert!(children.next().is_none());
         let mut actual = Vec::new();
         expression.visit_calls(&mut |_, span| actual.push(span.start));
         assert_eq!(actual, expected);

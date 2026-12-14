@@ -155,8 +155,8 @@ pub(crate) fn source<'a>(function: &'a Function, body: &'a Expr) -> Option<Sourc
             }
             continue;
         }
-        if let Some(child) = expression.child(next) {
-            frames[slot] = Some((expression, next + 1));
+        if let Some((child, resume)) = expression.next_visit_child(next) {
+            frames[slot] = Some((expression, resume));
             *frames.get_mut(depth)? = Some((child, usize::MAX));
             depth += 1;
         } else {

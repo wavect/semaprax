@@ -1,4 +1,4 @@
-use crate::image_project::ProjectFixture;
+use crate::command_fixture::{fixture, LINES};
 
 use semaprax::project::{
     verify_execution_envelope, with_authenticated_project, ProjectExecutionOptions,
@@ -7,16 +7,6 @@ use semaprax::project::{
 };
 
 const MANIFEST: &str = "schema = \"semaprax.project.v7\"\nname = \"spxgrep-lines\"\nversion = \"1.0.0\"\nprofile = \"line-command-io.v1\"\nentry = \"grep.app\"\nsources = [\"a/app.spx\", \"z/tests.spx\"]\nweb_exports = [\"grep.lines.run\"]\ncommand = \"grep.lines.run\"\ninput = \"argv-utf8+stdin-bytes.v1\"\ncapabilities = [\"process.args.read\", \"process.stderr.write\", \"process.stdin.read\", \"process.stdout.write\"]\ntests = [\"grep.tests\"]\n";
-
-struct Fixture(ProjectFixture);
-
-fn real_project_fixture() -> Fixture {
-    Fixture(ProjectFixture::from_example(
-        "project-v7-report",
-        "spxgrep-lines-project",
-        &crate::image_project::module_files("src/filter.spx"),
-    ))
-}
 
 #[test]
 fn project_v7_manifest_round_trips_one_exact_line_command_envelope() {
@@ -63,13 +53,13 @@ fn project_v6_canonical_bytes_remain_frozen() {
 
 #[test]
 fn project_v7_execute_entry_report_bytes_remain_deterministic_and_replayable() {
-    let project = real_project_fixture();
-    let execution = with_authenticated_project(&project.0.manifest(), |snapshot| {
+    let project = fixture(LINES);
+    let execution = with_authenticated_project(&project.manifest(), |snapshot| {
         snapshot.execute_entry(&ProjectExecutionOptions::default())
     })
     .unwrap();
     verify_execution_envelope(execution.envelope()).unwrap();
-    let repeated = with_authenticated_project(&project.0.manifest(), |snapshot| {
+    let repeated = with_authenticated_project(&project.manifest(), |snapshot| {
         snapshot.execute_entry(&ProjectExecutionOptions::default())
     })
     .unwrap();

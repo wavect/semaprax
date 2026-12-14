@@ -77,6 +77,8 @@ mod cache_fixture;
 mod class_project;
 #[path = "project/command_argument_borrow.rs"]
 mod command_argument_borrow;
+#[path = "project/command_fixture.rs"]
+mod command_fixture;
 #[path = "project/concrete_generic_project_prerequisites.rs"]
 mod concrete_generic_project_prerequisites;
 #[path = "project/cxx_owned_data_package.rs"]

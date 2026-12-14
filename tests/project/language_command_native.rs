@@ -5,55 +5,13 @@
 //! the direct native lane. This is product wiring evidence, not a second
 //! language-command implementation.
 
+use crate::command_fixture::{build, cli, fixture, run, LANGUAGE};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::Command;
 
 use semaprax::project::{
     with_authenticated_project, ProjectExecutionOptions, ProjectExecutionOutcome, ProjectSnapshot,
 };
-
-#[path = "../support/piped_command.rs"]
-mod piped_command;
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-const PROJECT_FILES: &[&str] = &["semaprax.toml", "src/app.spx", "src/tests.spx"];
-
-struct Fixture {
-    root: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn fixture(label: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-language-command-native-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    let source =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/spxgrep-language-command-project");
-    for file in PROJECT_FILES {
-        std::fs::copy(source.join(file), root.join(file)).unwrap();
-    }
-    Fixture {
-        root: root.canonicalize().unwrap(),
-    }
-}
-
-fn cli(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap()
-}
 
 fn executable(path: &Path) -> PathBuf {
     path.with_extension(std::env::consts::EXE_EXTENSION)
@@ -71,34 +29,14 @@ fn native_executable_path_has_exactly_one_platform_extension() {
     assert!(!actual.to_string_lossy().contains(".."));
 }
 
-fn build(root: &Path, output: &Path) -> Output {
-    cli(
-        root,
-        &[
-            "build",
-            "semaprax.toml",
-            "--target",
-            "native",
-            "-o",
-            output.to_str().unwrap(),
-        ],
-    )
-}
-
-fn run(path: &Path, arguments: &[&str], stdin: &[u8]) -> Output {
-    let (output, written) = piped_command::run(Command::new(path).args(arguments), stdin);
-    written.unwrap();
-    output
-}
-
 #[test]
 fn project_v6_native_build_is_the_exact_bounded_language_command_product() {
     if Command::new("clang").arg("--version").output().is_err() {
         return;
     }
-    let project = fixture("product");
-    let output = project.root.join("spxgrep");
-    let built = build(&project.root, &output);
+    let project = fixture(LANGUAGE);
+    let output = project.path().join("spxgrep");
+    let built = build(&project, "native", &output);
     assert!(
         built.status.success(),
         "Project v6 native build failed: {}",
@@ -141,7 +79,7 @@ fn project_v6_native_publication_is_no_clobber_and_stable_id_selected() {
     if Command::new("clang").arg("--version").output().is_err() {
         return;
     }
-    let project = fixture("identity");
+    let project = fixture(LANGUAGE);
 
     // Keep the pre-refactor public Snapshot function-item surface source
     // compatible; Deref alone does not preserve these paths.
@@ -163,7 +101,7 @@ fn project_v6_native_publication_is_no_clobber_and_stable_id_selected() {
     let _ = ProjectSnapshot::build_npm_inline;
     let _ = ProjectSnapshot::test_wasm_module;
 
-    with_authenticated_project(&project.root.join("semaprax.toml"), |snapshot| {
+    with_authenticated_project(&project.manifest(), |snapshot| {
         assert_eq!(snapshot.entry_program().entrypoint.as_str(), "main");
         assert!(!snapshot
             .entry_program()
@@ -182,21 +120,21 @@ fn project_v6_native_publication_is_no_clobber_and_stable_id_selected() {
     })
     .unwrap();
 
-    let occupied = executable(&project.root.join("occupied"));
+    let occupied = executable(&project.path().join("occupied"));
     std::fs::write(&occupied, b"foreign").unwrap();
-    let rejected = build(&project.root, &occupied);
+    let rejected = build(&project, "native", &occupied);
     assert!(!rejected.status.success());
     assert_eq!(std::fs::read(&occupied).unwrap(), b"foreign");
 
-    let app = project.root.join("src/app.spx");
+    let app = project.path().join("src/app.spx");
     let renamed = std::fs::read_to_string(&app).unwrap().replacen(
         "fn run() -> bool",
         "fn search() -> bool",
         1,
     );
     std::fs::write(&app, renamed).unwrap();
-    let output = project.root.join("renamed");
-    let built = build(&project.root, &output);
+    let output = project.path().join("renamed");
+    let built = build(&project, "native", &output);
     assert!(
         built.status.success(),
         "stable-ID-selected build failed: {}",
@@ -210,8 +148,8 @@ fn project_v6_native_publication_is_no_clobber_and_stable_id_selected() {
 
 #[test]
 fn project_run_names_the_entry_and_the_command_adapters() {
-    let project = fixture("run-note");
-    let result = cli(&project.root, &["run", "semaprax.toml"]);
+    let project = fixture(LANGUAGE);
+    let result = cli(&project, &["run", "semaprax.toml"]);
     assert!(result.status.success());
     assert_eq!(result.stdout, b"0\n");
     assert_eq!(
@@ -219,7 +157,7 @@ fn project_run_names_the_entry_and_the_command_adapters() {
         b"note: project run executes entry `main`; command function `spxgrep-language.run` is exercised by built native and web/npm adapters\n"
     );
 
-    let json = cli(&project.root, &["run", "semaprax.toml", "--json"]);
+    let json = cli(&project, &["run", "semaprax.toml", "--json"]);
     assert!(json.status.success());
     assert!(json.stderr.is_empty());
     let envelope: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();

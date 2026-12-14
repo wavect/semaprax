@@ -464,4 +464,76 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn reused_name_stack_keeps_preorder_after_depth_and_callback_refusals() {
+        use crate::ast::{Expr, ExprKind, Span, UnaryOp};
+
+        // Use ordinal children independently of the walker's opaque resume cursor.
+        fn preorder(expr: &Expr, depth: usize, order: &mut Vec<*const Expr>) -> bool {
+            if depth == 129 {
+                return false;
+            }
+            order.push(expr);
+            let mut index = 0;
+            while let Some(child) = expr.child(index) {
+                if !preorder(child, depth + 1, order) {
+                    return false;
+                }
+                index += 1;
+            }
+            true
+        }
+
+        fn chain(nodes: usize) -> Expr {
+            let mut expr = Expr {
+                kind: ExprKind::Int(7),
+                span: Span::default(),
+            };
+            for _ in 1..nodes {
+                expr = Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Neg,
+                        value: Box::new(expr),
+                    },
+                    span: Span::default(),
+                };
+            }
+            expr
+        }
+
+        let program = crate::parse(
+            r#"module calls;
+            @id("calls.f") fn f(x:i64)->i64 requires ready(x) ensures result == x {
+                let t=wrap(x, other(x)); if ready(t) { x } else { t }
+            }"#,
+            "calls.spx",
+        )
+        .unwrap();
+        let function = &program.functions[0];
+        let at_limit = chain(129);
+        let beyond = chain(130);
+        let roots = [&function.requires[0], &function.body, &function.ensures[0]];
+        assert!(super::roots(function)
+            .zip(roots)
+            .all(|(a, b)| std::ptr::eq(a, b)));
+        assert_eq!(super::roots(function).count(), roots.len());
+
+        // The reused stack deliberately retains all dirty slots across attempts.
+        let mut stack = [None; 129];
+        for root in [&beyond, roots[0], &at_limit, roots[1], &beyond, roots[2]] {
+            let mut expected = Vec::new();
+            let complete = preorder(root, 0, &mut expected);
+            for stop in 1..=expected.len() + 1 {
+                let mut actual = Vec::new();
+                let mut record = |node: &Expr| {
+                    actual.push(std::ptr::from_ref(node));
+                    actual.len() < stop
+                };
+                let result = super::walk_nodes!(root, stack, record);
+                assert_eq!(result, complete && stop > expected.len());
+                assert_eq!(actual, expected[..stop.min(expected.len())]);
+            }
+        }
+    }
 }

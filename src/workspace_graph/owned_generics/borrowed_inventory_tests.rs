@@ -381,7 +381,13 @@ fn selected_root_uses_the_exact_held_key_and_preserves_detached_text() {
     assert!(!allocation.invalid);
     assert_eq!(allocation.allocated, 0);
 
-    let missing = selected_root_identity(&available, "root.é.missing");
-    assert_eq!(missing.as_str(), "root.é.missing");
-    assert!(!available.contains_key(&missing));
+    for text in ["root.é.missing", "root.e\u{301}", "root.é\0", ""] {
+        let (missing, observed) = measure(|| selected_root_identity(&available, text));
+        assert_eq!(missing.as_str(), text);
+        assert!(!available.contains_key(&missing));
+        assert!(!observed.invalid);
+        assert_eq!(observed.allocations, 1);
+        assert_eq!(observed.reallocations, 0);
+        assert_eq!(observed.allocated, observed.live);
+    }
 }

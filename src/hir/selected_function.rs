@@ -15,7 +15,7 @@ impl ResolvedProgram {
             .iter()
             .find(|function| function.id.as_str() == selected)
             .map(|function| Cow::Borrowed(&function.id))
-            .unwrap_or_else(|| Cow::Owned(DeclarationId::new(selected)))
+            .unwrap_or_else(|| Cow::Owned(DeclarationId::new_unfunded_borrowed(selected)))
     }
 }
 
@@ -71,7 +71,12 @@ module test.selected_function;
     fn absent_text_uses_only_the_legacy_detached_diagnostic_fallback() {
         let program = resolved();
         for selected in ["", "missing\0command", "missing.λ"] {
-            let id = program.selected_function_id(selected);
+            let (id, observed) =
+                crate::test_allocation_observer::measure(|| program.selected_function_id(selected));
+            assert!(!observed.invalid);
+            assert_eq!(observed.allocations, 1);
+            assert_eq!(observed.reallocations, 0);
+            assert_eq!(observed.allocated, observed.live);
             assert!(matches!(&id, Cow::Owned(_)));
             assert_eq!(id.as_ref().as_str(), selected);
             assert!(program.functions.iter().all(|function| {

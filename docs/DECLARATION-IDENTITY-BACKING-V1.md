@@ -693,3 +693,16 @@ earlier 21 repeated lookups from the 17 initial requests. The two-pass
 invariant test also uses that callback on both passes when checking the
 original 29 temporary strings. These measurements do not establish funding
 for other index storage or a new application limit.
+
+## Missing function and workspace root selections
+
+Exact matches still borrow a resolved function ID or clone the workspace
+map key without allocating. For a miss, both selectors copy the spelling
+directly into shared backing for the existing diagnostic. This allocation
+remains unfunded. Selection order and admission checks stay unchanged.
+
+A local comparison with the legacy constructor for `missing.λ` reduced
+requests from two to one and peak live bytes from 42 to 32. The empty
+spelling still requested 16 bytes once. Focused controls cover embedded
+NUL, multibyte and decomposed spellings. These measurements cover the
+selection itself and establish no application-level budget change.

@@ -627,9 +627,11 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
             "agent_runtime_v2/checkpoint/value.rs",
             "hir/ids.rs",
             "hir/inspection.rs",
+            "hir/selected_function.rs",
             "hir/type_reachability/inventory.rs",
             "interpreter/resumable/checkpoint.rs",
             "project/candidate/source_type.rs",
+            "workspace_graph/owned_generics.rs",
         ]
     );
     let ids = std::fs::read_to_string(root.join("hir/ids.rs")).unwrap();

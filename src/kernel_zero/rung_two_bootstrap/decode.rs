@@ -2,7 +2,6 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::hir::DeclarationId;
 use crate::kernel_zero::reify::BoundTranslation;
 use crate::kernel_zero::term::{KernelProgram, KernelType, Term};
 
@@ -111,11 +110,10 @@ fn decode_component(reader: &mut Reader<'_>) -> Result<Component, BootstrapRefus
 }
 
 fn regenerate_term(expected: &super::artifact::ComponentDef) -> Result<Vec<u8>, BootstrapRefusal> {
-    let entry = DeclarationId::new(expected.entry);
-    let binding =
-        BoundTranslation::derive(expected.source, &entry).map_err(|_| BootstrapRefusal::Profile)?;
+    let binding = BoundTranslation::derive(expected.source, expected.entry)
+        .map_err(|_| BootstrapRefusal::Profile)?;
     let program = binding
-        .replay(expected.source, &entry)
+        .replay(expected.source, expected.entry)
         .map_err(|_| BootstrapRefusal::Drift)?;
     encode_kernel_program(program)
 }

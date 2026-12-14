@@ -2,7 +2,6 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::hir::DeclarationId;
 use crate::kernel_zero::reify::BoundTranslation;
 use crate::kernel_zero::term::{KernelProgram, KernelType, Term};
 use crate::{codegen, hir, wasm};
@@ -159,11 +158,10 @@ pub(super) fn compile_component(def: &ComponentDef) -> Result<Component, Bootstr
     let parsed =
         crate::parse(def.source, def.source_name).map_err(|_| BootstrapRefusal::Profile)?;
     let resolved = hir::resolve(&parsed).map_err(|_| BootstrapRefusal::Profile)?;
-    let entry = DeclarationId::new(def.entry);
     let binding =
-        BoundTranslation::derive(def.source, &entry).map_err(|_| BootstrapRefusal::Profile)?;
+        BoundTranslation::derive(def.source, def.entry).map_err(|_| BootstrapRefusal::Profile)?;
     let program = binding
-        .replay(def.source, &entry)
+        .replay(def.source, def.entry)
         .map_err(|_| BootstrapRefusal::Drift)?;
     let term = encode_program(program)?;
     let c_source = codegen::emit_hir_c(&resolved)

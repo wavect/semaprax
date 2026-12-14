@@ -13,117 +13,41 @@
 
 use std::sync::OnceLock;
 
-use crate::hir::DeclarationId;
-
-use super::eval::eval_program;
-use super::reify::{BoundTranslation, Refusal};
-use super::term::KernelProgram;
+use super::reify::ReplayedTranslation;
+use super::renderer;
+pub(crate) use super::renderer::RendererRefusal;
 use super::value::Value;
 
 pub(crate) const SOURCE: &str = include_str!("canonical_char_renderer.spx");
 const MAX_RENDERED_BYTES: usize = 12;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum RendererRefusal {
-    InvalidScalar,
-    Profile,
-    MissingEntry,
-    Evaluation,
-    InvalidLength,
-    InvalidByte,
-}
-
-impl From<Refusal> for RendererRefusal {
-    fn from(_: Refusal) -> Self {
-        Self::Profile
-    }
-}
-
-struct Renderer {
-    /// This is deliberately retained instead of only retaining its first
-    /// translated program.  A `source` byte-different from
-    /// `validated_source` below (only the drift-detection test below passes
-    /// one) still replays the binding against those bytes before evaluation,
-    /// so the cache cannot turn an old successful translation into authority
-    /// for changed component text.
-    binding: BoundTranslation,
-    /// The exact source bytes `same_source_program` below was independently
-    /// replayed against at construction time.
-    validated_source: String,
-    /// `binding.replay(&validated_source, ..)`'s own already-proven result,
-    /// reused whenever a later call's `source` is byte-identical to
-    /// `validated_source` (`bytes` below): re-parsing, re-resolving, and
-    /// re-validating this fixed, `include_str!`-embedded component source
-    /// again for that exact same input is deterministic per
-    /// `BoundTranslation::derive`'s own contract (same source bytes, same
-    /// entry, in, same program out -- see `AGENTS.md`'s "Source formatting
-    /// ... deterministic" invariant), so repeating it once per rendered
-    /// `char` bought nothing beyond the first call and dominated this
-    /// renderer's cost under any caller that renders many chars from one
-    /// process (see issue #294).
-    same_source_program: KernelProgram,
-}
+struct Renderer(ReplayedTranslation);
 
 impl Renderer {
     fn derive() -> Result<Self, RendererRefusal> {
-        Self::derive_from_source(SOURCE)
+        Ok(Self(ReplayedTranslation::derive(
+            SOURCE,
+            renderer::SCALAR_BYTE,
+        )?))
     }
 
-    fn derive_from_source(source: &str) -> Result<Self, RendererRefusal> {
-        let entry = DeclarationId::new("format.render-byte");
-        let binding = BoundTranslation::derive(source, &entry)?;
-        let same_source_program = binding.replay(source, &entry)?.clone();
-        Ok(Self {
-            binding,
-            validated_source: source.to_owned(),
-            same_source_program,
-        })
-    }
-
-    fn int(
-        &self,
-        program: &KernelProgram,
-        entry: &str,
-        arguments: &[i64],
-    ) -> Result<i64, RendererRefusal> {
-        let entry = program
-            .function_text(entry)
-            .ok_or(RendererRefusal::MissingEntry)?;
-        if arguments.len() > 2 {
-            return Err(RendererRefusal::Evaluation);
-        }
-        let mut slots = [Value::Int(0); 2];
-        for (slot, argument) in slots.iter_mut().zip(arguments) {
-            *slot = Value::Int(*argument);
-        }
-        match eval_program(program, entry, &slots[..arguments.len()]) {
-            Ok(Value::Int(value)) => Ok(value),
-            Ok(Value::Bool(_)) | Err(_) => Err(RendererRefusal::Evaluation),
-        }
+    fn cached() -> Result<&'static Self, RendererRefusal> {
+        static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
+        RENDERER
+            .get_or_init(Self::derive)
+            .as_ref()
+            .map_err(|error| *error)
     }
 
     fn bytes(&self, source: &str, value: u32) -> Result<Vec<u8>, RendererRefusal> {
         if char::from_u32(value).is_none() {
             return Err(RendererRefusal::InvalidScalar);
         }
-        let program = if source == self.validated_source {
-            &self.same_source_program
-        } else {
-            let bound_entry = DeclarationId::new("format.render-byte");
-            self.binding.replay(source, &bound_entry)?
-        };
-        let value = i64::from(value);
-        let length = self.int(program, "format.render-length", &[value])?;
-        let length = usize::try_from(length).map_err(|_| RendererRefusal::InvalidLength)?;
-        if !(3..=MAX_RENDERED_BYTES).contains(&length) {
-            return Err(RendererRefusal::InvalidLength);
-        }
-        let mut bytes = Vec::with_capacity(length);
-        for index in 0..length {
-            let byte = self.int(program, "format.render-byte", &[value, index as i64])?;
-            bytes.push(u8::try_from(byte).map_err(|_| RendererRefusal::InvalidByte)?);
-        }
-        Ok(bytes)
+        renderer::scalar_bytes(
+            self.0.program(source)?,
+            Value::Int(i64::from(value)),
+            3..=MAX_RENDERED_BYTES,
+        )
     }
 
     fn render(&self, source: &str, value: u32) -> Result<String, RendererRefusal> {
@@ -132,12 +56,7 @@ impl Renderer {
 }
 
 pub(crate) fn render(value: u32) -> Result<String, RendererRefusal> {
-    static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
-    RENDERER
-        .get_or_init(Renderer::derive)
-        .as_ref()
-        .map_err(|error| *error)?
-        .render(SOURCE, value)
+    Renderer::cached()?.render(SOURCE, value)
 }
 
 /// Test-only access to the independently evaluated byte lane.  The ordinary
@@ -145,12 +64,7 @@ pub(crate) fn render(value: u32) -> Result<String, RendererRefusal> {
 /// Kernel-0-owned formatter buffer or grant it production authority.
 #[cfg(test)]
 pub(crate) fn render_bytes(value: u32) -> Result<Vec<u8>, RendererRefusal> {
-    static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
-    RENDERER
-        .get_or_init(Renderer::derive)
-        .as_ref()
-        .map_err(|error| *error)?
-        .bytes(SOURCE, value)
+    Renderer::cached()?.bytes(SOURCE, value)
 }
 
 #[cfg(test)]

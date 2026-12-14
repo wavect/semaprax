@@ -3,9 +3,8 @@
 use sha2::{Digest, Sha256};
 
 use super::{ENTRY, MAX_BYTES, SOURCE};
-use crate::hir::DeclarationId;
 use crate::kernel_zero::{
-    reify::BoundTranslation,
+    reify::ReplayedTranslation,
     rung_two_bootstrap::{canonical_term_bytes, renderer_core_definitions},
 };
 
@@ -33,9 +32,8 @@ impl Binding {
         let core_terms = cores
             .iter()
             .map(|(source, entry)| {
-                let core_entry = DeclarationId::new(*entry);
-                let binding = BoundTranslation::derive(source, &core_entry).map_err(|_| ())?;
-                canonical_term_bytes(binding.replay(source, &core_entry).map_err(|_| ())?)
+                let binding = ReplayedTranslation::derive(source, entry).map_err(|_| ())?;
+                canonical_term_bytes(binding.program(source).map_err(|_| ())?)
             })
             .collect::<Result<Vec<_>, ()>>()?;
         // These are a PRIVATE standalone-source subject, not claims of an

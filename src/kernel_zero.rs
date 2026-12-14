@@ -65,6 +65,7 @@ pub(crate) mod canonical_operator_renderer;
 pub(crate) mod canonical_string_renderer;
 mod eval;
 mod reify;
+mod renderer;
 pub(crate) mod rung_two_authority;
 mod rung_two_owned_handoff;
 mod term;

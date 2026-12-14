@@ -10,13 +10,11 @@
 
 use std::sync::OnceLock;
 
-use crate::ast::{BinaryOp, UnaryOp};
-use crate::hir::DeclarationId;
-
-use super::eval::eval_program;
-use super::reify::{BoundTranslation, Refusal};
-use super::term::KernelProgram;
+use super::reify::ReplayedTranslation;
+use super::renderer;
+pub(crate) use super::renderer::RendererRefusal;
 use super::value::Value;
+use crate::ast::{BinaryOp, UnaryOp};
 
 pub(crate) const SOURCE: &str = include_str!("canonical_operator_renderer.spx");
 const MIN_RENDERED_BYTES: usize = 1;
@@ -39,74 +37,22 @@ const NEG: i64 = 13;
 const NOT: i64 = 14;
 const MAX_OPCODE: i64 = NOT;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum RendererRefusal {
-    Profile,
-    MissingEntry,
-    Evaluation,
-    InvalidOpcode,
-    InvalidLength,
-    InvalidByte,
-}
-
-impl From<Refusal> for RendererRefusal {
-    fn from(_: Refusal) -> Self {
-        Self::Profile
-    }
-}
-
-struct Renderer {
-    /// Retain the exact binding, not merely its first translated program, so
-    /// a `source` byte-different from `validated_source` below (only the
-    /// drift-detection test below passes one) can never authorize changed
-    /// component bytes.
-    binding: BoundTranslation,
-    /// The exact source bytes `same_source_program` below was independently
-    /// replayed against at construction time.
-    validated_source: String,
-    /// `binding.replay(&validated_source, ..)`'s own already-proven result,
-    /// reused whenever a later call's `source` is byte-identical to
-    /// `validated_source` (`bytes` below): re-parsing, re-resolving, and
-    /// re-validating this fixed, `include_str!`-embedded component source
-    /// again for that exact same input is deterministic per
-    /// `BoundTranslation::derive`'s own contract (same source bytes, same
-    /// entry, in, same program out -- see `AGENTS.md`'s "Source formatting
-    /// ... deterministic" invariant), so repeating it once per rendered
-    /// operator bought nothing beyond the first call and dominated this
-    /// renderer's cost under any caller that renders many operators from one
-    /// process (see issue #294).
-    same_source_program: KernelProgram,
-}
+struct Renderer(ReplayedTranslation);
 
 impl Renderer {
     fn derive() -> Result<Self, RendererRefusal> {
-        Self::derive_from_source(SOURCE)
+        Ok(Self(ReplayedTranslation::derive(
+            SOURCE,
+            renderer::OPERATOR_BYTE,
+        )?))
     }
 
-    fn derive_from_source(source: &str) -> Result<Self, RendererRefusal> {
-        let entry = DeclarationId::new("format.operator-render-byte");
-        let binding = BoundTranslation::derive(source, &entry)?;
-        let same_source_program = binding.replay(source, &entry)?.clone();
-        Ok(Self {
-            binding,
-            validated_source: source.to_owned(),
-            same_source_program,
-        })
-    }
-
-    fn int(
-        &self,
-        program: &KernelProgram,
-        entry: &str,
-        arguments: &[Value],
-    ) -> Result<i64, RendererRefusal> {
-        let entry = program
-            .function_text(entry)
-            .ok_or(RendererRefusal::MissingEntry)?;
-        match eval_program(program, entry, arguments) {
-            Ok(Value::Int(value)) => Ok(value),
-            Ok(Value::Bool(_)) | Err(_) => Err(RendererRefusal::Evaluation),
-        }
+    fn cached() -> Result<&'static Self, RendererRefusal> {
+        static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
+        RENDERER
+            .get_or_init(Self::derive)
+            .as_ref()
+            .map_err(|error| *error)
     }
 
     fn token(
@@ -117,29 +63,18 @@ impl Renderer {
         if !(0..=MAX_OPCODE).contains(&opcode) {
             return Err(RendererRefusal::InvalidOpcode);
         }
-        let program = if source == self.validated_source {
-            &self.same_source_program
-        } else {
-            let bound_entry = DeclarationId::new("format.operator-render-byte");
-            self.binding.replay(source, &bound_entry)?
-        };
-        let length = self.int(
+        let program = self.0.program(source)?;
+        let lane = renderer::ByteLane::new(
             program,
+            Value::Int(opcode),
             "format.operator-render-length",
-            &[Value::Int(opcode)],
+            renderer::OPERATOR_BYTE,
+            MIN_RENDERED_BYTES..=MAX_RENDERED_BYTES,
         )?;
-        let length = usize::try_from(length).map_err(|_| RendererRefusal::InvalidLength)?;
-        if !(MIN_RENDERED_BYTES..=MAX_RENDERED_BYTES).contains(&length) {
-            return Err(RendererRefusal::InvalidLength);
-        }
         let mut bytes = [0; MAX_RENDERED_BYTES];
+        let length = lane.len();
         for (index, destination) in bytes.iter_mut().take(length).enumerate() {
-            let byte = self.int(
-                program,
-                "format.operator-render-byte",
-                &[Value::Int(opcode), Value::Int(index as i64)],
-            )?;
-            *destination = u8::try_from(byte).map_err(|_| RendererRefusal::InvalidByte)?;
+            *destination = lane.byte(index)?;
         }
         Ok((bytes, length))
     }
@@ -198,12 +133,7 @@ fn unary_opcode(op: UnaryOp) -> i64 {
 }
 
 fn render(opcode: i64) -> Result<&'static str, RendererRefusal> {
-    static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
-    RENDERER
-        .get_or_init(Renderer::derive)
-        .as_ref()
-        .map_err(|error| *error)?
-        .render(SOURCE, opcode)
+    Renderer::cached()?.render(SOURCE, opcode)
 }
 
 pub(crate) fn render_binary(op: BinaryOp) -> Result<String, RendererRefusal> {
@@ -216,12 +146,7 @@ pub(crate) fn render_unary(op: UnaryOp) -> Result<String, RendererRefusal> {
 
 #[cfg(test)]
 pub(crate) fn render_bytes(opcode: i64) -> Result<Vec<u8>, RendererRefusal> {
-    static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
-    RENDERER
-        .get_or_init(Renderer::derive)
-        .as_ref()
-        .map_err(|error| *error)?
-        .bytes(SOURCE, opcode)
+    Renderer::cached()?.bytes(SOURCE, opcode)
 }
 
 /// Test-only single-byte inspection of the same full, source-replayed lane.

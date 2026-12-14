@@ -59,13 +59,23 @@ pub(crate) struct BoundTranslation {
 }
 
 impl BoundTranslation {
-    pub(crate) fn derive(source: &str, entry: &DeclarationId) -> Result<Self, Refusal> {
+    pub(crate) fn derive(
+        source: &str,
+        entry: &(impl std::borrow::Borrow<str> + ?Sized),
+    ) -> Result<Self, Refusal> {
+        let entry = entry.borrow();
         if source.len() > MAX_SOURCE_BYTES {
             return Err(Refusal::Capacity);
         }
         let ast = crate::parse(source, "kernel-zero-bound-source.spx")
             .map_err(|_| Refusal::InvalidSource)?;
         let hir = crate::hir::resolve(&ast).map_err(|_| Refusal::InvalidHir)?;
+        let entry = &hir
+            .functions
+            .iter()
+            .find(|function| function.id.as_str() == entry)
+            .ok_or(Refusal::MissingFunction)?
+            .id;
         let program = translate_checked(&hir, entry)?;
         let mut hash = Sha256::new();
         hash.update(b"semaprax.kernel-zero.source.v1\0");
@@ -81,13 +91,37 @@ impl BoundTranslation {
     pub(crate) fn replay(
         &self,
         source: &str,
-        entry: &DeclarationId,
+        entry: &(impl std::borrow::Borrow<str> + ?Sized),
     ) -> Result<&KernelProgram, Refusal> {
         let expected = Self::derive(source, entry)?;
         if self != &expected {
             return Err(Refusal::BindingMismatch);
         }
         Ok(&self.program)
+    }
+}
+
+/// A renderer may reuse a translation only after a second, independent
+/// derivation has matched the entire binding. The embedded source is immutable,
+/// and the binding already owns the program returned by replay.
+pub(super) struct ReplayedTranslation {
+    source: &'static str,
+    binding: BoundTranslation,
+}
+
+impl ReplayedTranslation {
+    pub(super) fn derive(source: &'static str, entry: &str) -> Result<Self, Refusal> {
+        let binding = BoundTranslation::derive(source, entry)?;
+        binding.replay(source, entry)?;
+        Ok(Self { source, binding })
+    }
+
+    pub(super) fn program(&self, source: &str) -> Result<&KernelProgram, Refusal> {
+        if source == self.source {
+            Ok(&self.binding.program)
+        } else {
+            self.binding.replay(source, &self.binding.entry)
+        }
     }
 }
 
@@ -544,6 +578,25 @@ fn subtract(left: i64, right: i64) -> i64 { left - right }
 @id("app.main")
 fn main() -> i64 { let answer = subtract(50, 8); if answer == 42 { answer } else { 1 / 0 } }
 "#;
+
+    #[test]
+    fn renderer_reuses_only_the_independently_replayed_program() {
+        let source = crate::kernel_zero::canonical_int_renderer::SOURCE;
+        let component = super::ReplayedTranslation::derive(source, "format.render-byte").unwrap();
+        let same_bytes = source.to_owned();
+        assert!(std::ptr::eq(
+            component.program(&same_bytes).unwrap(),
+            &component.binding.program,
+        ));
+        assert_eq!(
+            component.program(&format!("{source}\n")),
+            Err(Refusal::BindingMismatch)
+        );
+        assert!(matches!(
+            super::ReplayedTranslation::derive(source, "format.render-byte\0"),
+            Err(Refusal::MissingFunction)
+        ));
+    }
 
     #[test]
     fn bound_translation_replays_and_evaluates_the_exact_source() {

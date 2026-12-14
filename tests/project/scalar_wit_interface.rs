@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::report_digest::domain_digest;
 use semaprax::project::{
     with_authenticated_project, ProjectRevision, ScalarWitTypeV1, MAX_SCALAR_WIT_DESCRIPTOR_BYTES,
     SCALAR_WIT_INTERFACE_SCHEMA,
 };
-use sha2::{Digest, Sha256};
 
 const DIGEST_DOMAIN: &[u8] = b"semaprax.project.scalar-wit-interface.digest.v1\0";
 const WIT_DIGEST_DOMAIN: &[u8] = b"semaprax.project.scalar-wit-interface.wit-digest.v1\0";
@@ -50,25 +50,11 @@ fn retain(manifest: &Path) -> Arc<ProjectRevision> {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(DIGEST_DOMAIN);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
+    domain_digest(DIGEST_DOMAIN, bytes)
 }
 
 fn wit_digest(bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(WIT_DIGEST_DOMAIN);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
+    domain_digest(WIT_DIGEST_DOMAIN, bytes)
 }
 
 fn diagnostic_code(error: &[semaprax::diagnostic::Diagnostic]) -> &str {

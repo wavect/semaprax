@@ -1,3 +1,4 @@
+use crate::report_digest::domain_digest;
 use semaprax::assurance_manifest::project::{generate_from_snapshot, ProjectAssuranceOptions};
 use semaprax::project::{
     derive_project_scaffold_v1, derive_project_scaffold_v1_with_layout, replay_project_scaffold_v1,
@@ -187,25 +188,11 @@ fn assert_digest(value: &str) {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    let mut output = String::from("sha256:");
-    for byte in Sha256::digest(bytes) {
-        use std::fmt::Write as _;
-        write!(output, "{byte:02x}").unwrap();
-    }
-    output
+    crate::report_digest::sha256_text(Sha256::digest(bytes).into())
 }
 
 fn artifact_digest(bytes_without_digest: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(DIGEST_DOMAIN);
-    hasher.update((bytes_without_digest.len() as u64).to_le_bytes());
-    hasher.update(bytes_without_digest);
-    let mut output = String::from("sha256:");
-    for byte in hasher.finalize() {
-        use std::fmt::Write as _;
-        write!(output, "{byte:02x}").unwrap();
-    }
-    output
+    domain_digest(DIGEST_DOMAIN, bytes_without_digest)
 }
 
 #[test]

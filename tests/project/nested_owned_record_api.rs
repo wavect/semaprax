@@ -1,3 +1,4 @@
+use crate::report_digest::domain_digest;
 use semaprax::hir;
 use semaprax::project::{
     derive_nested_owned_record_api_descriptor, render_nested_owned_record_c_header,
@@ -5,7 +6,6 @@ use semaprax::project::{
     NestedOwnedRecordLeafType, PublicApiSubject, NESTED_OWNED_RECORD_API_SCHEMA,
     NESTED_OWNED_RECORD_PROJECT_SCHEMA,
 };
-use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::Command;
 
@@ -45,13 +45,9 @@ fn resolved() -> hir::ResolvedProgram {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.public-nested-owned-record-api.digest.v1\0");
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
+    domain_digest(
+        b"semaprax.public-nested-owned-record-api.digest.v1\0",
+        bytes,
     )
 }
 

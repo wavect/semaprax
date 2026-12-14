@@ -1,3 +1,4 @@
+use crate::report_digest::domain_digest;
 use semaprax::hir;
 use semaprax::project::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,
@@ -8,7 +9,6 @@ use semaprax::project::{
     PublicApiSubject, FLAT_OWNED_RECORD_API_SCHEMA, FLAT_OWNED_RECORD_METADATA_SCHEMA,
     FLAT_OWNED_RECORD_PROJECT_SCHEMA,
 };
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::process::Command;
 
@@ -66,16 +66,7 @@ fn resolve(source: &str) -> hir::ResolvedProgram {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.public-flat-owned-record-api.digest.v1\0");
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    let mut hex = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        use std::fmt::Write as _;
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    format!("sha256:{hex}")
+    domain_digest(b"semaprax.public-flat-owned-record-api.digest.v1\0", bytes)
 }
 
 #[test]

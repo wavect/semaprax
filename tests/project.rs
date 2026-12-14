@@ -58,6 +58,8 @@ mod owned_result_product;
 mod owned_tuple_product;
 #[path = "support/refused_connection.rs"]
 mod refused_connection;
+#[path = "support/report_digest.rs"]
+mod report_digest;
 #[path = "support/retained_interpreter_project.rs"]
 mod retained_interpreter_project;
 #[path = "support/standalone_cli.rs"]

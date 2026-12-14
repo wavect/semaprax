@@ -1,9 +1,9 @@
 //! Compact typed-hole navigation evidence, authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::report_digest::domain_digest;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 struct Fixture(ProjectFixture);
 impl Fixture {
@@ -100,14 +100,7 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
     );
 }
 fn hash(domain: &[u8], text: &str) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((text.len() as u64).to_le_bytes());
-    hash.update(text.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
+    domain_digest(domain, text.as_bytes())
 }
 fn pages(draft: &ProjectCandidateDraft, hole: &str, summary: &Value, facet: &str) -> Vec<Value> {
     let reference = reference(summary, facet);

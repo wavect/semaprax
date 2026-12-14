@@ -1,20 +1,15 @@
 use crate::cli_fixture::{calculator as fixture, cli, replace_exactly_once};
 use crate::image_project::inventory;
+use crate::report_digest::domain_digest;
 use crate::standalone_cli::{stderr, stdout};
-
-use sha2::{Digest, Sha256};
 
 fn replay_payload_digest(envelope: &str) -> String {
     let marker = ",\"payload_digest\":";
     let offset = envelope.rfind(marker).unwrap();
     let payload = format!("{}}}", &envelope[..offset]);
-    let mut digest = Sha256::new();
-    digest.update(b"semaprax.project-execution.payload.v1\0");
-    digest.update((payload.len() as u64).to_le_bytes());
-    digest.update(payload.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
+    domain_digest(
+        b"semaprax.project-execution.payload.v1\0",
+        payload.as_bytes(),
     )
 }
 

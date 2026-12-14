@@ -33,10 +33,7 @@ fn independently_derived_repair_id(base_revision: &str, target: &str) -> String 
         hasher.update((value.len() as u64).to_le_bytes());
         hasher.update(value.as_bytes());
     }
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
+    super::report_support::sha256_text(hasher.finalize().into())
 }
 
 #[test]

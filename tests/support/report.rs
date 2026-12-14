@@ -20,12 +20,7 @@ pub(crate) fn cli(args: &[&str]) -> (i32, String, String) {
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
+    report_digest::sha256_text(Sha256::digest(bytes).into())
 }
 
 /// Preserve the payload verbatim, including hostile JSON such as duplicate

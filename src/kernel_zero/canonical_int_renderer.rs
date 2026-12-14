@@ -10,9 +10,6 @@
 //! equality and otherwise returns Rust's original bytes; hosted authority
 //! transfer remains a separate later-rung decision.
 
-use std::sync::OnceLock;
-
-use super::reify::ReplayedTranslation;
 use super::renderer;
 pub(crate) use super::renderer::RendererRefusal;
 use super::value::Value;
@@ -20,44 +17,18 @@ use super::value::Value;
 pub(crate) const SOURCE: &str = include_str!("canonical_int_renderer.spx");
 const MAX_RENDERED_BYTES: usize = 20;
 
-struct Renderer(ReplayedTranslation);
-
-impl Renderer {
-    fn derive() -> Result<Self, RendererRefusal> {
-        Ok(Self(ReplayedTranslation::derive(
-            SOURCE,
-            renderer::SCALAR_BYTE,
-        )?))
-    }
-
-    fn cached() -> Result<&'static Self, RendererRefusal> {
-        static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
-        RENDERER
-            .get_or_init(Self::derive)
-            .as_ref()
-            .map_err(|error| *error)
-    }
-
-    fn bytes(&self, source: &str, value: i64) -> Result<Vec<u8>, RendererRefusal> {
-        renderer::scalar_bytes(
-            self.0.program(source)?,
-            Value::Int(value),
-            1..=MAX_RENDERED_BYTES,
-        )
-    }
-
-    fn render(&self, source: &str, value: i64) -> Result<String, RendererRefusal> {
-        String::from_utf8(self.bytes(source, value)?).map_err(|_| RendererRefusal::InvalidByte)
-    }
-}
+static RENDERER: renderer::ScalarRenderer<i64> =
+    renderer::ScalarRenderer::new(SOURCE, 1..=MAX_RENDERED_BYTES, |value| {
+        Ok(Value::Int(value))
+    });
 
 pub(crate) fn render(value: i64) -> Result<String, RendererRefusal> {
-    Renderer::cached()?.render(SOURCE, value)
+    RENDERER.render(value)
 }
 
 #[cfg(test)]
 pub(crate) fn render_bytes(value: i64) -> Result<Vec<u8>, RendererRefusal> {
-    Renderer::cached()?.bytes(SOURCE, value)
+    RENDERER.bytes(SOURCE, value)
 }
 
 #[cfg(test)]
@@ -66,7 +37,7 @@ mod tests {
 
     #[test]
     fn cached_renderer_replays_the_exact_component_source_before_emitting_bytes() {
-        let renderer = Renderer::derive().expect("embedded component must derive");
+        let renderer = &RENDERER;
         assert_eq!(
             renderer.bytes(SOURCE, i64::MIN).unwrap(),
             b"-9223372036854775808".to_vec(),

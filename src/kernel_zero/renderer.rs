@@ -3,7 +3,9 @@
 use std::ops::RangeInclusive;
 
 use super::eval::eval_program;
-use super::reify::Refusal;
+use std::sync::OnceLock;
+
+use super::reify::{Refusal, ReplayedTranslation};
 use super::term::{KernelFn, KernelProgram};
 use super::value::Value;
 
@@ -91,17 +93,79 @@ impl<'a> ByteLane<'a> {
     }
 }
 
-pub(super) fn scalar_bytes(
-    program: &KernelProgram,
-    value: Value,
-    bounds: RangeInclusive<usize>,
-) -> Result<Vec<u8>, RendererRefusal> {
-    let lane = ByteLane::new(program, value, "format.render-length", SCALAR_BYTE, bounds)?;
-    let mut bytes = Vec::with_capacity(lane.len());
-    for index in 0..lane.len() {
-        bytes.push(lane.byte(index)?);
+/// Keep the translation and any derivation refusal local to one embedded
+/// component. Several distinct sources use the same byte entry name.
+pub(super) struct Component {
+    source: &'static str,
+    entry: &'static str,
+    translation: OnceLock<Result<ReplayedTranslation, RendererRefusal>>,
+}
+
+impl Component {
+    pub(super) const fn new(source: &'static str, entry: &'static str) -> Self {
+        Self {
+            source,
+            entry,
+            translation: OnceLock::new(),
+        }
     }
-    Ok(bytes)
+
+    pub(super) fn cached(&self) -> Result<&ReplayedTranslation, RendererRefusal> {
+        self.translation
+            .get_or_init(|| {
+                ReplayedTranslation::derive(self.source, self.entry).map_err(RendererRefusal::from)
+            })
+            .as_ref()
+            .map_err(|error| *error)
+    }
+}
+
+pub(super) struct ScalarRenderer<T> {
+    component: Component,
+    input: fn(T) -> Result<Value, RendererRefusal>,
+    bounds: RangeInclusive<usize>,
+}
+
+impl<T> ScalarRenderer<T> {
+    pub(super) const fn new(
+        source: &'static str,
+        bounds: RangeInclusive<usize>,
+        input: fn(T) -> Result<Value, RendererRefusal>,
+    ) -> Self {
+        Self {
+            component: Component::new(source, SCALAR_BYTE),
+            input,
+            bounds,
+        }
+    }
+
+    pub(super) fn render(&self, value: T) -> Result<String, RendererRefusal> {
+        String::from_utf8(self.bytes(self.component.source, value)?)
+            .map_err(|_| RendererRefusal::InvalidByte)
+    }
+
+    pub(super) fn bytes(&self, source: &str, value: T) -> Result<Vec<u8>, RendererRefusal> {
+        let translation = self.component.cached()?;
+        let value = (self.input)(value)?;
+        let program = translation.program(source)?;
+        let lane = ByteLane::new(
+            program,
+            value,
+            "format.render-length",
+            SCALAR_BYTE,
+            self.bounds.clone(),
+        )?;
+        let mut bytes = Vec::with_capacity(lane.len());
+        for index in 0..lane.len() {
+            bytes.push(lane.byte(index)?);
+        }
+        Ok(bytes)
+    }
+}
+
+pub(super) fn unicode_scalar(value: u32) -> Result<Value, RendererRefusal> {
+    char::from_u32(value).ok_or(RendererRefusal::InvalidScalar)?;
+    Ok(Value::Int(i64::from(value)))
 }
 
 /// Each renderer owns one thread-local observer. None disables evaluation,
@@ -163,7 +227,25 @@ impl Shadow {
 mod tests {
     use super::*;
     use crate::kernel_zero::canonical_bool_renderer::SOURCE;
-    use crate::kernel_zero::reify::ReplayedTranslation;
+
+    #[test]
+    fn cached_components_keep_failures_local_and_validate_before_source_replay() {
+        use crate::kernel_zero::canonical_char_renderer::SOURCE as CHAR_SOURCE;
+
+        let invalid = ScalarRenderer::new("", 3..=12, unicode_scalar);
+        let valid = ScalarRenderer::new(CHAR_SOURCE, 3..=12, unicode_scalar);
+        // Initial derivation precedes input validation. Once derived, invalid
+        // scalar values are refused before replaying a changed source.
+        for _ in 0..2 {
+            assert_eq!(invalid.render(0xd800), Err(RendererRefusal::Profile));
+            assert_eq!(
+                valid.bytes(SOURCE, 0xd800),
+                Err(RendererRefusal::InvalidScalar)
+            );
+            assert_eq!(valid.bytes(SOURCE, 65), Err(RendererRefusal::Profile));
+            assert_eq!(valid.render(65).unwrap(), "'A'");
+        }
+    }
 
     #[test]
     fn shadow_scopes_are_independent_lazy_and_reset_after_unwinding() {

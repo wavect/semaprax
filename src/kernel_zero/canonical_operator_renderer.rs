@@ -8,9 +8,6 @@
 //! byte equality before it copies a candidate to formatter output, while
 //! test-only shadows make any mismatch independently observable.
 
-use std::sync::OnceLock;
-
-use super::reify::ReplayedTranslation;
 use super::renderer;
 pub(crate) use super::renderer::RendererRefusal;
 use super::value::Value;
@@ -37,33 +34,20 @@ const NEG: i64 = 13;
 const NOT: i64 = 14;
 const MAX_OPCODE: i64 = NOT;
 
-struct Renderer(ReplayedTranslation);
+struct Renderer(renderer::Component);
+static RENDERER: Renderer = Renderer(renderer::Component::new(SOURCE, renderer::OPERATOR_BYTE));
 
 impl Renderer {
-    fn derive() -> Result<Self, RendererRefusal> {
-        Ok(Self(ReplayedTranslation::derive(
-            SOURCE,
-            renderer::OPERATOR_BYTE,
-        )?))
-    }
-
-    fn cached() -> Result<&'static Self, RendererRefusal> {
-        static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
-        RENDERER
-            .get_or_init(Self::derive)
-            .as_ref()
-            .map_err(|error| *error)
-    }
-
     fn token(
         &self,
         source: &str,
         opcode: i64,
     ) -> Result<([u8; MAX_RENDERED_BYTES], usize), RendererRefusal> {
+        let translation = self.0.cached()?;
         if !(0..=MAX_OPCODE).contains(&opcode) {
             return Err(RendererRefusal::InvalidOpcode);
         }
-        let program = self.0.program(source)?;
+        let program = translation.program(source)?;
         let lane = renderer::ByteLane::new(
             program,
             Value::Int(opcode),
@@ -133,7 +117,7 @@ fn unary_opcode(op: UnaryOp) -> i64 {
 }
 
 fn render(opcode: i64) -> Result<&'static str, RendererRefusal> {
-    Renderer::cached()?.render(SOURCE, opcode)
+    RENDERER.render(SOURCE, opcode)
 }
 
 pub(crate) fn render_binary(op: BinaryOp) -> Result<String, RendererRefusal> {
@@ -146,7 +130,7 @@ pub(crate) fn render_unary(op: UnaryOp) -> Result<String, RendererRefusal> {
 
 #[cfg(test)]
 pub(crate) fn render_bytes(opcode: i64) -> Result<Vec<u8>, RendererRefusal> {
-    Renderer::cached()?.bytes(SOURCE, opcode)
+    RENDERER.bytes(SOURCE, opcode)
 }
 
 /// Test-only single-byte inspection of the same full, source-replayed lane.
@@ -166,7 +150,7 @@ mod tests {
 
     #[test]
     fn cached_renderer_replays_the_exact_component_source_before_emitting_bytes() {
-        let renderer = Renderer::derive().expect("embedded component must derive");
+        let renderer = &RENDERER;
         assert_eq!(
             renderer.bytes(SOURCE, EQ).unwrap(),
             b"==".to_vec(),

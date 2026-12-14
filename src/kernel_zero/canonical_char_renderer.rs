@@ -11,52 +11,17 @@
 //! Tests additionally retain the shadow hook. A later rung still needs the
 //! owned-buffer and hosted evidence required before authority can move.
 
-use std::sync::OnceLock;
-
-use super::reify::ReplayedTranslation;
 use super::renderer;
 pub(crate) use super::renderer::RendererRefusal;
-use super::value::Value;
 
 pub(crate) const SOURCE: &str = include_str!("canonical_char_renderer.spx");
 const MAX_RENDERED_BYTES: usize = 12;
 
-struct Renderer(ReplayedTranslation);
-
-impl Renderer {
-    fn derive() -> Result<Self, RendererRefusal> {
-        Ok(Self(ReplayedTranslation::derive(
-            SOURCE,
-            renderer::SCALAR_BYTE,
-        )?))
-    }
-
-    fn cached() -> Result<&'static Self, RendererRefusal> {
-        static RENDERER: OnceLock<Result<Renderer, RendererRefusal>> = OnceLock::new();
-        RENDERER
-            .get_or_init(Self::derive)
-            .as_ref()
-            .map_err(|error| *error)
-    }
-
-    fn bytes(&self, source: &str, value: u32) -> Result<Vec<u8>, RendererRefusal> {
-        if char::from_u32(value).is_none() {
-            return Err(RendererRefusal::InvalidScalar);
-        }
-        renderer::scalar_bytes(
-            self.0.program(source)?,
-            Value::Int(i64::from(value)),
-            3..=MAX_RENDERED_BYTES,
-        )
-    }
-
-    fn render(&self, source: &str, value: u32) -> Result<String, RendererRefusal> {
-        String::from_utf8(self.bytes(source, value)?).map_err(|_| RendererRefusal::InvalidByte)
-    }
-}
+static RENDERER: renderer::ScalarRenderer<u32> =
+    renderer::ScalarRenderer::new(SOURCE, 3..=MAX_RENDERED_BYTES, renderer::unicode_scalar);
 
 pub(crate) fn render(value: u32) -> Result<String, RendererRefusal> {
-    Renderer::cached()?.render(SOURCE, value)
+    RENDERER.render(value)
 }
 
 /// Test-only access to the independently evaluated byte lane.  The ordinary
@@ -64,7 +29,7 @@ pub(crate) fn render(value: u32) -> Result<String, RendererRefusal> {
 /// Kernel-0-owned formatter buffer or grant it production authority.
 #[cfg(test)]
 pub(crate) fn render_bytes(value: u32) -> Result<Vec<u8>, RendererRefusal> {
-    Renderer::cached()?.bytes(SOURCE, value)
+    RENDERER.bytes(SOURCE, value)
 }
 
 #[cfg(test)]
@@ -73,7 +38,7 @@ mod tests {
 
     #[test]
     fn cached_renderer_replays_the_exact_component_source_before_emitting_bytes() {
-        let renderer = Renderer::derive().expect("embedded component must derive");
+        let renderer = &RENDERER;
         assert_eq!(
             renderer.bytes(SOURCE, u32::from('A')).unwrap(),
             b"'A'".to_vec(),

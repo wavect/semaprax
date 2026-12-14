@@ -1,7 +1,6 @@
 //! Compare actual authenticated borrowed text, never packed pointer identity.
 use super::{
-    error, require_type, value_type, write_u32, BinaryOp, DeclarationId, Diagnostic, Emitter,
-    FunctionExecutionId, ResolvedType, Value,
+    error, require_type, value_type, write_u32, BinaryOp, Diagnostic, Emitter, ResolvedType, Value,
 };
 
 impl Emitter<'_> {
@@ -17,26 +16,12 @@ impl Emitter<'_> {
         // The same predicate receiver as str_starts_with authenticates both
         // carriers even when their lengths differ. Tagged owners must never
         // be rotated into a guest-memory pointer.
-        let helper = if let Some(index) =
-            self.owned_str_predicate_pair(crate::str_ops::StrOp::StartsWith, left, right)
-        {
-            index
-        } else if let Some(index) = self.environment_utf8_index {
-            self.emit_text_helper_view(left);
-            self.emit_text_helper_view(right);
-            index + 1
-        } else {
-            self.emit_text_helper_view(left);
-            self.emit_text_helper_view(right);
-            self.function_indexes
-                .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                    crate::str_ops::STARTS_WITH_ID,
-                )))
-                .copied()
-                .ok_or_else(|| error("Str equality predicate is not indexed"))?
-        };
-        self.output.push(0x10);
-        write_u32(self.output, helper);
+        self.emit_str_predicate(
+            crate::str_ops::StrOp::StartsWith,
+            left,
+            right,
+            "Str equality predicate is not indexed",
+        )?;
         self.get_scalar(left);
         self.output.push(0xa7);
         self.get_scalar(right);

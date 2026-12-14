@@ -1,5 +1,6 @@
 //! Closed borrowed-text helper sections shared by the internal aggregate route.
 use super::*;
+use crate::{str_ops::StrOp, string_ops::StringOp};
 
 pub(super) fn helper_type(
     count: u32,
@@ -31,16 +32,19 @@ pub(super) fn insert_indexes(
         .min()
         .and_then(|index| index.checked_sub(count))
         .ok_or_else(|| error("borrowed text helper index extent is absent"))?;
-    for (offset, id) in [crate::str_ops::STARTS_WITH_ID, crate::str_ops::CONTAINS_ID]
-        .iter()
-        .enumerate()
-    {
-        indexes.insert(
-            FunctionExecutionId::Monomorphic(DeclarationId::new(*id)),
-            base + offset as u32,
-        );
-    }
+    insert_at(indexes, base);
     Ok(())
+}
+
+fn predicate_key(op: StrOp) -> FunctionExecutionId {
+    FunctionExecutionId::Monomorphic(DeclarationId::compiler(
+        crate::hir::CompilerDeclaration::StrOperation(op),
+    ))
+}
+
+pub(super) fn insert_at(indexes: &mut HashMap<FunctionExecutionId, u32>, base: u32) {
+    indexes.insert(predicate_key(StrOp::StartsWith), base);
+    indexes.insert(predicate_key(StrOp::Contains), base + 1);
 }
 
 pub(super) fn append_bodies(count: u32, code: &mut Vec<u8>) {
@@ -61,34 +65,62 @@ pub(super) fn append_bodies(count: u32, code: &mut Vec<u8>) {
 // and ordinary guest ranges. A Str view preserves that same carrier; rotating
 // it into a raw-memory helper would reinterpret a host token as a pointer.
 impl Emitter<'_> {
-    pub(super) fn owned_str_predicate(
+    pub(super) fn emit_str_predicate(
         &mut self,
-        op: crate::str_ops::StrOp,
-        values: &[Value],
-    ) -> Option<u32> {
-        self.owned_str_predicate_pair(op, &values[0], &values[1])
-    }
-
-    pub(super) fn owned_str_predicate_pair(
-        &mut self,
-        op: crate::str_ops::StrOp,
+        op: StrOp,
         left: &Value,
         right: &Value,
-    ) -> Option<u32> {
-        let operation = match op {
-            crate::str_ops::StrOp::StartsWith => crate::string_ops::StringOp::StartsWith,
-            crate::str_ops::StrOp::Contains => crate::string_ops::StringOp::Contains,
-            _ => return None,
+        missing: &'static str,
+    ) -> Result<(), Diagnostic> {
+        let (operation, offset) = match op {
+            StrOp::StartsWith => (StringOp::StartsWith, 1),
+            StrOp::Contains => (StringOp::Contains, 2),
+            _ => return Err(error(missing)),
         };
-        let index = self
-            .function_indexes
-            .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                operation.id(),
-            )))
-            .copied()?;
-        self.get_scalar(left);
-        self.get_scalar(right);
-        Some(index)
+        let owned = FunctionExecutionId::Monomorphic(operation.resolved_id());
+        let helper = if let Some(index) = self.function_indexes.get(&owned).copied() {
+            self.get_scalar(left);
+            self.get_scalar(right);
+            index
+        } else {
+            self.emit_text_helper_view(left);
+            self.emit_text_helper_view(right);
+            if let Some(validator) = self.environment_utf8_index {
+                // Environment predicates follow the host UTF-8 validator.
+                validator + offset
+            } else {
+                self.function_indexes
+                    .get(&predicate_key(op))
+                    .copied()
+                    .ok_or_else(|| error(missing))?
+            }
+        };
+        self.output.push(0x10);
+        write_u32(self.output, helper);
+        Ok(())
+    }
+
+    pub(super) fn check_string_view_profile(&self) -> Result<(), Diagnostic> {
+        if self.standalone_strings
+            && !self
+                .function_indexes
+                .contains_key(&FunctionExecutionId::Monomorphic(
+                    StringOp::Compare.resolved_id(),
+                ))
+        {
+            return Err(error(
+                "standalone internal-String profile does not admit borrowed str views",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn emit_string_view_carrier(&mut self, source: &Value) {
+        self.get_scalar(source);
+        if !self.standalone_strings {
+            self.output.push(0x10);
+            write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+        }
     }
 }
 

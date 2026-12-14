@@ -1623,14 +1623,7 @@ fn emit_byte_exports_profile(
         })
         .collect::<HashMap<_, _>>();
     if uses_str_ops {
-        function_indexes.insert(
-            FunctionExecutionId::Monomorphic(DeclarationId::new(crate::str_ops::STARTS_WITH_ID)),
-            import_count,
-        );
-        function_indexes.insert(
-            FunctionExecutionId::Monomorphic(DeclarationId::new(crate::str_ops::CONTAINS_ID)),
-            import_count + 1,
-        );
+        str_helpers::insert_at(&mut function_indexes, import_count);
     }
 
     if uses_owned_buffer {
@@ -2626,7 +2619,7 @@ fn emit_profile_with_scalar_exports(
         string_runtime::insert_function_indexes(&mut function_indexes, base, uses_string_ordering);
         for (offset, (operation, _)) in toolkit_types.iter().enumerate() {
             function_indexes.insert(
-                FunctionExecutionId::Monomorphic(DeclarationId::new(operation.id())),
+                FunctionExecutionId::Monomorphic(operation.resolved_id()),
                 base + string_runtime::IMPORT_COUNT
                     + u32::from(uses_string_ordering)
                     + offset as u32,
@@ -6952,30 +6945,12 @@ impl Emitter<'_> {
                 }
             }
             crate::str_ops::StrOp::StartsWith | crate::str_ops::StrOp::Contains => {
-                let helper = if let Some(runtime) = self.owned_str_predicate(op, &values) {
-                    runtime
-                } else if let Some(validator) = self.environment_utf8_index {
-                    // Environment helper parameters retain aggregate byte
-                    // carriers and authenticate every byte through the host.
-                    self.emit_text_helper_view(&values[0]);
-                    self.emit_text_helper_view(&values[1]);
-                    validator
-                        + if op == crate::str_ops::StrOp::StartsWith {
-                            1
-                        } else {
-                            2
-                        }
-                } else {
-                    self.emit_text_helper_view(&values[0]);
-                    self.emit_text_helper_view(&values[1]);
-                    let execution = FunctionExecutionId::Monomorphic(DeclarationId::new(op.id()));
-                    self.function_indexes
-                        .get(&execution)
-                        .copied()
-                        .ok_or_else(|| error("borrowed text helper is not indexed"))?
-                };
-                self.output.push(0x10);
-                write_u32(self.output, helper);
+                self.emit_str_predicate(
+                    op,
+                    &values[0],
+                    &values[1],
+                    "borrowed text helper is not indexed",
+                )?;
             }
         }
         self.output.push(0x21);
@@ -7085,32 +7060,12 @@ impl Emitter<'_> {
                 crate::byte_ops::STR_AS_BYTES_ID,
                 Value::Scalar { .. } | Value::ScalarMemory { .. },
             ) => {
-                let internal_string_toolkit = self.standalone_strings
-                    && self
-                        .function_indexes
-                        .contains_key(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                            crate::string_ops::COMPARE_ID,
-                        )));
+                self.check_string_view_profile()?;
                 let source_type = value_type(&source);
-                if source_type == &ResolvedType::String {
-                    if self.standalone_strings && !internal_string_toolkit {
-                        return Err(error(
-                            "standalone internal-String profile does not admit borrowed str views",
-                        ));
-                    }
-                } else {
-                    if self.standalone_strings && !internal_string_toolkit {
-                        return Err(error(
-                            "standalone internal-String profile does not admit borrowed str views",
-                        ));
-                    }
+                if source_type != &ResolvedType::String {
                     require_type(source_type, &ResolvedType::Str, "borrowed str root")?;
                 }
-                self.get_scalar(&source);
-                if !internal_string_toolkit {
-                    self.output.push(0x10);
-                    write_u32(self.output, BYTE_AS_SLICE_IMPORT);
-                }
+                self.emit_string_view_carrier(&source);
             }
             (
                 crate::byte_ops::STRING_AS_STR_ID,
@@ -7121,23 +7076,8 @@ impl Emitter<'_> {
                     &ResolvedType::String,
                     "String view root",
                 )?;
-                if self.standalone_strings {
-                    if !self
-                        .function_indexes
-                        .contains_key(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                            crate::string_ops::COMPARE_ID,
-                        )))
-                    {
-                        return Err(error(
-                            "standalone internal-String profile does not admit borrowed str views",
-                        ));
-                    }
-                    self.get_scalar(&source);
-                } else {
-                    self.get_scalar(&source);
-                    self.output.push(0x10);
-                    write_u32(self.output, BYTE_AS_SLICE_IMPORT);
-                }
+                self.check_string_view_profile()?;
+                self.emit_string_view_carrier(&source);
             }
             _ => return Err(error("borrowed view root disagrees with its operation")),
         }

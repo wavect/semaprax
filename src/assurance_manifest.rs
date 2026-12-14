@@ -369,25 +369,15 @@ pub fn public_view(envelope: &str) -> Result<String, Diagnostic> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use crate::test_source::TempSource;
 
     /// Every executable module needs `fn main() -> i64` or `verify::verify`
     /// rejects it before `generate` ever reaches obligation derivation.
-    fn write_temp(source: &str, label: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-assurance-manifest-{label}-{}-{}.spx",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::write(
-            &path,
-            format!("{source}\n@id(\"app.generate_unit.main\")\nfn main() -> i64 {{ 0 }}\n"),
+    fn write_temp(source: &str, label: &str) -> TempSource {
+        TempSource::write(
+            &format!("{source}\n@id(\"app.generate_unit.main\")\nfn main() -> i64 {{ 0 }}\n"),
+            label,
         )
-        .unwrap();
-        path
     }
 
     #[test]
@@ -415,7 +405,7 @@ mod tests {
             "unit",
         );
         let envelope = generate(&path, &AssuranceManifestOptions::default());
-        std::fs::remove_file(&path).ok();
+        drop(path);
         let envelope = envelope.expect("generate should succeed");
         assert!(envelope.contains("\"schema\":\"semaprax.assurance-manifest.v1\""));
         verify_envelope(&envelope).expect("generated envelope must replay");
@@ -428,7 +418,7 @@ mod tests {
             "resolved",
         );
         let envelope = generate(&path, &AssuranceManifestOptions::default()).unwrap();
-        std::fs::remove_file(&path).ok();
+        drop(path);
         verify_envelope(&envelope).unwrap();
         let value: serde_json::Value = serde_json::from_str(&envelope).unwrap();
         let obligations = value["payload"]["obligations"].as_array().unwrap();
@@ -464,7 +454,7 @@ mod tests {
         );
         let options = AssuranceManifestOptions::default().with_external_records(external);
         let result = generate(&path, &options);
-        std::fs::remove_file(&path).ok();
+        drop(path);
         let diagnostics = result.expect_err("colliding ids must fail closed");
         assert_eq!(diagnostics[0].code, "SPX-Z101");
     }
@@ -483,21 +473,9 @@ mod tests {
     /// above, the accepted case with `main` present.
     #[test]
     fn generate_rejects_a_library_module_with_no_main() {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-assurance-manifest-no-main-{}-{}.spx",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::write(
-            &path,
-            "module app.lib_probe;\n\n@id(\"app.lib_probe.helper\")\nfn helper(a: i64) -> i64 { a }\n",
-        )
-        .unwrap();
+        let path = TempSource::write("module app.lib_probe;\n\n@id(\"app.lib_probe.helper\")\nfn helper(a: i64) -> i64 { a }\n", "no-main");
         let result = generate(&path, &AssuranceManifestOptions::default());
-        std::fs::remove_file(&path).ok();
+        drop(path);
         let diagnostics = result.expect_err("a library module with no `main` must be refused");
         assert!(
             diagnostics
@@ -517,21 +495,9 @@ mod tests {
     /// the missing-`main` check.
     #[test]
     fn generate_rejects_a_module_with_cross_module_imports_even_with_main() {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-assurance-manifest-imports-{}-{}.spx",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::write(
-            &path,
-            "module app.lib_probe2;\n\nuse function @id(\"other.helper\") from other.module as helper;\n\n@id(\"app.lib_probe2.main\")\nfn main() -> i64 { 0 }\n",
-        )
-        .unwrap();
+        let path = TempSource::write("module app.lib_probe2;\n\nuse function @id(\"other.helper\") from other.module as helper;\n\n@id(\"app.lib_probe2.main\")\nfn main() -> i64 { 0 }\n", "imports");
         let result = generate(&path, &AssuranceManifestOptions::default());
-        std::fs::remove_file(&path).ok();
+        drop(path);
         let diagnostics =
             result.expect_err("a module with cross-module imports must be refused standalone");
         assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -546,7 +512,7 @@ mod tests {
         );
         let envelope = generate(&path, &AssuranceManifestOptions::default()).unwrap();
         let path_text = path.display().to_string();
-        std::fs::remove_file(&path).ok();
+        drop(path);
         let view = public_view(&envelope).expect("public view");
         assert!(view.contains("\"classification\":\"runtime_guarded\""));
         assert!(!view.contains(path_text.as_str()));

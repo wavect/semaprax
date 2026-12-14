@@ -15,7 +15,7 @@
 //! what the real translator deterministically derives from the unchanged
 //! source.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use super::render::{render, CertificateBody, RenderInput};
@@ -49,17 +49,8 @@ fn with_executable_main(source: &str) -> String {
     format!("{source}\n@id(\"app.t.proof_certificate_test_main\")\nfn main() -> i64 {{ 0 }}\n")
 }
 
-fn write_temp(source: &str, label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-proof-certificate-{label}-{}-{}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, with_executable_main(source)).unwrap();
-    path
+fn write_temp(source: &str, label: &str) -> crate::test_source::TempSource {
+    crate::test_source::TempSource::write(&with_executable_main(source), label)
 }
 
 fn true_postcondition_source() -> String {
@@ -178,7 +169,7 @@ fn source_bound_replay_refuses_a_v1_proof_with_empty_requires_domain() {
     verify_certificate(&certificate).expect("v1 envelope is structurally valid");
     let error = verify_certificate_against_source(&certificate, &path)
         .expect_err("source-bound proof must not use an empty domain");
-    std::fs::remove_file(&path).ok();
+    drop(path);
     assert_eq!(error.code, "SPX-Z106");
     assert!(error.message.contains("domain is unknown"));
 }
@@ -512,7 +503,7 @@ fn verify_certificate_against_source_accepts_a_genuine_certificate() {
     let source_text = std::fs::read_to_string(&path).unwrap();
     let certificate = proved_certificate(&path, &source_text, "app.t.f");
     let result = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     result.expect("a genuine certificate bound to its exact source must verify");
 }
 
@@ -530,7 +521,7 @@ fn verify_certificate_against_source_rejects_after_source_drift() {
     .unwrap();
 
     let error = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error = error.expect_err("drifted source must be rejected");
     assert_eq!(error.code, "SPX-Z107");
 }
@@ -564,7 +555,7 @@ fn verify_certificate_against_source_rejects_a_declaration_absent_from_the_bound
         &placeholder_artifact_sha256(),
     );
     let error = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error =
         error.expect_err("a claimed declaration absent from the bound source must be rejected");
     assert_eq!(error.code, "SPX-Z107");
@@ -602,7 +593,7 @@ fn verify_certificate_against_source_rejects_a_compiler_version_mismatch() {
         &placeholder_artifact_sha256(),
     );
     let error = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error = error.expect_err("a compiler-version mismatch must be rejected as stale");
     assert_eq!(error.code, "SPX-Z107");
 }
@@ -666,7 +657,7 @@ fn verify_certificate_against_source_rejects_a_script_tampered_with_the_known_va
     verify_certificate(&certificate).expect("internally consistent certificate");
 
     let result = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error = result.expect_err(
         "a script that is not the deterministic translation of the exact source must be rejected",
     );
@@ -683,7 +674,7 @@ fn verify_certificate_against_source_reproduces_a_refuted_extremum_counterexampl
     model.insert("a".to_owned(), ModelValue::Int(i64::MAX as i128));
     let certificate = refuted_certificate(&path, &source_text, "app.t.f", model);
     let result = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     result.expect("a genuine, validated counterexample must independently replay");
 }
 
@@ -733,7 +724,7 @@ fn verify_certificate_against_source_rejects_a_counterexample_that_does_not_repl
         &artifact_sha256,
     );
     let result = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error = result.expect_err("a fabricated counterexample must not independently replay");
     assert_eq!(error.code, "SPX-Z106");
 }
@@ -799,7 +790,7 @@ fn verify_certificate_against_source_rejects_a_tampered_artifact_digest_even_wit
     verify_certificate(&certificate).expect("internally consistent certificate");
 
     let result = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error = result.expect_err(
         "an artifact digest that is not the exact current source's compiled Wasm core module \
          must be rejected",
@@ -939,7 +930,7 @@ fn verify_certificate_against_artifact_rejects_a_different_programs_artifact() {
 fn export_without_a_solver_provisioned_is_refused() {
     let path = write_temp(&true_postcondition_source(), "no-solver");
     let result = export_postcondition_certificate(&path, "app.t.f", 0, None, &short_limits());
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let diagnostics = result.expect_err("no certificate without a real solver run");
     assert_eq!(diagnostics[0].code, "SPX-Z105");
     assert!(diagnostics[0].message.contains(ENV_Z3_PATH));
@@ -949,7 +940,7 @@ fn export_without_a_solver_provisioned_is_refused() {
 fn export_rejects_a_declaration_outside_the_bounded_subset_before_requiring_a_solver() {
     let path = write_temp(&unsupported_subset_source(), "unsupported");
     let result = export_postcondition_certificate(&path, "app.t.f", 0, None, &short_limits());
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let diagnostics = result.expect_err("a call is outside the bounded subset");
     assert_eq!(diagnostics[0].code, "SPX-Z105");
     assert!(diagnostics[0]
@@ -961,7 +952,7 @@ fn export_rejects_a_declaration_outside_the_bounded_subset_before_requiring_a_so
 fn export_rejects_an_out_of_range_ensures_index() {
     let path = write_temp(&true_postcondition_source(), "oob-index");
     let result = export_postcondition_certificate(&path, "app.t.f", 5, None, &short_limits());
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let diagnostics = result.expect_err("ensures_index 5 is out of range");
     assert_eq!(diagnostics[0].code, "SPX-Z105");
 }
@@ -971,7 +962,7 @@ fn export_rejects_an_unknown_declaration_id() {
     let path = write_temp(&true_postcondition_source(), "unknown-declaration");
     let result =
         export_postcondition_certificate(&path, "app.t.does_not_exist", 0, None, &short_limits());
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let diagnostics = result.expect_err("declaration does not exist");
     assert_eq!(diagnostics[0].code, "SPX-Z105");
 }
@@ -1039,7 +1030,7 @@ fn verify_certificate_with_capability_runs_binding_checks_before_the_capability(
     .unwrap();
 
     let result = verify_certificate_with_capability(&certificate, &path, &AlwaysOkKernelCapability);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error = result.expect_err(
         "a source-drifted certificate must be rejected before an always-confirming capability \
          is ever reached",
@@ -1065,7 +1056,7 @@ fn verify_certificate_with_capability_actually_invokes_the_supplied_capability()
     assert_eq!(error.message, KERNEL_CAPABILITY_REJECTED);
 
     let result = verify_certificate_with_capability(&certificate, &path, &AlwaysOkKernelCapability);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     result.expect("a confirming capability over an otherwise-genuine certificate must accept");
 }
 
@@ -1082,7 +1073,7 @@ fn verify_certificate_with_capability_never_consults_the_capability_for_a_refute
     // validated above, so no kernel is consulted for it at all.
     let result =
         verify_certificate_with_capability(&certificate, &path, &AlwaysRejectKernelCapability);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     result.expect("a refuted certificate's capability step must be a no-op, never a rejection");
 }
 
@@ -1114,7 +1105,7 @@ fn provisioned_z3_exports_a_proved_certificate_that_independently_verifies() {
     verify_certificate_against_source(&certificate, &path).expect("source-bound replay");
     let with_solver_result =
         verify_certificate_with_solver(&certificate, &path, &provisioning, &short_limits());
-    std::fs::remove_file(&path).ok();
+    drop(path);
     with_solver_result.expect("re-running the exact embedded script must also say unsat");
     assert!(certificate.contains("\"verdict\":\"proved\""));
 }
@@ -1131,7 +1122,7 @@ fn provisioned_z3_exports_a_refuted_certificate_with_a_validated_counterexample(
     assert!(certificate.contains("\"verdict\":\"refuted\""));
     verify_certificate(&certificate).expect("structural replay");
     let against_source_result = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     against_source_result.expect("the recorded counterexample must independently replay");
 }
 
@@ -1146,7 +1137,7 @@ fn provisioned_z3_exports_the_exact_i64_extremum_overflow_as_a_refuted_certifica
 
     assert!(certificate.contains("\"kind\":\"trapped\""));
     let result = verify_certificate_against_source(&certificate, &path);
-    std::fs::remove_file(&path).ok();
+    drop(path);
     result.expect("the validated trap must independently replay");
 }
 
@@ -1161,7 +1152,7 @@ fn provisioned_z3_certificate_export_is_byte_identical_across_repeated_runs() {
     let second =
         export_postcondition_certificate(&path, "app.t.f", 0, Some(&provisioning), &short_limits())
             .expect("second export");
-    std::fs::remove_file(&path).ok();
+    drop(path);
     assert_eq!(first, second, "repeated export must be byte-identical");
 }
 
@@ -1192,7 +1183,7 @@ fn provisioned_z3_verify_certificate_with_solver_rejects_a_falsely_claimed_prove
     match run(&provisioning, &script, &short_limits()) {
         Verdict::Sat(_) => {}
         other => {
-            std::fs::remove_file(&path).ok();
+            drop(path);
             panic!("expected this false postcondition to be sat, got {other:?}");
         }
     }
@@ -1226,7 +1217,7 @@ fn provisioned_z3_verify_certificate_with_solver_rejects_a_falsely_claimed_prove
 
     let result =
         verify_certificate_with_solver(&certificate, &path, &provisioning, &short_limits());
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let error = result.expect_err(
         "a falsely claimed proved certificate must be rejected once a solver actually runs its \
          exact embedded script",

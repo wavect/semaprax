@@ -81,21 +81,11 @@ fn solver_model_symbols_replay_as_authored_parameter_names() {
 /// Every executable module needs `fn main() -> i64`, exactly like
 /// `assurance_manifest`'s own `write_temp` test helper appends; `generate()`
 /// otherwise rejects the module before `derive_obligations` ever runs.
-fn write_temp(source: &str, label: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-smt-discharge-{label}-{}-{}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(
-        &path,
-        format!("{source}\n@id(\"app.t.smt_discharge_test_main\")\nfn main() -> i64 {{ 0 }}\n"),
+fn write_temp(source: &str, label: &str) -> crate::test_source::TempSource {
+    crate::test_source::TempSource::write(
+        &format!("{source}\n@id(\"app.t.smt_discharge_test_main\")\nfn main() -> i64 {{ 0 }}\n"),
+        label,
     )
-    .unwrap();
-    path
 }
 
 fn short_limits() -> RunLimits {
@@ -488,7 +478,7 @@ fn merging_an_smt_method_into_an_already_derived_obligation_fails_closed_today()
     };
     let options = AssuranceManifestOptions::default().with_external_records(external);
     let result = generate(&path, &options);
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let diagnostics = result.expect_err(
         "today, an external record sharing an already-derived obligation id fails closed \

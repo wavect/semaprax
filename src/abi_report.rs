@@ -706,28 +706,14 @@ fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
     fn resolved_program(source: &str, path: &Path) -> ResolvedProgram {
         let program = parse(source, path).expect("parses");
         hir::resolve(&program).expect("resolves")
     }
 
-    fn write_temp(source: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-abi-report-{}-{}.spx",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::write(&path, source).unwrap();
-        path
-    }
-
-    fn cleanup(path: &Path) {
-        let _ = std::fs::remove_file(path);
+    fn write_temp(source: &str) -> crate::test_source::TempSource {
+        crate::test_source::TempSource::write(source, "abi-report")
     }
 
     #[test]
@@ -810,7 +796,6 @@ fn main() -> i64 { 0 }
         assert_eq!(facts.parameters[1].c_type, "int64_t");
         assert_eq!(facts.wasm_parameters, vec!["i32", "i64"]);
         assert_eq!(facts.wasm_result, "i32");
-        cleanup(&path);
     }
 
     #[test]
@@ -921,7 +906,6 @@ fn main() -> i64 { 0 }
             !envelope.contains("app.main"),
             "an unselected function stays out of the report"
         );
-        cleanup(&path);
     }
 
     /// A stable identity is arbitrary text, so it can carry characters that
@@ -970,6 +954,5 @@ fn main() -> i64 { 0 }\n",
             identity,
             "independent replay recovers the identity byte-for-byte"
         );
-        cleanup(&path);
     }
 }

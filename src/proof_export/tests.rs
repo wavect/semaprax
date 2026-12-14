@@ -20,6 +20,7 @@
 //! recorded half of the same evidence, and they go stale silently unless
 //! that job re-derives them, which is why it is a release blocker.
 
+use crate::test_source::TempSource;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
@@ -57,21 +58,8 @@ fn with_main(source: &str) -> String {
     format!("{source}\n@id(\"app.t.proof_export_test_main\")\nfn main() -> i64 {{ 0 }}\n")
 }
 
-fn write_temp_exact(source: &str, label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-proof-export-{label}-{}-{}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn write_temp(source: &str, label: &str) -> PathBuf {
-    write_temp_exact(&with_main(source), label)
+fn write_temp(source: &str, label: &str) -> TempSource {
+    TempSource::write(&with_main(source), label)
 }
 
 fn program(source: &str) -> crate::ast::Program {
@@ -649,7 +637,6 @@ fn a_certificate_from_an_accepting_kernel_replays_structurally_and_against_sourc
     assert_eq!(checked.ensures_index, 0);
     verify_certificate_against_source(&certificate, &path).expect("source-bound replay");
     assert!(certificate.contains(ARTIFACT_TARGET));
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -664,7 +651,6 @@ fn a_certificate_fails_closed_when_the_bound_source_drifts() {
     let error = verify_certificate_against_source(&certificate, &path)
         .expect_err("source drift must fail closed");
     assert_eq!(error.code, "SPX-Z112");
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -674,7 +660,6 @@ fn a_certificate_fails_closed_when_its_payload_is_tampered_with() {
     let tampered = certificate.replace("\"kernel_checked\"", "\"kernel_chocked\"");
     assert_ne!(tampered, certificate);
     assert!(verify_certificate(&tampered).is_err());
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -686,7 +671,6 @@ fn a_certificate_whose_embedded_lean_document_was_edited_is_refused() {
     let edited = certificate.replace("spx_app", "spx_zpx");
     assert_ne!(edited, certificate);
     assert!(verify_certificate(&edited).is_err());
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -702,7 +686,6 @@ fn a_certificate_fails_closed_when_the_compiler_identity_drifts() {
     // refuses; the version check is a second, independent guard for a
     // certificate whose digest was recomputed by whoever edited it.
     assert!(verify_certificate_against_source(&moved, &path).is_err());
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -716,7 +699,6 @@ fn artifact_binding_accepts_only_the_exact_bound_bytes() {
     let mut mutated = artifact.clone();
     mutated.push(0);
     assert!(verify_certificate_against_artifact(&certificate, &mutated).is_err());
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -765,7 +747,6 @@ fn trust_chain_view_separates_kernel_artifact_lowering_and_runtime_status() {
     )
     .expect_err("source drift must refuse the entire view");
     assert_eq!(error.code, "SPX-Z112");
-    std::fs::remove_file(path).ok();
 }
 
 #[test]
@@ -960,7 +941,6 @@ fn no_certificate_is_produced_when_the_kernel_reports_an_admitted_hole() {
     let error = export_obligation_certificate(&path, "app.t.shifted", 0, &kernel)
         .expect_err("an admitted hole is not a proof");
     assert!(error[0].message.contains("admitted_hole"), "{error:?}");
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -975,7 +955,6 @@ fn branchy(a: i64) -> i64 ensures result >= 0 { if a >= 0 { a } else { 0 } }\n";
         error[0].message.contains("conditional_expression"),
         "{error:?}"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 // ---------------------------------------------------------------------
@@ -1005,7 +984,6 @@ fn a_capability_that_always_confirms_cannot_rescue_a_drifted_certificate() {
         verify_certificate_with_capability(&certificate, &path, &AlwaysConfirms).is_err(),
         "binding checks must run before the capability is consulted"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -1014,7 +992,6 @@ fn a_lean_kernel_recheck_reproduces_the_exact_recorded_axiom_results() {
     let certificate = certificate_for(&path);
     verify_certificate_with_kernel(&certificate, &path, &AcceptingKernel)
         .expect("the same pinned-kernel result must reproduce");
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -1029,7 +1006,6 @@ fn a_lean_kernel_recheck_refuses_an_admitted_hole() {
         .expect_err("a recheck with an admitted hole is not proof");
     assert_eq!(error.code, "SPX-Z110");
     assert!(error.message.contains("admitted_hole"), "{}", error.message);
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -1049,7 +1025,6 @@ fn a_lean_kernel_recheck_refuses_a_resealed_axiom_result_tamper() {
         .expect_err("the fresh kernel result must disagree with the tampered record");
     assert_eq!(error.code, "SPX-Z112");
     assert!(error.message.contains("axiom results"), "{}", error.message);
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -1072,7 +1047,6 @@ fn a_lean_kernel_recheck_never_runs_before_source_binding() {
         0,
         "the kernel must not see unbound bytes"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -1120,7 +1094,6 @@ fn source_replay_refuses_every_resealed_selected_obligation_identity_tamper_befo
         assert_eq!(error.code, "SPX-Z112", "{label}");
         assert_eq!(kernel.calls.get(), 0, "{label}");
     }
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -1158,7 +1131,6 @@ fn source_replay_refuses_a_resealed_missing_range_obligation_before_kernel() {
         0,
         "kernel must not see an incomplete claim"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 // ---------------------------------------------------------------------
@@ -1191,7 +1163,6 @@ fn export_source_reports_coverage_and_never_writes_to_the_source() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
     assert!(coverage.contains("app.t.shifted"));
     assert!(export.lean_source.contains("#print axioms"));
-    std::fs::remove_file(&path).ok();
 }
 
 /// The deliberate re-pin path for
@@ -1274,7 +1245,6 @@ fn a_certificate_whose_embedded_lean_document_was_weakened_is_refused_by_re_deri
         .expect_err("a weakened embedded theorem must be refused by re-derivation");
     assert_eq!(error.code, "SPX-Z112");
     assert!(error.message.contains("re-rendering"), "{}", error.message);
-    std::fs::remove_file(&path).ok();
 }
 
 /// `artifact_binding_accepts_only_the_exact_bound_bytes` above only proves
@@ -1333,8 +1303,6 @@ fn verify_certificate_against_artifact_rejects_a_prior_heads_artifact() {
     let error = verify_certificate_against_artifact(&certificate, &current_artifact)
         .expect_err("a prior-head certificate must not bind to a later head's artifact");
     assert_eq!(error.code, "SPX-Z112");
-
-    std::fs::remove_file(&path).ok();
 }
 
 // ---------------------------------------------------------------------

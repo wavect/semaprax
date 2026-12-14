@@ -125,14 +125,13 @@ fn scalar_corpus_module_is_wholly_admitted_and_byte_deterministic() {
 
 #[test]
 fn scalar_corpus_certificate_replays_against_its_exact_source_and_artifact() {
-    let path = super::write_temp_exact(SCALAR_CORPUS, "scalar-corpus-certificate");
+    let path = super::TempSource::write(SCALAR_CORPUS, "scalar-corpus-certificate");
     let certificate = certificate_for_declaration(&path, "app.scalar.increment");
     let checked = verify_certificate(&certificate).expect("structural scalar certificate replay");
     assert_eq!(checked.declaration_id, "app.scalar.increment");
     assert!(certificate.contains("\"module\":\"app.scalar\""));
     verify_certificate_against_source(&certificate, &path)
         .expect("scalar certificate must rederive its exact Lean and Wasm bindings");
-    std::fs::remove_file(&path).ok();
 }
 
 #[test]

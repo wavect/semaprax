@@ -1390,24 +1390,9 @@ fn checked_uint8(value: Option<u8>) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-    fn write_temp(source: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-property-tests-{}-{}.spx",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::write(&path, source).unwrap();
-        path
-    }
-
-    #[allow(dead_code)]
-    fn cleanup(path: &Path) {
-        let _ = std::fs::remove_file(path);
+    fn write_temp(source: &str) -> crate::test_source::TempSource {
+        crate::test_source::TempSource::write(source, "property-tests")
     }
 
     const VALID_SOURCE: &str = r#"
@@ -1494,7 +1479,6 @@ fn main() -> i64
         let path = write_temp("this is not semaprax");
         let outcome = generate(&path, &PropertyTestOptions::default());
         assert!(outcome.is_err());
-        cleanup(&path);
     }
 
     #[test]
@@ -1513,7 +1497,6 @@ fn bad(value: i64) -> i64
         let outcome = generate(&path, &PropertyTestOptions::default());
         let errors = outcome.expect_err("verification errors must fail closed");
         assert!(errors.iter().any(|item| item.severity.is_error()));
-        cleanup(&path);
     }
 
     #[test]
@@ -1526,7 +1509,6 @@ fn bad(value: i64) -> i64
         };
         let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut mutate);
         assert!(outcome.is_err(), "drift after parse must reject the report");
-        cleanup(&path);
     }
 
     #[test]
@@ -1536,6 +1518,5 @@ fn bad(value: i64) -> i64
         let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut noop);
         let report = outcome.expect("clean hooks must not interfere");
         assert!(report.contains(SCHEMA));
-        cleanup(&path);
     }
 }

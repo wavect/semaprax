@@ -589,16 +589,8 @@ fn beta(value: i64) -> i64 { value }
 fn main() -> i64 { beta(0) }
 "#;
 
-    fn write_temp(source: &str) -> std::path::PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-capability-manifest-unit-{}-{}.spx",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::write(&path, source).unwrap();
-        path
+    fn write_temp(source: &str) -> crate::test_source::TempSource {
+        crate::test_source::TempSource::write(source, "capability-manifest-unit")
     }
 
     /// The manifest is a canonical inventory: module permits, function
@@ -659,7 +651,6 @@ fn main() -> i64 { beta(0) }
             "a domain nothing declares stays empty by default"
         );
         assert_eq!(ambient["secrets"], AMBIENT_NONE);
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A module that declares no capability at all still produces a complete
@@ -694,6 +685,5 @@ fn main() -> i64 { beta(0) }
             }),
             "all five domains are asserted empty rather than left out"
         );
-        let _ = std::fs::remove_file(&path);
     }
 }

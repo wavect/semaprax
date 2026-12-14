@@ -20,8 +20,8 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
     let resolved = hir::resolve(&program).unwrap();
     hir::validate(&resolved).unwrap();
     let ordered = validate_profile(&resolved).unwrap();
-    let mut lowering =
-        aggregate::lower_selected_functions(&resolved, &ordered, &ordered[0]).unwrap();
+    let mut lowering = aggregate::lower_exported_functions(&resolved, &ordered).unwrap();
+    assert_eq!(lowering.selected_index, [0, 1, 2, 3]);
     for shape in Shape::ALL {
         let mut body = vec![0x00];
         match outcome {
@@ -56,7 +56,6 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
     let graph_json = graph::to_json(&program).unwrap();
     compose(
         lowering,
-        &[0, 1, 2, 3],
         &graph::revision(&program),
         Sha256::digest(graph_json.as_bytes()).into(),
         plan_digest(&layout_digests),
@@ -129,5 +128,55 @@ fn adversarial_selected_bodies_trap_before_publishing_poisoned_results() {
         output.status.success(),
         "Node generic-record v7 hostile gate failed: {}",
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn shared_lowering_matches_individual_exports_and_rejects_bad_closures() {
+    let source = crate::parse(SOURCE_V7, Path::new("exports.spx")).unwrap();
+    let program = hir::resolve(&source).unwrap();
+    hir::validate(&program).unwrap();
+    let mut ids = validate_profile(&program).unwrap();
+    // Exercise a different order from the HIR table as well as the profile order.
+    for _ in 0..2 {
+        let shared = aggregate::lower_exported_functions(&program, &ids).unwrap();
+        assert_eq!(shared.selected_index, [0, 1, 2, 3]);
+        for (id, index) in ids.iter().zip(&shared.selected_index) {
+            let single = aggregate::lower_selected_functions(&program, &ids, id).unwrap();
+            assert_eq!(single.selected_index, *index);
+            assert!(single.types == shared.types);
+            assert_eq!(single.function_type_indexes, shared.function_type_indexes);
+            assert_eq!(single.bodies, shared.bodies);
+        }
+        ids.reverse();
+    }
+    let missing = DeclarationId::new("component.missing");
+    for (bad, expected) in [
+        (
+            vec![],
+            "selected aggregate lowering requires a function closure".to_owned(),
+        ),
+        (
+            vec![ids[0].clone(), ids[0].clone()],
+            format!("selected aggregate closure repeats function `{}`", ids[0]),
+        ),
+        (
+            vec![missing.clone()],
+            format!("selected aggregate function `{missing}` is missing"),
+        ),
+    ] {
+        let error = aggregate::lower_exported_functions(&program, &bad)
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "SPX-W110");
+        assert_eq!(error.message, expected);
+    }
+    let error = aggregate::lower_selected_functions(&program, &ids, &missing)
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "SPX-W110");
+    assert_eq!(
+        error.message,
+        format!("selected aggregate closure omits `{missing}`")
     );
 }

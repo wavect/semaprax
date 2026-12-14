@@ -9,7 +9,7 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::graph;
 use crate::hir::{
-    self, DeclarationId, IdentityOrigin, ResolvedExprKind, ResolvedMatchPattern, ResolvedProgram,
+    self, DeclarationId, ResolvedExprKind, ResolvedMatchPattern, ResolvedProgram,
     ResolvedRecordMatchFieldPattern, ResolvedType, ResolvedTypeDeclarationKind,
 };
 
@@ -181,25 +181,7 @@ pub(crate) fn emit_private_record_pattern_core_v8(
             "record-pattern Phantom instances lost exact identity",
         ));
     }
-    let mut lowerings = Vec::new();
-    for id in &ordered {
-        lowerings.push(aggregate::lower_selected_functions(
-            &resolved, &ordered, id,
-        )?);
-    }
-    let primary = lowerings.remove(0);
-    let mut selected_indexes = vec![primary.selected_index];
-    for lowering in lowerings {
-        if lowering.types != primary.types
-            || lowering.function_type_indexes != primary.function_type_indexes
-            || lowering.bodies != primary.bodies
-        {
-            return Err(profile_error(
-                "record-pattern selected lowerings disagree on their shared closure",
-            ));
-        }
-        selected_indexes.push(lowering.selected_index);
-    }
+    let lowering = aggregate::lower_exported_functions(&resolved, &ordered)?;
     let source_revision = graph::revision(program);
     let graph_json = graph::to_json(program).map_err(first_error)?;
     if !graph_json.starts_with("{\"schema\":\"semaprax.graph.v13\",") {
@@ -208,8 +190,7 @@ pub(crate) fn emit_private_record_pattern_core_v8(
     let graph_digest = Sha256::digest(graph_json.as_bytes()).into();
     let plan_digest = plan_digest(&layout_digests);
     let bytes = compose(
-        primary,
-        &selected_indexes,
+        lowering,
         &source_revision,
         graph_digest,
         plan_digest,
@@ -239,14 +220,11 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         .types
         .iter()
         .filter(|declaration| {
-            !program
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
+            !crate::wit_component::compiler_owned(program, declaration.id.as_str())
         })
         .collect::<Vec<_>>();
     if authored.len() != 1
-        || authored[0].id != DeclarationId::new(PHANTOM_ID)
+        || authored[0].id.as_str() != PHANTOM_ID
         || authored[0].type_parameters.len() != 1
         || !matches!(authored[0].kind, ResolvedTypeDeclarationKind::Record { .. })
     {
@@ -254,10 +232,9 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
             "record-pattern v8 template identity or parameters changed",
         ));
     }
-    let expected_ids = FUNCTION_IDS.map(DeclarationId::new);
     for (index, shape) in Shape::ALL.into_iter().enumerate() {
         let function = &program.functions[index];
-        if function.id != expected_ids[index]
+        if function.id.as_str() != FUNCTION_IDS[index]
             || function.params.len() != 2
             || function.params[0].ty != shape.ty()
             || function.params[1].ty != ResolvedType::I64
@@ -275,7 +252,7 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         validate_exact_pattern_body(&function.body, shape, &function.params[0].id)?;
     }
     let main = &program.functions[4];
-    if main.id != DeclarationId::new("app.main")
+    if main.id.as_str() != "app.main"
         || !main.params.is_empty()
         || main.return_type != ResolvedType::I64
         || !main.effects.is_empty()
@@ -289,7 +266,12 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
     {
         return Err(profile_error("record-pattern v8 app.main shape changed"));
     }
-    Ok(expected_ids.to_vec())
+    Ok(program
+        .functions
+        .iter()
+        .take(FUNCTION_IDS.len())
+        .map(|function| function.id.clone())
+        .collect())
 }
 
 fn validate_exact_pattern_body(
@@ -343,9 +325,9 @@ fn validate_exact_pattern_body(
             "record-pattern v8 marker is not an exact binding",
         ));
     };
-    if record != &DeclarationId::new(PHANTOM_ID)
+    if record.as_str() != PHANTOM_ID
         || instance != &shape.ty()
-        || fields[0].field != DeclarationId::new(MARKER_ID)
+        || fields[0].field.as_str() != MARKER_ID
         || marker.ty != ResolvedType::Bool
         || marker.ownership != crate::hir::OwnershipMode::Value
     {
@@ -414,11 +396,11 @@ fn is_exact_int(expression: &crate::hir::ResolvedExpr, expected: i64) -> bool {
 
 fn require_layout(layout: &AggregateLayout, instance: &ResolvedType) -> Result<(), Diagnostic> {
     if layout.instance != *instance
-        || layout.record != DeclarationId::new(PHANTOM_ID)
+        || layout.record.as_str() != PHANTOM_ID
         || layout.size != 4
         || layout.align != 4
         || layout.fields.len() != 1
-        || layout.fields[0].field != DeclarationId::new(MARKER_ID)
+        || layout.fields[0].field.as_str() != MARKER_ID
         || layout.fields[0].ty != ResolvedType::Bool
         || layout.fields[0].offset != 0
     {
@@ -452,8 +434,7 @@ fn plan_digest(layout_digests: &[[u8; 32]; 2]) -> [u8; 32] {
 }
 
 fn compose(
-    lowering: aggregate::SelectedAggregateLowering,
-    selected_indexes: &[u32],
+    lowering: aggregate::SelectedAggregateLowering<Vec<u32>>,
     source_revision: &str,
     graph_digest: [u8; 32],
     plan_digest: [u8; 32],
@@ -463,7 +444,7 @@ fn compose(
         mut types,
         function_type_indexes,
         bodies: mut source_bodies,
-        ..
+        selected_index: selected_indexes,
     } = lowering;
     if selected_indexes != [0, 1, 2, 3]
         || source_bodies.len() != 4

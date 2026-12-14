@@ -8,9 +8,7 @@ use crate::aggregate_layout::{AggregateLayout, AggregateTarget};
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::graph;
-use crate::hir::{
-    self, DeclarationId, IdentityOrigin, ResolvedProgram, ResolvedType, ResolvedTypeDeclarationKind,
-};
+use crate::hir::{self, DeclarationId, ResolvedProgram, ResolvedType, ResolvedTypeDeclarationKind};
 
 use super::component_status::{
     emit_normalized_status, emit_status_fields, ARITHMETIC_DOMAIN, CONTRACT_DOMAIN,
@@ -195,25 +193,7 @@ pub(crate) fn emit_private_generic_record_core_v7(
             "Phantom concrete instances lost exact-instance layout identity",
         ));
     }
-    let mut lowerings = Vec::new();
-    for id in &ordered {
-        lowerings.push(aggregate::lower_selected_functions(
-            &resolved, &ordered, id,
-        )?);
-    }
-    let primary = lowerings.remove(0);
-    let mut selected_indexes = vec![primary.selected_index];
-    for lowering in lowerings {
-        if lowering.types != primary.types
-            || lowering.function_type_indexes != primary.function_type_indexes
-            || lowering.bodies != primary.bodies
-        {
-            return Err(profile_error(
-                "generic-record selected lowerings disagree on their shared closure",
-            ));
-        }
-        selected_indexes.push(lowering.selected_index);
-    }
+    let lowering = aggregate::lower_exported_functions(&resolved, &ordered)?;
     let source_revision = graph::revision(program);
     let graph_json = graph::to_json(program).map_err(first_error)?;
     if !graph_json.starts_with("{\"schema\":\"semaprax.graph.v12\",") {
@@ -222,8 +202,7 @@ pub(crate) fn emit_private_generic_record_core_v7(
     let graph_digest = Sha256::digest(graph_json.as_bytes()).into();
     let plan_digest = plan_digest(&layout_digests);
     let bytes = compose(
-        primary,
-        &selected_indexes,
+        lowering,
         &source_revision,
         graph_digest,
         plan_digest,
@@ -249,15 +228,12 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         .types
         .iter()
         .filter(|declaration| {
-            !program
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
+            !crate::wit_component::compiler_owned(program, declaration.id.as_str())
         })
         .collect::<Vec<_>>();
     if authored.len() != 2
-        || authored[0].id != DeclarationId::new(DUO_ID)
-        || authored[1].id != DeclarationId::new(PHANTOM_ID)
+        || authored[0].id.as_str() != DUO_ID
+        || authored[1].id.as_str() != PHANTOM_ID
         || authored[0].type_parameters.len() != 2
         || authored[1].type_parameters.len() != 1
         || !matches!(authored[0].kind, ResolvedTypeDeclarationKind::Record { .. })
@@ -267,13 +243,12 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
             "generic-record v7 template identities or parameter order changed",
         ));
     }
-    let expected_ids = FUNCTION_IDS.map(DeclarationId::new);
     if program
         .functions
         .iter()
         .take(4)
-        .map(|function| &function.id)
-        .ne(expected_ids.iter())
+        .map(|function| function.id.as_str())
+        .ne(FUNCTION_IDS)
     {
         return Err(profile_error(
             "generic-record v7 function identities or order changed",
@@ -298,7 +273,7 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         }
     }
     let main = &program.functions[4];
-    if main.id != DeclarationId::new("app.main")
+    if main.id.as_str() != "app.main"
         || !main.params.is_empty()
         || main.return_type != ResolvedType::I64
         || !main.effects.is_empty()
@@ -307,15 +282,20 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
     {
         return Err(profile_error("generic-record v7 app.main shape changed"));
     }
-    Ok(expected_ids.to_vec())
+    Ok(program
+        .functions
+        .iter()
+        .take(FUNCTION_IDS.len())
+        .map(|function| function.id.clone())
+        .collect())
 }
 
 fn require_layout(layout: &AggregateLayout, shape: Shape) -> Result<(), Diagnostic> {
     let expected_record = match shape {
-        Shape::DuoI64Bool | Shape::DuoBoolI64 => DeclarationId::new(DUO_ID),
-        Shape::PhantomI64 | Shape::PhantomBool => DeclarationId::new(PHANTOM_ID),
+        Shape::DuoI64Bool | Shape::DuoBoolI64 => DUO_ID,
+        Shape::PhantomI64 | Shape::PhantomBool => PHANTOM_ID,
     };
-    if layout.instance != shape.ty() || layout.record != expected_record {
+    if layout.instance != shape.ty() || layout.record.as_str() != expected_record {
         return Err(profile_error("generic-record v7 layout instance changed"));
     }
     let valid = match shape {
@@ -323,10 +303,10 @@ fn require_layout(layout: &AggregateLayout, shape: Shape) -> Result<(), Diagnost
             layout.size == 16
                 && layout.align == 8
                 && layout.fields.len() == 2
-                && layout.fields[0].field == DeclarationId::new("component.duo.left")
+                && layout.fields[0].field.as_str() == "component.duo.left"
                 && layout.fields[0].ty == ResolvedType::I64
                 && layout.fields[0].offset == 0
-                && layout.fields[1].field == DeclarationId::new("component.duo.right")
+                && layout.fields[1].field.as_str() == "component.duo.right"
                 && layout.fields[1].ty == ResolvedType::Bool
                 && layout.fields[1].offset == 8
         }
@@ -334,10 +314,10 @@ fn require_layout(layout: &AggregateLayout, shape: Shape) -> Result<(), Diagnost
             layout.size == 16
                 && layout.align == 8
                 && layout.fields.len() == 2
-                && layout.fields[0].field == DeclarationId::new("component.duo.left")
+                && layout.fields[0].field.as_str() == "component.duo.left"
                 && layout.fields[0].ty == ResolvedType::Bool
                 && layout.fields[0].offset == 0
-                && layout.fields[1].field == DeclarationId::new("component.duo.right")
+                && layout.fields[1].field.as_str() == "component.duo.right"
                 && layout.fields[1].ty == ResolvedType::I64
                 && layout.fields[1].offset == 8
         }
@@ -345,7 +325,7 @@ fn require_layout(layout: &AggregateLayout, shape: Shape) -> Result<(), Diagnost
             layout.size == 4
                 && layout.align == 4
                 && layout.fields.len() == 1
-                && layout.fields[0].field == DeclarationId::new("component.phantom.marker")
+                && layout.fields[0].field.as_str() == "component.phantom.marker"
                 && layout.fields[0].ty == ResolvedType::Bool
                 && layout.fields[0].offset == 0
         }
@@ -382,8 +362,7 @@ fn plan_digest(layout_digests: &[[u8; 32]; 4]) -> [u8; 32] {
 }
 
 fn compose(
-    lowering: aggregate::SelectedAggregateLowering,
-    selected_indexes: &[u32],
+    lowering: aggregate::SelectedAggregateLowering<Vec<u32>>,
     source_revision: &str,
     graph_digest: [u8; 32],
     plan_digest: [u8; 32],
@@ -393,7 +372,7 @@ fn compose(
         mut types,
         function_type_indexes,
         bodies: mut source_bodies,
-        ..
+        selected_index: selected_indexes,
     } = lowering;
     if selected_indexes != [0, 1, 2, 3]
         || source_bodies.len() != 4

@@ -194,11 +194,11 @@ pub(super) const STATUS_LIST_LENGTH_LIMIT: i32 = 19;
 pub(super) const STATUS_LIST_MEMORY_LIMIT: i32 = 20;
 pub(super) const STATUS_INTERNAL_INVALID_TAG: i32 = -1;
 
-pub(in crate::wasm) struct SelectedAggregateLowering {
+pub(in crate::wasm) struct SelectedAggregateLowering<Index = u32> {
     pub(in crate::wasm) types: Vec<Signature>,
     pub(in crate::wasm) function_type_indexes: Vec<u32>,
     pub(in crate::wasm) bodies: Vec<Vec<u8>>,
-    pub(in crate::wasm) selected_index: u32,
+    pub(in crate::wasm) selected_index: Index,
 }
 
 #[derive(Clone, Copy)]
@@ -985,6 +985,43 @@ pub(super) fn lower_selected_functions(
     ordered_function_ids: &[DeclarationId],
     selected: &DeclarationId,
 ) -> Result<SelectedAggregateLowering, Diagnostic> {
+    lower_function_closure(program, ordered_function_ids, |indexes| {
+        selected_function_index(indexes, selected)
+    })
+}
+
+#[cfg(any(test, feature = "unstable-wit-component-harness"))]
+fn selected_function_index(
+    indexes: &HashMap<FunctionExecutionId, u32>,
+    id: &DeclarationId,
+) -> Result<u32, Diagnostic> {
+    indexes
+        .get(&FunctionExecutionId::Monomorphic(id.clone()))
+        .copied()
+        .ok_or_else(|| error(format!("selected aggregate closure omits `{id}`")))
+}
+
+/// Every member is exported. Resolve the adapter indexes against the same
+/// table used by calls in the bodies, in the profile's declaration order.
+#[cfg(any(test, feature = "unstable-wit-component-harness"))]
+pub(super) fn lower_exported_functions(
+    program: &ResolvedProgram,
+    ordered_function_ids: &[DeclarationId],
+) -> Result<SelectedAggregateLowering<Vec<u32>>, Diagnostic> {
+    lower_function_closure(program, ordered_function_ids, |indexes| {
+        ordered_function_ids
+            .iter()
+            .map(|id| selected_function_index(indexes, id))
+            .collect()
+    })
+}
+
+#[cfg(any(test, feature = "unstable-wit-component-harness"))]
+fn lower_function_closure<Index>(
+    program: &ResolvedProgram,
+    ordered_function_ids: &[DeclarationId],
+    select: impl FnOnce(&HashMap<FunctionExecutionId, u32>) -> Result<Index, Diagnostic>,
+) -> Result<SelectedAggregateLowering<Index>, Diagnostic> {
     if ordered_function_ids.is_empty() {
         return Err(error(
             "selected aggregate lowering requires a function closure",
@@ -1036,9 +1073,7 @@ pub(super) fn lower_selected_functions(
             )));
         }
     }
-    let selected_index = *function_indexes
-        .get(&FunctionExecutionId::Monomorphic(selected.clone()))
-        .ok_or_else(|| error(format!("selected aggregate closure omits `{selected}`")))?;
+    let selected_index = select(&function_indexes)?;
     let mut bodies = Vec::with_capacity(ordered_function_ids.len());
     for id in ordered_function_ids {
         let function = program

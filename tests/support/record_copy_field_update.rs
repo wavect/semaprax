@@ -479,15 +479,15 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
                 ROWS.get_or_init(|| serde_json::from_str(COMPILED).unwrap())
             }};
         }
-        let rows = match source {
-            "tests/cleanup_backends/owned_leaf_collections/copy_field_update.rs"
-            | "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs" => {
-                history!("docs/evidence/declared-history-inputs-20261105/part-44.json")
-            }
-            _ => history!("docs/evidence/declared-history-inputs-20261105/part-45.json"),
-        };
-        declared =
-            restore_whole_predecessor(source, current, expected, rows.as_array().unwrap(), root);
+        // A source can move between history parts. Select by its exact
+        // predecessor and check uniqueness across the whole fixture set.
+        let rows = [
+            history!("docs/evidence/declared-history-inputs-20261105/part-37.json"),
+            history!("docs/evidence/declared-history-inputs-20261105/part-44.json"),
+        ]
+        .into_iter()
+        .flat_map(|part| part.as_array().unwrap());
+        declared = restore_whole_predecessor(source, current, expected, rows, root);
         declared.as_str()
     } else {
         current
@@ -504,16 +504,16 @@ fn static_identity_predecessor(source: &str, current: &str) -> String {
     restore_whole_predecessor(source, current, expected, rows, root)
 }
 
-fn restore_whole_predecessor(
+fn restore_whole_predecessor<'a>(
     source: &str,
     current: &str,
     expected_before: &str,
-    rows: &[serde_json::Value],
+    rows: impl IntoIterator<Item = &'a serde_json::Value>,
     root: &std::path::Path,
 ) -> String {
     use sha2::{Digest, Sha256};
     let mut matching = rows
-        .iter()
+        .into_iter()
         .filter(|row| row["source"] == source && row["before_sha256"] == expected_before);
     let row = matching
         .next()
@@ -563,6 +563,14 @@ fn restore_whole_predecessor(
 #[test]
 fn static_identity_history_keeps_complete_predecessors_and_refuses_stale_or_mutated_inputs() {
     for (source, current) in [
+        (
+            "src/wasm/aggregate.rs",
+            include_str!("../../src/wasm/aggregate.rs"),
+        ),
+        (
+            "src/wasm/aggregate/vec_owned_leaf.rs",
+            include_str!("../../src/wasm/aggregate/vec_owned_leaf.rs"),
+        ),
         (
             "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs",
             include_str!(

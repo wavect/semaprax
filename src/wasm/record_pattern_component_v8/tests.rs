@@ -20,8 +20,8 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
     let resolved = hir::resolve(&program).unwrap();
     hir::validate(&resolved).unwrap();
     let ordered = validate_profile(&resolved).unwrap();
-    let mut lowering =
-        aggregate::lower_selected_functions(&resolved, &ordered, &ordered[0]).unwrap();
+    let mut lowering = aggregate::lower_exported_functions(&resolved, &ordered).unwrap();
+    assert_eq!(lowering.selected_index, [0, 1, 2, 3]);
     for shape in Shape::ALL {
         let mut body = vec![0x00];
         match outcome {
@@ -49,7 +49,6 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
     let graph_json = graph::to_json(&program).unwrap();
     compose(
         lowering,
-        &[0, 1, 2, 3],
         &graph::revision(&program),
         Sha256::digest(graph_json.as_bytes()).into(),
         plan_digest(&layout_digests),

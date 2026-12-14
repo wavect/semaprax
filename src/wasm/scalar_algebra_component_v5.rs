@@ -6,8 +6,7 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 use crate::graph;
 use crate::hir::{
-    self, DeclarationId, IdentityOrigin, ResolvedExpr, ResolvedExprKind, ResolvedProgram,
-    ResolvedType,
+    self, DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedType,
 };
 use crate::prelude;
 use crate::variant_layout::{VariantLayout, VariantLayoutCache, VariantTarget};
@@ -196,37 +195,10 @@ pub(crate) fn emit_private_scalar_algebra_core_v5(
         layout_digests[index] = layout.digest();
     }
 
-    let mut lowerings = Vec::with_capacity(IDS.len());
-    for id in IDS {
-        lowerings.push(aggregate::lower_selected_functions(
-            &resolved,
-            &ordered,
-            &DeclarationId::new(id),
-        )?);
-    }
-    let primary = lowerings.remove(0);
-    let mut selected_indexes = vec![primary.selected_index];
-    for lowering in lowerings {
-        if lowering.types != primary.types
-            || lowering.function_type_indexes != primary.function_type_indexes
-            || lowering.bodies != primary.bodies
-        {
-            return Err(profile_error(
-                "scalar-algebra selected lowerings disagree on the shared function closure",
-            ));
-        }
-        selected_indexes.push(lowering.selected_index);
-    }
-
+    let lowering = aggregate::lower_exported_functions(&resolved, &ordered)?;
     let source_revision = graph::revision(program);
     let prelude_digest = prelude::digest_v1();
-    let bytes = compose(
-        primary,
-        &selected_indexes,
-        &source_revision,
-        prelude_digest,
-        layout_digests,
-    )?;
+    let bytes = compose(lowering, &source_revision, prelude_digest, layout_digests)?;
     Ok(PrivateScalarAlgebraCoreArtifactV5 {
         bytes,
         source_revision,
@@ -237,14 +209,14 @@ pub(crate) fn emit_private_scalar_algebra_core_v5(
 
 fn option_type(value: ResolvedType) -> ResolvedType {
     ResolvedType::Nominal {
-        declaration: DeclarationId::new(prelude::OPTION_ID),
+        declaration: DeclarationId::compiler(hir::CompilerDeclaration::Option),
         arguments: vec![value],
     }
 }
 
 fn result_type(ok: ResolvedType, err: ResolvedType) -> ResolvedType {
     ResolvedType::Nominal {
-        declaration: DeclarationId::new(prelude::RESULT_ID),
+        declaration: DeclarationId::compiler(hir::CompilerDeclaration::Result),
         arguments: vec![ok, err],
     }
 }
@@ -283,15 +255,15 @@ fn require_layout(layout: &VariantLayout, shape: ScalarAlgebraShapeV5) -> Result
         ),
     };
     if layout.instance != shape.ty()
-        || layout.variant != DeclarationId::new(variant)
+        || layout.variant.as_str() != variant
         || layout.size != size
         || layout.align != align
         || layout.tag_size != 4
         || layout.payload_offset != payload_offset
         || layout.cases.len() != 2
-        || layout.cases[0].case != DeclarationId::new(cases[0])
+        || layout.cases[0].case.as_str() != cases[0]
         || layout.cases[0].tag != 0
-        || layout.cases[1].case != DeclarationId::new(cases[1])
+        || layout.cases[1].case.as_str() != cases[1]
         || layout.cases[1].tag != 1
     {
         return Err(profile_error(
@@ -304,25 +276,18 @@ fn require_layout(layout: &VariantLayout, shape: ScalarAlgebraShapeV5) -> Result
 fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Diagnostic> {
     if !program.permits.is_empty()
         || !program.interfaces.is_empty()
-        || program.types.iter().any(|declaration| {
-            !program
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        })
+        || !crate::wit_component::only_compiler_types(program)
         || program.functions.len() != 7
     {
         return Err(profile_error(
             "scalar-algebra v5 admits only its six exports, app.main, and compiler prelude types",
         ));
     }
-    let mut expected_ids = IDS.into_iter().map(DeclarationId::new).collect::<Vec<_>>();
-    expected_ids.push(DeclarationId::new("app.main"));
     if program
         .functions
         .iter()
-        .map(|function| &function.id)
-        .ne(expected_ids.iter())
+        .map(|function| function.id.as_str())
+        .ne(IDS.into_iter().chain(["app.main"]))
     {
         return Err(profile_error(
             "scalar-algebra v5 function identities or declaration order changed",
@@ -407,15 +372,12 @@ fn validate_type(program: &ResolvedProgram, ty: &ResolvedType) -> Result<(), Dia
         ResolvedType::Nominal {
             declaration,
             arguments,
-        } if (declaration == &DeclarationId::new(prelude::OPTION_ID)
-            || declaration == &DeclarationId::new(prelude::RESULT_ID))
+        } if (declaration.as_str() == prelude::OPTION_ID
+            || declaration.as_str() == prelude::RESULT_ID)
             && arguments
                 .iter()
                 .all(|argument| matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
-            && program
-                .declarations
-                .declaration(declaration)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned) =>
+            && crate::wit_component::compiler_owned(program, declaration.as_str()) =>
         {
             Ok(())
         }
@@ -462,8 +424,7 @@ fn walk_children(expr: &ResolvedExpr, mut visit: impl FnMut(&ResolvedExpr)) {
 }
 
 fn compose(
-    lowering: aggregate::SelectedAggregateLowering,
-    selected_indexes: &[u32],
+    lowering: aggregate::SelectedAggregateLowering<Vec<u32>>,
     source_revision: &str,
     prelude_digest: [u8; 32],
     layout_digests: [[u8; 32]; 6],
@@ -472,9 +433,9 @@ fn compose(
         mut types,
         function_type_indexes,
         bodies: mut source_bodies,
-        ..
+        selected_index: selected_indexes,
     } = lowering;
-    if selected_indexes.len() != 6 || source_bodies.len() != 6 {
+    if selected_indexes != [0, 1, 2, 3, 4, 5] || source_bodies.len() != 6 {
         return Err(profile_error(
             "scalar-algebra v5 core function count changed",
         ));

@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::aggregate_layout::AggregateTarget;
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, DeclarationId, IdentityOrigin, ResolvedType};
+use crate::hir::{self, DeclarationId, ResolvedType};
 use crate::prelude;
 use crate::variant_layout::VariantLayout;
 use crate::wasm;
@@ -438,27 +438,19 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
     }
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
-    let ids = FUNCTION_EXPORTS.map(|name| DeclarationId::new(format!("component.{name}")));
-    let main_id = DeclarationId::new("app.main");
-    let expected_ids = ids.iter().chain(std::iter::once(&main_id));
     if !resolved.permits.is_empty()
         || !resolved.interfaces.is_empty()
-        || resolved.functions.len() != 7
-        || resolved
-            .functions
+        || resolved.functions.len() != FUNCTION_EXPORTS.len() + 1
+        || resolved.functions[..FUNCTION_EXPORTS.len()]
             .iter()
-            .map(|function| &function.id)
-            .ne(expected_ids)
+            .map(|function| function.id.as_str().strip_prefix("component."))
+            .ne(FUNCTION_EXPORTS.map(Some))
+        || resolved.functions[FUNCTION_EXPORTS.len()].id.as_str() != "app.main"
         || resolved
             .functions
             .iter()
             .any(|function| !function.effects.is_empty())
-        || resolved.types.iter().any(|declaration| {
-            !resolved
-                .declarations
-                .declaration(&declaration.id)
-                .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-        })
+        || !super::only_compiler_types(&resolved)
     {
         return Err(profile_error(
             "scalar-algebra component requires its exact capability-free function table",
@@ -468,12 +460,12 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
     for index in 0..6 {
         let ty = if index < 2 {
             ResolvedType::Nominal {
-                declaration: DeclarationId::new(prelude::OPTION_ID),
+                declaration: DeclarationId::compiler(hir::CompilerDeclaration::Option),
                 arguments: vec![SHAPES[index][0].clone()],
             }
         } else {
             ResolvedType::Nominal {
-                declaration: DeclarationId::new(prelude::RESULT_ID),
+                declaration: DeclarationId::compiler(hir::CompilerDeclaration::Result),
                 arguments: SHAPES[index].to_vec(),
             }
         };

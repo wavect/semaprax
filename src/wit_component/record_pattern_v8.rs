@@ -393,7 +393,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
         if layout.size != 4
             || layout.align != 4
             || layout.fields.len() != 1
-            || layout.fields[0].field != DeclarationId::new("component.pattern.phantom.marker")
+            || layout.fields[0].field.as_str() != "component.pattern.phantom.marker"
             || layout.fields[0].ty != ResolvedType::Bool
             || layout.fields[0].offset != 0
         {

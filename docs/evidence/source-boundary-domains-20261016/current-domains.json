@@ -3166,6 +3166,7 @@
         "src/string_ops.rs",
         "src/string_ops/conditions.rs",
         "src/string_ops/replacement.rs",
+        "src/wit_component.rs",
         "src/workflow_profile.rs",
         "src/workflow_profile/plan_comparison.rs",
         "src/workspace_graph.rs",
@@ -3246,9 +3247,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "cc3a15daaa156b59ae90559392c31db59dd427913ae66ac1a8986014f5c096c2",
+      "full_manifest_sha256": "ffe41608e6ae22251ccf9bbf75372741f4efa995627c4a22860e24a91ac0dc58",
       "full_raw_sha256": "42f9c1481ca3f1bc3b522803f2e1e65095dc05b1437230153b930a541243f957",
-      "full_authenticated_production_sha256": "767a656f8df02804abdd69fec06e7937d0dda232c24041572fa9895c9e4caf62"
+      "full_authenticated_production_sha256": "81f7b487a4ddfa2094ea87e881f07af95b4c549606a48949857b34bdce7f5e63"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4520,6 +4521,7 @@
         "src/string_ops/conditions/funded.rs",
         "src/string_ops/conditions/funded_receiving.rs",
         "src/string_ops/take.rs",
+        "src/wit_component.rs",
         "src/workflow_profile.rs",
         "src/workflow_profile/plan_comparison.rs",
         "src/workspace_graph.rs",
@@ -4540,9 +4542,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "83738723e72693ebd5a60a42ba6d748db7645cc9edbe077a8652afabc29fe106",
+      "full_manifest_sha256": "9c1bdebf8235b76171ae9ef0c1318c80d573ac29de0d7460c20afd66e1126f98",
       "full_raw_sha256": "418b2f7f1b27057153a3d7de9b08d740904dcd6f4b0dba6b39e370fddf084493",
-      "full_authenticated_production_sha256": "69629f92e06729907809622b3adeb9aaacc2a1817070d854a8a7e210ffab3c81"
+      "full_authenticated_production_sha256": "0a8d3f1d2c485ea2de4866aa34c3bf3ba5004d966b4c83f8cf3e14c8e8fbaa28"
     }
   }
 }

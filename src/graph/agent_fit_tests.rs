@@ -24,21 +24,37 @@ const CORE_FILTERS: [AgentContextFilter; 4] = [
     AgentContextFilter::Types,
 ];
 
-fn render<T: std::fmt::Debug>(result: Result<Option<String>, T>) -> String {
-    match result {
-        Ok(Some(text)) => format!("ok\t{text}"),
-        Ok(None) => "none".to_owned(),
-        Err(error) => format!("err\t{error:?}"),
-    }
+// Keep the full transcript hash, including whitespace and result tags, while
+// holding at most one response at a time across the byte and node sweeps.
+#[derive(Default)]
+struct Transcript {
+    hash: Sha256,
+    saw_budget: bool,
+    saw_truncation: bool,
 }
 
-fn digest(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .fold(String::new(), |mut output, byte| {
-            write!(output, "{byte:02x}").unwrap();
-            output
-        })
+impl Transcript {
+    fn record<T: std::fmt::Debug>(&mut self, prefix: String, result: Result<Option<String>, T>) {
+        self.hash.update(prefix.as_bytes());
+        let payload = match result {
+            Ok(Some(text)) => {
+                self.hash.update(b"ok\t");
+                text
+            }
+            Ok(None) => "none".to_owned(),
+            Err(error) => format!("err\t{error:?}"),
+        };
+        self.saw_budget |= payload.contains("\"max_bytes\"");
+        self.saw_truncation |= payload.contains("\"reasons\":[\"max_bytes\"]");
+        self.hash.update(payload.as_bytes());
+        self.hash.update(b"\n");
+    }
+
+    fn finish(self) -> String {
+        assert!(self.saw_budget);
+        assert!(self.saw_truncation);
+        format!("{:x}", crate::digest_hex::LowerHex(self.hash.finalize()))
+    }
 }
 
 /// A root calling forty functions whose stable IDs grow by uneven widths, so
@@ -114,7 +130,7 @@ fn sweep(source: &str, root: &str, step: usize) -> String {
         options.base = prepare_options(&options.base)?;
         render_v2(root, &options).map_err(|diagnostic| vec![diagnostic])
     };
-    let mut transcript = String::new();
+    let mut transcript = Transcript::default();
     let full = AgentContextOptions::new(8, MAX_AGENT_CONTEXT_BYTES, 65_536, CORE_FILTERS).unwrap();
     let full_output = agent_context_json(&program, root, &full).unwrap().unwrap();
     let full_v1 = full_output.len();
@@ -126,50 +142,34 @@ fn sweep(source: &str, root: &str, step: usize) -> String {
         let expected = agent_context_v2_json(&program, root, &options);
         assert_eq!(v2(options), expected);
     }
-    let mut budgets = (MIN_AGENT_CONTEXT_BYTES..full_v1 + 256)
+    let budgets = (MIN_AGENT_CONTEXT_BYTES..full_v1 + 256)
         .step_by(step)
-        .collect::<Vec<_>>();
-    budgets.extend([full_v1 - 1, full_v1, full_v1 + 1]);
-    for &budget in &budgets {
+        .chain([full_v1 - 1, full_v1, full_v1 + 1]);
+    for budget in budgets {
         for max_nodes in [1, 3, 256] {
             let options = AgentContextOptions::new(8, budget, max_nodes, CORE_FILTERS).unwrap();
-            writeln!(
-                transcript,
-                "v1 {budget} {max_nodes} {}",
-                render(v1(&options))
-            )
-            .unwrap();
+            transcript.record(format!("v1 {budget} {max_nodes} "), v1(&options));
             for direction in AgentContextDirection::ALL {
                 let options =
                     AgentContextV2Options::new(8, budget, max_nodes, CORE_FILTERS, direction)
                         .unwrap();
-                writeln!(
-                    transcript,
-                    "v2 {budget} {max_nodes} {direction:?} {}",
-                    render(v2(options))
-                )
-                .unwrap();
+                transcript.record(
+                    format!("v2 {budget} {max_nodes} {direction:?} "),
+                    v2(options),
+                );
             }
         }
     }
-    transcript
+    transcript.finish()
 }
 
 #[test]
 fn ref10_budget_sweeps_keep_exact_known_answers() {
-    let wide = sweep(&wide_source(), "w.root", 61);
-    let cyclic = sweep(&cyclic_source(), "c.n0", 37);
-    let strings = sweep(STRINGS_SOURCE, "s.a", 13);
-    let digests = [digest(&wide), digest(&cyclic), digest(&strings)];
-    eprintln!("REF-10 sweep digests {digests:?}");
-    for transcript in [&wide, &cyclic, &strings] {
-        assert!(transcript
-            .lines()
-            .any(|line| line.contains("\"max_bytes\"")));
-        assert!(transcript
-            .lines()
-            .any(|line| line.contains("\"reasons\":[\"max_bytes\"]")));
-    }
+    let digests = [
+        sweep(&wide_source(), "w.root", 61),
+        sweep(&cyclic_source(), "c.n0", 37),
+        sweep(STRINGS_SOURCE, "s.a", 13),
+    ];
     assert_eq!(digests, REF10_SWEEP_DIGESTS);
 }
 
@@ -240,6 +240,13 @@ fn ref10_materializations_do_not_grow_per_discarded_fact() {
         let (v2_output, v2_counts) =
             measure(|| agent_context_v2_json(&program, "w.root", &options));
         let v2_output = v2_output.unwrap().unwrap();
+        for (text, counts) in [(&output, &v1_counts), (&v2_output, &v2_counts)] {
+            assert_eq!(count(counts, Work::FullResponseMaterialization), 1);
+            assert_eq!(count(counts, Work::MaterializedResponseBytes), text.len());
+            if budget == 4096 {
+                assert!(count(counts, Work::ResponseSizeEvaluation) > 1);
+            }
+        }
         writeln!(
             report,
             "budget={budget} v1_len={} v1[materialized={}, bytes={}, sized={}, fragment_bytes={}] v2_len={} v2[materialized={}, bytes={}, sized={}, fragment_bytes={}]",
@@ -257,4 +264,45 @@ fn ref10_materializations_do_not_grow_per_discarded_fact() {
         .unwrap();
     }
     eprintln!("REF-10 work counts\n{report}");
+}
+
+#[test]
+fn active_builder_keeps_exact_and_one_short_response_boundaries() {
+    use crate::bounded_output::with_limit_usage_refusal;
+
+    let source = crate::parse(STRINGS_SOURCE, Path::new("agent-fit.spx")).unwrap();
+    let revision = super::revision(&source);
+    let program = crate::hir::resolve(&source).unwrap();
+    let v1 = prepare_agent_context_hir(&program, &revision).unwrap();
+    let v2 = prepare_agent_context_v2_hir(&program, &revision).unwrap();
+    let options = AgentContextV2Options::new(
+        2,
+        MAX_AGENT_CONTEXT_BYTES,
+        64,
+        CORE_FILTERS,
+        AgentContextDirection::Both,
+    )
+    .unwrap();
+    for second in [false, true] {
+        let render = || {
+            if second {
+                v2("s.a", &options)
+            } else {
+                v1("s.a", &options.base)
+            }
+        };
+        let expected = render().unwrap().unwrap();
+        let (output, failed, used, refusal) = with_limit_usage_refusal(usize::MAX, render);
+        assert_eq!(output.unwrap().unwrap(), expected);
+        assert!(!failed && refusal.is_none());
+        assert_eq!(
+            with_limit_usage_refusal(used, render),
+            (Ok(Some(expected)), false, used, None)
+        );
+        let (_, failed, spent, refusal) = with_limit_usage_refusal(used - 1, render);
+        assert!(failed);
+        let refusal = refusal.unwrap();
+        assert_eq!(spent + refusal.remaining, used - 1);
+        assert!(refusal.requested > refusal.remaining);
+    }
 }

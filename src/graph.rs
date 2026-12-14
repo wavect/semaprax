@@ -27,6 +27,8 @@ mod affine;
 mod agent_execution;
 mod agent_instances;
 mod agent_query;
+mod agent_render;
+use agent_render::Selection;
 mod byte_buffer_renewal;
 mod byte_partition;
 pub use byte_partition::{to_partition_json, verify_partition_json};
@@ -492,12 +494,6 @@ struct AgentFunctionFactV2<'a> {
     json: String,
 }
 
-struct AgentRenderSelectionV2<'a> {
-    selected: usize,
-    node_limited: usize,
-    required_bytes: &'a BTreeMap<DeclarationId, usize>,
-}
-
 #[derive(Default)]
 struct AgentTraversalFrontierV2 {
     reasons: BTreeSet<&'static str>,
@@ -513,12 +509,6 @@ struct AgentContextV2Index<'a> {
     /// The v2 function-fact payload schema, selected once on first use so
     /// its error, if any, surfaces exactly where the first function fact did.
     fact_schema: std::cell::OnceCell<Result<&'static str, Diagnostic>>,
-}
-
-struct AgentRenderSelection<'a> {
-    selected: usize,
-    node_limited: usize,
-    required_bytes: &'a BTreeMap<DeclarationId, usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -604,25 +594,20 @@ fn render_agent_context_hir(
         });
     }
 
-    let node_limited = facts.len().min(options.max_nodes);
-    let mut selected = node_limited;
-    let mut required_bytes = BTreeMap::new();
+    let mut selection = Selection::new(&facts, options.max_nodes);
     loop {
+        let selected = selection.selected;
         let output = render_agent_context(
             program,
             source_identity,
             &root,
             options,
             &facts,
-            AgentRenderSelection {
-                selected,
-                node_limited,
-                required_bytes: &required_bytes,
-            },
+            &selection,
             &depth_frontier,
         );
         if output.len() <= options.max_bytes {
-            return Ok(Some(output));
+            return output.materialize().map(Some);
         }
         if selected == 0 {
             return Err(agent_context_option_error(format!(
@@ -646,8 +631,7 @@ fn render_agent_context_hir(
                 "agent context fact `{omitted}` is permanently unavailable within the {MAX_AGENT_CONTEXT_BYTES}-byte contract maximum"
             )));
         };
-        required_bytes.insert(omitted.clone(), required);
-        selected -= 1;
+        selection.omit_last(omitted, &facts[selected - 1], required);
     }
 }
 
@@ -765,21 +749,16 @@ fn render_agent_context_v2_hir(
         )?);
     }
 
-    let node_limited = facts.len().min(options.max_nodes());
-    let mut selected = node_limited;
-    let mut required_bytes = BTreeMap::new();
+    let mut selection = Selection::new(&facts, options.max_nodes());
     loop {
+        let selected = selection.selected;
         let output = render_agent_context_v2(
             program,
             source_identity,
             &root,
             options,
             &facts,
-            AgentRenderSelectionV2 {
-                selected,
-                node_limited,
-                required_bytes: &required_bytes,
-            },
+            &selection,
             &depth_frontier,
         );
         if output.len() <= options.max_bytes() {
@@ -821,7 +800,7 @@ fn render_agent_context_v2_hir(
                     )));
                 }
             }
-            return Ok(Some(output));
+            return output.materialize().map(Some);
         }
         if selected == 0 {
             return Err(agent_context_option_error(format!(
@@ -845,8 +824,7 @@ fn render_agent_context_v2_hir(
                 "agent context fact `{omitted}` is permanently unavailable within the {MAX_AGENT_CONTEXT_BYTES}-byte v2 contract maximum"
             )));
         };
-        required_bytes.insert(omitted.clone(), required);
-        selected -= 1;
+        selection.omit_last(omitted, &facts[selected - 1], required);
     }
 }
 
@@ -884,19 +862,15 @@ fn individual_agent_v2_fact_fits(
             }
         }
     }
-    let required_bytes = BTreeMap::new();
     let root = individual.id.clone();
+    let facts = std::slice::from_ref(&individual);
     render_agent_context_v2(
         program,
         source_identity,
         &root,
         &maximum_options,
-        &[individual],
-        AgentRenderSelectionV2 {
-            selected: 1,
-            node_limited: 1,
-            required_bytes: &required_bytes,
-        },
+        facts,
+        &Selection::new(facts, 1),
         &depth_frontier,
     )
     .len()
@@ -918,18 +892,13 @@ fn individual_agent_fact_fits(
         .filter(|callee| *callee != &fact.id)
         .cloned()
         .collect::<BTreeSet<_>>();
-    let required_bytes = BTreeMap::new();
     render_agent_context(
         program,
         source_identity,
         &fact.id,
         &maximum_options,
         facts,
-        AgentRenderSelection {
-            selected: 1,
-            node_limited: 1,
-            required_bytes: &required_bytes,
-        },
+        &Selection::new(facts, 1),
         &direct_frontier,
     )
     .len()
@@ -2987,20 +2956,22 @@ fn agent_type_declarations_json(
         .map(|items| items.budgeted_join(","))
 }
 
-fn render_agent_context(
+fn render_agent_context<'f>(
     program: &ResolvedProgram,
     source_identity: SourceGraphIdentity<'_>,
     root: &DeclarationId,
     options: &AgentContextOptions,
-    facts: &[AgentFunctionFact],
-    selection: AgentRenderSelection<'_>,
+    facts: &'f [AgentFunctionFact],
+    selection: &Selection,
     depth_frontier: &BTreeSet<DeclarationId>,
-) -> String {
-    let AgentRenderSelection {
+) -> agent_render::Response<'f, AgentFunctionFact> {
+    let Selection {
         selected,
+        selected_bytes,
+        omitted_bytes: omitted_fact_bytes,
         node_limited,
-        required_bytes,
-    } = selection;
+        ref required_bytes,
+    } = *selection;
     let selected_ids = facts[..selected]
         .iter()
         .map(|fact| fact.id.clone())
@@ -3056,10 +3027,6 @@ fn render_agent_context(
     if unavailable_count != 0 {
         reasons.insert("unavailable_filters");
     }
-    let omitted_fact_bytes = facts[selected..]
-        .iter()
-        .map(|fact| fact.json.len())
-        .sum::<usize>();
     let requested = options
         .filters
         .iter()
@@ -3105,11 +3072,7 @@ fn render_agent_context(
         .map(|reason| quote_json(reason))
         .collect::<Vec<_>>()
         .budgeted_join(",");
-    let facts_json = facts[..selected]
-        .iter()
-        .map(|fact| fact.json.as_str())
-        .collect::<Vec<_>>()
-        .budgeted_join(",");
+    let facts_json = agent_render::charged_join(&facts[..selected]);
     let max_depth_used = facts[..selected]
         .iter()
         .map(|fact| fact.depth)
@@ -3137,9 +3100,10 @@ fn render_agent_context(
         String::new()
     };
     let (prelude_schema, prelude_digest) = source_identity.prelude.selected();
-    let render = |used_bytes: usize| {
-        format!(
-            "{{\"schema\":\"semaprax.agent-context.v1\",\"source_graph_schema\":{},\"revision\":{},\"prelude\":{{\"schema\":{},\"digest\":{}}},\"module\":{},\"root\":{},\"query\":{{\"depth\":{},\"max_bytes\":{},\"max_nodes\":{},\"filters\":[{}]}},\"filter_support\":{{\"included\":[{}],\"unavailable\":[{}]}},\"budget\":{{\"used_bytes\":{},\"used_nodes\":{},\"max_depth_used\":{}}},\"truncation\":{{\"truncated\":{},\"reasons\":[{}],\"omitted_known_nodes\":{},\"deferred_known_nodes\":{},\"omitted_fact_bytes\":{},\"unavailable_filter_count\":{}}},\"resume_contract\":{{\"depth\":\"query.depth\",\"max_nodes\":\"query.max_nodes\",\"filters\":\"query.filters\",\"max_bytes\":\"frontier.resume.min_bytes\"}}{},\"frontier\":[{}],\"facts\":[{}]}}",
+    agent_render::response!(
+        facts_json, &facts[..selected], selected_bytes,
+        "{{\"schema\":\"semaprax.agent-context.v1\",\"source_graph_schema\":{},\"revision\":{},\"prelude\":{{\"schema\":{},\"digest\":{}}},\"module\":{},\"root\":{},\"query\":{{\"depth\":{},\"max_bytes\":{},\"max_nodes\":{},\"filters\":[{}]}},\"filter_support\":{{\"included\":[{}],\"unavailable\":[{}]}},\"budget\":{{\"used_bytes\":",
+        [
             quote_json(source_identity.schema),
             quote_json(source_identity.revision),
             quote_json(prelude_schema),
@@ -3152,7 +3116,9 @@ fn render_agent_context(
             requested,
             included,
             unavailable,
-            used_bytes,
+        ],
+        ",\"used_nodes\":{},\"max_depth_used\":{}}},\"truncation\":{{\"truncated\":{},\"reasons\":[{}],\"omitted_known_nodes\":{},\"deferred_known_nodes\":{},\"omitted_fact_bytes\":{},\"unavailable_filter_count\":{}}},\"resume_contract\":{{\"depth\":\"query.depth\",\"max_nodes\":\"query.max_nodes\",\"filters\":\"query.filters\",\"max_bytes\":\"frontier.resume.min_bytes\"}}{},\"frontier\":[{}],\"facts\":[",
+        [
             selected,
             max_depth_used,
             !reasons.is_empty() || unavailable_count != 0,
@@ -3163,37 +3129,26 @@ fn render_agent_context(
             unavailable_count,
             session_protocol_kernel,
             frontier_json,
-            facts_json
-        )
-    };
-    work_counter::record(work_counter::Work::ResponseSizeEvaluation, 1);
-    let mut used_bytes = 0;
-    loop {
-        let output = render(used_bytes);
-        work_counter::record(work_counter::Work::FullResponseMaterialization, 1);
-        work_counter::record(work_counter::Work::MaterializedResponseBytes, output.len());
-        let actual = output.len();
-        if actual == used_bytes {
-            return output;
-        }
-        used_bytes = actual;
-    }
+        ],
+    )
 }
 
-fn render_agent_context_v2(
+fn render_agent_context_v2<'f>(
     program: &ResolvedProgram,
     source_identity: SourceGraphIdentity<'_>,
     root: &DeclarationId,
     options: &AgentContextV2Options,
-    facts: &[AgentFunctionFactV2],
-    selection: AgentRenderSelectionV2<'_>,
+    facts: &'f [AgentFunctionFactV2<'f>],
+    selection: &Selection,
     depth_frontier: &BTreeMap<DeclarationId, BTreeSet<AgentContextDirection>>,
-) -> String {
-    let AgentRenderSelectionV2 {
+) -> agent_render::Response<'f, AgentFunctionFactV2<'f>> {
+    let Selection {
         selected,
+        selected_bytes,
+        omitted_bytes: omitted_fact_bytes,
         node_limited,
-        required_bytes,
-    } = selection;
+        ref required_bytes,
+    } = *selection;
     let selected_ids = facts[..selected]
         .iter()
         .map(|fact| fact.id.clone())
@@ -3286,10 +3241,6 @@ fn render_agent_context_v2(
     if unavailable_count != 0 {
         reasons.insert("unavailable_filters");
     }
-    let omitted_fact_bytes = facts[selected..]
-        .iter()
-        .map(|fact| fact.json.len())
-        .sum::<usize>();
     let requested = options
         .base
         .filters
@@ -3348,11 +3299,7 @@ fn render_agent_context_v2(
         })
         .collect::<Vec<_>>()
         .budgeted_join(",");
-    let facts_json = facts[..selected]
-        .iter()
-        .map(|fact| fact.json.as_str())
-        .collect::<Vec<_>>()
-        .budgeted_join(",");
+    let facts_json = agent_render::charged_join(&facts[..selected]);
     let max_depth_used = facts[..selected]
         .iter()
         .map(|fact| fact.depth)
@@ -3379,9 +3326,10 @@ fn render_agent_context_v2(
         String::new()
     };
     let (prelude_schema, prelude_digest) = source_identity.prelude.selected();
-    let render = |used_bytes: usize| {
-        format!(
-            "{{\"schema\":\"semaprax.agent-context.v2\",\"source_graph_schema\":{},\"revision\":{},\"prelude\":{{\"schema\":{},\"digest\":{}}},\"module\":{},\"root\":{},\"query\":{{\"direction\":{},\"depth\":{},\"max_bytes\":{},\"max_nodes\":{},\"filters\":[{}]}},\"filter_support\":{{\"included\":[{}],\"unavailable\":[{}]}},\"budget\":{{\"used_bytes\":{},\"used_nodes\":{},\"max_depth_used\":{}}},\"truncation\":{{\"truncated\":{},\"reasons\":[{}],\"omitted_known_nodes\":{},\"deferred_known_nodes\":{},\"omitted_fact_bytes\":{},\"unavailable_filter_count\":{}}},\"reference_closure\":{{\"referenced_unselected_nodes\":{}}},\"resume_contract\":{{\"direction\":\"query.direction\",\"depth\":\"query.depth\",\"max_nodes\":\"query.max_nodes\",\"filters\":\"query.filters\",\"max_bytes\":{{\"traversal\":\"frontier.resume.min_bytes\",\"reference\":\"reference_frontier.resume.min_bytes\"}}}}{},\"frontier\":[{}],\"reference_frontier\":[{}],\"facts\":[{}]}}",
+    agent_render::response!(
+        facts_json, &facts[..selected], selected_bytes,
+        "{{\"schema\":\"semaprax.agent-context.v2\",\"source_graph_schema\":{},\"revision\":{},\"prelude\":{{\"schema\":{},\"digest\":{}}},\"module\":{},\"root\":{},\"query\":{{\"direction\":{},\"depth\":{},\"max_bytes\":{},\"max_nodes\":{},\"filters\":[{}]}},\"filter_support\":{{\"included\":[{}],\"unavailable\":[{}]}},\"budget\":{{\"used_bytes\":",
+        [
             quote_json(source_identity.schema),
             quote_json(source_identity.revision),
             quote_json(prelude_schema),
@@ -3395,7 +3343,9 @@ fn render_agent_context_v2(
             requested,
             included,
             unavailable,
-            used_bytes,
+        ],
+        ",\"used_nodes\":{},\"max_depth_used\":{}}},\"truncation\":{{\"truncated\":{},\"reasons\":[{}],\"omitted_known_nodes\":{},\"deferred_known_nodes\":{},\"omitted_fact_bytes\":{},\"unavailable_filter_count\":{}}},\"reference_closure\":{{\"referenced_unselected_nodes\":{}}},\"resume_contract\":{{\"direction\":\"query.direction\",\"depth\":\"query.depth\",\"max_nodes\":\"query.max_nodes\",\"filters\":\"query.filters\",\"max_bytes\":{{\"traversal\":\"frontier.resume.min_bytes\",\"reference\":\"reference_frontier.resume.min_bytes\"}}}}{},\"frontier\":[{}],\"reference_frontier\":[{}],\"facts\":[",
+        [
             selected,
             max_depth_used,
             !reasons.is_empty() || unavailable_count != 0,
@@ -3408,21 +3358,8 @@ fn render_agent_context_v2(
             session_protocol_kernel,
             frontier_json,
             reference_frontier_json,
-            facts_json
-        )
-    };
-    work_counter::record(work_counter::Work::ResponseSizeEvaluation, 1);
-    let mut used_bytes = 0;
-    loop {
-        let output = render(used_bytes);
-        work_counter::record(work_counter::Work::FullResponseMaterialization, 1);
-        work_counter::record(work_counter::Work::MaterializedResponseBytes, output.len());
-        let actual = output.len();
-        if actual == used_bytes {
-            return output;
-        }
-        used_bytes = actual;
-    }
+        ],
+    )
 }
 
 fn selected_agent_relations<'a>(

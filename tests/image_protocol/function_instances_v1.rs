@@ -1,6 +1,6 @@
 //! Authored, unrun navigation evidence; retained instances do not imply target execution.
 use super::temp_dir::TempDir;
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     with_authenticated_project, ImageFacet, ImageFacetOptions, ProjectCandidate,
     ProjectSemanticImage, SemanticChange,
@@ -91,10 +91,6 @@ use function @id("instances.public") from instances.core as public_value;
 }
 fn options(size: usize) -> ImageFacetOptions {
     ImageFacetOptions::new(size, 1024 * 1024).unwrap()
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("invalid selection accepted");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn list(image: &ProjectSemanticImage, target: &str, cursor: Option<&str>, size: usize) -> Value {
     serde_json::from_str(

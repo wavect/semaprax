@@ -32,6 +32,8 @@ mod calculator_project;
 mod cli_fixture;
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;
+#[path = "support/diagnostic.rs"]
+mod diagnostic;
 #[path = "support/flat_record_product.rs"]
 mod flat_record_product;
 #[path = "support/full_toolchain.rs"]

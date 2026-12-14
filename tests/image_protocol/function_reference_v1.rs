@@ -1,7 +1,7 @@
 //! Exact-revision function-reference evidence, authored and intentionally unrun.
 use super::project_fixture::ProjectFixture;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{
     ImageFacet, ProjectSemanticImage, IMAGE_FUNCTION_REFERENCE_REBIND_SCHEMA,
     IMAGE_FUNCTION_REFERENCE_RESOLUTION_SCHEMA, IMAGE_FUNCTION_REFERENCE_SCHEMA,
@@ -103,15 +103,6 @@ fn private_helper() -> i64
 fn parse(text: &str) -> Value {
     assert!(!text.ends_with('\n'));
     serde_json::from_str(text).unwrap()
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let diagnostics = result.err().expect("invalid function reference accepted");
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == expected),
-        "{diagnostics:?}"
-    );
 }
 fn digest(payload: &Value) -> String {
     let mut unsigned = payload.as_object().unwrap().clone();

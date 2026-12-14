@@ -1,4 +1,5 @@
 //! Resource-free record evolution regression source.
+use crate::diagnostic::assert_code as code;
 use crate::temp_dir::TempDir;
 use semaprax::ast::{Expr, ExprKind, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
@@ -103,15 +104,6 @@ fn apply(
 ) -> Result<(ProjectCandidate, SemanticChange), Vec<Diagnostic>> {
     let change = SemanticChange::new(base.revision().project_revision(), &intent)?;
     Ok((base.apply(base.candidate_digest(), &change)?, change))
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result
-        .err()
-        .unwrap_or_else(|| panic!("expected {expected} rejection"));
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
 }
 fn facts(candidate: &ProjectCandidate, target: &str) -> TypeFacts {
     // Re-resolve the exact admitted source to inspect unused declarations too;

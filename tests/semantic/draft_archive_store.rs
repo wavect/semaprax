@@ -8,8 +8,8 @@
         target_os = "redox"
     )
 ))]
+use crate::diagnostic::assert_code as code;
 use semaprax::candidate_archive_store::{load, load_draft, persist, persist_draft};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use semaprax::project::{
     persist_semantic_image, ProjectCandidate, ProjectCandidateArchive, ProjectCandidateDraft,
@@ -100,15 +100,6 @@ impl Fixture {
         .iter()
         .map(|path| fs::read(self.root.join("project").join(path)).unwrap())
         .collect()
-    }
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
     }
 }
 fn private_file(path: &Path, bytes: &[u8]) {

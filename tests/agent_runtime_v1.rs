@@ -13,6 +13,8 @@ use semaprax::agent_runtime::{
     AgentProviderDisposition, AgentProviderSink, AgentProviderUsage, AgentRunStatus,
     AgentToolResultSink,
 };
+#[path = "support/diagnostic.rs"]
+mod diagnostic;
 #[path = "support/sha256.rs"]
 mod sha256;
 

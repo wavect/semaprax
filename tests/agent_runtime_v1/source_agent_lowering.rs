@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
+use crate::diagnostic::assert_code;
 use semaprax::agent_observation::compile_source_agent_observation_schema;
 use semaprax::ast::{
     AgentDeclaration, AgentOperationDeclaration, AgentOperationKind, AgentOperationRole,
     AgentTypeRole, AgentTypeRoleDeclaration, ModuleUse, ModuleUseKind, Program, Span,
 };
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     compile_source_agent_declaration, compile_source_agent_proposal_schema,
     compile_source_program_agents, compile_source_project_agents, render_project_lock,
@@ -104,11 +104,6 @@ fn program(agents: Vec<AgentDeclaration>) -> Program {
         agents,
         functions: Vec::new(),
     }
-}
-
-fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
-    let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
-    assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
 }
 
 #[test]

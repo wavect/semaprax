@@ -1,4 +1,4 @@
-//! Diagnostic membership checks shared by the workspace and candidate harnesses.
+//! Diagnostic membership checks shared by integration harnesses.
 use semaprax::diagnostic::Diagnostic;
 
 /// Use only where the contract permits additional diagnostics in any order.

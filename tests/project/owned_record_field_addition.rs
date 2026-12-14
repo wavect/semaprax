@@ -1,4 +1,5 @@
 //! Append-only scalar additions over checked Copy and flat owned records.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{ExprKind, MatchMode, MatchPattern, RecordMatchFieldPattern};
 use semaprax::cleanup::FieldLivenessShape;
@@ -113,10 +114,6 @@ fn apply(base: &ProjectCandidate, intent: &Value) -> Result<ProjectCandidate, Ve
         base.candidate_digest(),
         &SemanticChange::new(base.revision().project_revision(), intent)?,
     )
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn replay(candidate: &ProjectCandidate) {
     let restored = ProjectCandidate::restore(

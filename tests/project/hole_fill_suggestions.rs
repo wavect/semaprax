@@ -1,6 +1,6 @@
 //! Compiler-replayed bounded fill suggestions.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -95,13 +95,6 @@ fn select(base: &ProjectCandidate, target: &str, contract: bool, snippet: &str) 
         .collect::<Vec<_>>();
     assert_eq!(rows.len(), 1, "{target}: {snippet}");
     rows[0]["expression_id"].as_str().unwrap().to_owned()
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
 }
 fn checked_report(draft: &ProjectCandidateDraft, hole: &str) -> Value {
     let before = draft.to_json().to_owned();

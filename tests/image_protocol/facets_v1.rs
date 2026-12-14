@@ -1,18 +1,9 @@
 //! Authored facet evidence. Tests are intentionally not run in this change.
 use super::project_fixture::ProjectFixture;
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::project::{ImageFacet, ImageFacetOptions, ProjectSemanticImage};
 use serde_json::Value;
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(
-            errors.iter().any(|error| error.code == expected),
-            "{errors:?}"
-        ),
-    }
-}
 fn handle(image: &ProjectSemanticImage, id: &str, facet: ImageFacet) -> String {
     let summary: Value =
         serde_json::from_str(&image.function_summary(image.image_digest(), id).unwrap()).unwrap();

@@ -1,4 +1,5 @@
 //! Ordered resource-free owning signatures and the bounded module-import boundary.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
 use semaprax::ast::{Expr, ExprKind, Function, ParamMode, Program, Statement};
 use semaprax::diagnostic::Diagnostic;
@@ -132,10 +133,6 @@ fn evolve(
 }
 fn mapping() -> Value {
     json!([{"from":"right","name":"second"},{"from":"flag"},{"from":"left","name":"first"}])
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
 fn staging(before: &ProjectCandidate, after: &ProjectCandidate, path: &str, caller: &str) {
     let old = semaprax::parse(source(before, path), path).unwrap();

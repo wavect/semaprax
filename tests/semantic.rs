@@ -22,6 +22,8 @@
 
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
+#[path = "support/diagnostic.rs"]
+mod diagnostic;
 #[path = "support/installed_envelope.rs"]
 mod installed_envelope;
 #[path = "semantic/patch_fixture.rs"]

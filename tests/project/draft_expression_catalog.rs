@@ -1,6 +1,6 @@
 //! Draft expression catalogue evidence, authored and intentionally unrun.
+use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
-use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ProjectCandidate, ProjectCandidateDraft, SemanticChange,
     MAX_PROJECT_DRAFT_EXPRESSION_CATALOG_BYTES, PROJECT_DRAFT_EXPRESSION_CATALOG_SCHEMA,
@@ -25,13 +25,6 @@ impl Fixture {
         self.0
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
 }
 fn body_catalog(draft: &ProjectCandidateDraft, target: &str) -> Value {
     let text = draft

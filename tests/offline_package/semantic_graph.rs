@@ -1,6 +1,6 @@
 //! Package consumer provenance regressions, authored without execution.
+use crate::diagnostic::assert_code as code;
 use crate::{fixture::report_in, temp_dir::TempDir};
-use semaprax::diagnostic::Diagnostic;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use semaprax::package_lock_v2::{self, Coordinate};
 use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
@@ -197,13 +197,6 @@ impl Fixture {
     }
 }
 
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let errors = result.err().expect("expected rejection");
-    assert!(
-        errors.iter().any(|error| error.code == expected),
-        "{errors:?}"
-    );
-}
 fn frame(id: u64, method: &str, params: Value) -> Vec<u8> {
     json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
         .to_string()

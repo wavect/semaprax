@@ -10,7 +10,7 @@
     )
 ))]
 
-use semaprax::diagnostic::Diagnostic;
+use crate::diagnostic::assert_code as code;
 use semaprax::semantic_retention::{
     checkpoint, RetentionAuthority, RetentionObservation, RetentionPolicy, RetentionSubject,
     RetentionTransition, MAX_RETENTION_TOTAL_BYTES,
@@ -71,16 +71,6 @@ fn transition() -> RetentionTransition {
         &observations,
     )
     .unwrap()
-}
-
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    let diagnostics = result.err().expect("hostile store operation succeeded");
-    assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == expected),
-        "{diagnostics:?}"
-    );
 }
 
 #[test]

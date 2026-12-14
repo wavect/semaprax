@@ -1,4 +1,5 @@
 //! Source-backed image persistence/refresh evidence authored, intentionally unrun.
+use crate::diagnostic::assert_code as code;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ImageWorkspace, ProjectRevision, ProjectSemanticImage,
@@ -40,12 +41,6 @@ impl Fixture {
         std::fs::create_dir(&root).unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         root
-    }
-}
-fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
-    match result {
-        Ok(_) => panic!("expected {expected}"),
-        Err(errors) => assert!(errors.iter().any(|d| d.code == expected), "{errors:?}"),
     }
 }
 

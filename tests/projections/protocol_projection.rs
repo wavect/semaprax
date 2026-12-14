@@ -9,14 +9,12 @@
 //! graph schema. No conformance admission, dispatch lowering, backend
 //! change, or target execution is involved.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::protocol_check::{self, ProtocolCheckOptions, VerifiedMethod};
 use semaprax::{diagnostic, graph};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.protocol.payload.v1\0";
 
@@ -38,21 +36,6 @@ protocol Shape {
 @id("demo.main")
 fn main() -> i64 { Point { x: 2 }.x }
 "#;
-
-fn write_temp(source: &str) -> PathBuf {
-    let temp_dir = std::env::temp_dir().canonicalize().unwrap();
-    let path = temp_dir.join(format!(
-        "semaprax-protocol-projection-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -136,7 +119,6 @@ fn generation_is_deterministic_and_replayable() {
     let first = protocol_check::generate(&path, &options).unwrap();
     let second = protocol_check::generate(&path, &options).unwrap();
     assert_eq!(first, second);
-    cleanup(&path);
 
     // The relative-path fixture replays to identical structure.
     let fixture_envelope = protocol_check::generate(Path::new(FIXTURE_PATH), &options).unwrap();
@@ -181,7 +163,6 @@ fn canonical_formatting_round_trips_protocols() {
     assert_eq!(status, 0, "second fmt failed: {stderr}");
     let after = protocol_check::generate(&path, &options).unwrap();
     assert_eq!(before, after, "canonical round trip must be stable");
-    cleanup(&path);
 }
 
 #[test]
@@ -210,7 +191,6 @@ fn fmt_check_is_read_only_and_malformed_options_reject_before_reading() {
         );
         assert_eq!(std::fs::read(&path).unwrap(), before, "{arguments:?}");
     }
-    cleanup(&path);
 }
 
 #[test]
@@ -250,7 +230,6 @@ fn digest_tampering_fails_closed() {
     ));
     let error = protocol_check::verify_envelope(&forged_origin).unwrap_err();
     assert_eq!(error.code, "SPX-Q103");
-    cleanup(&path);
 }
 
 #[test]
@@ -261,7 +240,6 @@ fn budget_exhaustion_refuses_to_truncate() {
     let tiny = ProtocolCheckOptions::new(graph::MIN_AGENT_CONTEXT_BYTES).unwrap();
     let errors = protocol_check::generate(&path, &tiny).expect_err("budget exhaustion");
     assert!(errors.iter().any(|item| item.code == "SPX-Q102"));
-    cleanup(&path);
 }
 
 #[test]
@@ -351,7 +329,6 @@ protocol P { @id("t.p.f") fn f(self: P) -> Wrapper<i64>; }
         let path = write_temp(source);
         let errors = protocol_check::generate(&path, &ProtocolCheckOptions::default())
             .expect_err("must fail closed");
-        cleanup(&path);
         assert!(
             errors.iter().any(|item| item.code == "SPX-Q104"),
             "expected SPX-Q104 among {:?}",
@@ -371,7 +348,6 @@ protocol P { @id("t.p.f") fn f(self: P) -> i64; }
     let path = write_temp(collides_with_function);
     let errors = protocol_check::generate(&path, &ProtocolCheckOptions::default())
         .expect_err("must fail closed");
-    cleanup(&path);
     assert!(errors.iter().any(|item| item.code == "SPX-Q105"));
 
     let collides_with_record_field = r#"module t;
@@ -385,7 +361,6 @@ protocol P { @id("t.p.f") fn f(self: P) -> i64; }
     let path = write_temp(collides_with_record_field);
     let errors = protocol_check::generate(&path, &ProtocolCheckOptions::default())
         .expect_err("must fail closed");
-    cleanup(&path);
     assert!(errors.iter().any(|item| item.code == "SPX-Q105"));
 }
 
@@ -396,7 +371,6 @@ fn cli_exit_codes_follow_generation_outcomes() {
     assert_eq!(status, 0);
     assert!(stdout.contains("\"schema\":\"semaprax.protocol.v1\""));
     assert!(!stdout.contains("\"kind\":\"protocol\""));
-    cleanup(&good);
 
     let bad = write_temp(
         "module t;\n@id(\"t.main\")\nfn main() -> i64 { 0 }\n@id(\"t.p\")\nprotocol P { @id(\"t.p.f\") fn f(self: P, other: Missing) -> i64; }\n",
@@ -404,7 +378,6 @@ fn cli_exit_codes_follow_generation_outcomes() {
     let (status, _, stderr) = cli(&["protocol-check", bad.to_str().unwrap()]);
     assert_eq!(status, 1);
     assert!(stderr.contains("SPX-Q104"));
-    cleanup(&bad);
 
     let (status, _, stderr) = cli(&["protocol-check"]);
     assert_eq!(status, 2);
@@ -431,5 +404,4 @@ fn graph_keeps_protocol_free_schema_until_the_v15_tranche_lands() {
     assert_eq!(status, 0);
     assert!(stdout.contains("\"schema\":\"semaprax.graph.v10\""));
     assert!(!stdout.contains("\"kind\":\"protocol\""));
-    cleanup(&without);
 }

@@ -12,33 +12,17 @@
 //! SPIR-V/WebGPU/GPU kernels are produced, no autovectorization is claimed,
 //! and no target is executed.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::hir::{ResolvedExpr, ResolvedExprKind, ResolvedFunction};
 use semaprax::simd_report::{self, SimdReportOptions};
 use semaprax::{graph, hir, parse, verify};
 use sha2::{Digest as _, Sha256};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.simd-report.payload.v1\0";
 const REGION_DIGEST_DOMAIN: &[u8] = b"semaprax.simd-report.region.v1\0";
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-simd-report-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -198,7 +182,6 @@ fn floating(x: f64, y: f64, z: f64) -> f64 {\n\
     assert!(widths.contains(&("probe.f64:x * y - z".to_owned(), 2)));
     let report = simd_report::verify_envelope(&envelope).expect("verified");
     assert_eq!(report.functions.len(), 5);
-    cleanup(&path);
 }
 
 #[test]
@@ -263,7 +246,6 @@ record Wrapper {
     let error = simd_report::verify_envelope(&remint_digest(&foreign_reason))
         .expect_err("foreign reason must fail replay");
     assert_eq!(error.code, "SPX-V103");
-    cleanup(&path);
 }
 
 /// Every per-expression ineligibility reason exercised by one real program.
@@ -347,7 +329,6 @@ fn main() -> i64 { 0 }
         .find(|function| function.stable_id == "probe.mix")
         .expect("mix analyzed");
     assert_eq!(mix.regions.len(), 2);
-    cleanup(&path);
 }
 
 #[test]
@@ -644,7 +625,6 @@ fn source_drift_between_generation_and_validation_fails_closed() {
         simd_report::generate(&path, &options).unwrap_or_default(),
         first
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -659,7 +639,6 @@ fn budget_exhaustion_fails_closed_without_truncation() {
         errors.iter().any(|item| item.code == "SPX-V102"),
         "expected the byte-budget diagnostic"
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -667,7 +646,6 @@ fn unverified_source_fails_closed() {
     let path = write_temp("module test.probe;\nfn broken( { 0 }\n");
     let outcome = simd_report::generate(&path, &SimdReportOptions::default());
     assert!(outcome.is_err());
-    cleanup(&path);
 }
 
 #[test]
@@ -720,10 +698,8 @@ fn cli_rejects_bad_invocations() {
     let (code, _, err) = cli(&["simd-report", big.to_str().unwrap(), "--max-bytes", "2048"]);
     assert_eq!(code, 1);
     assert!(err.contains("SPX-V102"), "stderr was: {err}");
-    cleanup(&big);
     // Unverifiable sources fail closed with exit code 1.
     let bad = write_temp("module test.probe;\nfn broken( { 0 }\n");
     let (code, _, _) = cli(&["simd-report", bad.to_str().unwrap()]);
     assert_eq!(code, 1);
-    cleanup(&bad);
 }

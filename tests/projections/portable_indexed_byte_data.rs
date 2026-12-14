@@ -1,14 +1,11 @@
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hir::{self, ByteSliceExtent, ByteSliceRootKind, ResolvedType};
 use semaprax::interpreter::{self, ArgumentValue, InterpreterOptions};
 use semaprax::{codegen, format, graph, parse, verify};
 use sha2::{Digest as _, Sha256};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.portable_indexed_bytes;
@@ -42,16 +39,6 @@ fn symbol(id: &str) -> String {
         write!(hex, "{byte:02x}").unwrap();
     }
     format!("spx_decl_{hex}")
-}
-
-fn write_source() -> std::path::PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-portable-indexed-bytes-{}-{id}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
-    path
 }
 
 #[test]
@@ -158,7 +145,7 @@ fn interpreter_is_nul_safe_total_and_enforces_the_cumulative_root_bound() {
     assert!(interpreter::parse_argument("[01]").is_err());
     assert!(interpreter::parse_argument("[256]").is_err());
 
-    let path = write_source();
+    let path = crate::temp_source::write_temp(SOURCE);
     let options = InterpreterOptions::default();
     let first = interpreter::interpret(
         &path,
@@ -183,7 +170,6 @@ fn interpreter_is_nul_safe_total_and_enforces_the_cumulative_root_bound() {
     )
     .unwrap_err();
     assert_eq!(overflow.first().map(|item| item.code), Some("SPX-F105"));
-    let _ = std::fs::remove_file(path);
 }
 
 #[test]
@@ -246,11 +232,10 @@ int main(int argc, char **argv) {{
 "#
     );
     for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-slice-native-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+        let fixture = crate::temp_dir::TempDir::new("slice-native");
+        let stem = "probe";
+        let source = fixture.join(format!("{stem}.c"));
+        let executable = fixture.join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
         let compiled = Command::new("clang")
             .args([
@@ -272,16 +257,14 @@ int main(int argc, char **argv) {{
             String::from_utf8_lossy(&compiled.stderr)
         );
         let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(source);
-        let _ = std::fs::remove_file(executable);
         assert!(
             executed.status.success(),
             "native probe failed: {executed:?}"
         );
 
-        let rejection_source = std::env::temp_dir().join(format!("{stem}-reject.c"));
+        let rejection_source = fixture.join(format!("{stem}-reject.c"));
         let rejection_executable =
-            std::env::temp_dir().join(format!("{stem}-reject{}", std::env::consts::EXE_SUFFIX));
+            fixture.join(format!("{stem}-reject{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&rejection_source, format!("{generated}\n{rejection_probe}")).unwrap();
         let compiled = Command::new("clang")
             .args([
@@ -307,8 +290,6 @@ int main(int argc, char **argv) {{
             .arg("malformed-empty")
             .output()
             .unwrap();
-        let _ = std::fs::remove_file(rejection_source);
-        let _ = std::fs::remove_file(rejection_executable);
         assert!(!oversized.status.success(), "oversized roots were admitted");
         assert!(
             !malformed.status.success(),

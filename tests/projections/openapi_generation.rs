@@ -1,27 +1,10 @@
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_named as write_source;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::openapi::{self, OpenApiOptions};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_source(name: &str, source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-openapi-v1-{}-{}-{name}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    let path = if name.ends_with(".json") {
-        path.with_extension("json")
-    } else {
-        path.with_extension("spx")
-    };
-    std::fs::write(&path, source).unwrap();
-    path
-}
 
 fn generate(source_path: &Path, selections: &[&str], options: &OpenApiOptions) -> String {
     let owned: Vec<String> = selections.iter().map(|name| name.to_string()).collect();

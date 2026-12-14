@@ -8,17 +8,15 @@
 //! The interpreter itself never invokes a toolchain; only the parity corpus
 //! does.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{
     self, InterpreterOptions, DEFAULT_MAX_STEPS, MAX_CALL_DEPTH, MAX_STEPS_LIMIT, SCHEMA,
 };
 use semaprax::{codegen, parse, verify, wasm};
 use sha2::{Digest as _, Sha256};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.interpret.payload.v1\0";
 const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.interpret.source.v1\0";
@@ -30,6 +28,10 @@ const MEANING_PATH: &str = "examples/meaning.spx";
 mod copy_records;
 #[path = "interpreter_v1/retained_call.rs"]
 mod retained_call;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;
 #[path = "interpreter_v1/verification_and_cli.rs"]
 mod verification_and_cli;
 
@@ -484,20 +486,6 @@ fn owned_args(arguments: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn write_temp(source: &str) -> PathBuf {
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-interpreter-v1-{}-{ordinal}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
-
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .args(args)
@@ -894,12 +882,7 @@ fn native_o0_o2_and_core_wasm_match_the_interpreter_exactly() {
     );
     let generated = codegen::emit_c(&program).unwrap();
 
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-interpreter-parity-{}-{ordinal}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("interpreter-parity");
 
     let native_all_o0 = run_native(&generated, &root, "-O0");
     let native_all_o2 = run_native(&generated, &root, "-O2");
@@ -922,8 +905,6 @@ fn native_o0_o2_and_core_wasm_match_the_interpreter_exactly() {
     assert!(verify::verify(&web_program).is_empty());
     let core_wasm = run_core_wasm(&web_program, &root, &web_ids);
 
-    let _ = std::fs::remove_dir_all(root);
-
     assert_eq!(
         native_all_o0, native_all_o2,
         "native optimization changed results"
@@ -933,7 +914,6 @@ fn native_o0_o2_and_core_wasm_match_the_interpreter_exactly() {
     // Interpreter over the full surface equals native exactly.
     let fixture_path = write_temp(PARITY_FIXTURE);
     let interpreted_full = interpreter_transcript(&fixture_path);
-    cleanup(&fixture_path);
     assert_eq!(
         interpreted_full.into_bytes(),
         native_all_o0,
@@ -1070,7 +1050,6 @@ fn main() -> i64 { 40 + 2 }
     assert_eq!(code, 1);
     assert_eq!(stdout, "");
     assert_eq!(stderr, "single-file execution exhausted its step budget\n");
-    cleanup(&path);
 }
 
 #[test]
@@ -1104,7 +1083,6 @@ fn main() -> i64 uses { process.stdout.write } {
     assert_eq!(envelope["schema"], "semaprax.single-file-run.v1");
     assert_eq!(envelope["outcome"]["value"], "7");
     assert_eq!(envelope["stdout"], serde_json::json!([65, 0, 66]));
-    cleanup(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -1147,7 +1125,6 @@ fn fuel_exhaustion_is_fail_closed_with_exact_accounting() {
     assert!(InterpreterOptions::new(65536, 0).is_err());
     assert!(InterpreterOptions::new(65536, MAX_STEPS_LIMIT + 1).is_err());
     assert!(InterpreterOptions::new(65536, MAX_STEPS_LIMIT).is_ok());
-    cleanup(&path);
 }
 
 #[test]
@@ -1188,7 +1165,6 @@ fn main() -> i64 { 0 }
     )
     .expect("envelope");
     assert!(shallow.returned);
-    cleanup(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -1220,7 +1196,6 @@ fn main() -> i64 { helper(1) }
             .any(|item| item.code == "SPX-F102" && item.message.contains("automatic_identity")),
         "{errors:?}"
     );
-    cleanup(&path);
 
     // Copy-record construction and projection are inside the admitted
     // interpreter profile and execute before the remaining rejection cases.
@@ -1247,7 +1222,6 @@ fn main() -> i64 { make_y() }
             .expect("copy-record construction and projection are admitted");
     assert!(interpretation.returned);
     assert!(interpretation.envelope.contains("\"value\":\"2\""));
-    cleanup(&path);
 
     // Callees outside the profile poison an otherwise admitted entry.
     let mixed_callees = r#"
@@ -1283,7 +1257,6 @@ fn main() -> i64 { 0 }
             .any(|item| item.code == "SPX-F102" && item.message.contains("unsupported_callee")),
         "{errors:?}"
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -1354,7 +1327,6 @@ fn argument_diagnostics_are_exact() {
     let fixture = write_temp(PARITY_FIXTURE);
     let envelope = interpret_case(&fixture, "case.sum", &["-19", "-3"]).expect("envelope");
     assert!(envelope.contains("\"value\":\"-22\""), "{envelope}");
-    cleanup(&fixture);
 }
 
 // ---------------------------------------------------------------------------
@@ -1379,7 +1351,6 @@ fn verify_envelope_accepts_only_genuine_envelopes() {
     let foreign = envelope.replace(SCHEMA, "semaprax.foreign.v1");
     assert_ne!(foreign, envelope);
     interpreter::verify_envelope(&foreign).unwrap_err();
-    cleanup(&path);
 }
 
 /// Replaces the exact value of one `"key":"string"` member (first match).
@@ -1528,6 +1499,4 @@ fn every_payload_field_is_tamper_evident() {
     let error = interpreter::verify_envelope(&contradictory_fuel)
         .expect_err("exhausted fuel without steps_used == budget fails replay");
     assert_eq!(error.code, "SPX-F106");
-
-    cleanup(&path);
 }

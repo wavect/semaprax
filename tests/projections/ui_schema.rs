@@ -9,32 +9,16 @@
 //! action descriptors must agree with Canonical ABI Report v1 signatures for
 //! the same program. No rendering, no runtime, no DOM, no target execution.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::abi_report::{self, AbiReportOptions};
 use semaprax::graph;
 use semaprax::ui_schema::{self, UiSchemaOptions};
 use sha2::{Digest as _, Sha256};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.ui-dialect-schema.payload.v1\0";
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-ui-schema-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -160,7 +144,6 @@ fn generation_is_deterministic_across_runs() {
     let first = ui_schema::generate(&path, &options).expect("first envelope");
     let second = ui_schema::generate(&path, &options).expect("second envelope");
     assert_eq!(first, second);
-    cleanup(&path);
 }
 
 #[test]
@@ -315,7 +298,6 @@ fn main() -> i64 { Plain { value: helper(0) }.value }
     assert!(envelope.contains("\"stable_id\":\"probe.plain\""));
     assert!(envelope.contains("\"stable_id\":\"app.main\""));
     ui_schema::verify_envelope(&envelope).expect("verified");
-    cleanup(&path);
 }
 
 #[test]
@@ -402,7 +384,6 @@ fn verify_envelope_rejects_every_digest_field_tamper() {
         "\"sha256\":\"{}\"",
         domain_digest(SOURCE_DIGEST_DOMAIN, &drifted_bytes)
     )));
-    cleanup(&drifted_path);
 }
 
 #[test]
@@ -416,7 +397,6 @@ fn budget_exhaustion_fails_closed_without_truncation() {
         "expected the byte-budget diagnostic"
     );
     assert!(UiSchemaOptions::new(512).is_err());
-    cleanup(&path);
 }
 
 #[test]
@@ -471,7 +451,6 @@ fn cli_rejects_bad_invocations() {
     let broken = write_temp("module test.broken;\nfn main() -> i64 { missing_fn(1) }\n");
     let (code, _, _) = cli(&["ui-schema", broken.to_str().unwrap()]);
     assert_eq!(code, 1);
-    cleanup(&broken);
 }
 
 /// Action descriptors must agree with Canonical ABI Report v1 for the same

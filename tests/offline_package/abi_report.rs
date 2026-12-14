@@ -6,30 +6,14 @@
 //! reason, and verifies fail-closed behavior including per-digest-field tamper
 //! rejection. No C compiler, Node runtime, or target execution is involved.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::abi_report::{self, AbiReportOptions};
 use semaprax::{codegen, graph, parse, verify, wasm};
 use sha2::{Digest as _, Sha256};
 use wasmparser::{ExternalKind, Parser, Payload, TypeRef, ValType};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-abi-report-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -221,7 +205,6 @@ resource Buffer {
     assert!(envelope.contains("\"reason\":\"unsupported_parameter_type\""));
     assert!(envelope.contains("\"reason\":\"unsupported_result_type\""));
     assert!(envelope.contains("\"admitted\":0,\"excluded\":5"));
-    cleanup(&path);
 }
 
 #[test]
@@ -238,7 +221,6 @@ fn main() -> i64 { helper(0) }
     let options = AbiReportOptions::new(vec!["helper".to_owned()], 64 * 1024).unwrap();
     let envelope = abi_report::generate(&path, &options).expect("envelope");
     assert!(envelope.contains("\"reason\":\"automatic_identity\""));
-    cleanup(&path);
 }
 
 /// The portable mapping in the report must equal the signatures the Wasm
@@ -477,5 +459,4 @@ fn budget_exhaustion_fails_closed_without_truncation() {
         errors.iter().any(|item| item.code == "SPX-A203"),
         "expected the byte-budget diagnostic"
     );
-    cleanup(&path);
 }

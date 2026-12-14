@@ -5,8 +5,8 @@
 //! One harness binary for the projection subject. Each module below was its own
 //! integration test binary and every one statically linked the whole compiler,
 //! so the family cost fourteen executables to express one subject. The modules
-//! stay independent: each derives its own temporary artifact root from a
-//! distinct literal prefix and asserts only over its own output.
+//! stay independent by reserving private fixture directories and checking
+//! only their own output.
 //!
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
@@ -59,6 +59,10 @@ mod shapes_catalog;
 mod simd_report;
 #[path = "projections/static_protocol_conformance.rs"]
 mod static_protocol_conformance;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;
 #[path = "projections/ui_schema.rs"]
 mod ui_schema;
 #[path = "projections/unsafe_boundaries.rs"]

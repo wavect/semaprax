@@ -1,9 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct Fixture {
     pub root: PathBuf,
@@ -13,16 +10,11 @@ pub(crate) struct Fixture {
 
 impl Fixture {
     pub fn new(source: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-interpreter-strings-{}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
+        Self::new_in(&std::env::temp_dir(), source)
+    }
+
+    fn new_in(parent: &Path, source: &str) -> Self {
+        let root = crate::temp_dir::reserve_in(parent, "interpreter-strings");
         let mut fixture = Self {
             source: root.join("source.spx"),
             root,
@@ -117,4 +109,17 @@ impl Fixture {
         }
         fs::remove_dir(self.root).unwrap();
     }
+}
+
+#[test]
+fn cleanup_rejects_an_unlisted_file_before_removing_anything() {
+    let parent = crate::temp_dir::TempDir::new("interpreter-cleanup");
+    let fixture = Fixture::new_in(&parent, "original");
+    let source = fixture.source.clone();
+    let extra = fixture.root.join("unlisted");
+    fs::write(&extra, "keep").unwrap();
+
+    assert!(std::panic::catch_unwind(|| fixture.cleanup()).is_err());
+    assert_eq!(fs::read_to_string(source).unwrap(), "original");
+    assert_eq!(fs::read_to_string(extra).unwrap(), "keep");
 }

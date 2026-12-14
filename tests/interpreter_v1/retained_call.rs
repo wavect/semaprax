@@ -672,7 +672,6 @@ fn the_zero_argument_entrypoint_path_keeps_its_known_answer() {
     let program = fixture();
     let path = write_temp(RETAINED_FIXTURE);
     let envelope = interpret_case(&path, "app.main", &[]).expect("the entrypoint is admitted");
-    cleanup(&path);
     let payload: serde_json::Value = serde_json::from_str(&envelope).expect("envelope JSON");
     let outcome = &payload["payload"]["outcome"];
     assert_eq!(outcome["kind"], "returned", "{envelope}");

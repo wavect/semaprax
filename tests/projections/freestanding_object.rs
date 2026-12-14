@@ -8,28 +8,12 @@
 //! unit into a relocatable object with `-ffreestanding -nostdlib` and checks
 //! its real symbol surface. No target is executed.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::freestanding_object::{self, FreestandingObjectOptions};
 use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-freestanding-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -95,7 +79,6 @@ fn golden_translation_unit_digest_is_pinned_and_path_independent() {
 
     let copied = write_temp(&std::fs::read_to_string(MEANING_PATH).unwrap());
     let from_temp = freestanding_object::unit_text(&copied, &Default::default()).expect("unit");
-    cleanup(&copied);
 
     assert_eq!(from_examples, from_temp);
     assert_eq!(
@@ -323,7 +306,6 @@ fn main() -> i64 { 0 }
         assert!(out.is_empty());
         assert!(err.contains("SPX-A102"), "{err}");
         assert!(err.contains(needle), "{err}");
-        cleanup(&path);
     }
 }
 
@@ -488,9 +470,7 @@ fn relocatable_object_compiles_freestanding_with_clean_symbol_surface() {
         return;
     };
 
-    let dir =
-        std::env::temp_dir().join(format!("semaprax-freestanding-obj-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
+    let dir = crate::temp_dir::TempDir::new("freestanding-obj");
     let source_path = dir.join("meaning.c");
     let unit =
         freestanding_object::unit_text(Path::new(MEANING_PATH), &Default::default()).expect("unit");
@@ -567,9 +547,4 @@ fn relocatable_object_compiles_freestanding_with_clean_symbol_surface() {
             "module symbol `{expected}` must be exported by the relocatable object"
         );
     }
-
-    let _ = std::fs::remove_file(&source_path);
-    let _ = std::fs::remove_file(&object_a);
-    let _ = std::fs::remove_file(&object_b);
-    let _ = std::fs::remove_dir(&dir);
 }

@@ -7,31 +7,15 @@
 //! verifies determinism, byte-budget fail-closed behavior, and CLI exit
 //! codes. No sandbox is enforced, no dependency is resolved, no target runs.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::capability_manifest::{self, CapabilityManifestOptions};
 use sha2::{Digest as _, Sha256};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.capability-manifest.payload.v1\0";
 const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.capability-manifest.source.v1\0";
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-capability-manifest-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -155,7 +139,6 @@ fn declared_effects_are_listed_exactly_and_drive_the_ambient_assertion() {
         "exactly the declared domains may flip to declared"
     );
     capability_manifest::verify_envelope(&envelope).expect("verified");
-    cleanup(&path);
 }
 
 #[test]
@@ -165,7 +148,6 @@ fn generation_is_deterministic() {
     let first = capability_manifest::generate(&path, &options).expect("first envelope");
     let second = capability_manifest::generate(&path, &options).expect("second envelope");
     assert_eq!(first, second);
-    cleanup(&path);
 }
 
 #[test]
@@ -176,7 +158,6 @@ fn verify_envelope_accepts_only_genuine_envelopes() {
     capability_manifest::verify_envelope(&envelope).expect("genuine envelope verifies");
     capability_manifest::verify_envelope_against_source(&envelope, &path)
         .expect("source binding holds while bytes are unchanged");
-    cleanup(&path);
 
     assert!(capability_manifest::verify_envelope("not json").is_err());
     assert!(capability_manifest::verify_envelope("[]").is_err());
@@ -214,7 +195,6 @@ fn undeclared_capability_injection_is_rejected() {
     let error = capability_manifest::verify_envelope(&reminted)
         .expect_err("stale ambient section must fail replay");
     assert_eq!(error.code, "SPX-K204");
-    cleanup(&path);
 }
 
 #[test]
@@ -247,14 +227,12 @@ fn main() -> i64 { 7 }
     let error = capability_manifest::verify_envelope(&remint_digest(&forged))
         .expect_err("forged vocabulary must fail replay");
     assert_eq!(error.code, "SPX-K204");
-    cleanup(&genuine_path);
 
     let tampered = genuine.replace(
         "sha256:",
         "sha256:00000000000000000000000000000000000000000000000000000000000000",
     );
     assert!(capability_manifest::verify_envelope(&tampered).is_err());
-    cleanup(&path);
 }
 
 #[test]
@@ -281,7 +259,6 @@ fn source_drift_after_generation_is_detected_via_the_source_binding() {
     let error = capability_manifest::verify_envelope_against_source(&envelope, &path)
         .expect_err("drifted source must fail the binding check");
     assert_eq!(error.code, "SPX-K204");
-    cleanup(&path);
 }
 
 #[test]
@@ -294,7 +271,6 @@ fn byte_budget_exhaustion_fails_closed_without_truncation() {
         errors.iter().any(|item| item.code == "SPX-K203"),
         "expected the byte-budget diagnostic"
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -350,7 +326,6 @@ fn cli_rejects_bad_invocations() {
     ]);
     assert_eq!(code, 1);
     assert!(err.contains("SPX-K203"));
-    cleanup(&big);
     // Out-of-vocabulary module capabilities are fail-closed.
     let hostile = write_temp(
         "module app.hostile;\n\npermit { audit.write }\n\n@id(\"app.main\")\nfn main() -> i64 { 7 }\n",
@@ -358,5 +333,4 @@ fn cli_rejects_bad_invocations() {
     let (code, _, err) = cli(&["capability-manifest", hostile.to_str().unwrap()]);
     assert_eq!(code, 1);
     assert!(err.contains("SPX-K202"), "stderr was: {err}");
-    cleanup(&hostile);
 }

@@ -28,6 +28,8 @@ mod node_probe;
 mod probes;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;
 
 #[path = "language/borrowed_str_equality.rs"]
 mod borrowed_str_equality;

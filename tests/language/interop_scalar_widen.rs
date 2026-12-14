@@ -13,9 +13,9 @@
 //! rejection including forged-but-re-signed envelopes, and CLI exit codes.
 //! No C/C++ compiler, Node runtime, or target execution is involved.
 
+use crate::temp_source::write_temp;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use semaprax::abi_report::{self, AbiReportOptions};
@@ -24,22 +24,6 @@ use semaprax::cxx_shim::{self, CxxShimOptions};
 use semaprax::{codegen, graph, hir, parse, verify, wasm};
 use sha2::{Digest as _, Sha256};
 use wasmparser::{Parser, Payload};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-interop-widen-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 const MIXED_SOURCE: &str = r#"
 module test.widen;
@@ -419,7 +403,6 @@ fn main() -> i64 { 0 }
         "u8 narrows to i32 while f64 stays exact"
     );
     assert_eq!(report.functions[0].wasm_result, "f64");
-    cleanup(&path);
 
     let all_excluded = r#"
 module test.probe;
@@ -469,7 +452,6 @@ resource Buffer {
     assert!(excluded_envelope.contains("\"reason\":\"unsupported_parameter_type\""));
     assert!(excluded_envelope.contains("\"reason\":\"unsupported_result_type\""));
     assert!(excluded_envelope.contains("\"admitted\":0,\"excluded\":5"));
-    cleanup(&path);
 }
 
 #[test]

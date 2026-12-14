@@ -10,15 +10,13 @@
 
 use crate::backend_tools::command_available;
 use crate::native_names::declaration as hex_symbol;
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::ast::{self, ExprKind};
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, format, graph, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Every admitted boundary spelling for both signed widths: minimum,
 /// minimum+1, maximum-1, and maximum, plus the minimum in a match pattern.
@@ -89,20 +87,6 @@ fn divide_min() -> i64 { divide(-9223372036854775808, -1) }
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-
-fn write_temp(source: &str) -> PathBuf {
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-signed-minimum-{}-{ordinal}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 /// The tail expression of one declared function body, by stable identity.
 fn body_tail<'a>(program: &'a ast::Program, stable_id: &str) -> &'a ast::Expr {
@@ -283,7 +267,6 @@ fn the_interpreter_returns_the_boundary_result() {
         "{}",
         interpretation.envelope
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -303,7 +286,6 @@ fn the_interpreter_selects_checked_overflow_for_negation_and_division() {
             interpretation.envelope
         );
     }
-    cleanup(&path);
 }
 
 #[test]
@@ -389,10 +371,9 @@ fn wasm_agrees_with_the_other_backends_in_node() {
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
 
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-signed-minimum-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
+    let fixture = crate::temp_dir::TempDir::new("signed-minimum-wasm");
+    let wasm_path = fixture.join("case.wasm");
+    let script_path = fixture.join("case.mjs");
     std::fs::write(&wasm_path, bytes).unwrap();
     std::fs::write(
         &script_path,
@@ -426,8 +407,6 @@ console.log("signed-minimum-wasm-ok");
         .arg(&wasm_path)
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
     assert!(
         output.status.success(),
         "Node signed-minimum run failed: {}",
@@ -455,13 +434,9 @@ fn main() -> i64 { negate(-9223372036854775808) }
 "#;
     let program = parse(source, Path::new("minimum-wasm-overflow.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!(
-        "semaprax-signed-minimum-wasm-overflow-{}-{id}",
-        std::process::id()
-    );
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
+    let fixture = crate::temp_dir::TempDir::new("signed-minimum-wasm");
+    let wasm_path = fixture.join("case.wasm");
+    let script_path = fixture.join("case.mjs");
     std::fs::write(&wasm_path, bytes).unwrap();
     std::fs::write(
         &script_path,
@@ -490,8 +465,6 @@ console.log("signed-minimum-wasm-overflow-ok");
         .arg(&wasm_path)
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
     assert!(
         output.status.success(),
         "Node signed-minimum overflow run failed: {}",

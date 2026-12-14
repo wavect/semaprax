@@ -12,14 +12,12 @@
 //! parity corpus does.
 
 use crate::native_names::declaration as c_symbol;
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, ArgumentValue, InterpreterOptions, DEFAULT_MAX_STEPS};
 use semaprax::{codegen, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const REQUIRE_ENV: &str = "SEMAPRAX_REQUIRE_INTERPRETER_BACKEND_PARITY";
 
@@ -422,20 +420,6 @@ fn owned_args(arguments: &[&str]) -> Vec<String> {
         .iter()
         .map(|argument| (*argument).to_owned())
         .collect()
-}
-
-fn write_temp(source: &str) -> PathBuf {
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-interpreter-widen-{}-{ordinal}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
 }
 
 fn interpret_case(
@@ -990,12 +974,7 @@ fn native_o0_o2_and_core_wasm_match_the_interpreter_over_widened_scalars() {
     );
     let generated = codegen::emit_c(&program).unwrap();
 
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-interpreter-widen-parity-{}-{ordinal}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("interpreter-widen-parity");
 
     let native_all_o0 = run_native(&generated, &root, "-O0");
     let native_all_o2 = run_native(&generated, &root, "-O2");
@@ -1006,8 +985,6 @@ fn native_o0_o2_and_core_wasm_match_the_interpreter_over_widened_scalars() {
     let web_program = parse(WEB_FIXTURE, Path::new("interpreter-widen-web.spx")).unwrap();
     assert!(verify::verify(&web_program).is_empty());
     let core_wasm = run_core_wasm(&web_program, &root, WEB_IDS);
-
-    let _ = std::fs::remove_dir_all(root);
 
     assert_eq!(
         native_all_o0, native_all_o2,
@@ -1022,7 +999,6 @@ fn native_o0_o2_and_core_wasm_match_the_interpreter_over_widened_scalars() {
     // Interpreter over the full widened surface equals native exactly.
     let fixture_path = write_temp(WIDEN_FIXTURE);
     let interpreted_full = interpreter_transcript(&fixture_path);
-    cleanup(&fixture_path);
     assert_eq!(
         interpreted_full.into_bytes(),
         native_all_o0,
@@ -1134,7 +1110,6 @@ fn widened_arguments_bind_exactly_and_fail_closed_on_mismatch() {
     assert!(envelope.contains(
         "\"outcome\":{\"kind\":\"returned\",\"type\":\"f64\",\"value\":\"c004000000000000\"}"
     ));
-    cleanup(&path);
 }
 
 #[test]
@@ -1175,7 +1150,6 @@ fn widened_envelopes_replay_and_are_deterministic() {
         "{snowman}"
     );
     interpreter::verify_envelope(&snowman).expect("char envelope verifies");
-    cleanup(&path);
 }
 
 #[test]
@@ -1219,5 +1193,4 @@ fn main() -> i64 { 0 }
     expects_reason("guard.string.result", "unsupported_result_type");
     expects_reason("guard.record.result", "unsupported_result_type");
     expects_reason("guard.generic", "generic_function");
-    cleanup(&path);
 }

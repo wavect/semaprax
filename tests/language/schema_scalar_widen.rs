@@ -14,9 +14,9 @@
 //! package-report exports and openapi operations over the same widened
 //! program. No target execution is involved.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::graph;
 use semaprax::openapi::{self, OpenApiOptions};
@@ -24,8 +24,6 @@ use semaprax::package_report::{self, PackageReportOptions};
 use semaprax::ui_schema::{self, UiSchemaOptions};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 const MIXED_PATH: &str = "tests/schema-widen-fixtures/mixed.spx";
 const STATE_PATH: &str = "tests/schema-widen-fixtures/state.spx";
@@ -38,20 +36,6 @@ const UI_PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.ui-dialect-schema.payload.v1\
 const UI_STATE_SHAPE_DIGEST_DOMAIN: &[u8] = b"semaprax.ui-dialect-schema.state-shape.v1\0";
 const UI_ACTION_SIGNATURE_DIGEST_DOMAIN: &[u8] =
     b"semaprax.ui-dialect-schema.action-signature.v1\0";
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-schema-scalar-widen-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -241,7 +225,6 @@ fn main() -> i64 { 0 }
     let tiny = OpenApiOptions::new(graph::MIN_AGENT_CONTEXT_BYTES).unwrap();
     let errors = openapi::generate(&path, &["app.main".to_owned()], &tiny).unwrap_err();
     assert_eq!(errors[0].code, "SPX-OA105");
-    cleanup(&path);
 }
 
 /// Re-mints an openapi envelope's embedded-document digest around tampered
@@ -319,11 +302,6 @@ fn openapi_widened_compat_classifies_width_and_result_changes() {
     let errors = openapi::compatibility(&base_file, &candidate_file, &OpenApiOptions::default())
         .unwrap_err();
     assert_eq!(errors[0].code, "SPX-OA104");
-
-    cleanup(&base_path);
-    cleanup(&candidate_path);
-    cleanup(&base_file);
-    cleanup(&candidate_file);
 }
 
 #[test]
@@ -510,7 +488,6 @@ fn main() -> i64 { 0 }
     let tiny = PackageReportOptions::new(graph::MIN_AGENT_CONTEXT_BYTES).unwrap();
     let errors = package_report::generate(&path, &tiny).expect_err("tiny budgets must fail closed");
     assert!(errors.iter().any(|item| item.code == "SPX-P302"));
-    cleanup(&path);
 }
 
 #[test]
@@ -950,8 +927,6 @@ fn main() -> i64 { 0 }
     let tiny = UiSchemaOptions::new(graph::MIN_AGENT_CONTEXT_BYTES).unwrap();
     let errors = ui_schema::generate(&path, &tiny).expect_err("tiny budgets must fail closed");
     assert!(errors.iter().any(|item| item.code == "SPX-U102"));
-
-    cleanup(&path);
 
     let args = ["ui-schema", STATE_PATH];
     let (first_code, first_out, _) = cli(&args);

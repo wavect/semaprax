@@ -8,9 +8,9 @@
 //! end of this file by spawning the real binary, not merely by checking it
 //! is registered in the CLI catalog.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::assurance_manifest::project::{self as project_assurance, ProjectAssuranceOptions};
 use semaprax::assurance_manifest::{
@@ -19,23 +19,7 @@ use semaprax::assurance_manifest::{
 };
 use sha2::{Digest as _, Sha256};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.assurance-manifest.payload.v1\0";
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-assurance-manifest-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 /// The exact domain-separated digest [`assurance_manifest::generate`] mints,
 /// reproduced independently so hostile tests can re-mint consistent-looking
@@ -92,7 +76,6 @@ fn main() -> i64 { 0 }
 fn golden_envelope_digest_is_pinned() {
     let path = write_temp(DECLARED_SOURCE);
     let envelope = assurance_manifest::generate(&path, &AssuranceManifestOptions::default());
-    cleanup(&path);
     let envelope = envelope.expect("envelope");
     assert!(envelope.contains("\"schema\":\"semaprax.assurance-manifest.v1\""));
     let payload = payload_of(&envelope);
@@ -109,7 +92,6 @@ fn generation_is_byte_deterministic_across_repeated_calls() {
     let path = write_temp(DECLARED_SOURCE);
     let first = assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
     let second = assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&path);
     assert_eq!(first, second);
 }
 
@@ -118,7 +100,6 @@ fn precondition_and_postcondition_obligations_are_runtime_guarded() {
     let path = write_temp(DECLARED_SOURCE);
     let envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&path);
     let payload = payload_of(&envelope);
     let obligations = payload["obligations"].as_array().unwrap();
     for obligation in obligations {
@@ -144,8 +125,6 @@ fn obligation_ids_are_stable_across_a_pure_formatting_change() {
         assurance_manifest::generate(&compact_path, &AssuranceManifestOptions::default()).unwrap();
     let spaced_envelope =
         assurance_manifest::generate(&spaced_path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&compact_path);
-    cleanup(&spaced_path);
     let compact_ids: Vec<String> = payload_of(&compact_envelope)["obligations"]
         .as_array()
         .unwrap()
@@ -166,7 +145,6 @@ fn hostile_reordered_obligations_are_rejected() {
     let path = write_temp(DECLARED_SOURCE);
     let envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&path);
     let mut payload = payload_of(&envelope);
     let obligations = payload["obligations"].as_array_mut().unwrap();
     obligations.reverse();
@@ -180,7 +158,6 @@ fn hostile_duplicate_obligation_ids_are_rejected() {
     let path = write_temp(DECLARED_SOURCE);
     let envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&path);
     let mut payload = payload_of(&envelope);
     let obligations = payload["obligations"].as_array_mut().unwrap();
     let first = obligations[0].clone();
@@ -195,7 +172,6 @@ fn hostile_forged_classification_is_rejected() {
     let path = write_temp(DECLARED_SOURCE);
     let envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&path);
     let mut payload = payload_of(&envelope);
     let obligations = payload["obligations"].as_array_mut().unwrap();
     // The obligation's own methods are `runtime_guarded`; claim
@@ -211,7 +187,6 @@ fn hostile_dangling_assumption_reference_is_rejected() {
     let path = write_temp(DECLARED_SOURCE);
     let envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&path);
     let mut payload = payload_of(&envelope);
     let obligations = payload["obligations"].as_array_mut().unwrap();
     obligations[0]["assumption_ids"] = serde_json::json!(["ghost-assumption"]);
@@ -241,7 +216,6 @@ fn hostile_timed_out_attempt_forged_as_proved_is_rejected_by_the_producer() {
         assumptions: Vec::new(),
     });
     let result = assurance_manifest::generate(&path, &options);
-    cleanup(&path);
     let diagnostics = result.expect_err("an inconclusive attempt cannot carry a proof reference");
     assert_eq!(diagnostics[0].code, "SPX-Z101");
 }
@@ -255,7 +229,6 @@ fn hostile_source_drift_is_rejected() {
     std::fs::write(&path, format!("{DECLARED_SOURCE}\n// drifted\n")).unwrap();
     let error = verify_envelope_against_source(&envelope, &path)
         .expect_err("post-generation source drift must fail closed");
-    cleanup(&path);
     assert_eq!(error.code, "SPX-Z104");
 }
 
@@ -266,10 +239,8 @@ fn hostile_wrong_source_path_is_rejected() {
         write_temp("module app.other;\n@id(\"app.other.main\")\nfn main() -> i64 { 1 }\n");
     let envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
-    cleanup(&path);
     let error = verify_envelope_against_source(&envelope, &other_path)
         .expect_err("binding to an unrelated file's bytes must fail closed");
-    cleanup(&other_path);
     assert_eq!(error.code, "SPX-Z104");
 }
 
@@ -284,8 +255,6 @@ fn delta_reports_added_and_removed_obligations() {
     let candidate =
         assurance_manifest::generate(&candidate_path, &AssuranceManifestOptions::default())
             .unwrap();
-    cleanup(&base_path);
-    cleanup(&candidate_path);
     let result = delta(&base, &candidate, None).expect("delta");
     let value: serde_json::Value = serde_json::from_str(&result).unwrap();
     assert_eq!(value["schema"], "semaprax.assurance-manifest-delta.v1");
@@ -311,7 +280,6 @@ fn public_view_redacts_free_text_and_path_but_keeps_classification() {
     let envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
     let path_text = path.display().to_string();
-    cleanup(&path);
     let view = public_view(&envelope).expect("public view");
     let value: serde_json::Value = serde_json::from_str(&view).unwrap();
     assert_eq!(value["schema"], "semaprax.assurance-manifest.v1");
@@ -346,7 +314,6 @@ fn cli_subcommand_prints_the_same_envelope_the_library_generates() {
     let library_envelope =
         assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
     let output = cli(&[path.to_str().unwrap()]);
-    cleanup(&path);
     assert!(
         output.status.success(),
         "stderr: {}",
@@ -364,7 +331,6 @@ fn cli_subcommand_prints_the_same_envelope_the_library_generates() {
 fn cli_subcommand_rejects_an_unknown_option() {
     let path = write_temp(DECLARED_SOURCE);
     let output = cli(&[path.to_str().unwrap(), "--bogus"]);
-    cleanup(&path);
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     assert_eq!(
@@ -381,7 +347,6 @@ fn cli_subcommand_honors_max_obligations_and_fails_closed_over_budget() {
     // `golden_envelope_digest_is_pinned`); a budget of 1 must be refused
     // with the producer's own budget diagnostic, not silently truncated.
     let output = cli(&[path.to_str().unwrap(), "--max-obligations", "1"]);
-    cleanup(&path);
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();

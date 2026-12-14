@@ -10,6 +10,8 @@ use sha2::{Digest as _, Sha256};
 
 #[path = "interpreter_internal_strings_v1/support.rs"]
 mod support;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 use support::Fixture;
 
 #[path = "interpreter_internal_strings_v1/protocol.rs"]

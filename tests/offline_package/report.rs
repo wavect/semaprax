@@ -9,33 +9,17 @@
 //! replay. No resolver, lockfile, registry, compatibility engine, conformance
 //! suite, or target execution is involved.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::abi_report::AbiReportOptions;
 use semaprax::package_report::{self, PackageReportOptions};
 use semaprax::{abi_report, openapi};
 use sha2::{Digest as _, Sha256};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report.payload.v1\0";
 const EXPORT_SIGNATURE_DIGEST_DOMAIN: &[u8] = b"semaprax.package-report.export-signature.v1\0";
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-package-report-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -259,7 +243,6 @@ resource Buffer {
     let error = package_report::verify_envelope(&remint_digest(&foreign_reason))
         .expect_err("foreign reason must fail replay");
     assert_eq!(error.code, "SPX-P303");
-    cleanup(&path);
 }
 
 #[test]
@@ -460,7 +443,6 @@ fn source_drift_between_generation_and_validation_fails_closed() {
         package_report::generate(&path, &options).unwrap_or_default(),
         first
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -475,7 +457,6 @@ fn budget_exhaustion_fails_closed_without_truncation() {
         errors.iter().any(|item| item.code == "SPX-P302"),
         "expected the byte-budget diagnostic"
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -483,7 +464,6 @@ fn unverified_source_fails_closed() {
     let path = write_temp("module test.probe;\nfn broken( { 0 }\n");
     let outcome = package_report::generate(&path, &PackageReportOptions::default());
     assert!(outcome.is_err());
-    cleanup(&path);
 }
 
 #[test]
@@ -541,10 +521,8 @@ fn cli_rejects_bad_invocations() {
     ]);
     assert_eq!(code, 1);
     assert!(err.contains("SPX-P302"), "stderr was: {err}");
-    cleanup(&big);
     // Unverifiable sources fail closed with exit code 1.
     let bad = write_temp("module test.probe;\nfn broken( { 0 }\n");
     let (code, _, _) = cli(&["package-report", bad.to_str().unwrap()]);
     assert_eq!(code, 1);
-    cleanup(&bad);
 }

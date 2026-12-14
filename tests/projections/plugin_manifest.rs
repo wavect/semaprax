@@ -12,9 +12,9 @@
 //! versioning negotiation, no resource-limit enforcement, no hostile-plugin
 //! execution testing, and no target execution is involved.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::abi_report::AbiReportOptions;
 use semaprax::capability_manifest::CapabilityManifestOptions;
@@ -22,24 +22,8 @@ use semaprax::plugin_manifest::{self, PluginManifestOptions};
 use semaprax::{abi_report, capability_manifest};
 use sha2::{Digest as _, Sha256};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.plugin-manifest.payload.v1\0";
 const EXPORT_SIGNATURE_DIGEST_DOMAIN: &[u8] = b"semaprax.plugin-manifest.export-signature.v1\0";
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-plugin-manifest-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -293,7 +277,6 @@ fn required_capabilities_mirror_the_capability_manifest_derivation() {
     );
 
     plugin_manifest::verify_envelope(&envelope).expect("verified");
-    cleanup(&path);
 }
 
 #[test]
@@ -307,7 +290,6 @@ fn out_of_vocabulary_capabilities_fail_generation_closed() {
         errors.iter().any(|item| item.code == "SPX-Q102"),
         "expected the closed-vocabulary diagnostic"
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -371,7 +353,6 @@ resource Buffer {
     let error = plugin_manifest::verify_envelope(&remint_digest(&foreign_reason))
         .expect_err("foreign reason must fail replay");
     assert_eq!(error.code, "SPX-Q104");
-    cleanup(&path);
 }
 
 #[test]
@@ -560,7 +541,6 @@ fn source_drift_between_generation_and_validation_fails_closed() {
     let error = plugin_manifest::verify_envelope_against_source(&first, &path)
         .expect_err("drift must fail the source binding");
     assert_eq!(error.code, "SPX-Q104");
-    cleanup(&path);
 }
 
 #[test]
@@ -575,7 +555,6 @@ fn budget_exhaustion_fails_closed_without_truncation() {
         errors.iter().any(|item| item.code == "SPX-Q103"),
         "expected the byte-budget diagnostic"
     );
-    cleanup(&path);
 }
 
 #[test]
@@ -583,7 +562,6 @@ fn unverified_source_fails_closed() {
     let path = write_temp("module test.probe;\nfn broken( { 0 }\n");
     let outcome = plugin_manifest::generate(&path, &PluginManifestOptions::default());
     assert!(outcome.is_err());
-    cleanup(&path);
 }
 
 #[test]
@@ -641,10 +619,8 @@ fn cli_rejects_bad_invocations() {
     ]);
     assert_eq!(code, 1);
     assert!(err.contains("SPX-Q103"), "stderr was: {err}");
-    cleanup(&big);
     // Unverifiable sources fail closed with exit code 1.
     let bad = write_temp("module test.probe;\nfn broken( { 0 }\n");
     let (code, _, _) = cli(&["plugin-manifest", bad.to_str().unwrap()]);
     assert_eq!(code, 1);
-    cleanup(&bad);
 }

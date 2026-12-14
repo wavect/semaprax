@@ -4,28 +4,12 @@
 //! proves include-guard stability rules, and verifies fail-closed behavior.
 //! No C compiler, subprocess toolchain, or target execution is involved.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::c_header::{self, CHeaderOptions};
 use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-c-header-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -70,7 +54,6 @@ fn golden_header_digest_is_pinned_and_path_independent() {
 
     let copied = write_temp(&std::fs::read_to_string(MEANING_PATH).unwrap());
     let from_temp = c_header::header_text(&copied, &options).expect("header");
-    cleanup(&copied);
 
     assert_eq!(from_examples, from_temp);
     assert_eq!(
@@ -189,7 +172,6 @@ fn main() -> i64 { add(1, 2) }
         let path = write_temp(source);
         let options = CHeaderOptions::new(vec![selection.to_owned()], 64 * 1024).expect("options");
         let header = c_header::header_text(&path, &options).expect("header");
-        cleanup(&path);
         header
             .lines()
             .find(|line| line.starts_with("#ifndef "))

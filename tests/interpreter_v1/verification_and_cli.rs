@@ -22,7 +22,6 @@ fn source_drift_after_generation_is_detected_via_the_source_binding() {
     let error = interpreter::verify_envelope_against_source(&envelope, &path)
         .expect_err("drifted source must fail the binding check");
     assert_eq!(error.code, "SPX-F106");
-    cleanup(&path);
 }
 
 #[test]
@@ -43,7 +42,6 @@ fn failed_status_envelopes_replay_and_pin_compiler_owned_statuses() {
     let error = interpreter::verify_envelope(&forged_code)
         .expect_err("forged arithmetic codes are not in the closed v1 table");
     assert_eq!(error.code, "SPX-F106");
-    cleanup(&path);
 }
 
 // ---------------------------------------------------------------------------
@@ -181,7 +179,6 @@ fn cli_exit_codes_follow_the_documented_contract() {
     ]);
     assert_eq!(code, 1);
     assert!(err.contains("SPX-F104"), "{err}");
-    cleanup(&big);
 }
 
 /// `run --json` advertises a machine-readable surface, so the preliminary
@@ -263,11 +260,6 @@ fn single_file_run_json_publishes_source_failures_as_diagnostic_records() {
     let envelope: serde_json::Value = serde_json::from_str(stdout.trim()).expect("envelope");
     assert_eq!(envelope["schema"], "semaprax.interpret.v1");
     assert_eq!(envelope["payload"]["outcome"]["kind"], "fuel_exhausted");
-
-    cleanup(&type_error);
-    cleanup(&parse_error);
-    cleanup(&permitted);
-    cleanup(&runnable);
 }
 
 #[test]
@@ -276,14 +268,12 @@ fn single_file_run_falls_back_to_main_under_any_stable_id() {
         write_temp("module calc.entry;\n@id(\"calc.main\")\nfn main() -> i64\n{\n    42\n}\n");
     let (code, stdout, stderr) = cli(&["run", plain.to_str().unwrap()]);
     assert_eq!((code, stdout.as_str(), stderr.as_str()), (0, "42\n", ""));
-    cleanup(&plain);
 
     let printing = write_temp(
         "module calc.print;\npermit { process.stdout.write }\n@id(\"calc.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let text = \"hi\";\n    let view = string_as_str(text);\n    let written = stdout_write(str_as_bytes(view));\n    if written == 2usize { 0 } else { 1 }\n}\n",
     );
     let (code, stdout, _) = cli(&["run", printing.to_str().unwrap()]);
     assert_eq!((code, stdout.as_str()), (0, "hi0\n"));
-    cleanup(&printing);
 }
 
 #[test]
@@ -302,7 +292,6 @@ fn interpreter_admission_refusal_points_at_the_native_route() {
     );
     let (code, stdout, _) = cli(&["run", path.to_str().unwrap(), "--native"]);
     assert_eq!((code, stdout.as_str()), (0, "1\n"));
-    cleanup(&path);
 }
 
 #[test]
@@ -321,7 +310,6 @@ fn sg03_default_execution_follows_main_name_after_persistent_identity_rename() {
             let explicit = interpret_case(&path, "app.main", &[]).unwrap();
             assert!(explicit.contains("\"value\":\"7\""), "{explicit}");
         }
-        cleanup(&path);
     }
 }
 
@@ -341,7 +329,6 @@ fn sg03_source_entry_admits_automatic_main_without_widening_explicit_interpretat
     ]);
     assert_eq!(code, 1, "{error}");
     assert!(error.contains("automatic_identity"), "{error}");
-    cleanup(&path);
 }
 
 #[test]
@@ -354,7 +341,6 @@ fn sg03_stdout_entry_uses_the_declared_main_when_old_identity_survives() {
         let path = write_temp(&source);
         let (code, output, error) = cli(&["run", path.to_str().unwrap()]);
         assert_eq!((code, output.as_str()), (0, "hi0\n"), "{error}");
-        cleanup(&path);
     }
 }
 
@@ -368,6 +354,5 @@ fn sg03_source_command_entry_keeps_declared_main_and_exit_behavior() {
         let path = write_temp(&source);
         let (code, output, error) = cli(&["run", path.to_str().unwrap(), "--", "one"]);
         assert_eq!((code, output.as_str()), (0, ""), "{error}");
-        cleanup(&path);
     }
 }

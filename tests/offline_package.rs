@@ -55,3 +55,5 @@ mod semantic_graph;
 mod standalone;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;

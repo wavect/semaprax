@@ -5,28 +5,12 @@
 //! every digest field, and verifies fail-closed behavior. No C++ compiler,
 //! subprocess toolchain, or target execution is involved.
 
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_temp;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::cxx_shim::{self, CxxShimOptions};
 use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-cxx-shim-evidence-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
-}
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -71,7 +55,6 @@ fn golden_fragment_digest_is_pinned_and_path_independent() {
 
     let copied = write_temp(&std::fs::read_to_string(MEANING_PATH).unwrap());
     let from_temp = cxx_shim::fragment_text(&copied, &options).expect("fragment");
-    cleanup(&copied);
 
     assert_eq!(from_examples, from_temp);
     assert_eq!(
@@ -307,13 +290,11 @@ fn main() -> i64
     let fragment = cxx_shim::verify_envelope(&envelope).expect("verified");
     assert!(fragment.contains("extern \"C\" {"));
     assert!(!fragment.contains("static __attribute__((unused))"));
-    cleanup(&path);
 
     let private_path = write_temp(helper);
     let private_options = CxxShimOptions::new(vec!["helper".to_owned()], 64 * 1024).unwrap();
     let private_envelope = generate_verified(&private_path, &private_options);
     assert!(private_envelope.contains("\"reason\":\"automatic_identity\""));
-    cleanup(&private_path);
 }
 
 fn generate_verified(path: &Path, options: &CxxShimOptions) -> String {
@@ -409,7 +390,6 @@ fn main() -> i64 { add(1, 2) }
         let path = write_temp(source);
         let options = CxxShimOptions::new(vec![selection.to_owned()], 64 * 1024).expect("options");
         let fragment = cxx_shim::fragment_text(&path, &options).expect("fragment");
-        cleanup(&path);
         fragment
             .lines()
             .find(|line| line.starts_with("#ifndef "))

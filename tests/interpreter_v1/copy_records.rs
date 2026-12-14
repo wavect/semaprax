@@ -154,7 +154,6 @@ fn interpreter_transcript_over_copy_records(source_path: &Path) -> String {
 fn interpreter_admits_copy_record_construction_projection_and_field_mutation() {
     let path = write_temp(COPY_RECORD_FIXTURE);
     let transcript = interpreter_transcript_over_copy_records(&path);
-    cleanup(&path);
     assert_eq!(transcript, expected_transcript());
 }
 
@@ -184,7 +183,6 @@ fn record_shapes_outside_the_copy_profile_keep_their_closed_admission_reason() {
     let outcome = &payload["payload"]["outcome"];
     assert_eq!(outcome["kind"], "returned", "{envelope}");
     assert_eq!(outcome["value"], "42", "{envelope}");
-    cleanup(&path);
 }
 
 fn native_copy_record_probe() -> String {
@@ -234,12 +232,7 @@ fn native_c11_and_core_wasm_agree_with_the_interpreter_on_copy_records() {
         "{diagnostics:?}"
     );
 
-    let ordinal = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-interpreter-copy-records-{}-{ordinal}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("interpreter-copy-records");
 
     let generated = codegen::emit_c(&program).unwrap();
     let mut native = Vec::new();
@@ -324,8 +317,6 @@ process.stdout.write(`${process.argv[3]}=${instance.exports.semaprax_main().toSt
         );
     }
 
-    let _ = std::fs::remove_dir_all(&root);
-
     let expected = expected_transcript();
     assert_eq!(
         String::from_utf8(native[0].clone()).unwrap(),
@@ -340,7 +331,6 @@ process.stdout.write(`${process.argv[3]}=${instance.exports.semaprax_main().toSt
 
     let path = write_temp(COPY_RECORD_FIXTURE);
     let interpreted = interpreter_transcript_over_copy_records(&path);
-    cleanup(&path);
     assert_eq!(
         interpreted, expected,
         "interpreter diverges from both backends on the Copy record profile"
@@ -425,7 +415,6 @@ fn a_string_and_a_copy_aggregate_payload_share_one_variant_and_both_arms_execute
             format!("{id}={}\n", outcome["value"].as_str().expect("value text"))
         })
         .collect::<String>();
-    cleanup(&path);
     assert_eq!(
         transcript, "case.mixed.text=1\ncase.mixed.wrapped=2\n",
         "the string arm and the nested-record arm must each execute and settle"

@@ -13,7 +13,7 @@ use semaprax::{
         rust_calling::{OwnedByteField, RecordShape},
     },
 };
-use std::env;
+use std::{collections::BTreeMap, env, path::PathBuf};
 
 pub(super) struct Case {
     pub(super) id: &'static str,
@@ -186,7 +186,15 @@ pub(super) fn cases(descriptor: &VerifiedPublicGenericDescriptor, source: &str) 
 }
 
 pub(super) fn run(root: &Path, cxx: bool, opt: &str, expected: i32) {
-    run_sanitized(root, cxx, opt, expected, false);
+    run_sanitized(root, cxx, opt, expected, false, None);
+}
+
+/// One corpus invocation, with a fixed compiler and system headers. Only
+/// standalone provider translation units are shared. Drivers and mutated
+/// consumers are always built in their own case directories.
+#[derive(Default)]
+pub(super) struct ProviderObjects {
+    compiled: BTreeMap<(bool, String, Vec<u8>), PathBuf>,
 }
 
 /// Like [`run`], additionally compiling with Clang AddressSanitizer +
@@ -202,7 +210,14 @@ pub(super) fn run(root: &Path, cxx: bool, opt: &str, expected: i32) {
 /// platform"), so leak detection is not requested; the existing
 /// live-allocation counters (`auth_live`/`fixture_live`) remain the
 /// leak/settlement oracle, exactly as for the unsanitized runs.
-pub(super) fn run_sanitized(root: &Path, cxx: bool, opt: &str, expected: i32, sanitized: bool) {
+pub(super) fn run_sanitized(
+    root: &Path,
+    cxx: bool,
+    opt: &str,
+    expected: i32,
+    sanitized: bool,
+    objects: Option<&mut ProviderObjects>,
+) {
     let clang = env::var_os("CLANG").unwrap_or_else(|| "clang".into());
     let executable = root.join(format!("probe{opt}{}", env::consts::EXE_SUFFIX));
     let assert_compiled = |command: &mut Command| {
@@ -222,20 +237,32 @@ pub(super) fn run_sanitized(root: &Path, cxx: bool, opt: &str, expected: i32, sa
     } else {
         &[]
     };
-    if cxx {
-        let mut objects = Vec::new();
-        for source in ["provider.c", c_calling::CONSUMER_SOURCE_FILE_NAME] {
-            let object = root.join(format!("{source}{opt}.o"));
-            assert_compiled(
-                Command::new(&clang)
-                    .args(["-std=c11", opt, "-Wall", "-Wextra", "-Werror", "-c"])
-                    .args(sanitizer_flags)
-                    .arg(root.join(source))
-                    .arg("-o")
-                    .arg(&object),
-            );
-            objects.push(object);
+    let compile_object = |source: &str| {
+        let object = root.join(format!("{source}{opt}.o"));
+        assert_compiled(
+            Command::new(&clang)
+                .args(["-std=c11", opt, "-Wall", "-Wextra", "-Werror", "-c"])
+                .args(sanitizer_flags)
+                .arg(root.join(source))
+                .arg("-o")
+                .arg(&object),
+        );
+        object
+    };
+    let provider = match objects {
+        Some(objects) => {
+            let bytes = fs::read(root.join("provider.c")).unwrap();
+            objects
+                .compiled
+                .entry((sanitized, opt.to_owned(), bytes))
+                .or_insert_with(|| compile_object("provider.c"))
+                .clone()
         }
+        None if cxx => compile_object("provider.c"),
+        None => root.join("provider.c"),
+    };
+    if cxx {
+        let consumer = compile_object(c_calling::CONSUMER_SOURCE_FILE_NAME);
         assert_compiled(
             Command::new(env::var_os("CLANGXX").unwrap_or_else(|| "clang++".into()))
                 .args(["-std=c++17", opt, "-Wall", "-Wextra", "-Werror"])
@@ -243,7 +270,8 @@ pub(super) fn run_sanitized(root: &Path, cxx: bool, opt: &str, expected: i32, sa
                 .arg("-I")
                 .arg(root)
                 .arg(root.join("driver.cpp"))
-                .args(objects)
+                .arg(provider)
+                .arg(consumer)
                 .arg("-o")
                 .arg(&executable),
         );
@@ -252,7 +280,7 @@ pub(super) fn run_sanitized(root: &Path, cxx: bool, opt: &str, expected: i32, sa
             Command::new(clang)
                 .args(["-std=c11", opt, "-Wall", "-Wextra", "-Werror"])
                 .args(sanitizer_flags)
-                .arg(root.join("provider.c"))
+                .arg(provider)
                 .arg(root.join("driver.c"))
                 .arg("-o")
                 .arg(&executable),
@@ -293,6 +321,7 @@ pub(super) fn run_sanitized(root: &Path, cxx: bool, opt: &str, expected: i32, sa
 /// function's shape/descriptor/provider assembly a second time.
 pub(super) fn run_identity_corpus(sanitized: bool) {
     let root = crate::native_fixture::evidence_dir("r07-callers");
+    let mut objects = ProviderObjects::default();
     for guard in [true, false] {
         let source = SOURCE.replace(
             "requires true",
@@ -435,7 +464,14 @@ pub(super) fn run_identity_corpus(sanitized: bool) {
                     .unwrap();
                 }
                 for opt in ["-O0", "-O2"] {
-                    run_sanitized(&directory, cxx, opt, if bypass { 77 } else { 0 }, sanitized);
+                    run_sanitized(
+                        &directory,
+                        cxx,
+                        opt,
+                        if bypass { 77 } else { 0 },
+                        sanitized,
+                        Some(&mut objects),
+                    );
                     eprintln!(
                         "R07 caller cxx={cxx} requires={guard} {} {opt}: raw={} oracle={}",
                         case.id,

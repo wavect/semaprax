@@ -84,6 +84,7 @@ pub(super) fn run_profile(
         &output,
     )
     .unwrap();
+    let mut objects = caller_hostility::ProviderObjects::default();
     let mut processes = 0;
     for cxx in [false, true] {
         let files = if cxx { &cxx_files } else { &c_files };
@@ -183,6 +184,7 @@ pub(super) fn run_profile(
                     opt,
                     if omitted.is_some() { 77 } else { 0 },
                     sanitized,
+                    Some(&mut objects),
                 );
                 processes += 1;
                 eprintln!(

@@ -20,21 +20,13 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(super::temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-retention-metadata-store-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        Self(root.canonicalize().unwrap())
+        let root = super::temp_dir::TempDir::new("retention-metadata-store");
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        Self(root)
     }
 
     fn pair_path(&self, transition: &RetentionTransition) -> PathBuf {
@@ -51,11 +43,6 @@ impl Fixture {
             &transition.checkpoint().checkpoint_digest()["sha256:".len()..],
             &transition.plan_digest()["sha256:".len()..]
         ))
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -217,8 +204,7 @@ fn cli_requires_explicit_files_root_and_exact_pair_selectors() {
     let fixture = Fixture::new();
     let transition = transition();
     let checkpoint = transition.checkpoint();
-    let input = fixture.0.with_extension("inputs");
-    fs::create_dir(&input).unwrap();
+    let input = super::temp_dir::TempDir::new("retention-inputs");
     let checkpoint_path = input.join("checkpoint.json");
     let plan_path = input.join("plan.json");
     fs::write(&checkpoint_path, checkpoint.to_json()).unwrap();
@@ -226,7 +212,7 @@ fn cli_requires_explicit_files_root_and_exact_pair_selectors() {
 
     let persisted = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("retention-metadata-persist")
-        .arg(&fixture.0)
+        .arg(fixture.0.path())
         .arg(&checkpoint_path)
         .arg(checkpoint.checkpoint_digest())
         .arg("none")
@@ -246,7 +232,7 @@ fn cli_requires_explicit_files_root_and_exact_pair_selectors() {
 
     let loaded = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("retention-metadata-load")
-        .arg(&fixture.0)
+        .arg(fixture.0.path())
         .arg(checkpoint.checkpoint_digest())
         .arg("none")
         .arg(transition.plan_digest())
@@ -264,7 +250,7 @@ fn cli_requires_explicit_files_root_and_exact_pair_selectors() {
 
     let wrong_plan = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("retention-metadata-load")
-        .arg(&fixture.0)
+        .arg(fixture.0.path())
         .arg(checkpoint.checkpoint_digest())
         .arg("none")
         .arg(digest('f'))
@@ -272,5 +258,5 @@ fn cli_requires_explicit_files_root_and_exact_pair_selectors() {
         .unwrap();
     assert!(!wrong_plan.status.success());
     assert!(fixture.pair_path(&transition).is_file());
-    fs::remove_dir_all(input).unwrap();
+    input.close().unwrap();
 }

@@ -1,9 +1,14 @@
-use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use super::temp_dir::TempDir;
+use std::path::{Path, PathBuf};
 
 use semaprax::{graph, parse, patch};
 
-static NEXT_A0_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+fn rename_paths(label: &str) -> (TempDir, PathBuf, PathBuf) {
+    let directory = TempDir::new(label);
+    let source = directory.join("module.spx");
+    let patch = directory.join("rename.spatch");
+    (directory, source, patch)
+}
 
 const A0_SOURCE: &str = r#"module patch.a0;
 
@@ -20,15 +25,8 @@ fn main() -> i64
 }
 "#;
 
-fn a0_fixture(label: &str) -> (std::path::PathBuf, std::path::PathBuf, String) {
-    let sequence = NEXT_A0_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-patch-a0-{}-{label}-{sequence}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+fn a0_fixture(label: &str) -> (TempDir, PathBuf, PathBuf, String) {
+    let (directory, source_path, patch_path) = rename_paths(&format!("patch-a0-{label}"));
     let revision = graph::revision(&parse(A0_SOURCE, &source_path).unwrap());
     std::fs::write(&source_path, A0_SOURCE).unwrap();
     std::fs::write(
@@ -36,7 +34,7 @@ fn a0_fixture(label: &str) -> (std::path::PathBuf, std::path::PathBuf, String) {
         format!("base {revision}\nrename helper.answer to computed\n"),
     )
     .unwrap();
-    (source_path, patch_path, revision)
+    (directory, source_path, patch_path, revision)
 }
 
 fn lock_path(source_path: &Path) -> std::path::PathBuf {
@@ -62,7 +60,7 @@ fn assert_no_owned_artifacts(source_path: &Path) {
 
 #[test]
 fn cli_patch_rejects_surplus_operands_before_reading_or_writing() {
-    let (source_path, patch_path, _) = a0_fixture("cli-surplus-operands");
+    let (_directory, source_path, patch_path, _) = a0_fixture("cli-surplus-operands");
     let original = std::fs::read(&source_path).unwrap();
 
     for surplus in ["extra.spatch", "--bogus", "--dry-run"] {
@@ -102,10 +100,7 @@ fn main() -> i64
 "#;
     let program = parse(source, Path::new("patch.spx")).unwrap();
     let revision = graph::revision(&program);
-    let directory = std::env::temp_dir().join(format!("semaprax-patch-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("patch");
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
         &patch_path,
@@ -132,13 +127,7 @@ fn semantic_patch_keeps_comments_and_stays_canonical() {
         .replace("add(40, 2)", "sum(40, 2)");
     let program = parse(source, Path::new("patch.spx")).unwrap();
     let revision = graph::revision(&program);
-    let directory = std::env::temp_dir()
-        .canonicalize()
-        .unwrap()
-        .join(format!("semaprax-patch-comments-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (directory, source_path, patch_path) = rename_paths("patch-comments");
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
         &patch_path,
@@ -168,7 +157,7 @@ fn semantic_patch_keeps_comments_and_stays_canonical() {
         "{}",
         String::from_utf8_lossy(&check.stderr)
     );
-    std::fs::remove_dir_all(&directory).unwrap();
+    directory.close().unwrap();
 }
 
 #[test]
@@ -204,13 +193,7 @@ fn main() -> i64
 "#;
     let program = parse(source, Path::new("function-import-collision.spx")).unwrap();
     let revision = graph::revision(&program);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-function-import-collision-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("function-import-collision");
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
         &patch_path,
@@ -230,10 +213,7 @@ fn main() -> i64
 
 #[test]
 fn legacy_fnv_patch_is_rejected_without_changing_source() {
-    let directory = std::env::temp_dir().join(format!("semaprax-stale-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("stale");
     let source = "module stale; @id(\"app.main\") fn main() -> i64 { 42 }\n";
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(&patch_path, "base fnv1a64:0000000000000000\n").unwrap();
@@ -244,10 +224,7 @@ fn legacy_fnv_patch_is_rejected_without_changing_source() {
 
 #[test]
 fn stale_sha256_patch_is_rejected_without_changing_source() {
-    let directory = std::env::temp_dir().join(format!("semaprax-stale-sha-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("stale-sha");
     let source = "module stale_sha; @id(\"app.main\") fn main() -> i64 { 42 }\n";
     let program = parse(source, &source_path).unwrap();
     let revision = graph::revision(&program);
@@ -281,11 +258,7 @@ fn main() -> i64
 "#;
     let program = parse(source, Path::new("collision.spx")).unwrap();
     let revision = graph::revision(&program);
-    let directory =
-        std::env::temp_dir().join(format!("semaprax-invalid-patch-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("invalid-patch");
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
         &patch_path,
@@ -322,11 +295,7 @@ fn main() -> i64
 "#;
     let program = parse(source, Path::new("resource.spx")).unwrap();
     let revision = graph::revision(&program);
-    let directory =
-        std::env::temp_dir().join(format!("semaprax-resource-patch-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("resource-patch");
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
         &patch_path,
@@ -369,14 +338,7 @@ fn main() -> i64
     42
 }
 "#;
-    let sequence = NEXT_A0_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-resource-callback-{}-{sequence}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (directory, source_path, patch_path) = rename_paths("resource-callback");
     let revision = graph::revision(&parse(source, &source_path).unwrap());
     for schema in ["", "schema semaprax.semantic-patch.v2\n"] {
         std::fs::write(&source_path, source).unwrap();
@@ -407,7 +369,7 @@ fn main() -> i64
         assert!(changed.contains(r#"@id("buffer.type.drop")"#));
         semaprax::check(&changed, &source_path).unwrap();
     }
-    std::fs::remove_dir_all(directory).unwrap();
+    directory.close().unwrap();
 }
 
 #[test]
@@ -440,13 +402,7 @@ fn main() -> i64
 "#;
     let program = parse(source, Path::new("record-resource.spx")).unwrap();
     let revision = graph::revision(&program);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-record-resource-patch-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("record-resource-patch");
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
         &patch_path,
@@ -494,13 +450,7 @@ fn main() -> i64
 "#;
     let program = parse(source, Path::new("resource-lifecycle.spx")).unwrap();
     let revision = graph::revision(&program);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-resource-lifecycle-patch-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+    let (_directory, source_path, patch_path) = rename_paths("resource-lifecycle-patch");
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
         &patch_path,
@@ -522,7 +472,7 @@ fn main() -> i64
 
 #[test]
 fn semantic_patch_cleans_owned_lock_and_staging_after_success() {
-    let (source_path, patch_path, _) = a0_fixture("success-cleanup");
+    let (_directory, source_path, patch_path, _) = a0_fixture("success-cleanup");
     patch::apply(&source_path, &patch_path).unwrap();
     assert!(std::fs::read_to_string(&source_path)
         .unwrap()
@@ -532,7 +482,7 @@ fn semantic_patch_cleans_owned_lock_and_staging_after_success() {
 
 #[test]
 fn semantic_patch_rejects_a_single_file_noop_before_staging() {
-    let (source_path, patch_path, revision) = a0_fixture("noop");
+    let (_directory, source_path, patch_path, revision) = a0_fixture("noop");
     std::fs::write(
         &patch_path,
         format!("base {revision}\nrename helper.answer to answer\n"),
@@ -551,7 +501,7 @@ fn semantic_patch_rejects_a_single_file_noop_before_staging() {
 fn semantic_patch_rejects_a_read_only_source_before_staging() {
     use std::os::unix::fs::PermissionsExt;
 
-    let (source_path, patch_path, _) = a0_fixture("read-only");
+    let (_directory, source_path, patch_path, _) = a0_fixture("read-only");
     std::fs::set_permissions(&source_path, std::fs::Permissions::from_mode(0o444)).unwrap();
 
     let error = patch::apply(&source_path, &patch_path).unwrap_err();
@@ -563,7 +513,7 @@ fn semantic_patch_rejects_a_read_only_source_before_staging() {
 
 #[test]
 fn semantic_patch_lock_contention_fails_without_mutation_or_deletion() {
-    let (source_path, patch_path, _) = a0_fixture("lock-contention");
+    let (_directory, source_path, patch_path, _) = a0_fixture("lock-contention");
     let lock = lock_path(&source_path);
     std::fs::write(&lock, "not owned by this transaction").unwrap();
 
@@ -581,7 +531,7 @@ fn semantic_patch_lock_contention_fails_without_mutation_or_deletion() {
 
 #[test]
 fn semantic_patch_skips_create_new_stage_collisions_without_deleting_them() {
-    let (source_path, patch_path, _) = a0_fixture("stage-collisions");
+    let (_directory, source_path, patch_path, _) = a0_fixture("stage-collisions");
     std::fs::write(stage_path(&source_path, 0), "collision zero").unwrap();
     std::fs::write(stage_path(&source_path, 1), "collision one").unwrap();
 
@@ -602,7 +552,7 @@ fn semantic_patch_skips_create_new_stage_collisions_without_deleting_them() {
 
 #[test]
 fn semantic_patch_stage_exhaustion_preserves_source_lock_and_collisions() {
-    let (source_path, patch_path, _) = a0_fixture("stage-exhaustion");
+    let (_directory, source_path, patch_path, _) = a0_fixture("stage-exhaustion");
     for index in 0..32 {
         std::fs::write(
             stage_path(&source_path, index),
@@ -625,7 +575,7 @@ fn semantic_patch_stage_exhaustion_preserves_source_lock_and_collisions() {
 
 #[test]
 fn semantic_patch_rejects_a_nonregular_source() {
-    let (source_path, patch_path, _) = a0_fixture("nonregular-source");
+    let (_directory, source_path, patch_path, _) = a0_fixture("nonregular-source");
     let directory_source = source_path.parent().unwrap().join("source-directory");
     std::fs::create_dir(&directory_source).unwrap();
 
@@ -639,7 +589,7 @@ fn semantic_patch_rejects_a_nonregular_source() {
 fn semantic_patch_rejects_a_symlink_source_leaf() {
     use std::os::unix::fs::symlink;
 
-    let (source_path, patch_path, _) = a0_fixture("source-symlink");
+    let (_directory, source_path, patch_path, _) = a0_fixture("source-symlink");
     let alias = source_path.parent().unwrap().join("source-alias.spx");
     symlink(&source_path, &alias).unwrap();
 
@@ -657,9 +607,10 @@ fn semantic_patch_rejects_a_symlink_source_leaf() {
 fn semantic_patch_uses_the_authenticated_canonical_parent_for_an_alias() {
     use std::os::unix::fs::symlink;
 
-    let (source_path, patch_path, _) = a0_fixture("parent-symlink");
+    let (_directory, source_path, patch_path, _) = a0_fixture("parent-symlink");
     let real_parent = source_path.parent().unwrap();
-    let alias_parent = real_parent.with_extension("alias");
+    let aliases = TempDir::new("patch-aliases");
+    let alias_parent = aliases.join("alias");
     symlink(real_parent, &alias_parent).unwrap();
     let aliased_source = alias_parent.join("module.spx");
 
@@ -675,7 +626,7 @@ fn semantic_patch_uses_the_authenticated_canonical_parent_for_an_alias() {
 fn semantic_patch_never_follows_or_deletes_a_planted_stage_symlink() {
     use std::os::unix::fs::symlink;
 
-    let (source_path, patch_path, _) = a0_fixture("stage-symlink");
+    let (_directory, source_path, patch_path, _) = a0_fixture("stage-symlink");
     let target = source_path.parent().unwrap().join("symlink-target.txt");
     std::fs::write(&target, "sentinel").unwrap();
     let planted = stage_path(&source_path, 0);
@@ -698,7 +649,7 @@ fn semantic_patch_never_follows_or_deletes_a_planted_stage_symlink() {
 fn semantic_patch_never_follows_or_deletes_a_planted_lock_symlink() {
     use std::os::unix::fs::symlink;
 
-    let (source_path, patch_path, _) = a0_fixture("lock-symlink");
+    let (_directory, source_path, patch_path, _) = a0_fixture("lock-symlink");
     let target = source_path
         .parent()
         .unwrap()
@@ -742,19 +693,8 @@ fn main() -> i64
 }
 "#;
 
-fn rename_fixture(
-    label: &str,
-    source: &str,
-    rename: &str,
-) -> (std::path::PathBuf, std::path::PathBuf) {
-    let sequence = NEXT_A0_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-patch-capture-{}-{label}-{sequence}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let source_path = directory.join("module.spx");
-    let patch_path = directory.join("rename.spatch");
+fn rename_fixture(label: &str, source: &str, rename: &str) -> (TempDir, PathBuf, PathBuf) {
+    let (directory, source_path, patch_path) = rename_paths(&format!("patch-capture-{label}"));
     let revision = graph::revision(&parse(source, &source_path).unwrap());
     std::fs::write(&source_path, source).unwrap();
     std::fs::write(
@@ -762,11 +702,11 @@ fn rename_fixture(
         format!("base {revision}\nrename {rename}\nrequire no-new-effects\n"),
     )
     .unwrap();
-    (source_path, patch_path)
+    (directory, source_path, patch_path)
 }
 
 fn assert_rename_refused(label: &str, source: &str, rename: &str, code: &str) {
-    let (source_path, patch_path) = rename_fixture(label, source, rename);
+    let (_directory, source_path, patch_path) = rename_fixture(label, source, rename);
     let error = patch::apply(&source_path, &patch_path).unwrap_err();
     assert_eq!(error[0].code, code, "{label}: {error:?}");
     assert_eq!(std::fs::read_to_string(&source_path).unwrap(), source);
@@ -913,7 +853,7 @@ fn main_call_targets(program: &semaprax::ast::Program) -> (String, String, Strin
 
 #[test]
 fn function_rename_without_capture_preserves_resolved_call_targets() {
-    let (source_path, patch_path) =
+    let (_directory, source_path, patch_path) =
         rename_fixture("no-capture", LET_CAPTURE_SOURCE, "t.one to uno");
     let before = parse(LET_CAPTURE_SOURCE, &source_path).unwrap();
     patch::apply(&source_path, &patch_path).unwrap();
@@ -980,7 +920,8 @@ fn main() -> i64
 }
 "#;
     for schema in ["", "schema semaprax.semantic-patch.v2\n"] {
-        let (source_path, patch_path) = rename_fixture("method", source, "demo.helper to computed");
+        let (_directory, source_path, patch_path) =
+            rename_fixture("method", source, "demo.helper to computed");
         let instructions = std::fs::read_to_string(&patch_path).unwrap();
         std::fs::write(&patch_path, format!("{schema}{instructions}")).unwrap();
         patch::apply(&source_path, &patch_path).unwrap();
@@ -998,7 +939,8 @@ fn main() -> i64
 
 #[test]
 fn cli_function_rename_capture_fails_without_changing_the_source() {
-    let (source_path, patch_path) = rename_fixture("cli-capture", LET_CAPTURE_SOURCE, "t.one to f");
+    let (_directory, source_path, patch_path) =
+        rename_fixture("cli-capture", LET_CAPTURE_SOURCE, "t.one to f");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("patch")
         .arg(&source_path)
@@ -1046,7 +988,7 @@ fn main() -> i64
     match b.value {2 | 3 if b.value == 2 => b.value, n => n,}
 }
 "#;
-    let (source_path, patch_path, _) = a0_fixture("write-and-guard");
+    let (_directory, source_path, patch_path, _) = a0_fixture("write-and-guard");
     std::fs::write(&source_path, source).unwrap();
     let revision = graph::revision(&parse(source, &source_path).unwrap());
     std::fs::write(
@@ -1088,7 +1030,7 @@ fn v2_function_rename_accepts_the_existing_i32_and_refutable_match_examples() {
             "sign_kind",
         ),
     ] {
-        let (source_path, patch_path, _) = a0_fixture(label);
+        let (_directory, source_path, patch_path, _) = a0_fixture(label);
         std::fs::write(&source_path, source).unwrap();
         let revision = graph::revision(&parse(source, &source_path).unwrap());
         std::fs::write(

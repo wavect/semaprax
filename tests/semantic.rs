@@ -7,8 +7,8 @@
 //! harness in `tests/workspace.rs`. Each module below was its own integration
 //! test binary and every one statically linked the whole compiler, so the family
 //! cost thirteen executables to express one subject. The modules stay
-//! independent: each derives its own temporary fixture root from a distinct
-//! literal prefix and asserts only over its own fixtures.
+//! independent: each reserves a fresh temporary directory and asserts only
+//! over its own fixtures.
 //!
 //! Two semantic files are deliberately not modules here:
 //!
@@ -19,6 +19,13 @@
 //!
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
+
+#[path = "support/calculator_project.rs"]
+mod calculator_project;
+#[path = "semantic/patch_fixture.rs"]
+mod patch_fixture;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 #[path = "semantic/automatic_candidate_draft_lifecycle.rs"]
 mod automatic_candidate_draft_lifecycle;
@@ -54,3 +61,31 @@ mod review;
 mod target_evidence;
 #[path = "semantic/verify_front.rs"]
 mod verify_front;
+
+#[cfg(all(
+    unix,
+    any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple",
+        target_os = "redox"
+    )
+))]
+fn draft_candidate(
+    label: &str,
+) -> (
+    temp_dir::TempDir,
+    std::sync::Arc<semaprax::project::ProjectCandidate>,
+) {
+    use semaprax::project::{with_authenticated_project, ProjectCandidate};
+    let root = temp_dir::TempDir::new(label);
+    let project = root.join("project");
+    std::fs::create_dir(&project).unwrap();
+    calculator_project::copy_into(&project);
+    let candidate = with_authenticated_project(&project.join("semaprax.toml"), |snapshot| {
+        ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
+            .map(std::sync::Arc::new)
+    })
+    .unwrap();
+    (root, candidate)
+}

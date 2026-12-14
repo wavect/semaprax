@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::installed_fix_plan::{
@@ -13,23 +12,17 @@ use semaprax::repair::{self, DiagnosticRepairQuery, PersistentDeclarationId};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = "module fix.plan;\nfn helper(value:i64)->i64{value+1}\n@id(\"fix.caller\") fn caller(value:i64)->i64{helper(value)}\n@id(\"app.main\") fn main()->i64{caller(1)}\n";
 const TARGET: &str = "auto:fix.plan.helper";
 
 struct Fixture {
-    directory: PathBuf,
+    directory: super::temp_dir::TempDir,
     source: PathBuf,
 }
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "spx-installed-fix-plan-v1-{}-{label}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&directory).unwrap();
+        let directory = super::temp_dir::TempDir::new(&format!("installed-fix-plan-{label}"));
         let source = directory.join("module.spx");
         std::fs::write(&source, SOURCE).unwrap();
         Self { directory, source }
@@ -37,23 +30,17 @@ impl Fixture {
 
     fn invoke(&self, arguments: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.directory)
+            .current_dir(self.directory.path())
             .args(arguments)
             .output()
             .unwrap()
     }
 
     fn inventory(&self) -> BTreeSet<String> {
-        std::fs::read_dir(&self.directory)
+        std::fs::read_dir(self.directory.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.directory);
     }
 }
 

@@ -5,26 +5,17 @@
 //! route's, and an unrecognized, unreadable, or mis-shaped capsule must fail
 //! closed before any verifier runs.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::{
     format, graph, parse, semantic_workspace, semantic_workspace_change, workspace, workspace_graph,
 };
 
-static SERIAL: AtomicUsize = AtomicUsize::new(0);
-
 const SOURCE: &str = "module verify_front.demo;\n\n@id(\"verify_front.helper\")\nfn helper() -> i64\n{\n    7\n}\n\n@id(\"verify_front.main\")\nfn main() -> i64\n{\n    helper()\n}\n";
 
-fn fixture(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-verify-front-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    root.canonicalize().unwrap()
+fn fixture(label: &str) -> super::temp_dir::TempDir {
+    super::temp_dir::TempDir::new(&format!("verify-front-{label}"))
 }
 
 fn cli(arguments: &[&str]) -> Output {
@@ -133,7 +124,7 @@ fn patch_evidence_v1_and_v2_route_by_schema() {
         "SPX-V201",
     );
     assert_eq!(std::fs::read_to_string(&source).unwrap(), SOURCE);
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -190,7 +181,7 @@ fn workspace_patch_evidence_routes_by_schema() {
         ],
         &["verify", text(&root), text(&patch), text(&evidence)],
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 fn write_canonical(root: &Path, path: &str, source: &str) {
@@ -274,7 +265,7 @@ fn semantic_workspace_change_evidence_routes_by_schema() {
         ],
         &["verify", text(&root), text(&proposal), text(&evidence)],
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -303,7 +294,7 @@ fn project_image_routes_by_schema_with_two_operands() {
         1,
         "SPX-V201",
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -354,5 +345,5 @@ fn unrecognized_or_unreadable_capsules_fail_closed_before_any_verifier() {
         assert!(output.stdout.is_empty());
     }
     assert_eq!(std::fs::read_to_string(&source).unwrap(), SOURCE);
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }

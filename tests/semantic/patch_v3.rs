@@ -1,12 +1,10 @@
+use super::patch_fixture::Fixture;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::{codegen, format, graph, impact, parse, patch, repair, wasm};
 use sha2::{Digest, Sha256};
-
-static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
 const SOURCE: &str = r#"module patch.phase_b;
 fn helper(value:i64)->i64{value+1}
@@ -20,44 +18,6 @@ const EXPLICIT_SOURCE: &str = r#"module patch.phase_b;
 @id("patch.caller") fn caller(value:i64)->i64{helper(value)}
 @id("app.main") fn main()->i64{caller(41)}
 "#;
-
-struct Fixture {
-    directory: PathBuf,
-    source: PathBuf,
-    patch: PathBuf,
-}
-
-impl Fixture {
-    fn new(label: &str, source: &str) -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-patch-v3-{}-{label}-{sequence}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        let source_path = directory.join("module.spx");
-        let patch_path = directory.join("repair.spatch");
-        std::fs::write(&source_path, source).unwrap();
-        Self {
-            directory,
-            source: source_path,
-            patch: patch_path,
-        }
-    }
-
-    fn inventory(&self) -> BTreeSet<String> {
-        std::fs::read_dir(&self.directory)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.directory).unwrap();
-    }
-}
 
 fn generated_patch(path: &Path) -> (String, serde_json::Value) {
     let request = repair::DiagnosticRepairQuery::assign_function_id(TARGET).unwrap();
@@ -98,7 +58,7 @@ fn assert_no_a0_artifacts(fixture: &Fixture) {
 
 #[test]
 fn generated_v3_patch_applies_exactly_once_through_a0() {
-    let fixture = Fixture::new("apply", SOURCE);
+    let fixture = Fixture::repair("apply", SOURCE);
     let (patch_source, preview) = generated_patch(&fixture.source);
     std::fs::write(&fixture.patch, &patch_source).unwrap();
     let revision = patch::apply(&fixture.source, &fixture.patch).unwrap();
@@ -145,7 +105,7 @@ fn v3_authenticates_every_selector_and_preserves_source_on_failure() {
         ),
     ];
     for (label, from, to, code) in cases {
-        let fixture = Fixture::new(label, SOURCE);
+        let fixture = Fixture::repair(label, SOURCE);
         let (patch_source, _) = generated_patch(&fixture.source);
         let hostile = patch_source.replacen(from, to, 1);
         std::fs::write(&fixture.patch, hostile).unwrap();
@@ -155,7 +115,7 @@ fn v3_authenticates_every_selector_and_preserves_source_on_failure() {
         assert_no_a0_artifacts(&fixture);
     }
 
-    let fixture = Fixture::new("base", SOURCE);
+    let fixture = Fixture::repair("base", SOURCE);
     let (patch_source, _) = generated_patch(&fixture.source);
     let hostile = patch_source.replacen("base sha256:", "base sha256:0", 1);
     std::fs::write(&fixture.patch, hostile).unwrap();
@@ -167,7 +127,7 @@ fn v3_authenticates_every_selector_and_preserves_source_on_failure() {
 
 #[test]
 fn v3_grammar_is_exactly_three_canonical_lf_lines_and_isolated() {
-    let fixture = Fixture::new("grammar", SOURCE);
+    let fixture = Fixture::repair("grammar", SOURCE);
     let (patch_source, _) = generated_patch(&fixture.source);
     let malformed = [
         patch_source.trim_end().to_owned(),
@@ -211,7 +171,7 @@ fn v3_grammar_is_exactly_three_canonical_lf_lines_and_isolated() {
 fn v3_cannot_bypass_the_reduced_repair_domain() {
     let source = "module patch.contract;\nfn helper()->i64 requires true {1}\n@id(\"app.main\") fn main()->i64{helper()}\n";
     let target = "auto:patch.contract.helper";
-    let fixture = Fixture::new("contract", source);
+    let fixture = Fixture::repair("contract", source);
     let revision = graph::revision(&parse(source, &fixture.source).unwrap());
     let patch_source = format!(
         "schema semaprax.semantic-patch.v3\nbase {revision}\nassign-function-id repair {} diagnostic SPX-S103 target {target} name helper to patch.contract.helper\n",
@@ -231,7 +191,7 @@ fn v3_function_bound_rejects_before_hir_resolution() {
         source.push_str(&format!("@id(\"f{index}\") fn f{index}()->i64{{0}}\n"));
     }
     source.push_str("@id(\"app.main\") fn main()->i64{0}\n");
-    let fixture = Fixture::new("function-bound", &source);
+    let fixture = Fixture::repair("function-bound", &source);
     let target = "auto:patch.over.selected";
     let revision = graph::revision(&parse(&source, &fixture.source).unwrap());
     let patch_source = format!(
@@ -253,7 +213,7 @@ fn v3_structural_call_bound_rejects_before_hir_resolution() {
         source.push_str(&format!("let v{index}=missing();\n"));
     }
     source.push_str("0\n}\n@id(\"app.main\") fn main()->i64{0}\n");
-    let fixture = Fixture::new("call-bound", &source);
+    let fixture = Fixture::repair("call-bound", &source);
     let target = "auto:patch.calls.selected";
     let revision = graph::revision(&parse(&source, &fixture.source).unwrap());
     let patch_source = format!(
@@ -270,7 +230,7 @@ fn v3_structural_call_bound_rejects_before_hir_resolution() {
 
 #[test]
 fn v3_rejects_collision_ineligible_target_and_impact_v1() {
-    let fixture = Fixture::new("domains", SOURCE);
+    let fixture = Fixture::repair("domains", SOURCE);
     let (patch_source, _) = generated_patch(&fixture.source);
     for (label, hostile, code) in [
         (
@@ -320,7 +280,7 @@ fn v3_rejects_collision_ineligible_target_and_impact_v1() {
 
 #[test]
 fn applied_v3_candidate_matches_handwritten_artifacts_and_backend_behavior() {
-    let fixture = Fixture::new("backends", SOURCE);
+    let fixture = Fixture::repair("backends", SOURCE);
     let base = parse(SOURCE, &fixture.source).unwrap();
     let (patch_source, _) = generated_patch(&fixture.source);
     std::fs::write(&fixture.patch, patch_source).unwrap();
@@ -401,7 +361,7 @@ fn applied_v3_candidate_matches_handwritten_artifacts_and_backend_behavior() {
 
 #[test]
 fn patch_cli_applies_v3_and_reports_the_bound_candidate_revision() {
-    let fixture = Fixture::new("cli", SOURCE);
+    let fixture = Fixture::repair("cli", SOURCE);
     let (patch_source, preview) = generated_patch(&fixture.source);
     std::fs::write(&fixture.patch, patch_source).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))

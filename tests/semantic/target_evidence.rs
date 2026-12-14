@@ -1,17 +1,9 @@
-use std::path::{Path, PathBuf};
+use super::patch_fixture::Fixture;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::{codegen, graph, parse, patch, repair, target_evidence, wasm};
 use sha2::{Digest, Sha256};
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
-struct Fixture {
-    directory: PathBuf,
-    source: PathBuf,
-    patch: PathBuf,
-}
 
 impl Fixture {
     fn rename_v1(label: &str) -> Self {
@@ -20,7 +12,7 @@ impl Fixture {
             "base {}\nrename target.helper to answer\nrequire no-new-effects\n",
             graph::revision(&parse(source, "target.spx").unwrap())
         );
-        Self::new(label, source, &patch)
+        Self::from_source(label, source, &patch)
     }
 
     fn rename(label: &str) -> Self {
@@ -29,30 +21,12 @@ impl Fixture {
             "schema semaprax.semantic-patch.v2\nbase {}\nrename target.helper to answer\nrequire no-new-effects\n",
             graph::revision(&parse(source, "target.spx").unwrap())
         );
-        Self::new(label, source, &patch)
-    }
-
-    fn new(label: &str, source: &str, patch: &str) -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-target-evidence-{}-{label}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        let source_path = directory.join("module.spx");
-        let patch_path = directory.join("change.spatch");
-        std::fs::write(&source_path, source).unwrap();
-        std::fs::write(&patch_path, patch).unwrap();
-        Self {
-            directory,
-            source: source_path,
-            patch: patch_path,
-        }
+        Self::from_source(label, source, &patch)
     }
 
     fn rebase_v3(label: &str) -> Self {
         let source = "module target.rebase;\nfn helper(value:i64)->i64{value+1}\n@id(\"target.caller\") fn caller(value:i64)->i64{helper(value)}\n@id(\"app.main\") fn main()->i64{caller(41)}\n";
-        let fixture = Self::new(label, source, "");
+        let fixture = Self::from_source(label, source, "");
         let query =
             repair::DiagnosticRepairQuery::assign_function_id("auto:target.rebase.helper").unwrap();
         let repairs: serde_json::Value =
@@ -68,12 +42,6 @@ impl Fixture {
         .unwrap();
         std::fs::write(&fixture.patch, preview["patch"]["source"].as_str().unwrap()).unwrap();
         fixture
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 
@@ -158,7 +126,7 @@ fn cli_has_exact_arity_and_one_lf() {
 #[test]
 fn stale_patch_preserves_source() {
     let source = "module target.stale;\n@id(\"app.main\") fn main()->i64{1}\n";
-    let fixture = Fixture::new(
+    let fixture = Fixture::from_source(
         "stale",
         source,
         "base sha256:0000000000000000000000000000000000000000000000000000000000000000\nrename app.main to entry\n",
@@ -171,7 +139,7 @@ fn stale_patch_preserves_source() {
 #[test]
 fn patch_bound_and_many_front_edits_fail_closed_or_build_once() {
     let source = "module target.patch_bound;\n@id(\"app.main\") fn main()->i64{1}\n";
-    let fixture = Fixture::new("patch-bound", source, &"x".repeat(4 * 1024 * 1024 + 1));
+    let fixture = Fixture::from_source("patch-bound", source, &"x".repeat(4 * 1024 * 1024 + 1));
     let error = target_evidence::preview(&fixture.source, &fixture.patch).unwrap_err();
     assert_eq!(error[0].code, "SPX-G140");
 
@@ -186,7 +154,7 @@ fn patch_bound_and_many_front_edits_fail_closed_or_build_once() {
         "schema semaprax.semantic-patch.v2\nbase {}\nrename target.helper to renamed\nrequire no-new-effects\n",
         graph::revision(&parse(&source, "many-edits.spx").unwrap())
     );
-    let fixture = Fixture::new("many-edits", &source, &patch);
+    let fixture = Fixture::from_source("many-edits", &source, &patch);
     let report = target_evidence::preview(&fixture.source, &fixture.patch).unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&report).unwrap()["budget"]["used_call_sites"],
@@ -206,14 +174,14 @@ fn source_and_operation_limits_accept_exact_and_reject_one_more() {
         "base {}\nrename target.helper to renamed\n",
         graph::revision(&parse(&exact_source, "source-bound.spx").unwrap())
     );
-    let fixture = Fixture::new("source-exact", &exact_source, &exact_patch);
+    let fixture = Fixture::from_source("source-exact", &exact_source, &exact_patch);
     let report: serde_json::Value =
         serde_json::from_str(&target_evidence::preview(&fixture.source, &fixture.patch).unwrap())
             .unwrap();
     assert_eq!(report["budget"]["used_source_bytes"], 16 * 1024 * 1024);
 
     exact_source.push(' ');
-    let fixture = Fixture::new("source-over", &exact_source, &exact_patch);
+    let fixture = Fixture::from_source("source-over", &exact_source, &exact_patch);
     assert_eq!(
         target_evidence::preview(&fixture.source, &fixture.patch).unwrap_err()[0].code,
         "SPX-G140"
@@ -225,7 +193,7 @@ fn source_and_operation_limits_accept_exact_and_reject_one_more() {
         "base {revision}\n{}",
         "rename target.helper to renamed\n".repeat(4096)
     );
-    let fixture = Fixture::new("operations-exact", source, &patch);
+    let fixture = Fixture::from_source("operations-exact", source, &patch);
     let report: serde_json::Value =
         serde_json::from_str(&target_evidence::preview(&fixture.source, &fixture.patch).unwrap())
             .unwrap();
@@ -235,7 +203,7 @@ fn source_and_operation_limits_accept_exact_and_reject_one_more() {
         "base {revision}\n{}",
         "rename target.helper to renamed\n".repeat(4097)
     );
-    let fixture = Fixture::new("operations-over", source, &patch);
+    let fixture = Fixture::from_source("operations-over", source, &patch);
     assert_eq!(
         target_evidence::preview(&fixture.source, &fixture.patch).unwrap_err()[0].code,
         "SPX-G140"
@@ -320,7 +288,7 @@ fn string_cleanup_evidence_binds_current_production_c_and_rejects_foreign_bindin
         "schema semaprax.semantic-patch.v2\nbase {}\nrename target.helper to answer\nrequire no-new-effects\n",
         graph::revision(&parse(source, "string-cleanup.spx").unwrap())
     );
-    let fixture = Fixture::new("string-cleanup-binding", source, &patch);
+    let fixture = Fixture::from_source("string-cleanup-binding", source, &patch);
     let before = std::fs::read(&fixture.source).unwrap();
     let report = target_evidence::preview(&fixture.source, &fixture.patch).unwrap();
     let value: serde_json::Value = serde_json::from_str(&report).unwrap();
@@ -438,7 +406,7 @@ fn graph_v10_through_v14_target_projections_are_admitted() {
             "base {}\nrename {target} to renamed_{index}\n",
             graph::revision(&parse(source, "schema.spx").unwrap())
         );
-        let fixture = Fixture::new(&format!("schema-{index}"), source, &patch);
+        let fixture = Fixture::from_source(&format!("schema-{index}"), source, &patch);
         let report: serde_json::Value = serde_json::from_str(
             &target_evidence::preview(&fixture.source, &fixture.patch).unwrap(),
         )

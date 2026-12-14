@@ -1,12 +1,9 @@
-use std::collections::BTreeSet;
+use super::patch_fixture::Fixture;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::{codegen, format, graph, hir, parse, repair, wasm};
 use sha2::{Digest, Sha256};
-
-static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
 const SOURCE: &str = r#"module repair.phase_a;
 fn helper(value:i64)->i64{let adjusted=value+1;if adjusted>1{adjusted}else{1}}
@@ -19,41 +16,6 @@ const EXPLICIT_SOURCE: &str = r#"module repair.phase_a;
 @id("repair.caller") fn caller(value:i64)->i64{helper(value)}
 @id("app.main") fn main()->i64{caller(1)}
 "#;
-
-struct Fixture {
-    directory: PathBuf,
-    source: PathBuf,
-}
-
-impl Fixture {
-    fn new(label: &str, source: &str) -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-diagnostic-repair-{}-{label}-{sequence}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        let source_path = directory.join("module.spx");
-        std::fs::write(&source_path, source).unwrap();
-        Self {
-            directory,
-            source: source_path,
-        }
-    }
-
-    fn inventory(&self) -> BTreeSet<String> {
-        std::fs::read_dir(&self.directory)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.directory).unwrap();
-    }
-}
 
 fn query() -> repair::DiagnosticRepairQuery {
     repair::DiagnosticRepairQuery::assign_function_id(TARGET).unwrap()
@@ -89,7 +51,7 @@ fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
 
 #[test]
 fn targeted_report_is_canonical_exact_and_read_only() {
-    let fixture = Fixture::new("report", SOURCE);
+    let fixture = Fixture::repair("report", SOURCE);
     let before_inventory = fixture.inventory();
     let output = report(&fixture);
     let parsed: serde_json::Value = serde_json::from_str(&output).unwrap();
@@ -140,7 +102,7 @@ fn targeted_report_is_canonical_exact_and_read_only() {
 
 #[test]
 fn instantiation_is_exact_read_only_and_runs_the_one_edit_rebase_gate() {
-    let fixture = Fixture::new("instantiate", SOURCE);
+    let fixture = Fixture::repair("instantiate", SOURCE);
     let report: serde_json::Value = serde_json::from_str(&report(&fixture)).unwrap();
     let repair_id = report["repair"]["id"].as_str().unwrap();
     let persistent = repair::PersistentDeclarationId::new("repair.phase_a.helper").unwrap();
@@ -250,7 +212,7 @@ fn persistent_id_type_is_closed_and_source_collisions_fail() {
         );
     }
 
-    let fixture = Fixture::new("collision", SOURCE);
+    let fixture = Fixture::repair("collision", SOURCE);
     let parsed: serde_json::Value = serde_json::from_str(&report(&fixture)).unwrap();
     let error = repair::instantiate(
         &fixture.source,
@@ -264,7 +226,7 @@ fn persistent_id_type_is_closed_and_source_collisions_fail() {
 #[test]
 fn supplied_ids_cannot_confuse_graph_names_or_cleanup_enums() {
     for persistent_id in ["helper", "operation_failure"] {
-        let fixture = Fixture::new(persistent_id, SOURCE);
+        let fixture = Fixture::repair(persistent_id, SOURCE);
         let report: serde_json::Value = serde_json::from_str(&report(&fixture)).unwrap();
         let preview = repair::instantiate(
             &fixture.source,
@@ -300,7 +262,7 @@ fn admitted_scalar_shapes_and_automatic_caller_are_exact() {
         ),
     ];
     for (label, source, target, persistent) in cases {
-        let fixture = Fixture::new(label, source);
+        let fixture = Fixture::repair(label, source);
         let request = repair::DiagnosticRepairQuery::assign_function_id(target).unwrap();
         let report = repair::query(&fixture.source, &request).unwrap();
         let report: serde_json::Value = serde_json::from_str(&report).unwrap();
@@ -313,7 +275,7 @@ fn admitted_scalar_shapes_and_automatic_caller_are_exact() {
     }
 
     let source = "module repair.auto_caller;\nfn helper()->i64{1}\nfn caller()->i64{helper()}\n@id(\"app.main\") fn main()->i64{caller()}\n";
-    let fixture = Fixture::new("auto-caller", source);
+    let fixture = Fixture::repair("auto-caller", source);
     let request =
         repair::DiagnosticRepairQuery::assign_function_id("auto:repair.auto_caller.helper")
             .unwrap();
@@ -338,7 +300,7 @@ fn admitted_scalar_shapes_and_automatic_caller_are_exact() {
 
 #[test]
 fn query_and_instantiation_fail_closed_for_stale_or_wrong_targets() {
-    let fixture = Fixture::new("hostile", SOURCE);
+    let fixture = Fixture::repair("hostile", SOURCE);
     let error = repair::query(
         &fixture.source,
         &repair::DiagnosticRepairQuery::assign_function_id("repair.caller").unwrap(),
@@ -385,7 +347,7 @@ fn excluded_language_domains_and_cycles_are_not_repairable() {
         ),
     ];
     for (label, source, target) in cases {
-        let fixture = Fixture::new(label, source);
+        let fixture = Fixture::repair(label, source);
         let error = repair::query(
             &fixture.source,
             &repair::DiagnosticRepairQuery::assign_function_id(target).unwrap(),
@@ -405,7 +367,7 @@ fn targeted_query_is_deterministic_at_high_cardinality() {
         ));
     }
     source.push_str("@id(\"app.main\") fn main()->i64{selected()}\n");
-    let fixture = Fixture::new("large", &source);
+    let fixture = Fixture::repair("large", &source);
     let query =
         repair::DiagnosticRepairQuery::assign_function_id("auto:repair.large.selected").unwrap();
     let first = repair::query(&fixture.source, &query).unwrap();
@@ -445,7 +407,7 @@ fn function_work_bound_rejects_the_next_node() {
         source.push_str(&format!("@id(\"f{index}\") fn f{index}()->i64{{0}}\n"));
     }
     source.push_str("@id(\"app.main\") fn main()->i64{selected()}\n");
-    let fixture = Fixture::new("over", &source);
+    let fixture = Fixture::repair("over", &source);
     let error = repair::query(
         &fixture.source,
         &repair::DiagnosticRepairQuery::assign_function_id("auto:repair.over.selected").unwrap(),
@@ -462,7 +424,7 @@ fn structural_call_bound_rejects_before_hir_resolution() {
         source.push_str(&format!("let v{index}=missing();\n"));
     }
     source.push_str("0\n}\n@id(\"app.main\") fn main()->i64{0}\n");
-    let fixture = Fixture::new("calls", &source);
+    let fixture = Fixture::repair("calls", &source);
     let error = repair::query(
         &fixture.source,
         &repair::DiagnosticRepairQuery::assign_function_id("auto:repair.calls.selected").unwrap(),
@@ -502,7 +464,7 @@ fn checked_in_report_and_preview_are_literal_sha_kats() {
 
 #[test]
 fn independent_candidate_graph_and_backends_preserve_behavior() {
-    let fixture = Fixture::new("backends", SOURCE);
+    let fixture = Fixture::repair("backends", SOURCE);
     let base = parse(SOURCE, &fixture.source).unwrap();
     let independently_authored = parse(EXPLICIT_SOURCE, &fixture.source).unwrap();
     let inserted_source =
@@ -625,7 +587,7 @@ fn automatic_repair_removes_the_target_diagnostic_and_candidate_validates() {
     // literal claim directly against re-run diagnostics: SPX-S103 is present
     // on the untouched source and absent on the actual repair-produced
     // candidate, and that candidate still resolves and validates end to end.
-    let fixture = Fixture::new("diagnostic-removal", SOURCE);
+    let fixture = Fixture::repair("diagnostic-removal", SOURCE);
     let base = parse(SOURCE, &fixture.source).unwrap();
     let base_diagnostics = hir::analyze(&base).diagnostics;
     let before: Vec<_> = base_diagnostics
@@ -663,7 +625,7 @@ fn automatic_repair_removes_the_target_diagnostic_and_candidate_validates() {
 
 #[test]
 fn cli_is_exact_and_rejects_confused_forms_before_semantic_output() {
-    let fixture = Fixture::new("cli", SOURCE);
+    let fixture = Fixture::repair("cli", SOURCE);
     let binary = env!("CARGO_BIN_EXE_semaprax");
     let query_output = Command::new(binary)
         .args([

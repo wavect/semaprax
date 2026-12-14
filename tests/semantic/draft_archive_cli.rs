@@ -8,50 +8,23 @@
         target_os = "redox"
     )
 ))]
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, ProjectSemanticImage,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidateDraft, ProjectSemanticImage};
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
 
 #[path = "../support/piped_command.rs"]
 mod piped_command;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
-    root: PathBuf,
+    root: super::temp_dir::TempDir,
     store: PathBuf,
     draft: ProjectCandidateDraft,
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("project/src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join("project").join(path)).unwrap();
-        }
-        let base = with_authenticated_project(&root.join("project/semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap();
+        let (root, base) = super::draft_candidate("draft-cli");
         let draft = ProjectCandidateDraft::open(base).unwrap();
         let draft = draft
             .with_body_hole(draft.draft_digest(), "calculator.add", "add")
@@ -119,11 +92,6 @@ impl Fixture {
         .iter()
         .map(|path| std::fs::read(self.root.join("project").join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 fn receipt(output: Output) -> Value {

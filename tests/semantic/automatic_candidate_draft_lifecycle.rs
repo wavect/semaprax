@@ -10,26 +10,20 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use semaprax::candidate_archive_store::CandidateArchiveStore;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateArchive, ProjectCandidateDraft,
-    ProjectCandidateDraftArchive,
+    ProjectCandidate, ProjectCandidateArchive, ProjectCandidateDraft, ProjectCandidateDraftArchive,
 };
 use semaprax::semantic_retention::{RetentionPolicy, MAX_RETENTION_TOTAL_BYTES};
 use semaprax::semantic_retention_lifecycle::{
     AutomaticRetentionLifecycle, DurableLifecycleReplayReceipt, RestoredPendingSubject,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 struct Fixture {
-    root: PathBuf,
+    root: super::temp_dir::TempDir,
     archives: PathBuf,
     registry: PathBuf,
     candidate: Arc<ProjectCandidate>,
@@ -37,28 +31,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-automatic-retention-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("project/src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            fs::copy(sample.join(path), root.join("project").join(path)).unwrap();
-        }
-        let candidate =
-            with_authenticated_project(&root.join("project/semaprax.toml"), |snapshot| {
-                ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                    .map(Arc::new)
-            })
-            .unwrap();
+        let (root, candidate) = super::draft_candidate("automatic-retention");
         let archives = root.join("archives");
         let registry = root.join("registry");
         fs::create_dir(&archives).unwrap();
@@ -76,12 +49,6 @@ impl Fixture {
     }
     fn policy(&self) -> RetentionPolicy {
         RetentionPolicy::new(32, MAX_RETENTION_TOTAL_BYTES, 1).unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 

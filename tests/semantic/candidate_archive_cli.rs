@@ -13,38 +13,20 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "../support/piped_command.rs"]
 mod piped_command;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
 struct Fixture {
-    root: PathBuf,
+    root: super::temp_dir::TempDir,
     store: PathBuf,
     candidate: ProjectCandidate,
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-archive-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
+        let root = super::calculator_project::calculator("archive-cli");
         let revision = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
             Ok(snapshot.retain_revision())
         })
@@ -99,11 +81,6 @@ impl Fixture {
         let (output, written) = piped_command::run(&mut command, input);
         written.unwrap();
         output
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 fn receipt(output: Output) -> Value {

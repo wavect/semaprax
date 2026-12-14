@@ -1,59 +1,17 @@
+use super::patch_fixture::Fixture;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::{graph, parse, patch, patch_evidence, repair};
 use sha2::{Digest, Sha256};
 
-static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
-
-struct Fixture {
-    directory: PathBuf,
-    source: PathBuf,
-    patch: PathBuf,
-    evidence: PathBuf,
-}
-
 impl Fixture {
-    fn new(label: &str, source: &str, patch: &str) -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-patch-evidence-{}-{label}-{sequence}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        let source_path = directory.join("module.spx");
-        let patch_path = directory.join("change.spatch");
-        let evidence_path = directory.join("evidence.json");
-        std::fs::write(&source_path, source).unwrap();
-        std::fs::write(&patch_path, patch).unwrap();
-        Self {
-            directory,
-            source: source_path,
-            patch: patch_path,
-            evidence: evidence_path,
-        }
-    }
-
-    fn inventory(&self) -> BTreeSet<String> {
-        std::fs::read_dir(&self.directory)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect()
-    }
-
     fn assert_no_a0_artifacts(&self) {
         assert!(self.inventory().iter().all(|name| {
             !(name.ends_with(".semaprax-patch.lock")
                 || name.contains(".semaprax-stage.") && name.ends_with(".tmp"))
         }));
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 
@@ -125,7 +83,7 @@ fn v1_fixture(label: &str) -> Fixture {
         "# exact patch bytes\nbase {}\nrename evidence.helper to answer\nrequire no-new-effects\n",
         revision(source)
     );
-    Fixture::new(label, source, &patch)
+    Fixture::from_source(label, source, &patch)
 }
 
 fn v2_fixture(label: &str) -> Fixture {
@@ -134,12 +92,12 @@ fn v2_fixture(label: &str) -> Fixture {
         "schema semaprax.semantic-patch.v2\nbase {}\nrename evidence.helper to answer\nrequire no-new-effects\n",
         revision(source)
     );
-    Fixture::new(label, source, &patch)
+    Fixture::from_source(label, source, &patch)
 }
 
 fn v3_fixture(label: &str) -> Fixture {
     let source = "module evidence.rebase;\nfn helper(value:i64)->i64{value+1}\n@id(\"evidence.caller\") fn caller(value:i64)->i64{helper(value)}\n@id(\"app.main\") fn main()->i64{caller(41)}\n";
-    let fixture = Fixture::new(label, source, "");
+    let fixture = Fixture::from_source(label, source, "");
     let query =
         repair::DiagnosticRepairQuery::assign_function_id("auto:evidence.rebase.helper").unwrap();
     let repairs: serde_json::Value =
@@ -414,7 +372,7 @@ fn graph_v10_through_v14_are_preserved_without_new_graph_semantics() {
     ];
     for (index, (source, target, renamed, schema)) in cases.into_iter().enumerate() {
         let patch = format!("base {}\nrename {target} to {renamed}\n", revision(source));
-        let fixture = Fixture::new(&format!("schema-{index}"), source, &patch);
+        let fixture = Fixture::from_source(&format!("schema-{index}"), source, &patch);
         let capsule = patch_evidence::generate(&fixture.source, &fixture.patch).unwrap();
         let value: serde_json::Value = serde_json::from_str(&capsule).unwrap();
         assert_eq!(value["source_graph_schema"], schema);
@@ -460,7 +418,7 @@ fn cli_is_fixed_arity_and_prints_exact_api_bytes() {
 
 #[test]
 fn verifier_rejects_noncanonical_and_deep_json_before_source_semantics() {
-    let fixture = Fixture::new("syntax", "not source", "not patch");
+    let fixture = Fixture::from_source("syntax", "not source", "not patch");
     let hostile = [
         "{}",
         "{}\n\n",
@@ -769,7 +727,7 @@ fn capsules_cannot_be_substituted_across_source_patch_or_schema_family() {
         "base {}\nrename evidence.other to renamed\n",
         revision(second_source)
     );
-    let second = Fixture::new("substitution-second", second_source, &second_patch);
+    let second = Fixture::from_source("substitution-second", second_source, &second_patch);
     let second_capsule = patch_evidence::generate(&second.source, &second.patch).unwrap();
     std::fs::write(&first.evidence, second_capsule).unwrap();
     let error = patch_evidence::verify(&first.source, &first.patch, &first.evidence).unwrap_err();
@@ -807,7 +765,7 @@ fn review_work_bounds_are_preserved_as_evidence_bounds() {
     for _ in 0..=4096 {
         patch.push_str("rename evidence.helper to renamed\n");
     }
-    let fixture = Fixture::new("operation-limit", source, &patch);
+    let fixture = Fixture::from_source("operation-limit", source, &patch);
     let error = patch_evidence::generate(&fixture.source, &fixture.patch).unwrap_err();
     assert_eq!(error[0].code, "SPX-G131");
 
@@ -817,7 +775,7 @@ fn review_work_bounds_are_preserved_as_evidence_bounds() {
             "@id(\"evidence.function{index}\") fn function{index}()->i64{{missing()}}\n"
         ));
     }
-    let fixture = Fixture::new("callable-limit", &many, "base irrelevant\n");
+    let fixture = Fixture::from_source("callable-limit", &many, "base irrelevant\n");
     let error = patch_evidence::generate(&fixture.source, &fixture.patch).unwrap_err();
     assert_eq!(error[0].code, "SPX-G131");
 
@@ -826,7 +784,7 @@ fn review_work_bounds_are_preserved_as_evidence_bounds() {
     for _ in 0..4096 {
         patch.push_str("rename evidence.helper to renamed\n");
     }
-    let fixture = Fixture::new("operation-exact", source, &patch);
+    let fixture = Fixture::from_source("operation-exact", source, &patch);
     let capsule = patch_evidence::generate(&fixture.source, &fixture.patch).unwrap();
     let value: serde_json::Value = serde_json::from_str(&capsule).unwrap();
     assert_eq!(value["budget"]["used_operations"], 4096);
@@ -842,7 +800,7 @@ fn review_work_bounds_are_preserved_as_evidence_bounds() {
         "base {}\nrename evidence.function0 to renamed\n",
         revision(&exact_callables)
     );
-    let fixture = Fixture::new("callable-exact", &exact_callables, &patch);
+    let fixture = Fixture::from_source("callable-exact", &exact_callables, &patch);
     let capsule = patch_evidence::generate(&fixture.source, &fixture.patch).unwrap();
     let value: serde_json::Value = serde_json::from_str(&capsule).unwrap();
     assert_eq!(value["budget"]["used_callables"], 1024);
@@ -861,12 +819,12 @@ fn source_patch_and_evidence_byte_boundaries_are_exact() {
         "base {}\nrename evidence.helper to renamed\n",
         revision(&exact_source)
     );
-    let exact = Fixture::new("source-exact", &exact_source, &patch);
+    let exact = Fixture::from_source("source-exact", &exact_source, &patch);
     let capsule = patch_evidence::generate(&exact.source, &exact.patch).unwrap();
     let value: serde_json::Value = serde_json::from_str(&capsule).unwrap();
     assert_eq!(value["budget"]["used_source_bytes"], MAX_SOURCE);
 
-    let over = Fixture::new("source-over", base_source, &patch);
+    let over = Fixture::from_source("source-over", base_source, &patch);
     std::fs::OpenOptions::new()
         .write(true)
         .open(&over.source)
@@ -882,12 +840,12 @@ fn source_patch_and_evidence_byte_boundaries_are_exact() {
         revision(source)
     );
     exact_patch.push_str(&"x".repeat(MAX_PATCH - exact_patch.len()));
-    let exact = Fixture::new("patch-exact", source, &exact_patch);
+    let exact = Fixture::from_source("patch-exact", source, &exact_patch);
     let capsule = patch_evidence::generate(&exact.source, &exact.patch).unwrap();
     let value: serde_json::Value = serde_json::from_str(&capsule).unwrap();
     assert_eq!(value["budget"]["used_patch_bytes"], MAX_PATCH);
 
-    let over = Fixture::new("patch-over", source, "");
+    let over = Fixture::from_source("patch-over", source, "");
     std::fs::OpenOptions::new()
         .write(true)
         .open(&over.patch)
@@ -925,7 +883,7 @@ fn declaration_and_call_site_boundaries_are_checked_before_hir() {
         "base {}\nrename evidence.target to renamed\n",
         revision(&exact_declarations)
     );
-    let exact = Fixture::new("declarations-exact", &exact_declarations, &patch);
+    let exact = Fixture::from_source("declarations-exact", &exact_declarations, &patch);
     let capsule = patch_evidence::generate(&exact.source, &exact.patch).unwrap();
     let value: serde_json::Value = serde_json::from_str(&capsule).unwrap();
     assert_eq!(value["budget"]["used_declarations"], 4096);
@@ -940,7 +898,7 @@ fn declaration_and_call_site_boundaries_are_checked_before_hir() {
     over_declarations.push_str(
         "}\n@id(\"evidence.target\") fn target()->i64{missing()}\n@id(\"app.main\") fn main()->i64{missing()}\n",
     );
-    let over = Fixture::new("declarations-over", &over_declarations, "base irrelevant\n");
+    let over = Fixture::from_source("declarations-over", &over_declarations, "base irrelevant\n");
     let error = patch_evidence::generate(&over.source, &over.patch).unwrap_err();
     assert_eq!(error[0].code, "SPX-G131");
 
@@ -950,7 +908,7 @@ fn declaration_and_call_site_boundaries_are_checked_before_hir() {
         over_calls.push_str(&format!("let value{index}=missing();\n"));
     }
     over_calls.push_str("0}\n");
-    let over = Fixture::new("calls-over", &over_calls, "base irrelevant\n");
+    let over = Fixture::from_source("calls-over", &over_calls, "base irrelevant\n");
     let error = patch_evidence::generate(&over.source, &over.patch).unwrap_err();
     assert_eq!(error[0].code, "SPX-G131");
 }
@@ -965,7 +923,8 @@ fn evidence_apply_matches_a0_for_patch_v1_v2_and_v3_then_rejects_replay() {
     for (index, evidence_fixture) in evidence_fixtures.into_iter().enumerate() {
         let source = std::fs::read_to_string(&evidence_fixture.source).unwrap();
         let patch_source = std::fs::read_to_string(&evidence_fixture.patch).unwrap();
-        let plain_fixture = Fixture::new(&format!("apply-plain-{index}"), &source, &patch_source);
+        let plain_fixture =
+            Fixture::from_source(&format!("apply-plain-{index}"), &source, &patch_source);
         let capsule =
             patch_evidence::generate(&evidence_fixture.source, &evidence_fixture.patch).unwrap();
         std::fs::write(&evidence_fixture.evidence, capsule).unwrap();
@@ -1034,7 +993,7 @@ fn mismatch_and_receipt_confusion_fail_before_staging() {
 
 #[test]
 fn a0_lock_is_acquired_before_patch_or_evidence_authority_work() {
-    let fixture = Fixture::new("apply-lock-first", "not source", "not patch");
+    let fixture = Fixture::from_source("apply-lock-first", "not source", "not patch");
     let lock = fixture.directory.join(format!(
         ".{}.semaprax-patch.lock",
         fixture.source.file_name().unwrap().to_string_lossy()
@@ -1136,7 +1095,7 @@ module evidence.generic_with_loop;
         "base {}\nrename schema.target to renamed\n",
         revision(source)
     );
-    let fixture = Fixture::new("generic-loop-rejected", source, &patch);
+    let fixture = Fixture::from_source("generic-loop-rejected", source, &patch);
     let diagnostics = patch_evidence::generate(&fixture.source, &fixture.patch).unwrap_err();
     assert!(diagnostics
         .iter()

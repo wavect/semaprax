@@ -12,8 +12,8 @@ use semaprax::candidate_archive_store::{load, load_draft, persist, persist_draft
 use semaprax::diagnostic::Diagnostic;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use semaprax::project::{
-    persist_semantic_image, with_authenticated_project, ProjectCandidate, ProjectCandidateArchive,
-    ProjectCandidateDraft, ProjectCandidateDraftArchive, ProjectSemanticImage,
+    persist_semantic_image, ProjectCandidate, ProjectCandidateArchive, ProjectCandidateDraft,
+    ProjectCandidateDraftArchive, ProjectSemanticImage,
 };
 use semaprax::semantic_retention::{
     checkpoint_receipts, RetentionAuthority, RetentionPolicy, RetentionReceipt,
@@ -26,12 +26,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use std::sync::Arc;
 
 fn v5_call(session: &mut VNextSession, method: &str, params: Value) -> Value {
     let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
@@ -49,34 +44,14 @@ fn v5_payload(response: Value) -> Value {
 }
 
 struct Fixture {
-    root: PathBuf,
+    root: super::temp_dir::TempDir,
     store: PathBuf,
     base: Arc<ProjectCandidate>,
     draft: ProjectCandidateDraft,
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-store-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("project/src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            fs::copy(sample.join(path), root.join("project").join(path)).unwrap();
-        }
-        let base = with_authenticated_project(&root.join("project/semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap();
+        let (root, base) = super::draft_candidate("draft-store");
         let draft = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
         let draft = draft
             .with_body_hole(draft.draft_digest(), "calculator.add", "add")
@@ -125,11 +100,6 @@ impl Fixture {
         .iter()
         .map(|path| fs::read(self.root.join("project").join(path)).unwrap())
         .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {

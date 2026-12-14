@@ -1,17 +1,8 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use super::patch_fixture::Fixture;
+use std::path::Path;
 
 use semaprax::{graph, hir, parse, patch, patch_evidence, repair, review, target_evidence};
 use sha2::{Digest, Sha256};
-
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
-struct Fixture {
-    directory: PathBuf,
-    source: PathBuf,
-    patch: PathBuf,
-    evidence: PathBuf,
-}
 
 impl Fixture {
     fn v1(label: &str) -> Self {
@@ -81,32 +72,6 @@ impl Fixture {
             graph::revision(&program), condition.id, instance, condition.id, instance
         );
         Self::from_source(label, source, &patch)
-    }
-
-    fn from_source(label: &str, source: &str, patch: &str) -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-patch-evidence-v2-{}-{label}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        let source_path = directory.join("module.spx");
-        let patch_path = directory.join("change.spatch");
-        let evidence_path = directory.join("evidence.json");
-        std::fs::write(&source_path, source).unwrap();
-        std::fs::write(&patch_path, patch).unwrap();
-        Self {
-            directory,
-            source: source_path,
-            patch: patch_path,
-            evidence: evidence_path,
-        }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 

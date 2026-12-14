@@ -1,146 +1,10 @@
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use super::patch_fixture::{first_call, Fixture};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-use semaprax::hir::{self, ResolvedExpr, ResolvedExprKind};
-use semaprax::{graph, impact, parse, patch};
+use semaprax::hir::{self, ResolvedExprKind};
+use semaprax::{impact, parse, patch};
 use sha2::{Digest, Sha256};
-
-static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
-
-struct Fixture {
-    directory: PathBuf,
-    source: PathBuf,
-    patch: PathBuf,
-}
-
-impl Fixture {
-    fn new(label: &str, source: &str) -> (Self, String) {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-impact-{}-{label}-{sequence}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
-        let source_path = directory.join("module.spx");
-        let patch_path = directory.join("change.spatch");
-        std::fs::write(&source_path, source).unwrap();
-        let revision = graph::revision(&parse(source, &source_path).unwrap());
-        (
-            Self {
-                directory,
-                source: source_path,
-                patch: patch_path,
-            },
-            revision,
-        )
-    }
-
-    fn inventory(&self) -> BTreeSet<String> {
-        std::fs::read_dir(&self.directory)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.directory).unwrap();
-    }
-}
-
-fn first_call<'a>(expression: &'a ResolvedExpr, template: &str) -> Option<&'a ResolvedExpr> {
-    if matches!(&expression.kind, ResolvedExprKind::Call { callee, .. } if callee.as_str() == template)
-    {
-        return Some(expression);
-    }
-    match &expression.kind {
-        ResolvedExprKind::FunctionReference { .. } => None,
-        ResolvedExprKind::Closure { captures, body, .. } => captures
-            .iter()
-            .find_map(|capture| first_call(&capture.value, template))
-            .or_else(|| first_call(body, template)),
-        ResolvedExprKind::Invoke { callable, args } => std::iter::once(callable.as_ref())
-            .chain(args.iter())
-            .find_map(|arg| first_call(arg, template)),
-        ResolvedExprKind::Int(_)
-        | ResolvedExprKind::Int32(_)
-        | ResolvedExprKind::Char(_)
-        | ResolvedExprKind::Uint8(_)
-        | ResolvedExprKind::Usize(_)
-        | ResolvedExprKind::ArrayU8(_)
-        | ResolvedExprKind::RepeatArrayU8 { .. }
-        | ResolvedExprKind::Float32(_)
-        | ResolvedExprKind::Float64(_)
-        | ResolvedExprKind::Bool(_)
-        | ResolvedExprKind::String(_)
-        | ResolvedExprKind::BorrowedUtf8Literal(_)
-        | ResolvedExprKind::Place(_)
-        | ResolvedExprKind::BorrowPlace { .. } => None,
-        ResolvedExprKind::ByteRange {
-            source, start, end, ..
-        } => first_call(source, template)
-            .or_else(|| first_call(start, template))
-            .or_else(|| first_call(end, template)),
-        ResolvedExprKind::Call { args, .. }
-        | ResolvedExprKind::LiteralFormat { args, .. }
-        | ResolvedExprKind::VecFieldRead { args, .. }
-        | ResolvedExprKind::RowLoan { args, .. } => args
-            .iter()
-            .find_map(|argument| first_call(argument, template)),
-        ResolvedExprKind::NativeRustImportCall(call) => call
-            .args
-            .iter()
-            .find_map(|argument| first_call(argument, template)),
-        ResolvedExprKind::HostCommandCall(call) => call
-            .args
-            .iter()
-            .find_map(|argument| first_call(argument, template)),
-        ResolvedExprKind::LexicalExit { value, .. } => value
-            .as_deref()
-            .and_then(|value| first_call(value, template)),
-        ResolvedExprKind::Unary { value, .. }
-        | ResolvedExprKind::Project { base: value, .. }
-        | ResolvedExprKind::Upcast { source: value }
-        | ResolvedExprKind::Try { operand: value, .. }
-        | ResolvedExprKind::TryOption { operand: value, .. }
-        | ResolvedExprKind::Yield { request: value } => first_call(value, template),
-        ResolvedExprKind::Binary { left, right, .. } => {
-            first_call(left, template).or_else(|| first_call(right, template))
-        }
-        ResolvedExprKind::Block { statements, tail }
-        | ResolvedExprKind::VecConstructor {
-            statements, tail, ..
-        } => statements
-            .iter()
-            .find_map(|statement| first_call(statement.value(), template))
-            .or_else(|| first_call(tail, template)),
-        ResolvedExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => first_call(condition, template)
-            .or_else(|| first_call(then_branch, template))
-            .or_else(|| first_call(else_branch, template)),
-        ResolvedExprKind::ConstructRecord { fields, .. }
-        | ResolvedExprKind::ConstructVariant { fields, .. } => fields
-            .iter()
-            .find_map(|field| first_call(&field.value, template)),
-        ResolvedExprKind::Match {
-            scrutinee, arms, ..
-        } => first_call(scrutinee, template)
-            .or_else(|| arms.iter().find_map(|arm| first_call(&arm.value, template))),
-        ResolvedExprKind::UpdateRecord { base, fields, .. } => {
-            first_call(base, template).or_else(|| {
-                fields
-                    .iter()
-                    .find_map(|field| first_call(&field.value, template))
-            })
-        }
-    }
-}
 
 #[test]
 fn rename_preview_is_canonical_read_only_and_digest_bound_to_exact_patch_bytes() {
@@ -148,7 +12,7 @@ fn rename_preview_is_canonical_read_only_and_digest_bound_to_exact_patch_bytes()
 @id("helper.answer") fn answer()->i64{42}
 @id("app.main") fn main()->i64{answer()}
 "#;
-    let (fixture, revision) = Fixture::new("rename", source);
+    let (fixture, revision) = Fixture::with_revision("rename", source);
     let patch_source = format!(
         "# exact bytes matter\nbase {revision}\nrename helper.answer to computed\nrequire no-new-effects\n"
     );
@@ -232,7 +96,8 @@ fn rename_preview_is_canonical_read_only_and_digest_bound_to_exact_patch_bytes()
             "@id(\"app.caller-{index}\") fn caller_{index}()->i64{{answer()}}\n"
         ));
     }
-    let (envelope_fixture, envelope_revision) = Fixture::new("rename-envelope", &envelope_source);
+    let (envelope_fixture, envelope_revision) =
+        Fixture::with_revision("rename-envelope", &envelope_source);
     std::fs::write(
         &envelope_fixture.patch,
         format!("base {envelope_revision}\nrename helper.answer to computed\n"),
@@ -273,7 +138,7 @@ fn grouped_call_change_seeds_only_exact_containing_caller_and_reverse_callers() 
     else {
         panic!("generic call must have an instance")
     };
-    let (fixture, revision) = Fixture::new("grouped-call", source);
+    let (fixture, revision) = Fixture::with_revision("grouped-call", source);
     std::fs::write(
         &fixture.patch,
         format!(
@@ -333,7 +198,7 @@ fn duplicate_v1_rename_is_one_change_and_apply_preview_revision_parity_holds() {
 @id("helper.answer") fn answer()->i64{42}
 @id("app.main") fn main()->i64{answer()}
 "#;
-    let (preview_fixture, revision) = Fixture::new("duplicate-preview", source);
+    let (preview_fixture, revision) = Fixture::with_revision("duplicate-preview", source);
     let patch_source = format!(
         "base {revision}\nrename helper.answer to computed\nrename helper.answer to computed\n"
     );
@@ -361,7 +226,7 @@ fn duplicate_v1_rename_is_one_change_and_apply_preview_revision_parity_holds() {
         1
     );
 
-    let (apply_fixture, apply_revision) = Fixture::new("duplicate-apply", source);
+    let (apply_fixture, apply_revision) = Fixture::with_revision("duplicate-apply", source);
     assert_eq!(revision, apply_revision);
     std::fs::write(&apply_fixture.patch, patch_source).unwrap();
     let returned = patch::apply(&apply_fixture.source, &apply_fixture.patch).unwrap();
@@ -412,7 +277,7 @@ fn automatic()->bool{marker<i64>()}
     else {
         panic!("generic call must have an instance")
     };
-    let (preview_fixture, revision) = Fixture::new("automatic-preview", source);
+    let (preview_fixture, revision) = Fixture::with_revision("automatic-preview", source);
     let patch_source = format!(
         "schema semaprax.semantic-patch.v2\nbase {revision}\nreplace-call-type-argument expression {} template generic.marker old-instance {} index 0 from i64 to bool\n",
         call.id, instance
@@ -432,7 +297,7 @@ fn automatic()->bool{marker<i64>()}
         source
     );
 
-    let (apply_fixture, apply_revision) = Fixture::new("automatic-apply", source);
+    let (apply_fixture, apply_revision) = Fixture::with_revision("automatic-apply", source);
     assert_eq!(revision, apply_revision);
     std::fs::write(&apply_fixture.patch, patch_source).unwrap();
     patch::apply(&apply_fixture.source, &apply_fixture.patch).unwrap();
@@ -448,7 +313,8 @@ fn automatic_rename_consumer_is_reported_exactly_but_automatic_reverse_caller_fa
 fn automatic()->i64{answer()}
 @id("app.main") fn main()->i64{0}
 "#;
-    let (rename_fixture, rename_revision) = Fixture::new("automatic-consumer", rename_source);
+    let (rename_fixture, rename_revision) =
+        Fixture::with_revision("automatic-consumer", rename_source);
     std::fs::write(
         &rename_fixture.patch,
         format!("base {rename_revision}\nrename helper.answer to computed\n"),
@@ -490,7 +356,7 @@ fn automatic()->bool{selected()}
     else {
         panic!("generic call must have an instance")
     };
-    let (call_fixture, revision) = Fixture::new("automatic-reverse", call_source);
+    let (call_fixture, revision) = Fixture::with_revision("automatic-reverse", call_source);
     std::fs::write(
         &call_fixture.patch,
         format!(
@@ -537,7 +403,7 @@ fn multi_seed_cycle_and_diamond_merge_only_minimum_depth_provenance() {
     };
     let (call_a, instance_a) = call_for("impact.seed.a");
     let (call_b, instance_b) = call_for("impact.seed.b");
-    let (fixture, revision) = Fixture::new("provenance", source);
+    let (fixture, revision) = Fixture::with_revision("provenance", source);
     std::fs::write(
         &fixture.patch,
         format!(
@@ -669,7 +535,7 @@ fn every_graph_v10_v14_schema_is_equal_across_preview() {
         ),
     ];
     for (index, (source, target, renamed, schema)) in cases.into_iter().enumerate() {
-        let (fixture, revision) = Fixture::new(&format!("schema-{index}"), source);
+        let (fixture, revision) = Fixture::with_revision(&format!("schema-{index}"), source);
         std::fs::write(
             &fixture.patch,
             format!("base {revision}\nrename {target} to {renamed}\n"),
@@ -707,7 +573,7 @@ fn requires_body_and_ensures_calls_all_seed_the_exact_monomorphic_owner() {
         first_call(&checked.body, "generic.marker").unwrap(),
         first_call(&checked.ensures[0], "generic.marker").unwrap(),
     ];
-    let (fixture, revision) = Fixture::new("call-regions", source);
+    let (fixture, revision) = Fixture::with_revision("call-regions", source);
     let mut patch_source = format!("schema semaprax.semantic-patch.v2\nbase {revision}\n");
     for call in calls {
         let ResolvedExprKind::Call {
@@ -752,7 +618,7 @@ fn rename_only_all_domains_have_exact_consumer_coverage_and_no_behavioral_impact
 @id("impact.unwrap") fn unwrap(input:Outcome)->i64{match input {Outcome::Ok { value }=>value,Outcome::Err {}=>0,}}
 @id("app.main") fn main()->i64{0}
 "#;
-    let (fixture, revision) = Fixture::new("rename-domains", source);
+    let (fixture, revision) = Fixture::with_revision("rename-domains", source);
     std::fs::write(
         &fixture.patch,
         format!(
@@ -806,7 +672,7 @@ fn interleaved_operation_kinds_control_change_order_and_consumer_wire_order() {
     else {
         panic!("generic call must have an instance")
     };
-    let (fixture, revision) = Fixture::new("interleaved", source);
+    let (fixture, revision) = Fixture::with_revision("interleaved", source);
     std::fs::write(
         &fixture.patch,
         format!(
@@ -888,7 +754,7 @@ fn high_cardinality_patch_provenance_and_tight_byte_selection_are_deterministic(
         rename_patch_body.push_str(&format!("rename bulk.{index:04} to g{index:04}\n"));
     }
     rename_source.push_str("@id(\"app.main\") fn main()->i64{0}\n");
-    let (rename_fixture, revision) = Fixture::new("large-patch", &rename_source);
+    let (rename_fixture, revision) = Fixture::with_revision("large-patch", &rename_source);
     std::fs::write(
         &rename_fixture.patch,
         format!("base {revision}\n{rename_patch_body}"),
@@ -943,7 +809,7 @@ fn high_cardinality_patch_provenance_and_tight_byte_selection_are_deterministic(
     else {
         panic!("generic call must have an instance")
     };
-    let (chain_fixture, chain_revision) = Fixture::new("large-closure", &chain_source);
+    let (chain_fixture, chain_revision) = Fixture::with_revision("large-closure", &chain_source);
     std::fs::write(
         &chain_fixture.patch,
         format!(
@@ -994,7 +860,7 @@ session protocol "app-session-v1" {
     on Idle abort: fail Unit -> Failed;
 }
 "#;
-    let (fixture, revision) = Fixture::new("session-protocol-rename", source);
+    let (fixture, revision) = Fixture::with_revision("session-protocol-rename", source);
     std::fs::write(
         &fixture.patch,
         format!("base {revision}\nrename helper.answer to computed\n"),
@@ -1034,7 +900,7 @@ session protocol "app-session-v1" {
     on Idle abort: fail Unit -> Failed;
 }
 "#;
-    let (fixture, revision) = Fixture::new("session-protocol-unrelated-rename", source);
+    let (fixture, revision) = Fixture::with_revision("session-protocol-unrelated-rename", source);
     std::fs::write(
         &fixture.patch,
         format!("base {revision}\nrename helper.other to computed\n"),
@@ -1075,7 +941,7 @@ fn main() -> i64
 #[test]
 fn v1_function_rename_capture_fails_g111_before_the_legacy_graph_gate() {
     for (new_name, code) in [("f", "SPX-G111"), ("uno", "SPX-G410")] {
-        let (fixture, revision) = Fixture::new(
+        let (fixture, revision) = Fixture::with_revision(
             &format!("v1-capture-{new_name}"),
             FUNCTION_VALUE_RENAME_SOURCE,
         );

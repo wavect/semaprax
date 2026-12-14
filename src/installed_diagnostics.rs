@@ -1,8 +1,9 @@
 //! Version-matched, authority-free inventory and explanation of diagnostic
 //! identifiers statically present in the installed compiler sources.
 
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
+use crate::digest_hex::payload_digest as hash;
+use crate::installed_document;
+use serde_json::{json, Value};
 
 use crate::diagnostic::Diagnostic;
 
@@ -77,17 +78,26 @@ impl InstalledDiagnosticExplanation {
             ));
         }
         validate_code(code)?;
-        validate_digest(expected_digest)?;
+        if !crate::digest_hex::is_sha256_wire_form(expected_digest) {
+            return Err(invalid("installed diagnostic digest is not canonical"));
+        }
         let value: Value = serde_json::from_slice(bytes)
             .map_err(|_| invalid("installed diagnostic explanation is not valid JSON"))?;
         if value["schema"] != INSTALLED_DIAGNOSTIC_EXPLANATION_SCHEMA
-            || canonical(&value)?.as_bytes() != bytes
+            || installed_document::canonical(&value).as_bytes() != bytes
         {
             return Err(invalid(
                 "installed diagnostic explanation is not the canonical schema",
             ));
         }
-        if hash(EXPLANATION_DOMAIN, payload_bytes(&value)?.as_bytes()) != expected_digest {
+        let payload = value
+            .get("payload")
+            .ok_or_else(|| invalid("installed diagnostic document lacks a payload"))?;
+        if hash(
+            EXPLANATION_DOMAIN,
+            installed_document::canonical(payload).as_bytes(),
+        ) != expected_digest
+        {
             return Err(stale("installed diagnostic explanation digest is stale"));
         }
         let derived = explain_installed_diagnostic(code)?;
@@ -303,29 +313,9 @@ fn entry(code: &str, occurrences: &[(&str, u32)]) -> Value {
 }
 
 fn compiler() -> Result<Value> {
-    Ok(json!({
-        "binary_identity_claimed": false,
-        "build_commit": validated_commit(option_env!("SEMAPRAX_BUILD_COMMIT"))?,
-        "package": env!("CARGO_PKG_NAME"),
-        "version": env!("CARGO_PKG_VERSION"),
-    }))
-}
-
-fn validated_commit(commit: Option<&str>) -> Result<Option<&str>> {
-    match commit {
-        None => Ok(None),
-        Some(value)
-            if value.len() == 40
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
-        {
-            Ok(Some(value))
-        }
-        Some(_) => Err(invalid(
-            "installed diagnostic build commit is not 40 lowercase hexadecimal characters",
-        )),
-    }
+    installed_document::compiler(option_env!("SEMAPRAX_BUILD_COMMIT")).map_err(|()| {
+        invalid("installed diagnostic build commit is not 40 lowercase hexadecimal characters")
+    })
 }
 
 fn scope(path: &str) -> &'static str {
@@ -356,75 +346,16 @@ fn validate_code(code: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_digest(value: &str) -> Result<()> {
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-    {
-        return Err(invalid("installed diagnostic digest is not canonical"));
-    }
-    Ok(())
-}
-
 fn document(
     schema: &'static str,
     domain: &[u8],
     payload: Value,
     limit: usize,
 ) -> Result<(String, String)> {
-    let payload = canonical(&payload)?;
-    let digest = hash(domain, payload.as_bytes());
-    let payload_value: Value = serde_json::from_str(&payload)
-        .map_err(|_| invalid("installed diagnostic payload is invalid JSON"))?;
-    let json = canonical(&json!({"digest":digest,"payload":payload_value,"schema":schema}))?;
-    if json.len() > limit {
-        return Err(capacity(
-            "installed diagnostic document exceeds its byte limit",
-        ));
-    }
-    Ok((json, digest))
-}
-
-fn payload_bytes(document: &Value) -> Result<String> {
-    document
-        .get("payload")
-        .ok_or_else(|| invalid("installed diagnostic document lacks a payload"))
-        .and_then(canonical)
-}
-
-fn canonical(value: &Value) -> Result<String> {
-    fn sorted(value: &Value) -> Value {
-        match value {
-            Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-            Value::Object(object) => {
-                let mut keys = object.keys().collect::<Vec<_>>();
-                keys.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-                let mut result = Map::new();
-                for key in keys {
-                    result.insert(key.clone(), sorted(&object[key]));
-                }
-                Value::Object(result)
-            }
-            other => other.clone(),
-        }
-    }
-    let mut output = serde_json::to_string(&sorted(value))
-        .map_err(|_| invalid("installed diagnostic document cannot be serialized"))?;
-    output.push('\n');
-    Ok(output)
-}
-
-fn hash(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
+    let line = installed_document::replayable_payload(&payload)
+        .map_err(|()| invalid("installed diagnostic payload is invalid JSON"))?;
+    installed_document::envelope(schema, domain, line, limit)
+        .ok_or_else(|| capacity("installed diagnostic document exceeds its byte limit"))
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

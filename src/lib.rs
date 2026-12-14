@@ -188,6 +188,7 @@ pub mod image_transport;
 mod immutable_list;
 pub mod impact;
 pub mod installed_diagnostics;
+mod installed_document;
 pub mod installed_fix_plan;
 pub mod installed_guidance;
 #[allow(

@@ -32,8 +32,8 @@
 //! are_all_catalogued` (binary-side, since the CLI catalog only exists in the
 //! binary) is the drift gate for that mapping.
 
+use crate::digest_hex::payload_digest as domain_digest;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::bounded_output::{bformat, with_limit};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -221,17 +221,6 @@ fn quoted_list(items: &[&str]) -> String {
             .map(|item| quote_json(item))
             .collect::<Vec<_>>()
             .join(",")
-    )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
     )
 }
 

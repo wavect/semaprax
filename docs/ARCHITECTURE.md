@@ -2712,6 +2712,12 @@ source-commit, or publication path.
 Frozen Project Agent Transport v5 remains unchanged. See [Universal Semantic
 Workflow CLI v1](UNIVERSAL-SEMANTIC-WORKFLOW-CLI-V1.md).
 
+`src/installed_document.rs` shares compiler metadata, canonical JSON lines and
+envelope construction across installed guidance, diagnostics and fix plans.
+It hashes the payload including its final LF and embeds the same bytes without
+that LF. Each caller supplies its schema, digest domain and document limit,
+and retains its own diagnostics and replay checks.
+
 `src/installed_guidance.rs` owns Installed Agent Guidance v1. It packages six
 closed, version-matched, authority-free skill documents from compiler-embedded
 quick-reference, shape, standard-library, package, protocol, and effect facts.

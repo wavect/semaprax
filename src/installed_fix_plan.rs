@@ -5,8 +5,9 @@
 
 use std::path::Path;
 
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
+use crate::digest_hex::payload_digest as hash;
+use crate::installed_document;
+use serde_json::{json, Value};
 
 use crate::diagnostic::Diagnostic;
 use crate::repair::{self, DiagnosticRepairQuery};
@@ -96,15 +97,24 @@ impl FixPlan {
         if bytes.len() > MAX_CURRENT_SOURCE_FIX_PLAN_BYTES {
             return Err(capacity("current-source fix plan exceeds its byte limit"));
         }
-        validate_digest(expected_digest)?;
+        if !crate::digest_hex::is_sha256_wire_form(expected_digest) {
+            return Err(invalid("fix-plan digest is not canonical"));
+        }
         let value: Value = serde_json::from_slice(bytes)
             .map_err(|_| invalid("current-source fix plan is not valid JSON"))?;
         if value["schema"] != CURRENT_SOURCE_FIX_PLAN_SCHEMA
-            || canonical(&value)?.as_bytes() != bytes
+            || installed_document::canonical(&value).as_bytes() != bytes
         {
             return Err(invalid("current-source fix plan is not canonical"));
         }
-        if hash(PLAN_DOMAIN, payload_bytes(&value)?.as_bytes()) != expected_digest {
+        let payload = value
+            .get("payload")
+            .ok_or_else(|| invalid("fix-plan document lacks a payload"))?;
+        if hash(
+            PLAN_DOMAIN,
+            installed_document::canonical(payload).as_bytes(),
+        ) != expected_digest
+        {
             return Err(stale("current-source fix plan digest is stale"));
         }
         let derived = current_source_fix_plan(source_path, request)?;
@@ -225,29 +235,9 @@ pub fn current_source_fix_plan(source_path: &Path, request: &FixPlanRequest) -> 
 }
 
 fn compiler() -> Result<Value> {
-    Ok(json!({
-        "binary_identity_claimed": false,
-        "build_commit": validated_commit(option_env!("SEMAPRAX_BUILD_COMMIT"))?,
-        "package": env!("CARGO_PKG_NAME"),
-        "version": env!("CARGO_PKG_VERSION"),
-    }))
-}
-
-fn validated_commit(commit: Option<&str>) -> Result<Option<&str>> {
-    match commit {
-        None => Ok(None),
-        Some(value)
-            if value.len() == 40
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
-        {
-            Ok(Some(value))
-        }
-        Some(_) => Err(invalid(
-            "installed fix-plan build commit is not 40 lowercase hexadecimal characters",
-        )),
-    }
+    installed_document::compiler(option_env!("SEMAPRAX_BUILD_COMMIT")).map_err(|()| {
+        invalid("installed fix-plan build commit is not 40 lowercase hexadecimal characters")
+    })
 }
 
 fn document(
@@ -256,67 +246,10 @@ fn document(
     payload: Value,
     limit: usize,
 ) -> Result<(String, String)> {
-    let payload = canonical(&payload)?;
-    let digest = hash(domain, payload.as_bytes());
-    let payload: Value = serde_json::from_str(&payload)
-        .map_err(|_| invalid("fix-plan payload is not valid JSON"))?;
-    let json = canonical(&json!({"digest":digest,"payload":payload,"schema":schema}))?;
-    if json.len() > limit {
-        return Err(capacity("fix-plan document exceeds its byte limit"));
-    }
-    Ok((json, digest))
-}
-
-fn payload_bytes(document: &Value) -> Result<String> {
-    document
-        .get("payload")
-        .ok_or_else(|| invalid("fix-plan document lacks a payload"))
-        .and_then(canonical)
-}
-
-fn canonical(value: &Value) -> Result<String> {
-    fn sorted(value: &Value) -> Value {
-        match value {
-            Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-            Value::Object(object) => {
-                let mut keys = object.keys().collect::<Vec<_>>();
-                keys.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-                let mut result = Map::new();
-                for key in keys {
-                    result.insert(key.clone(), sorted(&object[key]));
-                }
-                Value::Object(result)
-            }
-            other => other.clone(),
-        }
-    }
-    let mut output = serde_json::to_string(&sorted(value))
-        .map_err(|_| invalid("fix-plan document cannot be serialized"))?;
-    output.push('\n');
-    Ok(output)
-}
-
-fn validate_digest(value: &str) -> Result<()> {
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-    {
-        return Err(invalid("fix-plan digest is not canonical"));
-    }
-    Ok(())
-}
-
-fn hash(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
+    let line = installed_document::replayable_payload(&payload)
+        .map_err(|()| invalid("fix-plan payload is not valid JSON"))?;
+    installed_document::envelope(schema, domain, line, limit)
+        .ok_or_else(|| capacity("fix-plan document exceeds its byte limit"))
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

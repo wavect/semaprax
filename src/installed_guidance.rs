@@ -6,8 +6,9 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
+use crate::digest_hex::payload_digest as hash;
+use crate::installed_document;
+use serde_json::{json, Value};
 
 use crate::diagnostic::Diagnostic;
 use crate::project::{
@@ -316,29 +317,13 @@ fn transaction_operations() -> Value {
 /// crate-wide so a second version-matched envelope (`agent_skill_bundle`)
 /// composes the same identity rather than re-deriving it.
 pub(crate) fn compiler() -> Result<Value> {
-    Ok(json!({
-        "binary_identity_claimed": false,
-        "build_commit": validated_commit(option_env!("SEMAPRAX_BUILD_COMMIT"))?,
-        "package": env!("CARGO_PKG_NAME"),
-        "version": env!("CARGO_PKG_VERSION"),
-    }))
+    compiler_with_commit(option_env!("SEMAPRAX_BUILD_COMMIT"))
 }
 
-fn validated_commit(commit: Option<&str>) -> Result<Option<&str>> {
-    match commit {
-        None => Ok(None),
-        Some(value)
-            if value.len() == 40
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
-        {
-            Ok(Some(value))
-        }
-        Some(_) => Err(invalid(
-            "installed guidance build commit is not 40 lowercase hexadecimal characters",
-        )),
-    }
+fn compiler_with_commit(commit: Option<&str>) -> Result<Value> {
+    installed_document::compiler(commit).map_err(|()| {
+        invalid("installed guidance build commit is not 40 lowercase hexadecimal characters")
+    })
 }
 
 fn effects_content() -> Result<Value> {
@@ -396,54 +381,18 @@ fn source(id: &str, format: &str, schema: Option<&str>, bytes: &str) -> Value {
 }
 
 fn document(schema: &'static str, domain: &[u8], payload: Value) -> Result<InstalledGuidance> {
-    let payload_bytes = canonical(&payload)?;
-    let digest = hash(domain, payload_bytes.as_bytes());
-    let json = canonical(&json!({
-        "digest": digest,
-        "payload": payload,
-        "schema": schema,
-    }))?;
-    if json.len() > MAX_INSTALLED_GUIDANCE_BYTES {
-        return Err(capacity("installed guidance exceeds its byte limit"));
-    }
+    let (json, digest) = installed_document::envelope(
+        schema,
+        domain,
+        installed_document::canonical(&payload),
+        MAX_INSTALLED_GUIDANCE_BYTES,
+    )
+    .ok_or_else(|| capacity("installed guidance exceeds its byte limit"))?;
     Ok(InstalledGuidance {
         schema,
         digest,
         json,
     })
-}
-
-fn canonical(value: &Value) -> Result<String> {
-    fn sorted(value: &Value) -> Value {
-        match value {
-            Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-            Value::Object(object) => {
-                let mut keys = object.keys().collect::<Vec<_>>();
-                keys.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-                let mut result = Map::new();
-                for key in keys {
-                    result.insert(key.clone(), sorted(&object[key]));
-                }
-                Value::Object(result)
-            }
-            other => other.clone(),
-        }
-    }
-    let mut output = serde_json::to_string(&sorted(value))
-        .map_err(|_| invalid("installed guidance cannot be serialized"))?;
-    output.push('\n');
-    Ok(output)
-}
-
-fn hash(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {
@@ -482,7 +431,7 @@ mod tests {
                 value["payload"]["compiler"]["binary_identity_claimed"],
                 false
             );
-            assert_eq!(canonical(&value).unwrap(), first.to_json());
+            assert_eq!(installed_document::canonical(&value), first.to_json());
         }
     }
 
@@ -545,14 +494,19 @@ mod tests {
                 "add_declaration"
             ]
         );
-        assert_eq!(canonical(&value).unwrap(), document.to_json());
+        assert_eq!(installed_document::canonical(&value), document.to_json());
     }
 
     #[test]
     fn commit_validation_is_exact() {
-        assert_eq!(validated_commit(None).unwrap(), None);
         assert_eq!(
-            validated_commit(Some("0123456789abcdef0123456789abcdef01234567")).unwrap(),
+            compiler_with_commit(None).unwrap()["build_commit"],
+            Value::Null
+        );
+        assert_eq!(
+            compiler_with_commit(Some("0123456789abcdef0123456789abcdef01234567")).unwrap()
+                ["build_commit"]
+                .as_str(),
             Some("0123456789abcdef0123456789abcdef01234567")
         );
         for invalid_commit in [
@@ -561,7 +515,7 @@ mod tests {
             "0123456789abcdef0123456789abcdef0123456A",
         ] {
             assert_eq!(
-                validated_commit(Some(invalid_commit)).unwrap_err()[0].code,
+                compiler_with_commit(Some(invalid_commit)).unwrap_err()[0].code,
                 "SPX-G534"
             );
         }

@@ -23,15 +23,7 @@ fn sanitized_held_native_migration_and_recovery() {
     let clang = clang
         .canonicalize()
         .expect("sanitized migration gate pins the selected clang path");
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-migration-sanitizer-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("migration-sanitizer");
     let launcher = root.join("held-clang-sanitized");
     let launcher_source = root.join("held-clang-sanitized.c");
     let clang_literal = clang
@@ -183,5 +175,5 @@ int main(int argc, char **argv) {{
     assert!(replay.run().observations_complete());
     assert_eq!(replay.run().run().run().dispatched(), 0);
     assert_eq!(host.calls.len(), 3);
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }

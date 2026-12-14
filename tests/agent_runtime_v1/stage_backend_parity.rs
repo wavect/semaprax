@@ -76,9 +76,9 @@
 //! test's finding feeds, and for why building the actual seam was left for
 //! independent review rather than self-approved in this slice.
 
+use crate::temp_dir::TempDir;
 use std::path::Path;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::retained_call::{
     evaluate_retained_call, prepare_retained_call, RetainedCallOutcome, RetainedValue,
@@ -372,16 +372,6 @@ fn require_tools_or_skip() -> bool {
     tool_available("clang") && tool_available("node")
 }
 
-static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(0);
-
-fn temporary_root() -> std::path::PathBuf {
-    let ordinal = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-stage-backend-parity-{}-{ordinal}",
-        std::process::id()
-    ))
-}
-
 fn c_symbol(declaration_id: &str) -> String {
     let mut symbol = String::from("spx_decl_");
     for byte in declaration_id.bytes() {
@@ -494,7 +484,8 @@ fn api_subject() -> project::PublicApiSubject<'static> {
 #[test]
 fn scalar_export_profile_refuses_any_module_with_agent_stage_shaped_records() {
     let program = parse(SOURCE, Path::new("stage-backend-parity.spx")).unwrap();
-    let package = temporary_root();
+    let root = TempDir::new("stage-backend-refusal");
+    let package = root.join("package");
     let error = wasm::build_web_with_scalar_exports(&program, &package, &[CASES[0].to_owned()])
         .unwrap_err();
     assert_eq!(error.code, "SPX-W115");
@@ -619,8 +610,7 @@ fn interpreter_native_o0_o2_and_core_wasm_agree_on_stage_bodies() {
     }
 
     let generated = codegen::emit_c(&program).unwrap();
-    let root = temporary_root();
-    std::fs::create_dir(&root).unwrap();
+    let root = TempDir::new("stage-backend-parity");
 
     let native_o0 = run_native(&generated, &root, "-O0");
     let native_o2 = run_native(&generated, &root, "-O2");
@@ -639,6 +629,4 @@ fn interpreter_native_o0_o2_and_core_wasm_agree_on_stage_bodies() {
         "native/Core-Wasm result diverged from the interpreter reference \
          `CompiledAgentLifecycle::evaluate` itself uses"
     );
-
-    let _ = std::fs::remove_dir_all(root);
 }

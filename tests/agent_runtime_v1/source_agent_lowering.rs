@@ -224,11 +224,7 @@ fn source_agent_role_and_project_identity_errors_fail_closed() {
 
 #[test]
 fn source_agent_populates_project_program_root_query_and_service_without_changing_outputs() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-source-agent-project-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = crate::temp_dir::TempDir::new("source-agent-project");
     std::fs::create_dir_all(root.join("src")).unwrap();
     let runtime = serde_json::to_string(&runtime_v1(&profile())).unwrap();
     let agent_source = format!(
@@ -434,5 +430,5 @@ fn build(input: borrow Slice<u8>) -> Payload {{
         Ok(())
     })
     .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }

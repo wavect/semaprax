@@ -5,17 +5,14 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::agent_definition::compile_agent_definition;
 
 use super::agent_definition_v1::definition;
 use super::{profile, task};
 
-static SERIAL: AtomicUsize = AtomicUsize::new(0);
-
 struct Bundle {
-    root: PathBuf,
+    root: crate::temp_dir::TempDir,
     definition: PathBuf,
     profile: PathBuf,
     graph: PathBuf,
@@ -23,12 +20,7 @@ struct Bundle {
 
 impl Bundle {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-agent-inspect-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::temp_dir::TempDir::new("agent-inspect-cli");
         let profile_source = profile();
         let definition_source = definition(&profile_source);
         let compiled = compile_agent_definition(&definition_source).unwrap();
@@ -44,12 +36,6 @@ impl Bundle {
             profile,
             graph,
         }
-    }
-}
-
-impl Drop for Bundle {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

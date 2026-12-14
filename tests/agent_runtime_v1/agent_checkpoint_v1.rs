@@ -5,7 +5,6 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use semaprax::agent_definition::compile_agent_definition;
 use semaprax::agent_deployment::{bind_agent_deployment, compile_agent_definition_v2};
@@ -111,19 +110,6 @@ fn document(agent: &DurableAgent) -> String {
         false,
         "1",
     )
-}
-
-fn scratch(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-checkpoint-{label}-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(&root).unwrap();
-    root
 }
 
 #[test]
@@ -995,7 +981,7 @@ fn a_commit_is_atomic_and_a_torn_generation_is_never_adopted() {
 
     let agent = durable_agent(7);
     let proposal = document(&agent);
-    let root = scratch("atomic");
+    let root = crate::temp_dir::TempDir::new("checkpoint-atomic");
 
     let mut read = Read::new();
     let mut store = Atomic {
@@ -1063,7 +1049,7 @@ fn a_commit_is_atomic_and_a_torn_generation_is_never_adopted() {
     assert_eq!(resumed.status(), DurableStatus::Unknown);
     assert_eq!(read.calls, 1);
 
-    fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]

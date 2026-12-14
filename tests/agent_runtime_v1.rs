@@ -341,6 +341,8 @@ mod stage_backend_parity;
 mod surface_consumer;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;
 
 #[test]
 fn public_cancellation_retry_and_sink_limits_are_fail_closed() {

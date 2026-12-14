@@ -112,22 +112,9 @@ fn embedded_source_keeps_frozen_definition_and_ordinary_execution() {
         );
     }
 
-    static NEXT_SOURCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let serial = NEXT_SOURCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-embedded-{}-{serial}.spx",
-        std::process::id()
-    ));
-    struct File(std::path::PathBuf);
-    impl Drop for File {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(&self.0);
-        }
-    }
-    let file = File(path);
-    std::fs::write(&file.0, canonical).unwrap();
+    let file = crate::temp_source::write_temp(&canonical);
     let result = interpreter::interpret(
-        &file.0,
+        &file,
         "fixture.agent.fn.observe",
         &["41".to_owned()],
         &interpreter::InterpreterOptions::new(4096, 128).unwrap(),

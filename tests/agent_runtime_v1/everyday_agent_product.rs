@@ -25,8 +25,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use semaprax::agent_deployment::{bind_agent_deployment, migrate_agent_definition_v1};
 use semaprax::agent_lifecycle::{
@@ -712,15 +710,8 @@ fn everyday_agent_resume_reports_a_display_only_rename_as_source_drift() {
 /// gate: without it the Windows build of this harness fails with
 /// `function \`scoped_report_fixture\` is never used` under `-D warnings`.
 #[cfg(unix)]
-fn scoped_report_fixture(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-everyday-agent-product-{label}-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+fn scoped_report_fixture(label: &str) -> crate::temp_dir::TempDir {
+    let root = crate::temp_dir::TempDir::new(&format!("everyday-agent-product-{label}"));
     fs::create_dir_all(root.join("fixtures")).unwrap();
     root
 }
@@ -743,7 +734,7 @@ mod real_filesystem_and_json {
     fn review_ok_reads_the_real_manifest_and_writes_the_real_bounded_report() {
         let root = scoped_report_fixture("happy-path");
         fs::write(root.join("fixtures/input.json"), fixture_input_bytes()).unwrap();
-        let mut provider = ScopedFileProvider::open(&root, FileAccess::ReadWrite).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         let outcome = semaprax::project::with_authenticated_project(&manifest_path(), |snapshot| {
             snapshot.execute_filesystem_command(&mut provider, 1_000_000)
         })
@@ -761,7 +752,7 @@ mod real_filesystem_and_json {
         // id=m2/tag=warn/payload=beta, id=m3/tag=ok/payload=gamma: two
         // "ok" tags accepted, one "warn" tag rejected.
         assert_eq!(report, b"{\"a\":2}");
-        fs::remove_dir_all(&root).unwrap();
+        root.close().unwrap();
     }
 
     #[test]
@@ -771,7 +762,7 @@ mod real_filesystem_and_json {
             .unwrap()
             .replace("everyday-agent-manifest.v1", "not-the-right-schema");
         fs::write(root.join("fixtures/input.json"), tampered).unwrap();
-        let mut provider = ScopedFileProvider::open(&root, FileAccess::ReadWrite).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         let outcome = semaprax::project::with_authenticated_project(&manifest_path(), |snapshot| {
             snapshot.execute_filesystem_command(&mut provider, 1_000_000)
         })
@@ -785,7 +776,7 @@ mod real_filesystem_and_json {
         );
         drop(provider);
         assert!(!root.join("fixtures/report.json").exists());
-        fs::remove_dir_all(&root).unwrap();
+        root.close().unwrap();
     }
 
     #[test]
@@ -795,7 +786,7 @@ mod real_filesystem_and_json {
             .unwrap()
             .replace("\"record_count\":3", "\"record_count\":9");
         fs::write(root.join("fixtures/input.json"), tampered).unwrap();
-        let mut provider = ScopedFileProvider::open(&root, FileAccess::ReadWrite).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         let outcome = semaprax::project::with_authenticated_project(&manifest_path(), |snapshot| {
             snapshot.execute_filesystem_command(&mut provider, 1_000_000)
         })
@@ -809,7 +800,7 @@ mod real_filesystem_and_json {
         );
         drop(provider);
         assert!(!root.join("fixtures/report.json").exists());
-        fs::remove_dir_all(&root).unwrap();
+        root.close().unwrap();
     }
 
     #[test]
@@ -817,7 +808,7 @@ mod real_filesystem_and_json {
         let root = scoped_report_fixture("no-clobber");
         fs::write(root.join("fixtures/input.json"), fixture_input_bytes()).unwrap();
         fs::write(root.join("fixtures/report.json"), b"{\"a\":9}").unwrap();
-        let mut provider = ScopedFileProvider::open(&root, FileAccess::ReadWrite).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         let outcome = semaprax::project::with_authenticated_project(&manifest_path(), |snapshot| {
             snapshot.execute_filesystem_command(&mut provider, 1_000_000)
         })
@@ -830,6 +821,6 @@ mod real_filesystem_and_json {
             b"{\"a\":9}",
             "{outcome:?}"
         );
-        fs::remove_dir_all(&root).unwrap();
+        root.close().unwrap();
     }
 }

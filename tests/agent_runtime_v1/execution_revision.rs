@@ -32,15 +32,10 @@ use semaprax::provider_adapter_sdk::{
 use std::cell::Cell;
 use std::rc::Rc;
 
-pub(super) struct Fixture(pub(super) std::path::PathBuf);
+pub(super) struct Fixture(pub(super) crate::temp_dir::TempDir);
 impl Fixture {
     pub(super) fn new() -> Self {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "spx-execution-roots-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        let path = crate::temp_dir::TempDir::new("execution-roots");
         std::fs::create_dir_all(path.join("src")).unwrap();
         let source = source_module(
             "fixture.agent.fn.reduce",
@@ -66,12 +61,7 @@ fn build(input: borrow Slice<u8>) -> ExportPayload { ExportPayload { bytes: byte
         )
         .unwrap();
         std::fs::write(path.join("semaprax.toml"), "schema = \"semaprax.project.v11\"\nname = \"fixture\"\nversion = \"1.0.0\"\nprofile = \"nested-owned-record-api.v1\"\nentry = \"fixture.agent.lifecycle\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"fixture.export.build\"]\ntests = [\"fixture.tests\"]\n").unwrap();
-        Self(path.canonicalize().unwrap())
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(path)
     }
 }
 

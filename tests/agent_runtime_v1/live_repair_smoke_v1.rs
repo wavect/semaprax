@@ -8,7 +8,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use semaprax::agent_deployment::migrate_agent_definition_v1;
@@ -35,8 +34,6 @@ const STEP_ID: &str = "fixture.agent.type.step";
 const SELECTOR: &str = "fixture.agent.type.proposal.sequence";
 const OBSERVED_FAILURE: &str = "fixture.tests.repair_value_returns_seven";
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
 /// A temporary copy of the committed offline-repair Project whose deployment
 /// admits a nonzero monetary ceiling. The committed fixture declares a free
 /// local provider (`max_usd_microunits: 0`), which is exactly right for the
@@ -44,17 +41,12 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 /// effective cost ceiling is zero admits no paid attempt and is refused. The
 /// copy changes that one number and nothing else.
 struct Fixture {
-    root: PathBuf,
+    root: crate::temp_dir::TempDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-live-repair-smoke-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        let _ = fs::remove_dir_all(&root);
+        let root = crate::temp_dir::TempDir::new("live-repair-smoke");
         fs::create_dir_all(root.join("src")).unwrap();
 
         let committed =
@@ -79,9 +71,6 @@ impl Fixture {
             fs::read_to_string(committed.join("semaprax.toml")).unwrap(),
         )
         .unwrap();
-        // The platform temporary directory is reached through a symbolic link
-        // on macOS, and Project authentication refuses a non-real ancestor.
-        let root = root.canonicalize().unwrap();
         Self { root }
     }
 
@@ -98,12 +87,6 @@ impl Fixture {
             .unwrap_or_else(|diagnostics| {
                 panic!("fixture project did not authenticate: {diagnostics:#?}")
             })
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 

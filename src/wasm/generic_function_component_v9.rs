@@ -123,18 +123,18 @@ impl Shape {
         TEMPLATE_IDS[self.template_index()]
     }
 
-    fn type_arguments(self) -> Vec<ResolvedType> {
+    fn type_arguments(self) -> &'static [ResolvedType] {
         match self {
-            Self::PreserveI64 | Self::InvertI64 => vec![ResolvedType::I64],
-            Self::PreserveBool | Self::InvertBool => vec![ResolvedType::Bool],
-            Self::OrderedI64Bool => vec![ResolvedType::I64, ResolvedType::Bool],
-            Self::OrderedBoolI64 => vec![ResolvedType::Bool, ResolvedType::I64],
+            Self::PreserveI64 | Self::InvertI64 => &[ResolvedType::I64],
+            Self::PreserveBool | Self::InvertBool => &[ResolvedType::Bool],
+            Self::OrderedI64Bool => &[ResolvedType::I64, ResolvedType::Bool],
+            Self::OrderedBoolI64 => &[ResolvedType::Bool, ResolvedType::I64],
         }
     }
 
     fn instance(self, program: &ResolvedProgram) -> FunctionInstanceId {
         let template = &program.function_templates[self.template_index()].id;
-        FunctionInstanceId::derive(template, &self.type_arguments())
+        FunctionInstanceId::derive(template, self.type_arguments())
     }
 
     const fn invert(self) -> bool {
@@ -177,13 +177,7 @@ pub(crate) fn emit_private_generic_function_core_v9(
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     let ordered = validate_profile(&resolved)?;
-    let lowering = aggregate::lower_selected_function_instances(
-        &resolved,
-        &ordered,
-        ordered
-            .first()
-            .ok_or_else(|| profile_error("generic-function v9 has no exact instances"))?,
-    )?;
+    let lowering = aggregate::lower_selected_function_instances(&resolved, &ordered, &ordered[0])?;
     let source_revision = graph::revision(program);
     let graph_json = graph::to_legacy_json(program).map_err(first_error)?;
     if !graph_json.starts_with("{\"schema\":\"semaprax.graph.v14\",") {
@@ -192,7 +186,7 @@ pub(crate) fn emit_private_generic_function_core_v9(
         ));
     }
     let graph_digest = Sha256::digest(graph_json.as_bytes()).into();
-    let plan_digest = plan_digest(&resolved);
+    let plan_digest = plan_digest(&ordered);
     let bytes = compose(lowering, &source_revision, graph_digest, plan_digest)?;
     Ok(PrivateGenericFunctionCoreArtifactV9 {
         bytes,
@@ -202,7 +196,7 @@ pub(crate) fn emit_private_generic_function_core_v9(
     })
 }
 
-fn validate_profile(program: &ResolvedProgram) -> Result<Vec<FunctionInstanceId>, Diagnostic> {
+fn validate_profile(program: &ResolvedProgram) -> Result<[FunctionInstanceId; 6], Diagnostic> {
     if !program.permits.is_empty()
         || !program.interfaces.is_empty()
         || program.function_templates.len() != 3
@@ -300,12 +294,15 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<FunctionInstanceId>
             "generic-function v9 monomorphic function set changed",
         ));
     }
-    validate_materialize(&program.functions[0])?;
+    validate_materialize(&program.functions[0], &expected)?;
     validate_main(&program.functions[1])?;
-    Ok(expected.to_vec())
+    Ok(expected)
 }
 
-fn validate_materialize(function: &crate::hir::ResolvedFunction) -> Result<(), Diagnostic> {
+fn validate_materialize(
+    function: &crate::hir::ResolvedFunction,
+    expected: &[FunctionInstanceId; 6],
+) -> Result<(), Diagnostic> {
     if !function.params.is_empty()
         || function.return_type != ResolvedType::Bool
         || !function.effects.is_empty()
@@ -353,8 +350,8 @@ fn validate_materialize(function: &crate::hir::ResolvedFunction) -> Result<(), D
         if binding.ty != ResolvedType::Bool
             || value.ty != ResolvedType::Bool
             || callee.as_str() != shape.template()
-            || type_arguments != &shape.type_arguments()
-            || instance != &FunctionInstanceId::derive(callee, &shape.type_arguments())
+            || type_arguments.as_slice() != shape.type_arguments()
+            || instance != &expected[index]
             || args.len() != 2
             || !matches!(&args[0].kind, ResolvedExprKind::Bool(value) if *value == expected_marker)
             || !matches!(&args[1].kind, ResolvedExprKind::Int(0))
@@ -363,10 +360,10 @@ fn validate_materialize(function: &crate::hir::ResolvedFunction) -> Result<(), D
                 "generic-function v9 materialize call {index} changed identity or arguments"
             )));
         }
-        bindings.push(binding.id.clone());
+        bindings.push(&binding.id);
     }
     let mut cursor = tail.as_ref();
-    for binding in bindings.iter().skip(1).rev() {
+    for &binding in bindings.iter().skip(1).rev() {
         let ResolvedExprKind::Binary {
             op: crate::ast::BinaryOp::And,
             left,
@@ -384,7 +381,7 @@ fn validate_materialize(function: &crate::hir::ResolvedFunction) -> Result<(), D
         }
         cursor = left;
     }
-    if !is_exact_place(cursor, &bindings[0]) {
+    if !is_exact_place(cursor, bindings[0]) {
         return Err(profile_error(
             "generic-function v9 materialize all-true root changed",
         ));
@@ -523,13 +520,13 @@ fn is_exact_int(expression: &crate::hir::ResolvedExpr, expected: i64) -> bool {
     }
 }
 
-fn plan_digest(program: &ResolvedProgram) -> [u8; 32] {
+fn plan_digest(ordered: &[FunctionInstanceId; 6]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(PLAN_DOMAIN);
     for shape in Shape::ALL {
         for field in [
             shape.template().as_bytes(),
-            shape.instance(program).as_str().as_bytes(),
+            ordered[shape.index()].as_str().as_bytes(),
             CANONICAL_EXPORTS[shape.index()].as_bytes(),
         ] {
             hash.update((field.len() as u64).to_le_bytes());

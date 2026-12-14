@@ -119,16 +119,24 @@ impl Shape {
         matches!(self, Self::InvertI64 | Self::InvertBool)
     }
 
-    fn ty(self) -> ResolvedType {
-        let argument = if self.layout_index() == 0 {
-            ResolvedType::I64
-        } else {
-            ResolvedType::Bool
+    fn accepts(self, ty: &ResolvedType) -> bool {
+        let ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } = ty
+        else {
+            return false;
         };
-        ResolvedType::Nominal {
-            declaration: DeclarationId::new(PHANTOM_ID),
-            arguments: vec![argument],
-        }
+        declaration.as_str() == PHANTOM_ID
+            && matches!(
+                (self, arguments.as_slice()),
+                (Self::PreserveI64 | Self::InvertI64, [ResolvedType::I64])
+                    | (Self::PreserveBool | Self::InvertBool, [ResolvedType::Bool])
+            )
+    }
+
+    fn input_type(self, program: &ResolvedProgram) -> &ResolvedType {
+        &program.functions[self.index()].params[0].ty
     }
 
     const fn input(self) -> i32 {
@@ -169,18 +177,7 @@ pub(crate) fn emit_private_record_pattern_core_v8(
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     let ordered = validate_profile(&resolved)?;
-    let instances = [Shape::PreserveI64.ty(), Shape::PreserveBool.ty()];
-    let mut layout_digests = [[0_u8; 32]; 2];
-    for (index, instance) in instances.iter().enumerate() {
-        let layout = AggregateLayout::for_type(&resolved, AggregateTarget::Wasm32, instance)?;
-        require_layout(&layout, instance)?;
-        layout_digests[index] = layout.digest();
-    }
-    if layout_digests[0] == layout_digests[1] {
-        return Err(profile_error(
-            "record-pattern Phantom instances lost exact identity",
-        ));
-    }
+    let layout_digests = checked_layout_digests(&resolved)?;
     let lowering = aggregate::lower_exported_functions(&resolved, &ordered)?;
     let source_revision = graph::revision(program);
     let graph_json = graph::to_json(program).map_err(first_error)?;
@@ -188,7 +185,7 @@ pub(crate) fn emit_private_record_pattern_core_v8(
         return Err(profile_error("record-pattern v8 requires exact Graph v13"));
     }
     let graph_digest = Sha256::digest(graph_json.as_bytes()).into();
-    let plan_digest = plan_digest(&layout_digests);
+    let plan_digest = plan_digest(&resolved, &layout_digests);
     let bytes = compose(
         lowering,
         &source_revision,
@@ -236,7 +233,7 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         let function = &program.functions[index];
         if function.id.as_str() != FUNCTION_IDS[index]
             || function.params.len() != 2
-            || function.params[0].ty != shape.ty()
+            || !shape.accepts(&function.params[0].ty)
             || function.params[1].ty != ResolvedType::I64
             || function.return_type != ResolvedType::Bool
             || !function.effects.is_empty()
@@ -301,7 +298,7 @@ fn validate_exact_pattern_body(
         ));
     };
     if arms.len() != 1
-        || scrutinee.ty != shape.ty()
+        || !shape.accepts(&scrutinee.ty)
         || &scrutinee_place.root != input_id
         || !scrutinee_place.projections.is_empty()
     {
@@ -326,7 +323,7 @@ fn validate_exact_pattern_body(
         ));
     };
     if record.as_str() != PHANTOM_ID
-        || instance != &shape.ty()
+        || !shape.accepts(instance)
         || fields[0].field.as_str() != MARKER_ID
         || marker.ty != ResolvedType::Bool
         || marker.ownership != crate::hir::OwnershipMode::Value
@@ -394,6 +391,23 @@ fn is_exact_int(expression: &crate::hir::ResolvedExpr, expected: i64) -> bool {
     }
 }
 
+fn checked_layout_digests(resolved: &ResolvedProgram) -> Result<[[u8; 32]; 2], Diagnostic> {
+    let instances =
+        [Shape::PreserveI64, Shape::PreserveBool].map(|shape| shape.input_type(resolved));
+    let mut layout_digests = [[0_u8; 32]; 2];
+    for (index, instance) in instances.into_iter().enumerate() {
+        let layout = AggregateLayout::for_type(resolved, AggregateTarget::Wasm32, instance)?;
+        require_layout(&layout, instance)?;
+        layout_digests[index] = layout.digest();
+    }
+    if layout_digests[0] == layout_digests[1] {
+        return Err(profile_error(
+            "record-pattern Phantom instances lost exact identity",
+        ));
+    }
+    Ok(layout_digests)
+}
+
 fn require_layout(layout: &AggregateLayout, instance: &ResolvedType) -> Result<(), Diagnostic> {
     if layout.instance != *instance
         || layout.record.as_str() != PHANTOM_ID
@@ -411,14 +425,14 @@ fn require_layout(layout: &AggregateLayout, instance: &ResolvedType) -> Result<(
     Ok(())
 }
 
-fn plan_digest(layout_digests: &[[u8; 32]; 2]) -> [u8; 32] {
+fn plan_digest(program: &ResolvedProgram, layout_digests: &[[u8; 32]; 2]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(PLAN_DOMAIN);
     for shape in Shape::ALL {
         for field in [
             FUNCTION_IDS[shape.index()].as_bytes(),
             CANONICAL_EXPORTS[shape.index()].as_bytes(),
-            shape.ty().identity_key().as_bytes(),
+            shape.input_type(program).identity_key().as_bytes(),
         ] {
             hash.update((field.len() as u64).to_le_bytes());
             hash.update(field);

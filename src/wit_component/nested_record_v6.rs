@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::aggregate_layout::{AggregateLayout, AggregateTarget};
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, DeclarationId, IdentityOrigin, ResolvedType, ResolvedTypeDeclarationKind};
+use crate::hir::{self, IdentityOrigin, ResolvedType, ResolvedTypeDeclarationKind};
 use crate::wasm;
 
 use super::{
@@ -390,40 +390,30 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
                 .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
         })
         .collect::<Vec<_>>();
-    let outer_ty = ResolvedType::Nominal {
-        declaration: DeclarationId::new("component.outer"),
-        arguments: Vec::new(),
-    };
     if authored.len() != 2
-        || authored[0].id != DeclarationId::new("component.inner")
-        || authored[1].id != DeclarationId::new("component.outer")
+        || authored[0].id.as_str() != "component.inner"
+        || authored[1].id.as_str() != "component.outer"
         || !matches!(authored[0].kind, ResolvedTypeDeclarationKind::Record { .. })
         || !matches!(authored[1].kind, ResolvedTypeDeclarationKind::Record { .. })
         || !resolved.permits.is_empty()
         || !resolved.interfaces.is_empty()
         || resolved.functions.len() != 2
-        || resolved.functions[0].id != DeclarationId::new("component.transform")
+        || resolved.functions[0].id.as_str() != "component.transform"
         || resolved.functions[0].params.len() != 2
-        || resolved.functions[0].params[0].ty != outer_ty
+        || !matches!(&resolved.functions[0].params[0].ty,
+            ResolvedType::Nominal { declaration, arguments }
+                if declaration == &authored[1].id && arguments.is_empty())
         || resolved.functions[0].params[1].ty != ResolvedType::I64
-        || resolved.functions[0].return_type != outer_ty
+        || resolved.functions[0].return_type != resolved.functions[0].params[0].ty
         || !resolved.functions[0].effects.is_empty()
-        || resolved.functions[1].id != DeclarationId::new("app.main")
+        || resolved.functions[1].id.as_str() != "app.main"
     {
         return Err(profile_error(
             "nested-record component requires its exact capability-free declaration table",
         ));
     }
-    let inner = AggregateLayout::for_record(
-        &resolved,
-        AggregateTarget::Wasm32,
-        &DeclarationId::new("component.inner"),
-    )?;
-    let outer = AggregateLayout::for_record(
-        &resolved,
-        AggregateTarget::Wasm32,
-        &DeclarationId::new("component.outer"),
-    )?;
+    let inner = AggregateLayout::for_record(&resolved, AggregateTarget::Wasm32, &authored[0].id)?;
+    let outer = AggregateLayout::for_record(&resolved, AggregateTarget::Wasm32, &authored[1].id)?;
     inner.validate(&resolved)?;
     outer.validate(&resolved)?;
     if inner.size != 16 || inner.align != 8 || outer.size != 24 || outer.align != 8 {

@@ -105,17 +105,31 @@ impl Shape {
         }
     }
 
-    fn ty(self) -> ResolvedType {
-        let (declaration, arguments) = match self {
-            Self::DuoI64Bool => (DUO_ID, vec![ResolvedType::I64, ResolvedType::Bool]),
-            Self::DuoBoolI64 => (DUO_ID, vec![ResolvedType::Bool, ResolvedType::I64]),
-            Self::PhantomI64 => (PHANTOM_ID, vec![ResolvedType::I64]),
-            Self::PhantomBool => (PHANTOM_ID, vec![ResolvedType::Bool]),
-        };
-        ResolvedType::Nominal {
-            declaration: DeclarationId::new(declaration),
+    fn accepts(self, ty: &ResolvedType) -> bool {
+        let ResolvedType::Nominal {
+            declaration,
             arguments,
-        }
+        } = ty
+        else {
+            return false;
+        };
+        matches!(
+            (self, declaration.as_str(), arguments.as_slice()),
+            (
+                Self::DuoI64Bool,
+                DUO_ID,
+                [ResolvedType::I64, ResolvedType::Bool]
+            ) | (
+                Self::DuoBoolI64,
+                DUO_ID,
+                [ResolvedType::Bool, ResolvedType::I64]
+            ) | (Self::PhantomI64, PHANTOM_ID, [ResolvedType::I64])
+                | (Self::PhantomBool, PHANTOM_ID, [ResolvedType::Bool])
+        )
+    }
+
+    fn input_type(self, program: &ResolvedProgram) -> &ResolvedType {
+        &program.functions[self.index()].params[0].ty
     }
 
     const fn input(self) -> i32 {
@@ -182,17 +196,7 @@ pub(crate) fn emit_private_generic_record_core_v7(
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     let ordered = validate_profile(&resolved)?;
-    let mut layout_digests = [[0_u8; 32]; 4];
-    for shape in Shape::ALL {
-        let layout = AggregateLayout::for_type(&resolved, AggregateTarget::Wasm32, &shape.ty())?;
-        require_layout(&layout, shape)?;
-        layout_digests[shape.index()] = layout.digest();
-    }
-    if layout_digests[2] == layout_digests[3] {
-        return Err(profile_error(
-            "Phantom concrete instances lost exact-instance layout identity",
-        ));
-    }
+    let layout_digests = checked_layout_digests(&resolved)?;
     let lowering = aggregate::lower_exported_functions(&resolved, &ordered)?;
     let source_revision = graph::revision(program);
     let graph_json = graph::to_json(program).map_err(first_error)?;
@@ -200,7 +204,7 @@ pub(crate) fn emit_private_generic_record_core_v7(
         return Err(profile_error("generic-record v7 requires exact Graph v12"));
     }
     let graph_digest = Sha256::digest(graph_json.as_bytes()).into();
-    let plan_digest = plan_digest(&layout_digests);
+    let plan_digest = plan_digest(&resolved, &layout_digests);
     let bytes = compose(
         lowering,
         &source_revision,
@@ -258,8 +262,8 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         let function = &program.functions[index];
         let expected_params = if index < 2 { 3 } else { 1 };
         if function.params.len() != expected_params
-            || function.params[0].ty != shape.ty()
-            || function.return_type != shape.ty()
+            || !shape.accepts(&function.params[0].ty)
+            || function.return_type != function.params[0].ty
             || !function.effects.is_empty()
             || function.requires.len() != usize::from(index < 2)
             || function.ensures.len() != usize::from(index < 2)
@@ -290,12 +294,31 @@ fn validate_profile(program: &ResolvedProgram) -> Result<Vec<DeclarationId>, Dia
         .collect())
 }
 
+fn checked_layout_digests(resolved: &ResolvedProgram) -> Result<[[u8; 32]; 4], Diagnostic> {
+    let mut layout_digests = [[0_u8; 32]; 4];
+    for shape in Shape::ALL {
+        let layout = AggregateLayout::for_type(
+            resolved,
+            AggregateTarget::Wasm32,
+            shape.input_type(resolved),
+        )?;
+        require_layout(&layout, shape)?;
+        layout_digests[shape.index()] = layout.digest();
+    }
+    if layout_digests[2] == layout_digests[3] {
+        return Err(profile_error(
+            "Phantom concrete instances lost exact-instance layout identity",
+        ));
+    }
+    Ok(layout_digests)
+}
+
 fn require_layout(layout: &AggregateLayout, shape: Shape) -> Result<(), Diagnostic> {
     let expected_record = match shape {
         Shape::DuoI64Bool | Shape::DuoBoolI64 => DUO_ID,
         Shape::PhantomI64 | Shape::PhantomBool => PHANTOM_ID,
     };
-    if layout.instance != shape.ty() || layout.record.as_str() != expected_record {
+    if !shape.accepts(&layout.instance) || layout.record.as_str() != expected_record {
         return Err(profile_error("generic-record v7 layout instance changed"));
     }
     let valid = match shape {
@@ -338,14 +361,14 @@ fn require_layout(layout: &AggregateLayout, shape: Shape) -> Result<(), Diagnost
     Ok(())
 }
 
-fn plan_digest(layout_digests: &[[u8; 32]; 4]) -> [u8; 32] {
+fn plan_digest(program: &ResolvedProgram, layout_digests: &[[u8; 32]; 4]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(PLAN_DOMAIN);
     for (shape, layout) in Shape::ALL.into_iter().zip(layout_digests) {
         for field in [
             FUNCTION_IDS[shape.index()].as_bytes(),
             CANONICAL_EXPORTS[shape.index()].as_bytes(),
-            shape.ty().identity_key().as_bytes(),
+            shape.input_type(program).identity_key().as_bytes(),
         ] {
             hash.update((field.len() as u64).to_le_bytes());
             hash.update(field);

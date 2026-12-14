@@ -4,7 +4,9 @@ use sha2::{Digest, Sha256};
 
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, DeclarationId, FunctionInstanceId, IdentityOrigin, ResolvedType};
+use crate::hir::{
+    self, FunctionInstanceId, IdentityOrigin, ResolvedFunctionInstance, ResolvedType,
+};
 use crate::wasm;
 
 use super::{
@@ -366,7 +368,7 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
     let resolved = hir::resolve(program).map_err(first_error)?;
     hir::validate(&resolved)?;
     if resolved.function_templates.len() != 3
-        || resolved.function_instances.len() != 6
+        || resolved.function_instances.len() != INSTANCE_SPECS.len()
         || resolved.functions.len() != 2
         || resolved.types.iter().any(|declaration| {
             !resolved
@@ -379,15 +381,10 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
             "generic-function component HIR cardinality or no-layout boundary changed",
         ));
     }
-    let expected_instances = instance_specs();
-    for (actual, (template, arguments, id)) in resolved
-        .function_instances
-        .iter()
-        .zip(expected_instances.iter())
-    {
-        if &actual.template != template
-            || &actual.type_arguments != arguments
-            || &actual.id != id
+    for (actual, (template, arguments)) in resolved.function_instances.iter().zip(INSTANCE_SPECS) {
+        if actual.template.as_str() != template
+            || actual.type_arguments != arguments
+            || actual.id != FunctionInstanceId::derive(&actual.template, arguments)
             || actual.function.params.len() != 2
             || actual.function.params[0].ty != ResolvedType::Bool
             || actual.function.params[1].ty != ResolvedType::I64
@@ -408,44 +405,34 @@ fn profile_evidence(program: &Program) -> Result<ProfileEvidence, Diagnostic> {
     Ok(ProfileEvidence {
         source_revision: crate::graph::revision(program),
         graph_digest,
-        plan_digest: plan_digest(&expected_instances),
+        plan_digest: plan_digest(&resolved.function_instances),
     })
 }
 
-fn instance_specs() -> Vec<(DeclarationId, Vec<ResolvedType>, FunctionInstanceId)> {
-    let specs = [
-        (TEMPLATE_IDS[0], vec![ResolvedType::I64]),
-        (TEMPLATE_IDS[1], vec![ResolvedType::I64]),
-        (TEMPLATE_IDS[0], vec![ResolvedType::Bool]),
-        (TEMPLATE_IDS[1], vec![ResolvedType::Bool]),
-        (TEMPLATE_IDS[2], vec![ResolvedType::I64, ResolvedType::Bool]),
-        (TEMPLATE_IDS[2], vec![ResolvedType::Bool, ResolvedType::I64]),
-    ];
-    specs
-        .into_iter()
-        .map(|(template, arguments)| {
-            let template = DeclarationId::new(template);
-            let id = FunctionInstanceId::derive(&template, &arguments);
-            (template, arguments, id)
-        })
-        .collect()
-}
+const INSTANCE_SPECS: [(&str, &[ResolvedType]); 6] = [
+    (TEMPLATE_IDS[0], &[ResolvedType::I64]),
+    (TEMPLATE_IDS[1], &[ResolvedType::I64]),
+    (TEMPLATE_IDS[0], &[ResolvedType::Bool]),
+    (TEMPLATE_IDS[1], &[ResolvedType::Bool]),
+    (TEMPLATE_IDS[2], &[ResolvedType::I64, ResolvedType::Bool]),
+    (TEMPLATE_IDS[2], &[ResolvedType::Bool, ResolvedType::I64]),
+];
 
-fn plan_digest(instances: &[(DeclarationId, Vec<ResolvedType>, FunctionInstanceId)]) -> [u8; 32] {
+fn plan_digest(instances: &[ResolvedFunctionInstance]) -> [u8; 32] {
     let internals = [144_i32, 208, 272, 336, 400, 464];
     let results = [160_i32, 224, 288, 352, 416, 480];
     let mut hash = Sha256::new();
     hash.update(PLAN_DOMAIN);
-    for (index, (template, arguments, instance)) in instances.iter().enumerate() {
+    for (index, instance) in instances.iter().enumerate() {
         for field in [
-            template.as_str().as_bytes(),
-            instance.as_str().as_bytes(),
+            instance.template.as_str().as_bytes(),
+            instance.id.as_str().as_bytes(),
             wasm::GENERIC_FUNCTION_COMPONENT_CANONICAL_EXPORTS_V9[index].as_bytes(),
         ] {
             hash.update((field.len() as u64).to_le_bytes());
             hash.update(field);
         }
-        for argument in arguments {
+        for argument in &instance.type_arguments {
             let key = argument.identity_key();
             hash.update((key.len() as u64).to_le_bytes());
             hash.update(key.as_bytes());

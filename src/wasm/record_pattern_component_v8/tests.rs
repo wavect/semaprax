@@ -38,20 +38,13 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
         }
         lowering.bodies[shape.index()] = body;
     }
-    let instances = [Shape::PreserveI64.ty(), Shape::PreserveBool.ty()];
-    let mut layout_digests = [[0_u8; 32]; 2];
-    for (index, instance) in instances.iter().enumerate() {
-        let layout =
-            AggregateLayout::for_type(&resolved, AggregateTarget::Wasm32, instance).unwrap();
-        require_layout(&layout, instance).unwrap();
-        layout_digests[index] = layout.digest();
-    }
+    let layout_digests = checked_layout_digests(&resolved).unwrap();
     let graph_json = graph::to_json(&program).unwrap();
     compose(
         lowering,
         &graph::revision(&program),
         Sha256::digest(graph_json.as_bytes()).into(),
-        plan_digest(&layout_digests),
+        plan_digest(&resolved, &layout_digests),
         layout_digests,
     )
     .unwrap()
@@ -120,4 +113,13 @@ fn adversarial_status_and_output_bools_trap_before_any_publication() {
         "Node record-pattern v8 hostile gate failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn identical_field_layout_cannot_hide_a_different_phantom_argument() {
+    let source = crate::parse(SOURCE_V8, Path::new("phantom.spx")).unwrap();
+    let mut resolved = hir::resolve(&source).unwrap();
+    validate_profile(&resolved).unwrap();
+    resolved.functions[0].params[0].ty = resolved.functions[2].params[0].ty.clone();
+    assert_eq!(validate_profile(&resolved).unwrap_err().code, "SPX-W112");
 }

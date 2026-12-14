@@ -45,7 +45,7 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
         lowering,
         &graph::revision(&program),
         Sha256::digest(graph_json.as_bytes()).into(),
-        plan_digest(&resolved),
+        plan_digest(&ordered),
     )
     .unwrap()
 }

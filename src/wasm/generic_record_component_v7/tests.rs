@@ -46,19 +46,13 @@ fn adversarial_core(outcome: AdversarialOutcome) -> Vec<u8> {
         }
         lowering.bodies[shape.index()] = body;
     }
-    let mut layout_digests = [[0_u8; 32]; 4];
-    for shape in Shape::ALL {
-        let layout =
-            AggregateLayout::for_type(&resolved, AggregateTarget::Wasm32, &shape.ty()).unwrap();
-        require_layout(&layout, shape).unwrap();
-        layout_digests[shape.index()] = layout.digest();
-    }
+    let layout_digests = checked_layout_digests(&resolved).unwrap();
     let graph_json = graph::to_json(&program).unwrap();
     compose(
         lowering,
         &graph::revision(&program),
         Sha256::digest(graph_json.as_bytes()).into(),
-        plan_digest(&layout_digests),
+        plan_digest(&resolved, &layout_digests),
         layout_digests,
     )
     .unwrap()
@@ -179,4 +173,15 @@ fn shared_lowering_matches_individual_exports_and_rejects_bad_closures() {
         error.message,
         format!("selected aggregate closure omits `{missing}`")
     );
+}
+
+#[test]
+fn matching_return_and_input_cannot_hide_swapped_type_arguments() {
+    let source = crate::parse(SOURCE_V7, Path::new("swapped.spx")).unwrap();
+    let mut resolved = hir::resolve(&source).unwrap();
+    validate_profile(&resolved).unwrap();
+    let swapped = resolved.functions[1].params[0].ty.clone();
+    resolved.functions[0].params[0].ty = swapped.clone();
+    resolved.functions[0].return_type = swapped;
+    assert_eq!(validate_profile(&resolved).unwrap_err().code, "SPX-WIT108");
 }

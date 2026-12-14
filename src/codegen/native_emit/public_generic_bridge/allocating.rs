@@ -48,12 +48,7 @@ pub(crate) fn emit_public_generic_allocating_bridge(
     let functions = function_index(program)?;
     let symbol = &functions[&FunctionExecutionId::Monomorphic(function.id.clone())].symbol;
     let record = c_record_symbol(&function.params[0].ty);
-    let fields: Vec<_> = descriptor
-        .input_facts()
-        .fields
-        .iter()
-        .map(|field| c_field_symbol(&DeclarationId::new(&field.id)))
-        .collect();
+    let fields: Vec<_> = flat_fields(descriptor).collect();
     let source = format!(
         "#define SPX_NO_ENTRY_WRAPPER\n{}\n#undef SPX_NO_ENTRY_WRAPPER\n",
         emit_hir_c_with_labels(
@@ -107,9 +102,7 @@ static spx_pg_status_v1 spx_pg_endpoint_checked_allocating_v1(uint32_t leaf_coun
     for field in &fields {
         writeln!(bridge, "    if (result.{field}.len > SPX_PG_MAX_BYTES_PER_LEAF || result.{field}.len > SPX_PG_MAX_TOTAL_PAYLOAD_BYTES - total) {{ status = SPX_PG_STATUS_CARRIER_CAPACITY; goto settle_result; }}\n    total += (size_t)result.{field}.len;").unwrap();
     }
-    for (i, field) in fields.iter().enumerate() {
-        writeln!(bridge, "    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_STARTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto settle_result; }}\n    out_leaf_lens[{i}] = (size_t)result.{field}.len;\n    out_leaf_bytes[{i}] = result.{field}.len ? (uint8_t *)spx_pg_alloc((size_t)result.{field}.len) : NULL;\n    if (result.{field}.len && !out_leaf_bytes[{i}]) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto settle_result; }}\n    completed = {i} + 1;\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_COMMITTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto settle_result; }}\n    if (result.{field}.len) memcpy(out_leaf_bytes[{i}], result.{field}.ptr, (size_t)result.{field}.len);\n    SPX_PG_OBSERVE_RESULT_PAYLOAD({i}, out_leaf_bytes[{i}], out_leaf_lens[{i}]);\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_PAYLOAD_COPIED, 1, {i})) {{ status = SPX_PG_STATUS_CONTRACT_FAILURE; goto settle_result; }}").unwrap();
-    }
+    emit_result_copies(&mut bridge, &fields, "settle_result");
     bridge.push_str("settle_result:\n    if (status != SPX_PG_STATUS_OK) spx_pg_select_primary_failure(status);\n");
     for field in fields.iter().rev() {
         writeln!(bridge, "    spx_bytes_drop(&result.{field});").unwrap();

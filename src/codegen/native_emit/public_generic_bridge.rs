@@ -131,15 +131,34 @@ fn emit_bridge(
     moves: bool,
 ) -> Result<(String, String), Diagnostic> {
     let function = admit(program, revision, descriptor, moves)?;
-    let functions = function_index(program)?;
-    let symbol = &functions[&FunctionExecutionId::Monomorphic(function.id.clone())].symbol;
-    let record = c_record_symbol(&function.params[0].ty);
-    let fields: Vec<_> = descriptor
+    let endpoint = if moves {
+        "spx_pg_endpoint_checked_moves_v1"
+    } else {
+        "spx_pg_endpoint_checked_identity_v1"
+    };
+    emit_movement(program, function, endpoint, flat_fields(descriptor))
+}
+
+fn flat_fields(descriptor: &VerifiedPublicGenericDescriptor) -> impl Iterator<Item = String> + '_ {
+    descriptor
         .input_facts()
         .fields
         .iter()
-        .map(|field| c_field_symbol(&DeclarationId::new(&field.id)))
-        .collect();
+        .map(|field| symbols::field_symbol_from_text(&field.id))
+}
+
+// Admission determines which field paths are legal. Both profiles marshal the
+// resulting leaves in descriptor order and release them in reverse order.
+fn emit_movement(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+    endpoint: &str,
+    fields: impl Iterator<Item = String>,
+) -> Result<(String, String), Diagnostic> {
+    let functions = function_index(program)?;
+    let symbol = &functions[&FunctionExecutionId::Monomorphic(function.id.clone())].symbol;
+    let record = c_record_symbol(&function.params[0].ty);
+    let fields: Vec<_> = fields.collect();
     let source = format!(
         "#define SPX_NO_ENTRY_WRAPPER\n{}\n#undef SPX_NO_ENTRY_WRAPPER\n",
         // The existing provider-carrier profile emits Bytes even when the
@@ -151,11 +170,6 @@ fn emit_bridge(
             None
         )?
     );
-    let endpoint = if moves {
-        "spx_pg_endpoint_checked_moves_v1"
-    } else {
-        "spx_pg_endpoint_checked_identity_v1"
-    };
     let mut bridge = format!(
         r#"
 static spx_pg_status_v1 {endpoint}(uint32_t leaf_count,
@@ -176,9 +190,7 @@ static spx_pg_status_v1 {endpoint}(uint32_t leaf_count,
         writeln!(bridge, "    input.{field}.len = input_leaf_lens[{i}];\n    input.{field}.ptr = input_leaf_lens[{i}] ? (uint8_t *)malloc(input_leaf_lens[{i}]) : NULL;\n    if (input_leaf_lens[{i}] && !input.{field}.ptr) {{ input.{field}.len = 0; status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto prepare_failed; }}\n    if (input_leaf_lens[{i}]) memcpy(input.{field}.ptr, input_leaf_bytes[{i}], input_leaf_lens[{i}]);").unwrap();
     }
     writeln!(bridge, "    SPX_PG_OBSERVE_ENDPOINT();\n    if ({symbol}(&context, &input, &result) != SPX_STATUS_SUCCESS) return SPX_PG_STATUS_CONTRACT_FAILURE;").unwrap();
-    for (i, field) in fields.iter().enumerate() {
-        writeln!(bridge, "    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_STARTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto result_failed; }}\n    out_leaf_lens[{i}] = (size_t)result.{field}.len;\n    out_leaf_bytes[{i}] = result.{field}.len ? (uint8_t *)spx_pg_alloc((size_t)result.{field}.len) : NULL;\n    if (result.{field}.len && !out_leaf_bytes[{i}]) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto result_failed; }}\n    completed = {i} + 1;\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_COMMITTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto result_failed; }}\n    if (result.{field}.len) memcpy(out_leaf_bytes[{i}], result.{field}.ptr, (size_t)result.{field}.len);\n    SPX_PG_OBSERVE_RESULT_PAYLOAD({i}, out_leaf_bytes[{i}], out_leaf_lens[{i}]);\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_PAYLOAD_COPIED, 1, {i})) {{ status = SPX_PG_STATUS_CONTRACT_FAILURE; goto result_failed; }}").unwrap();
-    }
+    emit_result_copies(&mut bridge, &fields, "result_failed");
     bridge.push_str("result_failed:\n    if (status != SPX_PG_STATUS_OK) {\n        spx_pg_select_primary_failure(status);\n        for (uint32_t i = completed; i-- > 0;) spx_pg_release_payload(out_leaf_bytes, out_leaf_lens, i, 1);\n    }\n");
     for field in fields.iter().rev() {
         writeln!(bridge, "    spx_bytes_drop(&result.{field});").unwrap();
@@ -189,6 +201,14 @@ static spx_pg_status_v1 {endpoint}(uint32_t leaf_count,
     }
     bridge.push_str("    return status;\n}\n");
     Ok((source, bridge))
+}
+
+// Keep allocation, publication and observation in the same order. Each
+// profile retains its own failure settlement and resource ownership.
+fn emit_result_copies(bridge: &mut String, fields: &[String], failure: &str) {
+    for (i, field) in fields.iter().enumerate() {
+        writeln!(bridge, "    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_STARTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto {failure}; }}\n    out_leaf_lens[{i}] = (size_t)result.{field}.len;\n    out_leaf_bytes[{i}] = result.{field}.len ? (uint8_t *)spx_pg_alloc((size_t)result.{field}.len) : NULL;\n    if (result.{field}.len && !out_leaf_bytes[{i}]) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto {failure}; }}\n    completed = {i} + 1;\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_COMMITTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto {failure}; }}\n    if (result.{field}.len) memcpy(out_leaf_bytes[{i}], result.{field}.ptr, (size_t)result.{field}.len);\n    SPX_PG_OBSERVE_RESULT_PAYLOAD({i}, out_leaf_bytes[{i}], out_leaf_lens[{i}]);\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_PAYLOAD_COPIED, 1, {i})) {{ status = SPX_PG_STATUS_CONTRACT_FAILURE; goto {failure}; }}").unwrap();
+    }
 }
 
 /// Private additive constructor for a NEW, separately versioned physical
@@ -207,58 +227,12 @@ pub(crate) fn emit_public_generic_nested_moves_bridge(
     descriptor: &VerifiedPublicGenericDescriptor,
 ) -> Result<(String, String), Diagnostic> {
     let (function, paths) = admit_nested_moves(program, revision, descriptor)?;
-    let functions = function_index(program)?;
-    let symbol = &functions[&FunctionExecutionId::Monomorphic(function.id.clone())].symbol;
-    let record = c_record_symbol(&function.params[0].ty);
-    let fields: Vec<String> = paths
-        .iter()
-        .map(|chain| field_access_chain(chain))
-        .collect();
-    let source = format!(
-        "#define SPX_NO_ENTRY_WRAPPER\n{}\n#undef SPX_NO_ENTRY_WRAPPER\n",
-        // The existing provider-carrier profile emits Bytes even when the
-        // selected function only moves an aggregate and contains no byte op.
-        emit_hir_c_with_labels(
-            program,
-            &HashMap::new(),
-            NativeOutputProfile::OwnedUtf8Provider,
-            None
-        )?
-    );
-    let endpoint = "spx_pg_endpoint_checked_nested_moves_v1";
-    let mut bridge = format!(
-        r#"
-static spx_pg_status_v1 {endpoint}(uint32_t leaf_count,
-    uint8_t *const *input_leaf_bytes, const size_t *input_leaf_lens,
-    uint8_t **out_leaf_bytes, size_t *out_leaf_lens) {{
-    if (leaf_count != {}u) return SPX_PG_STATUS_MALFORMED_CARRIER;
-    struct {record} input = {{0}}, result = {{0}};
-    struct spx_context context = {{0}};
-    struct spx_status_entry entries[1];
-    if (!spx_context_init(&context, UINT64_C(1), entries, 1, NULL, NULL, NULL))
-        return SPX_PG_STATUS_CONTRACT_FAILURE;
-    spx_pg_status_v1 status = SPX_PG_STATUS_OK;
-    uint32_t completed = 0;
-"#,
-        fields.len()
-    );
-    for (i, field) in fields.iter().enumerate() {
-        writeln!(bridge, "    input.{field}.len = input_leaf_lens[{i}];\n    input.{field}.ptr = input_leaf_lens[{i}] ? (uint8_t *)malloc(input_leaf_lens[{i}]) : NULL;\n    if (input_leaf_lens[{i}] && !input.{field}.ptr) {{ input.{field}.len = 0; status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto prepare_failed; }}\n    if (input_leaf_lens[{i}]) memcpy(input.{field}.ptr, input_leaf_bytes[{i}], input_leaf_lens[{i}]);").unwrap();
-    }
-    writeln!(bridge, "    SPX_PG_OBSERVE_ENDPOINT();\n    if ({symbol}(&context, &input, &result) != SPX_STATUS_SUCCESS) return SPX_PG_STATUS_CONTRACT_FAILURE;").unwrap();
-    for (i, field) in fields.iter().enumerate() {
-        writeln!(bridge, "    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_STARTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto result_failed; }}\n    out_leaf_lens[{i}] = (size_t)result.{field}.len;\n    out_leaf_bytes[{i}] = result.{field}.len ? (uint8_t *)spx_pg_alloc((size_t)result.{field}.len) : NULL;\n    if (result.{field}.len && !out_leaf_bytes[{i}]) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto result_failed; }}\n    completed = {i} + 1;\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_ALLOCATION_COMMITTED, 1, {i})) {{ status = SPX_PG_STATUS_ALLOCATION_FAILURE; goto result_failed; }}\n    if (result.{field}.len) memcpy(out_leaf_bytes[{i}], result.{field}.ptr, (size_t)result.{field}.len);\n    SPX_PG_OBSERVE_RESULT_PAYLOAD({i}, out_leaf_bytes[{i}], out_leaf_lens[{i}]);\n    if (spx_pg_physical_phase(SPX_PG_PHASE_RESULT_PAYLOAD_COPIED, 1, {i})) {{ status = SPX_PG_STATUS_CONTRACT_FAILURE; goto result_failed; }}").unwrap();
-    }
-    bridge.push_str("result_failed:\n    if (status != SPX_PG_STATUS_OK) {\n        spx_pg_select_primary_failure(status);\n        for (uint32_t i = completed; i-- > 0;) spx_pg_release_payload(out_leaf_bytes, out_leaf_lens, i, 1);\n    }\n");
-    for field in fields.iter().rev() {
-        writeln!(bridge, "    spx_bytes_drop(&result.{field});").unwrap();
-    }
-    bridge.push_str("    return status;\nprepare_failed:\n");
-    for field in fields.iter().rev() {
-        writeln!(bridge, "    spx_bytes_drop(&input.{field});").unwrap();
-    }
-    bridge.push_str("    return status;\n}\n");
-    Ok((source, bridge))
+    emit_movement(
+        program,
+        function,
+        "spx_pg_endpoint_checked_nested_moves_v1",
+        paths.iter().map(|chain| field_access_chain(chain)),
+    )
 }
 
 /// The dotted C field-access suffix (no leading `input`/`result`, no leading
@@ -269,7 +243,7 @@ static spx_pg_status_v1 {endpoint}(uint32_t leaf_count,
 fn field_access_chain(chain: &[String]) -> String {
     chain
         .iter()
-        .map(|id| c_field_symbol(&DeclarationId::new(id)))
+        .map(|id| symbols::field_symbol_from_text(id))
         .collect::<Vec<_>>()
         .join(".")
 }

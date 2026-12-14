@@ -82,7 +82,13 @@ impl StepShape {
         if cases.len() != 4 {
             return Err(vec![bad("step.cases")]);
         }
-        let mut mapped = Vec::new();
+        // Defer missing-record errors until the corresponding case has
+        // passed its own identity checks. Suspend reuses Continue's record.
+        let lookup = |id: &str| program.types.iter().find(|ty| ty.id.as_str() == id);
+        let state = lookup(state);
+        let result = lookup(result);
+        let missing_record = || vec![bad("step.record")];
+        let mut mapped = Vec::with_capacity(cases.len());
         for name in ["Continue", "Complete", "Suspend", "Fail"] {
             let case = cases
                 .iter()
@@ -98,12 +104,8 @@ impl StepShape {
                 }
                 fields.push((case.fields[0].id.clone(), case.fields[0].id.clone()));
             } else {
-                let target = if name == "Complete" { result } else { state };
-                let record = program
-                    .types
-                    .iter()
-                    .find(|d| d.id.as_str() == target)
-                    .ok_or_else(|| vec![bad("step.record")])?;
+                let record =
+                    if name == "Complete" { result } else { state }.ok_or_else(missing_record)?;
                 let ResolvedTypeDeclarationKind::Record {
                     fields: target_fields,
                 } = &record.kind
@@ -139,8 +141,8 @@ impl StepShape {
         Ok(Self {
             id: declared.id.clone(),
             cases: mapped,
-            state: DeclarationId::new(state),
-            result: DeclarationId::new(result),
+            state: state.ok_or_else(missing_record)?.id.clone(),
+            result: result.ok_or_else(missing_record)?.id.clone(),
         })
     }
 

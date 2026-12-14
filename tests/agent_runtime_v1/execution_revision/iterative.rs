@@ -77,12 +77,16 @@ fn iterative_roots_bind_every_input_and_actual_multiturn_producer() {
             "fixture.agent",
             "fixture.agent.type.step",
         )?;
-        let (_, deployment) = migrate_agent_definition_v1(
-            project.agent_definitions()[0]
-                .definition()
-                .canonical_source(),
-            "fixture.deployment",
-        )?;
+        let definition = project.agent_definitions()[0]
+            .definition()
+            .canonical_source();
+        crate::assert_standalone_proposal(
+            lifecycle.proposal_schema(),
+            source.source(),
+            source.path().as_ref(),
+            definition,
+        );
+        let (_, deployment) = migrate_agent_definition_v1(definition, "fixture.deployment")?;
         let proposed = vec![
             proposal(
                 lifecycle.proposal_schema().schema().digest(),

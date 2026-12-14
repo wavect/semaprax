@@ -307,6 +307,24 @@ fn public_agent_completes_one_tool_with_private_kat_parity_and_no_write() {
     assert_eq!(inventory(&root), before);
 }
 
+/// Keep the independently compiled proposal as an oracle for lifecycle reuse.
+fn assert_standalone_proposal(
+    actual: &semaprax::agent_proposal::CompiledAgentProposalSchema,
+    module: &str,
+    path: &Path,
+    definition: &str,
+) {
+    let expected =
+        semaprax::agent_proposal::compile_agent_proposal_schema(module, path, definition).unwrap();
+    assert_eq!(actual.source_revision(), expected.source_revision());
+    assert_eq!(actual.definition_digest(), expected.definition_digest());
+    assert_eq!(
+        actual.schema().canonical_json(),
+        expected.schema().canonical_json()
+    );
+    assert_eq!(actual.schema().digest(), expected.schema().digest());
+}
+
 #[path = "agent_runtime_v1/agent_checkpoint_v1.rs"]
 mod agent_checkpoint_v1;
 #[path = "agent_runtime_v1/agent_definition_v1.rs"]

@@ -169,7 +169,7 @@ derives a real `CompiledInteractionSchema` for the Proposal role, and
 sequences decode (`CompiledInteractionSchema::decode`) -> admit
 (`binding::StageBinding::admit`) -> project (`projection::to_retained`) ->
 dispatch (`interpreter::retained_call::evaluate_retained_call`) for one
-turn (`run_rich_turn`). It is additive: `stages::bind`'s scalar-exploded
+turn (`run_rich_turn`). The scalar-exploded `stages::bind_with_step_result`
 convention, `iterative`'s whole multi-turn driver loop, and every lifecycle
 already compiled through them are unchanged, and this module edits neither
 `agent_lifecycle_typed_carrier` nor `agent_interaction_schema` — it only

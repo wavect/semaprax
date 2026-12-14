@@ -222,7 +222,16 @@ pub fn compile_agent_lifecycle_v2(
         program,
         source_revision,
         &compiled,
-        |_, _, _| compile_agent_proposal_schema(module_source, module_path, definition_source),
+        |program, revision, definition| {
+            standalone_proposal(
+                module_source,
+                module_path,
+                definition_source,
+                program,
+                revision,
+                definition,
+            )
+        },
         step_type_id,
         None,
     )
@@ -282,29 +291,16 @@ fn compile_resolved_lifecycle(
 ) -> Result<CompiledIterativeLifecycle, Vec<Diagnostic>> {
     hir::validate(&program).map_err(|error| vec![error])?;
     let definition = compiled.definition();
-    let mut type_ids = Vec::new();
-    for role in stages::TYPE_ROLES {
-        type_ids.push((
-            role,
-            definition
-                .type_id(role)
-                .ok_or_else(|| vec![bad("type.role")])?
-                .to_owned(),
-        ));
-    }
-    let mut operation_ids = Vec::new();
-    for role in stages::DETERMINISTIC_ROLES {
-        let (id, kind) = definition
-            .operation(role)
-            .ok_or_else(|| vec![bad("operation.role")])?;
-        if kind != "deterministic" {
-            return Err(vec![bad("operation.kind")]);
-        }
-        operation_ids.push((role, id.to_owned()));
-    }
-    let step = step::StepShape::bind(&program, step_type_id, &type_ids[1].1, &type_ids[5].1)?;
-    let binding =
-        stages::bind_with_step_result(&program, &type_ids, &operation_ids, Some(&step.id))?;
+    let roles = stages::RoleIds::read(definition).map_err(|error| {
+        use stages::RoleError::*;
+        vec![bad(match error {
+            MissingType(_) => "type.role",
+            MissingOperation(_) => "operation.role",
+            WrongKind(_) => "operation.kind",
+        })]
+    })?;
+    let step = step::StepShape::bind(&program, step_type_id, roles.state(), roles.result())?;
+    let binding = stages::bind_with_step_result(&program, &roles, Some(&step.id))?;
     let proposal = proposal(&program, &source_revision, compiled)?;
     let mut source = render::render(
         definition.agent_id(),

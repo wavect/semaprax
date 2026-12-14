@@ -205,6 +205,12 @@ fn lifecycle_binds_four_verified_stages_and_runs_one_acyclic_pass() {
     assert_eq!(first.digest(), second.digest());
     assert!(first.canonical_json().ends_with('\n'));
     assert_eq!(first.agent_id(), "fixture.agent");
+    crate::assert_standalone_proposal(
+        first.proposal_schema(),
+        MODULE,
+        MODULE_PATH.as_ref(),
+        &source,
+    );
 
     // The stage identities resolve to actual functions, not to descriptions.
     for (role, function_id) in [

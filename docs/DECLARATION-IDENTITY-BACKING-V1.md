@@ -555,3 +555,32 @@ These observations cover the checkpoint test fixtures only. They leave
 reservation schedules, application caps and the initial identity funding
 obligation unchanged. The tests independently check backing reuse, signed
 input rejection, field order and the recovery rule for empty byte strings.
+
+### Lifecycle role and Step binding
+
+Both lifecycle compilers borrow the six type IDs and four operation IDs
+from the definition until binding finishes. The iterative Step keeps the
+checked state and result declaration IDs, including their existing backing.
+Continue and Suspend share a record lookup. Each case still checks its own
+identity and ordered fields before execution.
+
+Standalone proposal derivation reuses the same resolved program, revision
+and compiled definition when no builder budget is active. The proposal
+compiler still validates the HIR. An active budget retains the separate
+compilation and its charges. Linked programs retain their distinct source
+association.
+
+A local allocator comparison with c22fb01b9 measured complete standalone
+compilation and copying the resulting canonical lifecycle JSON. In each
+process v1 ran first, followed by v2. These totals include the proposal
+reuse and initialization costs, so they do not isolate ID sharing.
+
+| Fixture | Allocations | Cumulative requested bytes | Peak live requested bytes |
+| --- | ---: | ---: | ---: |
+| Single pass | 480,354 → 460,427 | 85,570,432 → 83,116,574 | 888,945 → 888,290 |
+| Iterative | 88,038 → 64,447 | 11,690,496 → 8,909,433 | 389,300 → 211,122 |
+
+Both canonical documents and twenty diagnostics for missing role identities
+matched byte for byte. The lifecycle integration tests also compare the
+proposal schema, digest and source binding with independent compilation.
+These fixtures do not establish application cap or initial funding coverage.

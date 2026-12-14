@@ -418,6 +418,26 @@ impl CompiledAgentLifecycle {
     }
 }
 
+/// Reuse this standalone module's checked HIR and revision. A metered
+/// invocation must retain the original second compilation and its debits.
+fn standalone_proposal(
+    module_source: &str,
+    module_path: &Path,
+    definition_source: &str,
+    program: &hir::ResolvedProgram,
+    revision: &str,
+    compiled: &crate::agent_definition::CompiledAgentDefinition,
+) -> Result<CompiledAgentProposalSchema, Vec<Diagnostic>> {
+    if crate::bounded_output::active_limit().is_some() {
+        return compile_agent_proposal_schema(module_source, module_path, definition_source);
+    }
+    crate::agent_proposal::compile_resolved_agent_proposal_schema(
+        program,
+        revision.to_owned(),
+        compiled,
+    )
+}
+
 /// Compiles one lifecycle from one checked module and one AgentDefinition.
 ///
 /// Compilation is pure. It reads no environment, no filesystem beyond the
@@ -431,31 +451,29 @@ pub fn compile_agent_lifecycle(
     let module_path = module_path.as_ref();
     let compiled = compile_agent_definition(definition_source)?;
     let definition = compiled.definition();
-    let mut type_ids = Vec::with_capacity(stages::TYPE_ROLES.len());
-    for role in stages::TYPE_ROLES {
-        let id = definition
-            .type_id(role)
-            .ok_or_else(|| vec![invariant(&format!("{role}_type.role"))])?;
-        type_ids.push((role, id.to_owned()));
-    }
-    let mut operation_ids = Vec::with_capacity(stages::DETERMINISTIC_ROLES.len());
-    for role in stages::DETERMINISTIC_ROLES {
-        let (id, kind) = definition
-            .operation(role)
-            .ok_or_else(|| vec![invariant(&format!("{role}.role"))])?;
-        if kind != "deterministic" {
-            return Err(vec![invariant(&format!("{role}.kind"))]);
-        }
-        operation_ids.push((role, id.to_owned()));
-    }
+    let roles = stages::RoleIds::read(definition).map_err(|error| {
+        use stages::RoleError::*;
+        vec![invariant(&match error {
+            MissingType(role) => format!("{role}_type.role"),
+            MissingOperation(role) => format!("{role}.role"),
+            WrongKind(role) => format!("{role}.kind"),
+        })]
+    })?;
     let agent_id = definition.agent_id().to_owned();
     let definition_digest = definition.digest().to_owned();
 
     let program = crate::check(module_source, module_path)?;
     let source_revision = crate::graph::revision(&program);
     let program = hir::resolve(&program)?;
-    let proposal = compile_agent_proposal_schema(module_source, module_path, definition_source)?;
-    let binding = stages::bind(&program, &type_ids, &operation_ids)?;
+    let proposal = standalone_proposal(
+        module_source,
+        module_path,
+        definition_source,
+        &program,
+        &source_revision,
+        &compiled,
+    )?;
+    let binding = stages::bind_with_step_result(&program, &roles, None)?;
 
     let source = render_lifecycle(
         &agent_id,

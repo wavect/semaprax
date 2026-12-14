@@ -4,7 +4,7 @@
 //! per-field scalar projection [`super::stages::proposal_projection`] uses
 //! for Agent Proposal Schema v1.
 //!
-//! This is genuinely additive, not a replacement: [`super::stages::bind`],
+//! [`super::stages::bind_with_step_result`],
 //! its `ProposalParameter`/`ScalarKind` vocabulary, [`super::iterative`]'s
 //! whole driver loop and every lifecycle already compiled through them keep
 //! their exact existing signatures, arity checks and known answers. A

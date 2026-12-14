@@ -517,9 +517,8 @@ fn carrier_shape(declaration: &ResolvedTypeDeclaration, field: &str) -> Result<(
 /// The ordered scalar projection of the Proposal role record.
 fn proposal_projection(
     program: &hir::ResolvedProgram,
-    proposal_type_id: &str,
+    declaration: &ResolvedTypeDeclaration,
 ) -> Result<Vec<ProposalParameter>, Diagnostic> {
-    let declaration = find_type(program, proposal_type_id, "proposal_type", invariant)?;
     let ResolvedTypeDeclarationKind::Record { fields } = &declaration.kind else {
         // A variant proposal has no single ordered scalar projection.
         return Err(invariant("proposal_type.kind"));
@@ -635,60 +634,86 @@ fn decision(
     ))
 }
 
-/// Binds one AgentDefinition's four deterministic operation identities to
-/// verified functions in one resolved module.
-pub(super) fn bind(
-    program: &hir::ResolvedProgram,
-    type_ids: &[(&'static str, String)],
-    operation_ids: &[(&'static str, String)],
-) -> Result<StageBinding, Vec<Diagnostic>> {
-    bind_with_step_result(program, type_ids, operation_ids, None)
+/// Role names are fixed by the schema. Borrow their IDs until the checked
+/// declarations and functions are retained by the lifecycle.
+pub(super) struct RoleIds<'a> {
+    types: [&'a str; TYPE_ROLES.len()],
+    operations: [&'a str; DETERMINISTIC_ROLES.len()],
 }
 
+pub(super) enum RoleError {
+    MissingType(&'static str),
+    MissingOperation(&'static str),
+    WrongKind(&'static str),
+}
+
+impl<'a> RoleIds<'a> {
+    pub(super) fn read(
+        definition: &'a crate::agent_definition::AgentDefinition,
+    ) -> Result<Self, RoleError> {
+        let mut types = [""; TYPE_ROLES.len()];
+        for (slot, role) in types.iter_mut().zip(TYPE_ROLES) {
+            *slot = definition
+                .type_id(role)
+                .ok_or(RoleError::MissingType(role))?;
+        }
+        let mut operations = [""; DETERMINISTIC_ROLES.len()];
+        for (slot, role) in operations.iter_mut().zip(DETERMINISTIC_ROLES) {
+            let (id, kind) = definition
+                .operation(role)
+                .ok_or(RoleError::MissingOperation(role))?;
+            if kind != "deterministic" {
+                return Err(RoleError::WrongKind(role));
+            }
+            *slot = id;
+        }
+        Ok(Self { types, operations })
+    }
+
+    pub(super) fn state(&self) -> &str {
+        self.types[1]
+    }
+
+    pub(super) fn result(&self) -> &str {
+        self.types[5]
+    }
+}
+
+/// Binds one AgentDefinition's four deterministic operation identities to
+/// verified functions in one resolved module.
 pub(super) fn bind_with_step_result(
     program: &hir::ResolvedProgram,
-    type_ids: &[(&'static str, String)],
-    operation_ids: &[(&'static str, String)],
+    roles: &RoleIds<'_>,
     step: Option<&DeclarationId>,
 ) -> Result<StageBinding, Vec<Diagnostic>> {
     let mut types = Vec::with_capacity(TYPE_ROLES.len());
-    for role in TYPE_ROLES {
-        let id = type_ids
-            .iter()
-            .find(|(name, _)| *name == role)
-            .map(|(_, id)| id.as_str())
-            .ok_or_else(|| vec![invariant(&format!("{role}_type.unresolved"))])?;
-        let declared = find_type(program, id, &format!("{role}_type"), invariant)
-            .map_err(|error| vec![error])?;
+    let mut resolve = |index: usize| {
+        let role = TYPE_ROLES[index];
+        let declared = find_type(
+            program,
+            roles.types[index],
+            &format!("{role}_type"),
+            invariant,
+        )
+        .map_err(|error| vec![error])?;
         types.push((role, declared.id.clone()));
-    }
-    let task_declaration = find_type(program, types[0].1.as_str(), "task_type", invariant)
-        .map_err(|error| vec![error])?;
-    let task = payload_shape(task_declaration, "task_type").map_err(|error| vec![error])?;
-    let outcome_declaration = find_type(program, types[4].1.as_str(), "outcome_type", invariant)
-        .map_err(|error| vec![error])?;
-    let outcome =
-        payload_shape(outcome_declaration, "outcome_type").map_err(|error| vec![error])?;
-    let proposal =
-        proposal_projection(program, types[3].1.as_str()).map_err(|error| vec![error])?;
-    let state_declaration = find_type(program, types[1].1.as_str(), "state_type", invariant)
-        .map_err(|error| vec![error])?;
-    carrier_shape(state_declaration, "state_type").map_err(|error| vec![error])?;
-    let observation_declaration =
-        find_type(program, types[2].1.as_str(), "observation_type", invariant)
-            .map_err(|error| vec![error])?;
-    carrier_shape(observation_declaration, "observation_type").map_err(|error| vec![error])?;
-
-    let operation = |role: &str| -> Result<&str, Vec<Diagnostic>> {
-        operation_ids
-            .iter()
-            .find(|(name, _)| *name == role)
-            .map(|(_, id)| id.as_str())
-            .ok_or_else(|| vec![invariant(&format!("{role}.unresolved"))])
+        Ok::<_, Vec<Diagnostic>>(declared)
     };
+    // Finish identity checks in schema order before inspecting any shapes.
+    let task_type = resolve(0)?;
+    let state_type = resolve(1)?;
+    let observation_type = resolve(2)?;
+    let proposal_type = resolve(3)?;
+    let outcome_type = resolve(4)?;
+    let result_type = resolve(5)?;
+    let task = payload_shape(task_type, "task_type").map_err(|error| vec![error])?;
+    let outcome = payload_shape(outcome_type, "outcome_type").map_err(|error| vec![error])?;
+    let proposal = proposal_projection(program, proposal_type).map_err(|error| vec![error])?;
+    carrier_shape(state_type, "state_type").map_err(|error| vec![error])?;
+    carrier_shape(observation_type, "observation_type").map_err(|error| vec![error])?;
 
-    let state = nominal(&types[1].1);
-    let initialize_id = operation("initialize")?;
+    let [initialize_id, observe_id, authorize_id, reduce_id] = roles.operations;
+    let state = nominal(&state_type.id);
     let initialize_fn = find_function(program, initialize_id, "initialize", invariant)
         .map_err(|error| vec![error])?;
     if initialize_fn.params.len() != 1 {
@@ -698,14 +723,13 @@ pub(super) fn bind_with_step_result(
         initialize_fn,
         0,
         OwnershipMode::Own,
-        &nominal(&types[0].1),
+        &nominal(&task_type.id),
         "initialize",
         invariant,
     )
     .map_err(|error| vec![error])?;
     result(initialize_fn, &state, "initialize").map_err(|error| vec![error])?;
 
-    let observe_id = operation("observe")?;
     let observe_fn =
         find_function(program, observe_id, "observe", invariant).map_err(|error| vec![error])?;
     if observe_fn.params.len() != 1 {
@@ -720,9 +744,8 @@ pub(super) fn bind_with_step_result(
         invariant,
     )
     .map_err(|error| vec![error])?;
-    result(observe_fn, &nominal(&types[2].1), "observe").map_err(|error| vec![error])?;
+    result(observe_fn, &nominal(&observation_type.id), "observe").map_err(|error| vec![error])?;
 
-    let authorize_id = operation("authorize")?;
     let authorize_fn = find_function(program, authorize_id, "authorize", invariant)
         .map_err(|error| vec![error])?;
     if authorize_fn.params.len() != 1 + proposal.len() {
@@ -747,7 +770,6 @@ pub(super) fn bind_with_step_result(
         refuse_code_field,
     ) = decision(program, authorize_fn, &types).map_err(|error| vec![error])?;
 
-    let reduce_id = operation("reduce")?;
     let reduce_fn =
         find_function(program, reduce_id, "reduce", invariant).map_err(|error| vec![error])?;
     if reduce_fn.params.len() != 2 + proposal.len() {
@@ -767,13 +789,17 @@ pub(super) fn bind_with_step_result(
         reduce_fn,
         1 + proposal.len(),
         OwnershipMode::Own,
-        &nominal(&types[4].1),
+        &nominal(&outcome_type.id),
         "reduce.outcome",
         invariant,
     )
     .map_err(|error| vec![error])?;
-    result(reduce_fn, &nominal(step.unwrap_or(&types[5].1)), "reduce")
-        .map_err(|error| vec![error])?;
+    result(
+        reduce_fn,
+        &nominal(step.unwrap_or(&result_type.id)),
+        "reduce",
+    )
+    .map_err(|error| vec![error])?;
 
     let order = topological_order(&ALL_ROLES, &stage_edges())
         .ok_or_else(|| vec![invariant("stage_graph.acyclic")])?;

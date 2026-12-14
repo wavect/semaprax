@@ -396,21 +396,6 @@ fn run_native(parsed: &semaprax::ast::Program, resolved: &hir::ResolvedProgram) 
     assert!(ownership_surface
         .lines()
         .all(|line| !line.contains("memcpy(")));
-    let tracked = generated
-        .replace(
-            "uint8_t *payload = (uint8_t *)malloc(",
-            "uint8_t *payload = (uint8_t *)spx_test_malloc(",
-        )
-        .replace("free(value->ptr);", "spx_test_free(value->ptr);");
-    let allocator = r#"
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
-static uint64_t spx_test_live_allocations = UINT64_C(0);
-static uint64_t spx_test_total_allocations = UINT64_C(0);
-static void *spx_test_malloc(size_t size) { void *p = malloc(size); if (p != NULL) { ++spx_test_live_allocations; ++spx_test_total_allocations; } return p; }
-static void spx_test_free(void *p) { if (p != NULL) { if (spx_test_live_allocations == 0) abort(); --spx_test_live_allocations; } free(p); }
-"#;
     let probe = format!(
         r#"
 typedef spx_status_token (*entry_fn)(struct spx_context *, int64_t *);
@@ -465,7 +450,7 @@ int main(void) {{ struct spx_status_entry entries[UINT32_C(8)]; struct spx_conte
         consume = symbol("result.two-owned.consume")
     );
     for optimization in ["-O0", "-O2"] {
-        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
+        crate::backend::check_byte_ownership(&generated, &probe, optimization);
         crate::backend::reject_invalid_tag(&generated, &invalid, optimization);
     }
 }

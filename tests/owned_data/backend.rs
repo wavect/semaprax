@@ -89,10 +89,19 @@ impl WebProbe {
     }
 
     pub(super) fn run(&self, script: impl AsRef<[u8]>) -> std::process::Output {
+        self.run_with_args(script, &[])
+    }
+
+    pub(super) fn run_with_args(
+        &self,
+        script: impl AsRef<[u8]>,
+        args: &[&str],
+    ) -> std::process::Output {
         let root = self.root();
         std::fs::write(root.join("probe.mjs"), script).unwrap();
         Command::new("node")
             .arg("probe.mjs")
+            .args(args)
             .current_dir(root)
             .output()
             .unwrap()
@@ -135,4 +144,18 @@ pub(super) fn reject_invalid_tag(source: &str, probe: &str, optimization: &str) 
         String::from_utf8_lossy(&result.stderr).contains("invalid owned variant parameter tag"),
         "expected the tag check, got {result:?}"
     );
+}
+
+/// Count payloads only inside the generated copy and drop functions. Calibrate
+/// after the probe so the first invocation still starts with a fresh allocator.
+pub(super) fn check_byte_ownership(generated: &str, probe: &str, optimization: &str) {
+    let source = format!(
+        "{}\n{generated}\n#undef malloc\n#undef free\n#define main spx_test_probe",
+        include_str!("byte_observer.h")
+    );
+    let probe = format!(
+        "{probe}\n#undef main\n{}",
+        include_str!("byte_observer_check.c")
+    );
+    compile_and_run(&source, &probe, optimization);
 }

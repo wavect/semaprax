@@ -409,30 +409,6 @@ fn run_native(parsed: &semaprax::ast::Program, resolved: &hir::ResolvedProgram) 
             .all(|line| !line.contains("memcpy(")),
         "owned variant carriers must never be shallow-copied"
     );
-    let tracked = generated
-        .replace(
-            "uint8_t *payload = (uint8_t *)malloc(",
-            "uint8_t *payload = (uint8_t *)spx_test_malloc(",
-        )
-        .replace("free(value->ptr);", "spx_test_free(value->ptr);");
-    let allocator = r#"
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
-static uint64_t spx_test_live_allocations = UINT64_C(0);
-static void *spx_test_malloc(size_t size) {
-  void *allocation = malloc(size);
-  if (allocation != NULL) spx_test_live_allocations += UINT64_C(1);
-  return allocation;
-}
-static void spx_test_free(void *allocation) {
-  if (allocation != NULL) {
-    if (spx_test_live_allocations == UINT64_C(0)) abort();
-    spx_test_live_allocations -= UINT64_C(1);
-  }
-  free(allocation);
-}
-"#;
     let probe = format!(
         r#"
 typedef spx_status_token (*spx_i64_entry)(struct spx_context *, int64_t *);
@@ -486,7 +462,7 @@ int main(void) {{
         consume = symbol("generic.two-owned.consume"),
     );
     for optimization in ["-O0", "-O2"] {
-        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
+        crate::backend::check_byte_ownership(&generated, &probe, optimization);
         crate::backend::reject_invalid_tag(&generated, &invalid_probe, optimization);
     }
 }

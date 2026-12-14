@@ -247,12 +247,6 @@ fn generic_update_and_both_partial_failures_settle_on_three_engines() {
 fn run_native(parsed: &semaprax::ast::Program, succeeds: bool) {
     let generated = codegen::emit_c(parsed).unwrap();
     assert_eq!(generated, codegen::emit_c(parsed).unwrap());
-    let tracked = generated
-        .replace(
-            "uint8_t *payload = (uint8_t *)malloc(",
-            "uint8_t *payload = (uint8_t *)spx_test_malloc(",
-        )
-        .replace("free(value->ptr);", "spx_test_free(value->ptr);");
     let status_check = if succeeds {
         "status != SPX_STATUS_SUCCESS || result != INT64_C(42)"
     } else {
@@ -275,22 +269,8 @@ int main(void) {{
 "#,
         main = symbol("app.main")
     );
-    let allocator = r#"
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
-static uint64_t spx_test_live_allocations = UINT64_C(0);
-static void *spx_test_malloc(size_t size) {
-  void *allocation = malloc(size);
-  if (allocation != NULL) spx_test_live_allocations += UINT64_C(1);
-  return allocation;
-}
-static void spx_test_free(void *allocation) {
-  if (allocation != NULL) { spx_test_live_allocations -= UINT64_C(1); free(allocation); }
-}
-"#;
     for optimization in ["-O0", "-O2"] {
-        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
+        crate::backend::check_byte_ownership(&generated, &probe, optimization);
     }
 }
 

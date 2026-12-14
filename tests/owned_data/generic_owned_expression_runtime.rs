@@ -212,12 +212,6 @@ fn run_native(entry: &str, parsed: &semaprax::ast::Program, expected: Option<i64
         shallow_copy_surface = shallow_copy_surface.replacen(admitted, "", 1);
     }
     assert!(!shallow_copy_surface.contains("memcpy("), "{entry}");
-    let tracked = generated
-        .replace(
-            "uint8_t *payload = (uint8_t *)malloc(",
-            "uint8_t *payload = (uint8_t *)spx_test_malloc(",
-        )
-        .replace("free(value->ptr);", "spx_test_free(value->ptr);");
     let outcome = match expected {
         Some(value) => format!("status != SPX_STATUS_SUCCESS || result != INT64_C({value})"),
         None => "status == SPX_STATUS_SUCCESS || result != INT64_C(0x2525252525252525) || spx_status_resolve(&context, status) == NULL || strcmp(spx_status_resolve(&context, status)->domain_id, \"semaprax.arithmetic.v1\") != 0 || spx_status_resolve(&context, status)->code != UINT32_C(4)".to_owned(),
@@ -242,27 +236,8 @@ int main(void) {{
 "#,
         main = symbol("app.main")
     );
-    let allocator = r#"
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
-static uint64_t spx_test_live_allocations = UINT64_C(0);
-static void *spx_test_malloc(size_t size) {
-  void *allocation = malloc(size);
-  if (allocation != NULL) spx_test_live_allocations += UINT64_C(1);
-  return allocation;
-}
-static void spx_test_free(void *allocation) {
-  if (allocation != NULL) {
-    if (spx_test_live_allocations == UINT64_C(0)) abort();
-    spx_test_live_allocations -= UINT64_C(1);
-    free(allocation);
-  }
-}
-"#;
     for optimization in ["-O0", "-O2"] {
-        crate::backend::compile_and_run(&format!("{allocator}\n{tracked}"), &probe, optimization);
+        crate::backend::check_byte_ownership(&generated, &probe, optimization);
     }
 }
 

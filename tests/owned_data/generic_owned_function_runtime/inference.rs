@@ -249,18 +249,6 @@ fn run_nested_case(allowed: bool, inferred_text: &str, explicit_text: &str) {
 
 fn native_copy_count(parsed: &semaprax::ast::Program, allowed: bool, copies: usize) {
     let generated = codegen::emit_c(parsed).unwrap();
-    let allocation = "uint8_t *payload = (uint8_t *)malloc(";
-    assert_eq!(generated.matches(allocation).count(), 1);
-    let generated = generated.replace(
-        allocation,
-        "uint8_t *payload = (uint8_t *)inference_counted_malloc(",
-    );
-    let allocator = r#"
-#include <stdint.h>
-#include <stdlib.h>
-static uint64_t inference_copies = 0;
-static void *inference_counted_malloc(size_t size) { inference_copies += 1; return malloc(size); }
-"#;
     let check = if allowed {
         "status != SPX_STATUS_SUCCESS || result != INT64_C(8)"
     } else {
@@ -272,38 +260,29 @@ int main(void) {{
  struct spx_status_entry entries[32]; struct spx_context context={{0}};
  if(!spx_context_init(&context,17,entries,32,NULL,NULL,NULL))return 1;
  for(uint32_t i=0;i<4;i++){{
-  inference_copies=0;int64_t result=INT64_C(77);
+  uint64_t before=spx_test_total_allocations;int64_t result=INT64_C(77);
   spx_status_token status=spx_decl_6170702e6d61696e(&context,&result);
   if({check})return 2;
-  if(inference_copies!={copies})return 3;
+  if(spx_test_total_allocations-before!={copies})return 3;
  }}
  return 0;
 }}
 "#
     );
     for optimization in ["-O0", "-O2"] {
-        let ran =
-            crate::backend::execute(&format!("{allocator}\n{generated}"), &probe, optimization);
-        assert!(
-            ran.status.success(),
-            "constructor evaluation count differs: {ran:?}"
-        );
+        crate::backend::check_byte_ownership(&generated, &probe, optimization);
     }
 }
 
 fn wasm_copy_count(parsed: &semaprax::ast::Program, allowed: bool, copies: usize) {
     let web = crate::backend::WebProbe::build(parsed);
-    let path = web.root().join("semaprax.js");
-    let js = std::fs::read_to_string(&path).unwrap();
-    let original = "spx_bytes_copy: carrier => allocate(read(decode(carrier))),";
-    assert_eq!(js.matches(original).count(), 1);
-    std::fs::write(path,js.replace(original,"spx_bytes_copy: carrier => {globalThis.inferenceCopies += 1; return allocate(read(decode(carrier)));},")).unwrap();
-    let invocation = if allowed {
-        "if(instance.exports.semaprax_main()!==8n)throw Error('wrong value');"
-    } else {
-        "let failed=false;try{instance.exports.semaprax_main();}catch(error){const status=semanticStatus(error);if(status?.domain_id!=='semaprax.contract.v1'||status.code!==1)throw error;failed=true;}if(!failed)throw Error('missing failure');"
-    };
-    let output = web.run(format!("import {{readFile}} from 'node:fs/promises';\nimport {{instantiateBytes,semanticStatus}} from './semaprax.js';\nconst {{instance}}=await instantiateBytes(await readFile('./app.wasm'),{{maxOwnedByteEntries:1}});\nfor(let i=0;i<4;i++){{globalThis.inferenceCopies=0;{invocation}if(globalThis.inferenceCopies!=={copies})throw Error('constructor evaluated extra times: '+globalThis.inferenceCopies);}}\n"));
+    let output = web.run_with_args(
+        include_str!("inference.mjs"),
+        &[
+            if allowed { "success" } else { "failure" },
+            &copies.to_string(),
+        ],
+    );
     assert!(
         output.status.success(),
         "stdout={} stderr={}",

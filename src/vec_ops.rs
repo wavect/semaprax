@@ -605,101 +605,35 @@ fn source_calls(program: &dyn ProgramSource, operation: &str) -> bool {
 /// True when the source requests the owning Bytes Vec profile. An authored
 /// `Vec` declaration remains ordinary source meaning.
 pub(crate) fn program_uses_owned_payload(program: &dyn ProgramSource) -> bool {
-    if program.types().iter().any(|declaration| {
-        declaration.name == "Vec" && declaration.stable_id != crate::prelude::VEC_ID
-    }) {
-        return false;
-    }
-    fn has_vec_bytes(ty: &Type) -> bool {
-        matches!(ty, Type::Named { name, arguments }
-            if name == "Vec" && matches!(arguments.as_slice(), [Type::Bytes]))
-            || matches!(ty, Type::Named { arguments, .. } if arguments.iter().any(has_vec_bytes))
-    }
-    let function_uses = |function: &crate::ast::Function| {
-        function.params.iter().any(|param| has_vec_bytes(&param.ty))
-            || has_vec_bytes(&function.return_type)
-            || function
-                .requires
-                .iter()
-                .chain(std::iter::once(&function.body))
-                .chain(&function.ensures)
-                .any(|expr| {
-                    let mut found = false;
-                    expr.visit_call_instances(&mut |name, arguments, _| {
-                        found |= matches!(by_name(name), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort))
-                            && matches!(arguments, [Type::Bytes]);
-                    });
-                    found
-                })
-    };
-    program.functions().profile_iter().any(function_uses)
-        || program
-            .types()
-            .iter()
-            .any(|declaration| match &declaration.kind {
-                crate::ast::TypeDeclarationKind::Record { fields }
-                | crate::ast::TypeDeclarationKind::Class { fields, .. } => {
-                    fields.iter().any(|field| has_vec_bytes(&field.ty))
-                }
-                crate::ast::TypeDeclarationKind::Variant { cases } => cases
-                    .iter()
-                    .flat_map(|case| &case.fields)
-                    .any(|field| has_vec_bytes(&field.ty)),
-                crate::ast::TypeDeclarationKind::Resource { .. } => false,
-            })
+    crate::prelude::owned_payload::VEC.source(
+        program,
+        || program.functions().profile_iter(),
+        |text| matches!(by_name(text), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort)),
+    )
 }
 
 pub(crate) fn resolved_program_uses_owned_payload(program: &crate::hir::ResolvedProgram) -> bool {
     if crate::iterator_ops::resolved_program_uses_owned_iterator(program) {
         return true;
     }
-    fn has_vec_bytes(ty: &ResolvedType) -> bool {
-        matches!(ty, ResolvedType::Nominal { declaration, arguments }
-            if declaration.as_str() == crate::prelude::VEC_ID
-                && matches!(arguments.as_slice(), [ResolvedType::Bytes]))
-            || matches!(ty, ResolvedType::Nominal { arguments, .. }
-                if arguments.iter().any(has_vec_bytes))
-    }
-    let function_uses = |function: &crate::hir::ResolvedFunction| {
-        function.params.iter().any(|param| has_vec_bytes(&param.ty))
-            || has_vec_bytes(&function.return_type)
-            || std::iter::once(&function.body)
-                .chain(function.requires.iter())
-                .chain(function.ensures.iter())
-                .any(|root| {
-                    let mut found = false;
-                    crate::hir::visit_resolved_calls(root, &mut |callee, instance, arguments| {
-                        found |= instance.is_none()
-                            && matches!(by_id(callee.as_str()), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort))
-                            && matches!(arguments, [ResolvedType::Bytes]);
-                    });
-                    found
-                })
-    };
-    program
-        .functions
+
+    crate::prelude::owned_payload::VEC.resolved_functions(
+        program,
+        |text| matches!(by_id(text), Some(op) if !matches!(op, VecOp::Get | VecOp::Sort)),
+    ) || program
+        .types
         .iter()
-        .chain(
-            program
-                .function_instances
+        .any(|declaration| match &declaration.kind {
+            crate::hir::ResolvedTypeDeclarationKind::Record { fields }
+            | crate::hir::ResolvedTypeDeclarationKind::Class { fields, .. } => fields
                 .iter()
-                .map(|instance| &instance.function),
-        )
-        .any(function_uses)
-        || program
-            .types
-            .iter()
-            .any(|declaration| match &declaration.kind {
-                crate::hir::ResolvedTypeDeclarationKind::Record { fields }
-                | crate::hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    fields.iter().any(|field| has_vec_bytes(&field.ty))
-                }
-                crate::hir::ResolvedTypeDeclarationKind::Variant { cases } => cases
-                    .iter()
-                    .flat_map(|case| &case.fields)
-                    .any(|field| has_vec_bytes(&field.ty)),
-                crate::hir::ResolvedTypeDeclarationKind::Resource { .. } => false,
-            })
+                .any(|field| crate::prelude::owned_payload::VEC.resolved_type(&field.ty)),
+            crate::hir::ResolvedTypeDeclarationKind::Variant { cases } => cases
+                .iter()
+                .flat_map(|case| &case.fields)
+                .any(|field| crate::prelude::owned_payload::VEC.resolved_type(&field.ty)),
+            crate::hir::ResolvedTypeDeclarationKind::Resource { .. } => false,
+        })
 }
 
 pub(crate) fn is_same_owner_reassignment_source(

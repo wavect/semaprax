@@ -171,96 +171,24 @@ pub(crate) fn is_type(ty: &ResolvedType) -> bool {
 /// True when checked meaning needs the v5 owned-Bytes Box runtime contract.
 /// An authored `Box` declaration is never reclassified by its spelling alone.
 pub(crate) fn program_uses_owned_payload(program: &dyn ProgramSource) -> bool {
-    if program.types().iter().any(|declaration| {
-        declaration.name == "Box" && declaration.stable_id != crate::prelude::BOX_ID
-    }) {
-        return false;
-    }
-    fn has_box_bytes(ty: &Type) -> bool {
-        matches!(ty, Type::Named { name, arguments } if name == "Box" && matches!(arguments.as_slice(), [Type::Bytes]))
-            || matches!(ty, Type::Named { arguments, .. } if arguments.iter().any(has_box_bytes))
-    }
-    fn function_uses(function: &crate::ast::Function) -> bool {
-        function.params.iter().any(|param| has_box_bytes(&param.ty))
-            || has_box_bytes(&function.return_type)
-            || function
-                .requires
+    crate::prelude::owned_payload::BOX.source(
+        program,
+        || {
+            program
+                .function_refs()
                 .iter()
-                .chain(std::iter::once(&function.body))
-                .chain(&function.ensures)
-                .any(|expression| {
-                    let mut found = false;
-                    expression.visit_call_instances(&mut |name, arguments, _| {
-                        found |= matches!(by_name(name), Some(BoxOp::New | BoxOp::IntoInner))
-                            && matches!(arguments, [Type::Bytes]);
-                    });
-                    found
-                })
-    }
-    program
-        .function_refs()
-        .iter()
-        .any(|function| match function.classifier_payload() {
-            Some(payload) => function_uses(payload),
-            None => false,
-        })
-        || program
-            .types()
-            .iter()
-            .any(|declaration| match &declaration.kind {
-                crate::ast::TypeDeclarationKind::Record { fields }
-                | crate::ast::TypeDeclarationKind::Class { fields, .. } => {
-                    fields.iter().any(|field| has_box_bytes(&field.ty))
-                }
-                crate::ast::TypeDeclarationKind::Variant { cases } => cases
-                    .iter()
-                    .flat_map(|case| &case.fields)
-                    .any(|field| has_box_bytes(&field.ty)),
-                crate::ast::TypeDeclarationKind::Resource { .. } => false,
-            })
+                .filter_map(|function| function.classifier_payload())
+        },
+        |text| matches!(by_name(text), Some(BoxOp::New | BoxOp::IntoInner)),
+    )
 }
 
 /// HIR equivalent used by target selection after source verification has bound
 /// `Box` to the compiler-owned declaration identity.
 pub(crate) fn resolved_program_uses_owned_payload(program: &crate::hir::ResolvedProgram) -> bool {
-    fn has_box_bytes(ty: &ResolvedType) -> bool {
-        matches!(ty, ResolvedType::Nominal { declaration, arguments }
-            if declaration.as_str() == crate::prelude::BOX_ID
-                && matches!(arguments.as_slice(), [ResolvedType::Bytes]))
-            || matches!(ty, ResolvedType::Nominal { arguments, .. }
-                if arguments.iter().any(has_box_bytes))
-    }
-    program
-        .functions
-        .iter()
-        .chain(
-            program
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        )
-        .any(|function| {
-            function.params.iter().any(|param| has_box_bytes(&param.ty))
-                || has_box_bytes(&function.return_type)
-                || std::iter::once(&function.body)
-                    .chain(function.requires.iter())
-                    .chain(function.ensures.iter())
-                    .any(|root| {
-                        let mut found = false;
-                        crate::hir::visit_resolved_calls(
-                            root,
-                            &mut |callee, instance, arguments| {
-                                found |= instance.is_none()
-                                    && matches!(
-                                        by_id(callee.as_str()),
-                                        Some(BoxOp::New | BoxOp::IntoInner)
-                                    )
-                                    && matches!(arguments, [ResolvedType::Bytes]);
-                            },
-                        );
-                        found
-                    })
-        })
+    crate::prelude::owned_payload::BOX.resolved_functions(program, |text| {
+        matches!(by_id(text), Some(BoxOp::New | BoxOp::IntoInner))
+    })
 }
 
 #[cfg(test)]

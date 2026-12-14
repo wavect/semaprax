@@ -5,6 +5,8 @@
 //! user's canonical `.spx` file. The revision digest binds this schema so an
 //! implicit-prelude change cannot silently retain an old semantic base.
 
+pub(crate) mod owned_payload;
+
 use crate::ast::program_source::ProgramSource;
 use std::fmt::Write as _;
 use std::sync::OnceLock;

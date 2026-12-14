@@ -1,5 +1,6 @@
 //! Ownership changes across a candidate.
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
+use crate::report_json::canonical;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
@@ -101,10 +102,7 @@ fn replay(candidate: &ProjectCandidate) {
             .unwrap()
     );
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    format!("{value}\n")
-}
+
 fn row<'a>(report: &'a Value, id: &str) -> &'a Value {
     report["functions"]
         .as_array()
@@ -131,18 +129,9 @@ fn checked<'a>(candidate: &'a ProjectCandidate, id: &str) -> &'a semaprax::hir::
         .expect("reachable checked function missing")
 }
 fn fact_digest(value: &Value) -> String {
-    use sha2::{Digest, Sha256};
-    let bytes = canonical(value.clone()).into_bytes();
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.candidate-ownership-delta.fact.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{}",
-        hash.finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
+    crate::report_digest::domain_digest(
+        b"semaprax.candidate-ownership-delta.fact.v1\0",
+        canonical(value.clone()).as_bytes(),
     )
 }
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {

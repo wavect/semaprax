@@ -1,5 +1,6 @@
 //! Candidate-wide static-conformance evidence, authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::report_json::canonical;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
@@ -327,23 +328,11 @@ fn incompatible_member_changes_fail_before_a_new_delta_can_be_admitted() {
     );
     assert_eq!(fixture.file_bytes(FILES), untouched);
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    format!("{value}\n")
-}
+
 fn fact_digest(value: &Value) -> String {
-    use sha2::{Digest, Sha256};
-    let bytes = canonical(value.clone()).into_bytes();
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.candidate-interface-delta.fact.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{}",
-        hash.finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
+    crate::report_digest::domain_digest(
+        b"semaprax.candidate-interface-delta.fact.v1\0",
+        canonical(value.clone()).as_bytes(),
     )
 }
 

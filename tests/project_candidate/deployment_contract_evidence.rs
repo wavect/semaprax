@@ -1,10 +1,10 @@
 //! Caller-declared deployment-contract coverage evidence, authored and unrun.
 
 use crate::image_project::{ProjectFixture, CALCULATOR_FILES};
+use crate::report_json::canonical_bytes as canonical;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 const DECLARATION_SCHEMA: &str = "semaprax.project-candidate-deployment-contract-declaration.v1";
 const EVIDENCE_SCHEMA: &str = "semaprax.project-candidate-deployment-contract-evidence.v1";
@@ -18,22 +18,8 @@ fn fixture() -> ProjectFixture {
     )
 }
 
-fn canonical(mut value: Value) -> Vec<u8> {
-    value.sort_all_objects();
-    let mut bytes = serde_json::to_vec(&value).unwrap();
-    bytes.push(b'\n');
-    bytes
-}
-
 fn digest(bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(DOMAIN);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    )
+    crate::report_digest::domain_digest(DOMAIN, bytes)
 }
 
 fn declaration(candidate: &ProjectCandidate, exports: Value) -> (Vec<u8>, String) {

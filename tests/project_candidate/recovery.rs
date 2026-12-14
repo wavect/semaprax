@@ -1,9 +1,8 @@
 //! Candidate recovery from authenticated revisions and complete source history.
 use crate::image_project::ProjectFixture;
+use crate::report_json::canonical;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, SemanticChange,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::sync::Arc;
 fn candidate(fixture: &ProjectFixture) -> ProjectCandidate {
@@ -23,10 +22,7 @@ fn apply(candidate: &ProjectCandidate, name: &str) -> ProjectCandidate {
         .apply(candidate.candidate_digest(), &change)
         .unwrap()
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    format!("{value}\n")
-}
+
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
     match result {
         Ok(_) => panic!("expected {expected}"),
@@ -64,7 +60,6 @@ fn complete_history_recovers_exact_identity_and_can_continue() {
 
 #[test]
 fn malformed_stale_and_self_rehashed_wrong_final_identity_are_rejected() {
-    use sha2::{Digest, Sha256};
     let fixture = ProjectFixture::calculator();
     let root = candidate(&fixture);
     let candidate = apply(&root, "sum");
@@ -90,19 +85,12 @@ fn malformed_stale_and_self_rehashed_wrong_final_identity_are_rejected() {
     );
     let mut value: Value = serde_json::from_str(&capsule).unwrap();
     value["candidate_digest"] = json!(format!("sha256:{}", "0".repeat(64)));
-    value.as_object_mut().unwrap().remove("capsule_digest");
-    let body = canonical(value.clone());
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.project-candidate-recovery.payload.v1\0");
-    hash.update((body.len() as u64).to_le_bytes());
-    hash.update(body.as_bytes());
-    let hex = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    value["capsule_digest"] = json!(format!("sha256:{hex}"));
-    code(restore(canonical(value).as_bytes()), "SPX-G238");
+    let (forged, _) = crate::report_json::remint(
+        value,
+        "capsule_digest",
+        b"semaprax.project-candidate-recovery.payload.v1\0",
+    );
+    code(restore(forged.as_bytes()), "SPX-G238");
     let duplicate = capsule.replacen("{", "{\"schema\":\"ignored\",", 1);
     code(restore(duplicate.as_bytes()), "SPX-G236");
 }

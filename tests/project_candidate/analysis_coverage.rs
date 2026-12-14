@@ -9,7 +9,6 @@ use semaprax::project::{
     PROJECT_CANDIDATE_ANALYSIS_COVERAGE_CHANGE_SCHEMA, PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -110,21 +109,9 @@ fn report(candidate: &ProjectCandidate) -> (String, Value) {
 }
 
 fn canonical(value: Value, domain: &[u8]) -> (String, String) {
-    let mut value = value;
-    value.sort_all_objects();
-    let mut bytes = serde_json::to_string(&value).unwrap();
-    bytes.push('\n');
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes.as_bytes());
-    (
-        bytes,
-        format!(
-            "sha256:{:x}",
-            semaprax::digest_hex::LowerHex(hash.finalize())
-        ),
-    )
+    let bytes = crate::report_json::canonical(value);
+    let digest = crate::report_digest::domain_digest(domain, bytes.as_bytes());
+    (bytes, digest)
 }
 
 fn boundary_bundle(candidate: &ProjectCandidate) -> (String, String) {

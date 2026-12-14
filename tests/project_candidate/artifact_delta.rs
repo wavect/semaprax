@@ -1,5 +1,6 @@
 //! Pathless artifact-delta evidence, authored and intentionally unrun.
 use crate::image_project::{module_files, ProjectFixture};
+use crate::report_json::canonical;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ImageArtifactKind, ProjectCandidate, ProjectRevision, SemanticChange,
@@ -173,23 +174,11 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
     let errors = result.err().expect("hostile artifact delta accepted");
     assert!(errors.iter().any(|e| e.code == expected), "{errors:?}");
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    format!("{value}\n")
-}
+
 fn fact_digest(value: &Value) -> String {
-    use sha2::{Digest, Sha256};
-    let bytes = canonical(value.clone()).into_bytes();
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.candidate-artifact-delta.fact.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{}",
-        hash.finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
+    crate::report_digest::domain_digest(
+        b"semaprax.candidate-artifact-delta.fact.v1\0",
+        canonical(value.clone()).as_bytes(),
     )
 }
 

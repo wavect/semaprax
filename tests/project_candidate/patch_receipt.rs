@@ -1,9 +1,9 @@
+use crate::report_json::canonical_bytes as canonical;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectPatchReceiptComparisonInput,
     ProjectPatchReceiptEvidencePageOptions, SemanticChange,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
@@ -29,24 +29,8 @@ fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
         .unwrap()
 }
 
-fn canonical(value: Value) -> Vec<u8> {
-    let mut value = value;
-    value.sort_all_objects();
-    let mut bytes = serde_json::to_vec(&value).unwrap();
-    bytes.push(b'\n');
-    bytes
-}
-
 fn receipt_digest(content: &Value) -> String {
-    let bytes = canonical(content.clone());
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.patch-receipt.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
+    crate::report_digest::domain_digest(b"semaprax.patch-receipt.v1\0", &canonical(content.clone()))
 }
 
 #[test]

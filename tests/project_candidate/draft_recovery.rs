@@ -1,16 +1,17 @@
 //! Draft recovery, replay and exact authored source preservation.
 use crate::image_project::ProjectFixture;
-use semaprax::digest_hex::LowerHex;
+use crate::report_json::canonical;
 use semaprax::project::{ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 fn draft_fixture() -> ProjectFixture {
     let fixture = ProjectFixture::calculator();
     let path = fixture.path().join("src/core.spx");
     let mut source = std::fs::read_to_string(&path).unwrap();
     for index in 0..17 {
-        source.push_str(&format!("\n@id(\"recovery.extra.{index}\") fn extra_{index}(value: i64) -> i64 {{ value }}\n"));
+        source.push_str(&format!(
+            "\n@id(\"recovery.extra.{index}\") fn extra_{index}(value: i64) -> i64 {{ value }}\n"
+        ));
     }
     let parsed = semaprax::parse(&source, "src/core.spx").unwrap();
     std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
@@ -71,27 +72,14 @@ fn restore(
         bytes,
     )
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    let mut text = serde_json::to_string(&value).unwrap();
-    text.push('\n');
-    text
-}
-fn remint(mut value: Value) -> String {
-    value.as_object_mut().unwrap().remove("capsule_digest");
-    let payload = canonical(value.clone());
-    let mut hasher = Sha256::new();
-    hasher.update(
-        if value["schema"] == "semaprax.project-candidate-draft-recovery.v2" {
-            b"semaprax.project-candidate-draft-recovery.payload.v2\0".as_slice()
-        } else {
-            b"semaprax.project-candidate-draft-recovery.payload.v1\0".as_slice()
-        },
-    );
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    value["capsule_digest"] = json!(format!("sha256:{:x}", LowerHex(hasher.finalize())));
-    canonical(value)
+
+fn remint(value: Value) -> String {
+    let domain = if value["schema"] == "semaprax.project-candidate-draft-recovery.v2" {
+        b"semaprax.project-candidate-draft-recovery.payload.v2\0"
+    } else {
+        b"semaprax.project-candidate-draft-recovery.payload.v1\0"
+    };
+    crate::report_json::remint(value, "capsule_digest", domain).0
 }
 fn integer(value: i64) -> Value {
     json!({"kind":"i64","value":value})

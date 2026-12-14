@@ -1,11 +1,11 @@
 //! Source-backed draft archives.
 use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
+use crate::report_json::remint;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 const TARGET: &str = "contract-holes.checked";
@@ -128,27 +128,7 @@ fn same(left: &ProjectCandidateDraft, right: &ProjectCandidateDraft, holes: &[&s
         );
     }
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    format!("{value}\n")
-}
-fn remint(mut value: Value, field: &str, domain: &[u8]) -> (String, String) {
-    value.as_object_mut().unwrap().remove(field);
-    let bytes = canonical(value.clone());
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes.as_bytes());
-    let digest = format!(
-        "sha256:{}",
-        hash.finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    );
-    value[field] = json!(digest);
-    (canonical(value), digest)
-}
+
 fn mint(value: Value) -> (String, String) {
     remint(
         value,

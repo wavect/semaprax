@@ -156,6 +156,8 @@ mod record_projection;
 mod record_update;
 #[path = "project_candidate/recovery.rs"]
 mod recovery;
+#[path = "project_candidate/report_json.rs"]
+mod report_json;
 #[path = "project_candidate/scalar_literal_constructors.rs"]
 mod scalar_literal_constructors;
 #[path = "project_candidate/semantic_delta.rs"]

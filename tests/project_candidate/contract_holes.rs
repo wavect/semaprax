@@ -1,12 +1,10 @@
 //! Contract-region hole context, editing and recovery regressions.
 use super::temp_dir::TempDir;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::digest_hex::LowerHex;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 const TARGET: &str = "contract-holes.checked";
@@ -179,19 +177,14 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
         ),
     }
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    serde_json::to_string(&value).unwrap() + "\n"
-}
-fn remint(mut value: Value) -> String {
-    value.as_object_mut().unwrap().remove("capsule_digest");
-    let payload = canonical(value.clone());
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.project-candidate-draft-recovery.payload.v1\0");
-    hash.update((payload.len() as u64).to_le_bytes());
-    hash.update(payload.as_bytes());
-    value["capsule_digest"] = json!(format!("sha256:{:x}", LowerHex(hash.finalize())));
-    canonical(value)
+
+fn remint(value: Value) -> String {
+    crate::report_json::remint(
+        value,
+        "capsule_digest",
+        b"semaprax.project-candidate-draft-recovery.payload.v1\0",
+    )
+    .0
 }
 
 #[test]

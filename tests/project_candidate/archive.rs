@@ -3,7 +3,6 @@ use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, ProjectCandidateArchive, SemanticChange};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 fn rename(candidate: &ProjectCandidate, target: &str, name: &str) -> ProjectCandidate {
@@ -27,26 +26,13 @@ fn restore(archive: &ProjectCandidateArchive) -> ProjectCandidate {
     )
     .unwrap()
 }
-fn canonical(mut value: Value) -> String {
-    value.sort_all_objects();
-    format!("{value}\n")
-}
-fn remint(mut value: Value) -> (String, String) {
-    value.as_object_mut().unwrap().remove("archive_digest");
-    let bytes = canonical(value.clone());
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.project-candidate-archive.payload.v1\0");
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes.as_bytes());
-    let digest = format!(
-        "sha256:{}",
-        hash.finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    );
-    value["archive_digest"] = json!(digest);
-    (canonical(value), digest)
+
+fn remint(value: Value) -> (String, String) {
+    crate::report_json::remint(
+        value,
+        "archive_digest",
+        b"semaprax.project-candidate-archive.payload.v1\0",
+    )
 }
 fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
     match result {

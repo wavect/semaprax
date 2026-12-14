@@ -3,7 +3,6 @@ use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 fn new_fixture() -> ProjectFixture {
@@ -205,16 +204,16 @@ fn unrelated_body_and_display_edits_preview_both_actual_orders_without_retaining
             .unwrap(),
     )
     .unwrap();
-    let mut hash = Sha256::new();
-    hash.update(b"semaprax.project-candidate-merge-preview.v1\0");
-    hash.update((raw.len() as u64).to_le_bytes());
-    hash.update(raw.as_bytes());
+    let digest = crate::report_digest::domain_digest(
+        b"semaprax.project-candidate-merge-preview.v1\0",
+        raw.as_bytes(),
+    );
     assert_eq!(
         receipt,
         json!({"schema":"semaprax.project-candidate-merge-preview-verification.v1",
         "result":"exact_source_history_recomputation","base_revision":base.base_revision().project_revision(),
         "left_candidate_revision":left.candidate_digest(),"right_candidate_revision":right.candidate_digest(),
-        "report_digest":format!("sha256:{:x}", semaprax::digest_hex::LowerHex(hash.finalize())),"tests":"not_run","source_authority":false,"candidate_retained":false})
+        "report_digest":digest,"tests":"not_run","source_authority":false,"candidate_retained":false})
     );
     let restored = ProjectCandidate::restore(
         Arc::clone(base.base_revision()),

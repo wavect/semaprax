@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+use crate::project_transport::codec::RequestId;
 use serde_json::Value;
 
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -26,7 +27,6 @@ pub const MIN_MAX_REQUEST_BYTES: usize = 1024;
 pub const MAX_MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
 const MAX_SYMBOL_BYTES: usize = 256;
-const MAX_ID_STRING_BYTES: usize = 128;
 const METHODS: [&str; 6] = [
     "context",
     "context_v2",
@@ -67,21 +67,6 @@ impl Default for TransportLimits {
     fn default() -> Self {
         Self {
             max_request_bytes: DEFAULT_MAX_REQUEST_BYTES,
-        }
-    }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-enum RequestId {
-    Number(u64),
-    Text(String),
-}
-
-impl RequestId {
-    fn render(&self) -> String {
-        match self {
-            Self::Number(value) => value.to_string(),
-            Self::Text(value) => quote_json(value),
         }
     }
 }
@@ -236,18 +221,14 @@ impl Session {
                 "invalid request: requires jsonrpc \"2.0\" and a string method",
             ));
         }
-        let id = id_value.as_ref().and_then(parse_id);
-        if id_value.is_some() && id.is_none() {
-            return Some(error_envelope(
-                "null",
-                INVALID_REQUEST,
-                "invalid request: id must be an unsigned integer or bounded string",
-            ));
-        }
-        let id_json = id
-            .as_ref()
-            .map_or_else(|| "null".to_owned(), RequestId::render);
-        let notification = id.is_none();
+        let notification = id_value.is_none();
+        // Keep the single-file transport's builder-aware quoting.
+        let id_json = match id_value.map(RequestId::parse).transpose() {
+            Ok(Some(RequestId::Number(value))) => value.to_string(),
+            Ok(Some(RequestId::Text(text))) => quote_json(&text),
+            Ok(None) => "null".to_owned(),
+            Err(message) => return Some(error_envelope("null", INVALID_REQUEST, message)),
+        };
         let Value::String(name) = method_value.expect("validated string method") else {
             unreachable!("validated string method")
         };
@@ -304,7 +285,7 @@ impl Session {
             ParsedMethod::Ping => Some(success_envelope(id_json, "{\"pong\":true}")),
             ParsedMethod::Protocol => Some(success_envelope(id_json, &self.protocol_result())),
             ParsedMethod::Graph => Some(match graph::to_json(&self.program) {
-                Ok(payload) => success_envelope(id_json, &format!("{{\"graph\":{payload}}}")),
+                Ok(payload) => success_envelope(id_json, format_args!("{{\"graph\":{payload}}}")),
                 Err(diagnostics) => application_error(id_json, &diagnostics),
             }),
             ParsedMethod::Context | ParsedMethod::ContextV2 => {
@@ -429,7 +410,7 @@ impl Session {
         match query {
             Ok(outcome) => match outcome {
                 Ok(Some(payload)) => {
-                    success_envelope(id_json, &format!("{{\"context\":{payload}}}"))
+                    success_envelope(id_json, format_args!("{{\"context\":{payload}}}"))
                 }
                 Ok(None) => not_found_error(id_json, &symbol),
                 Err(diagnostics) => application_error(id_json, &diagnostics),
@@ -480,23 +461,7 @@ fn default_filters() -> BTreeSet<AgentContextFilter> {
     .collect()
 }
 
-fn parse_id(value: &Value) -> Option<RequestId> {
-    match value {
-        Value::Number(number) if number.is_u64() => {
-            Some(RequestId::Number(number.as_u64().expect("checked u64")))
-        }
-        Value::String(text)
-            if !text.is_empty()
-                && text.len() <= MAX_ID_STRING_BYTES
-                && !text.chars().any(char::is_control) =>
-        {
-            Some(RequestId::Text(text.clone()))
-        }
-        _ => None,
-    }
-}
-
-fn success_envelope(id_json: &str, result: &str) -> String {
+fn success_envelope(id_json: &str, result: impl std::fmt::Display) -> String {
     format!("{{\"jsonrpc\":\"2.0\",\"id\":{id_json},\"result\":{result}}}")
 }
 

@@ -286,6 +286,33 @@ fn method_not_found() -> String {
 }
 
 #[test]
+fn request_ids_use_decoded_utf8_bytes_and_preserve_unsigned_width() {
+    let fixture = Fixture::new();
+    let mut session = fixture.session();
+    let ping = |id: &str| format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"ping"}}"#);
+    for id in [u64::MAX.to_string(), format!(r#""{}\\\"""#, "é".repeat(63))] {
+        assert_eq!(
+            session.handle_line(&ping(&id)).unwrap(),
+            format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{"pong":true}}}}"#)
+        );
+    }
+    let too_long = format!(r#""{}z""#, "é".repeat(64));
+    for id in [
+        too_long.as_str(),
+        r#""x\u0085""#,
+        "null",
+        "-1",
+        "1.0",
+        "18446744073709551616",
+    ] {
+        assert_eq!(
+            session.handle_line(&ping(id)).unwrap(),
+            invalid_request("invalid request: id must be an unsigned integer or bounded string")
+        );
+    }
+}
+
+#[test]
 fn params_errors_echo_ids_and_stay_closed() {
     let fixture = Fixture::new();
     let cases = [

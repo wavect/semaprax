@@ -2384,6 +2384,9 @@ publication occurs only after postconditions and non-result cleanup.
 ### Single-file queries and changes
 
 `src/agent_transport.rs` serves bounded JSON-RPC over one checked program.
+It shares the unsigned integer and bounded string ID parser in
+`src/project_transport/codec.rs`. Each transport retains its own request
+grammar, notification handling and response framing.
 `src/patch.rs` owns single-file transactions and A0; `repair.rs`, `impact.rs`,
 and `review.rs` are read-only planners/projections.
 

@@ -18,6 +18,23 @@ pub(crate) enum RequestId {
 }
 
 impl RequestId {
+    /// Both stdio grammars treat a missing ID as a notification and reject
+    /// explicit null. Transfer text out of the parsed object without cloning.
+    pub(crate) fn parse(value: Value) -> Result<Self, &'static str> {
+        const INVALID: &str = "invalid request: id must be an unsigned integer or bounded string";
+        match value {
+            Value::Number(number) => number.as_u64().map(Self::Number).ok_or(INVALID),
+            Value::String(text)
+                if !text.is_empty()
+                    && text.len() <= MAX_ID_BYTES
+                    && !text.chars().any(char::is_control) =>
+            {
+                Ok(Self::Text(text))
+            }
+            _ => Err(INVALID),
+        }
+    }
+
     pub(crate) fn render(&self) -> String {
         match self {
             Self::Number(value) => value.to_string(),
@@ -112,34 +129,14 @@ pub(crate) fn decode_request(frame: &[u8]) -> Result<RpcRequest, RpcError> {
     };
     let kind = match object.remove("id") {
         None => RequestKind::Notification,
-        Some(Value::Number(number)) => number
-            .as_u64()
-            .map(RequestId::Number)
-            .map(RequestKind::Call)
-            .ok_or_else(|| {
-                RpcError::request(
-                    "invalid request: id must be an unsigned integer or bounded string",
-                )
-            })?,
-        Some(Value::String(text))
-            if !text.is_empty()
-                && text.len() <= MAX_ID_BYTES
-                && !text.chars().any(char::is_control) =>
-        {
-            RequestKind::Call(RequestId::Text(text))
-        }
-        Some(_) => {
-            return Err(RpcError::request(
-                "invalid request: id must be an unsigned integer or bounded string",
-            ));
-        }
+        Some(value) => RequestKind::Call(RequestId::parse(value).map_err(RpcError::request)?),
     };
     let params = match object.remove("params") {
         None => None,
         Some(Value::Object(params)) => Some(params),
         Some(_) => {
-            let (response_id, suppress_response) = match &kind {
-                RequestKind::Call(id) => (Some(id.clone()), false),
+            let (response_id, suppress_response) = match kind {
+                RequestKind::Call(id) => (Some(id), false),
                 RequestKind::Notification => (None, true),
             };
             return Err(RpcError {
@@ -161,12 +158,13 @@ pub(crate) fn decode_request(frame: &[u8]) -> Result<RpcRequest, RpcError> {
     })
 }
 
+const PREFIX: &str = r#"{"jsonrpc":"2.0","id":"#;
+
 pub(crate) fn bounded_success_response(
     id: &RequestId,
     result_json: &str,
     max_frame_bytes: usize,
 ) -> Vec<u8> {
-    const PREFIX: &str = "{\"jsonrpc\":\"2.0\",\"id\":";
     const MIDDLE: &str = ",\"result\":";
     let rendered_id = id.render();
     let required = PREFIX
@@ -176,20 +174,9 @@ pub(crate) fn bounded_success_response(
         .and_then(|value| value.checked_add(result_json.len()))
         .and_then(|value| value.checked_add(2)); // closing brace plus LF
     if required.is_none_or(|required| required > max_frame_bytes) {
-        return bounded_overflow_response(Some(id), max_frame_bytes);
+        return bounded_overflow_response(&rendered_id, max_frame_bytes);
     }
     format!("{PREFIX}{rendered_id}{MIDDLE}{result_json}}}").into_bytes()
-}
-
-/// Build one compact canonical error response. `None` renders the required
-/// null id for a frame whose id could not be authenticated.
-pub(crate) fn error_response(id: Option<&RequestId>, code: i64, message: &str) -> Vec<u8> {
-    let id = id.map_or_else(|| "null".to_owned(), RequestId::render);
-    let message = serde_json::to_string(message).expect("strings always serialize");
-    format!(
-        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":{code},\"message\":{message}}}}}"
-    )
-    .into_bytes()
 }
 
 pub(crate) fn bounded_error_response(
@@ -198,24 +185,10 @@ pub(crate) fn bounded_error_response(
     message: &str,
     max_frame_bytes: usize,
 ) -> Vec<u8> {
-    const PREFIX: &str = "{\"jsonrpc\":\"2.0\",\"id\":";
-    const MIDDLE: &str = ",\"error\":{\"code\":";
-    const MESSAGE: &str = ",\"message\":";
-    let rendered_id = id.map_or_else(|| "null".to_owned(), RequestId::render);
-    let rendered_code = code.to_string();
-    let message_bytes = quoted_json_bytes(message);
-    let required = PREFIX
-        .len()
-        .checked_add(rendered_id.len())
-        .and_then(|value| value.checked_add(MIDDLE.len()))
-        .and_then(|value| value.checked_add(rendered_code.len()))
-        .and_then(|value| value.checked_add(MESSAGE.len()))
-        .and_then(|value| value.checked_add(message_bytes))
-        .and_then(|value| value.checked_add(3)); // two closing braces plus LF
-    if required.is_none_or(|required| required > max_frame_bytes) {
-        return bounded_overflow_response(id, max_frame_bytes);
-    }
-    error_response(id, code, message)
+    let rendered = id.map(RequestId::render);
+    let id = rendered.as_deref().unwrap_or("null");
+    error_frame(id, &code.to_string(), message, None, max_frame_bytes)
+        .unwrap_or_else(|| bounded_overflow_response(id, max_frame_bytes))
 }
 
 /// Build one bounded compact application error response with an already
@@ -228,44 +201,56 @@ pub(crate) fn bounded_application_error_response_with_data(
     data_json: &str,
     max_frame_bytes: usize,
 ) -> Vec<u8> {
-    const PREFIX: &str = "{\"jsonrpc\":\"2.0\",\"id\":";
-    const MIDDLE: &str = ",\"error\":{\"code\":";
-    const MESSAGE: &str = ",\"message\":";
-    const DATA: &str = ",\"data\":";
-    let rendered_id = id.render();
-    let rendered_code = (-32000_i64).to_string();
-    let message_bytes = quoted_json_bytes(message);
-    let required = PREFIX
-        .len()
-        .checked_add(rendered_id.len())
-        .and_then(|value| value.checked_add(MIDDLE.len()))
-        .and_then(|value| value.checked_add(rendered_code.len()))
-        .and_then(|value| value.checked_add(MESSAGE.len()))
-        .and_then(|value| value.checked_add(message_bytes))
-        .and_then(|value| value.checked_add(DATA.len()))
-        .and_then(|value| value.checked_add(data_json.len()))
-        .and_then(|value| value.checked_add(3)); // two closing braces plus LF
-    if required.is_none_or(|required| required > max_frame_bytes) {
-        return bounded_overflow_response(Some(id), max_frame_bytes);
-    }
-    let message = serde_json::to_string(message).expect("strings always serialize");
-    format!(
-        "{{\"jsonrpc\":\"2.0\",\"id\":{rendered_id},\"error\":{{\"code\":-32000,\"message\":{message},\"data\":{data_json}}}}}"
-    )
-    .into_bytes()
+    let id = id.render();
+    error_frame(&id, "-32000", message, Some(data_json), max_frame_bytes)
+        .unwrap_or_else(|| bounded_overflow_response(&id, max_frame_bytes))
 }
 
-fn bounded_overflow_response(id: Option<&RequestId>, max_frame_bytes: usize) -> Vec<u8> {
-    let correlated = error_response(id, -32001, "response exceeds configured byte limit");
-    if correlated
-        .len()
-        .checked_add(1)
-        .is_some_and(|required| required <= max_frame_bytes)
-    {
-        correlated
-    } else {
-        response_overflow_error().to_vec()
+// Check the complete frame including LF before copying payloads. Keep the
+// existing conservative control-character charge for admission.
+fn error_frame(
+    id: &str,
+    code: &str,
+    message: &str,
+    data: Option<&str>,
+    limit: usize,
+) -> Option<Vec<u8>> {
+    const ERROR: &str = r#","error":{"code":"#;
+    const MESSAGE: &str = r#","message":"#;
+    const DATA: &str = r#","data":"#;
+    let mut required = PREFIX.len() + ERROR.len() + MESSAGE.len() + 3;
+    required = required
+        .checked_add(id.len())?
+        .checked_add(code.len())?
+        .checked_add(quoted_json_bytes(message))?;
+    if let Some(data) = data {
+        required = required.checked_add(DATA.len())?.checked_add(data.len())?;
     }
+    if required > limit {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(required - 1);
+    for part in [PREFIX, id, ERROR, code, MESSAGE] {
+        bytes.extend_from_slice(part.as_bytes());
+    }
+    serde_json::to_writer(&mut bytes, message).expect("strings always serialize");
+    if let Some(data) = data {
+        bytes.extend_from_slice(DATA.as_bytes());
+        bytes.extend_from_slice(data.as_bytes());
+    }
+    bytes.extend_from_slice(b"}}");
+    Some(bytes)
+}
+
+fn bounded_overflow_response(id: &str, max_frame_bytes: usize) -> Vec<u8> {
+    error_frame(
+        id,
+        "-32001",
+        "response exceeds configured byte limit",
+        None,
+        max_frame_bytes,
+    )
+    .unwrap_or_else(|| response_overflow_error().to_vec())
 }
 
 fn quoted_json_bytes(value: &str) -> usize {
@@ -489,10 +474,11 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":9,"result":{"z":1,"a":2}}"#
         );
         assert_eq!(
-            error_response(
+            bounded_error_response(
                 Some(&RequestId::Text("a\"b".into())),
                 INVALID_PARAMS,
                 "bad\nvalue",
+                usize::MAX,
             ),
             br#"{"jsonrpc":"2.0","id":"a\"b","error":{"code":-32602,"message":"bad\nvalue"}}"#
         );
@@ -514,6 +500,37 @@ mod tests {
             )
         );
         assert!(is_overflow_response(&overflow));
+    }
+
+    #[test]
+    fn escaped_id_survives_invalid_params_and_bounded_error_fallback() {
+        let text = format!("{}\\\"", "é".repeat(63));
+        let id = serde_json::to_string(&text).unwrap();
+        let request = format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"run","params":[]}}"#);
+        let error = decode_request(request.as_bytes()).unwrap_err();
+        assert_eq!(error.code, INVALID_PARAMS);
+        assert_eq!(error.response_id, Some(RequestId::Text(text)));
+        let response = |limit| {
+            bounded_error_response(
+                error.response_id.as_ref(),
+                i64::MIN,
+                &"é\n".repeat(64),
+                limit,
+            )
+        };
+        let overflow = format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32001,"message":"response exceeds configured byte limit"}}}}"#
+        );
+        let exact = response(usize::MAX);
+        assert_eq!(response(exact.len() + 1), exact);
+        assert_eq!(response(exact.len()), overflow.as_bytes());
+        assert_eq!(response(overflow.len() + 1), overflow.as_bytes());
+        assert_eq!(response(overflow.len()), response_overflow_error());
+        let oversized = request.replace("é", "界");
+        assert_eq!(
+            decode_request(oversized.as_bytes()).unwrap_err().code,
+            INVALID_REQUEST
+        );
     }
 
     #[test]

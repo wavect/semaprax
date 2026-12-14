@@ -1,69 +1,28 @@
-use std::collections::BTreeMap;
+use crate::image_project::{ProjectFixture, CALCULATOR_FILES};
+use crate::temp_dir::TempDir;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project;
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-const PROJECT_FILES: &[&str] = &[
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
 const EXPECTED_42_LINE: &[u8] = b"42\n";
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-project-rename-v1-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in PROJECT_FILES {
-            std::fs::copy(source.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-
-    fn core(&self) -> PathBuf {
-        self.0.join("src/core.spx")
-    }
+fn calculator(label: &str) -> ProjectFixture {
+    ProjectFixture::calculator_named(&format!("project-rename-v1-{label}"))
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-struct Output(PathBuf);
+// Reserve the parent. Publication requires an absent destination.
+struct Output(TempDir);
 
 impl Output {
     fn fresh(label: &str) -> Self {
-        Self(std::env::temp_dir().join(format!(
-            "semaprax-project-rename-output-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        )))
+        Self(TempDir::new(&format!("project-rename-output-{label}")))
     }
-}
 
-impl Drop for Output {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+    fn path(&self) -> PathBuf {
+        self.0.join("web")
     }
 }
 
@@ -74,7 +33,7 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn start(fixture: &Fixture, rename: bool, extra: &[&str]) -> Self {
+    fn start(fixture: &ProjectFixture, rename: bool, extra: &[&str]) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semapraxd"));
         command
             .arg("--stdio")
@@ -207,44 +166,16 @@ fn apply_request(
     })
 }
 
-fn inventory(root: &Path) -> BTreeMap<String, Vec<u8>> {
-    fn visit(root: &Path, path: &Path, facts: &mut BTreeMap<String, Vec<u8>>) {
-        let mut entries = std::fs::read_dir(path)
-            .unwrap()
-            .map(|entry| entry.unwrap())
-            .collect::<Vec<_>>();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            if entry.file_type().unwrap().is_dir() {
-                visit(root, &entry.path(), facts);
-            } else {
-                facts.insert(
-                    entry
-                        .path()
-                        .strip_prefix(root)
-                        .unwrap()
-                        .to_string_lossy()
-                        .replace('\\', "/"),
-                    std::fs::read(entry.path()).unwrap(),
-                );
-            }
-        }
-    }
-    let mut facts = BTreeMap::new();
-    visit(root, root, &mut facts);
-    facts
-}
-
-fn build_web(fixture: &Fixture, output: &Output) {
+fn build_web(fixture: &ProjectFixture, output: &Output) {
     project::with_authenticated_project(&fixture.manifest(), |snapshot| {
-        snapshot.build_web(&output.0)
+        snapshot.build_web(&output.path())
     })
     .unwrap();
 }
 
 fn run_node_consumer(output: &Output) {
     std::fs::write(
-        output.0.join("verify-rename.mjs"),
+        output.path().join("verify-rename.mjs"),
         r#"import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { instantiateBytes } from "./semaprax.bindings.js";
@@ -260,7 +191,7 @@ assert.deepEqual(runtime.call("calculator.not", true), {ok:true,value:false});
     .unwrap();
     let result = Command::new("node")
         .arg("verify-rename.mjs")
-        .current_dir(&output.0)
+        .current_dir(output.path())
         .output()
         .unwrap();
     assert!(
@@ -271,7 +202,7 @@ assert.deepEqual(runtime.call("calculator.not", true), {ok:true,value:false});
 }
 
 struct ProjectRustSdk {
-    _root: Fixture,
+    _root: ProjectFixture,
     project_revision: String,
     workspace_revision: String,
     project_subject_digest: String,
@@ -283,10 +214,10 @@ fn project_rust_sdk_gate() -> bool {
         == Some(std::ffi::OsStr::new("1"))
 }
 
-fn run_project_rust_sdk(fixture: &Fixture, label: &str) -> ProjectRustSdk {
-    let root = Fixture::new(&format!("rust-sdk-{label}"));
-    let generated = root.0.join("generated-project-sdk");
-    let consumer = root.0.join("project-consumer");
+fn run_project_rust_sdk(fixture: &ProjectFixture, label: &str) -> ProjectRustSdk {
+    let root = calculator(&format!("rust-sdk-{label}"));
+    let generated = root.path().join("generated-project-sdk");
+    let consumer = root.path().join("project-consumer");
     std::fs::create_dir_all(consumer.join("src")).unwrap();
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-rust");
     for relative in ["Cargo.toml", "src/main.rs"] {
@@ -348,7 +279,7 @@ fn run_project_rust_sdk(fixture: &Fixture, label: &str) -> ProjectRustSdk {
     let sources = manifest["project_subject"]["sources"]
         .as_array()
         .expect("Project SDK manifest must carry exact source facts");
-    assert_eq!(sources.len(), PROJECT_FILES.len() - 1);
+    assert_eq!(sources.len(), CALCULATOR_FILES.len() - 1);
     let source_revisions = sources
         .iter()
         .map(|source| {
@@ -378,7 +309,7 @@ fn run_project_rust_sdk(fixture: &Fixture, label: &str) -> ProjectRustSdk {
 
 #[test]
 fn project_rename_transaction_refreshes_the_exact_project_and_preserves_web_api() {
-    let fixture = Fixture::new("vertical");
+    let fixture = calculator("vertical");
     let baseline_web = Output::fresh("baseline");
     let renamed_web = Output::fresh("renamed");
     build_web(&fixture, &baseline_web);
@@ -451,7 +382,7 @@ fn project_rename_transaction_refreshes_the_exact_project_and_preserves_web_api(
         candidate_source
     );
 
-    let core = std::fs::read_to_string(fixture.core()).unwrap();
+    let core = std::fs::read_to_string(fixture.path().join("src/core.spx")).unwrap();
     assert!(core.contains("@id(\"calculator.add\")\nfn sum("));
     assert!(!core.contains("fn add("));
 
@@ -523,8 +454,8 @@ fn project_rename_transaction_refreshes_the_exact_project_and_preserves_web_api(
     build_web(&fixture, &renamed_web);
     for artifact in ["app.wasm", "semaprax.bindings.js", "semaprax.bindings.d.ts"] {
         assert_eq!(
-            std::fs::read(baseline_web.0.join(artifact)).unwrap(),
-            std::fs::read(renamed_web.0.join(artifact)).unwrap(),
+            std::fs::read(baseline_web.path().join(artifact)).unwrap(),
+            std::fs::read(renamed_web.path().join(artifact)).unwrap(),
             "display rename changed stable-ID Web artifact {artifact}"
         );
     }
@@ -555,8 +486,8 @@ fn project_rename_transaction_refreshes_the_exact_project_and_preserves_web_api(
 
 #[test]
 fn rename_methods_are_opt_in_and_unknown_change_authority_stays_closed() {
-    let fixture = Fixture::new("method-isolation");
-    let before = inventory(&fixture.0);
+    let fixture = calculator("method-isolation");
+    let before = fixture.inventory();
     let mut daemon = Daemon::start(&fixture, false, &[]);
     let protocol = daemon.call(json!({"jsonrpc":"2.0","id":1,"method":"protocol"}));
     assert_eq!(
@@ -578,26 +509,26 @@ fn rename_methods_are_opt_in_and_unknown_change_authority_stays_closed() {
     let (status, stderr) = daemon.finish();
     assert!(status.success(), "daemon failed: {stderr}");
     assert!(stderr.is_empty());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn stale_notifications_and_preview_digest_mismatch_are_no_write() {
-    let fixture = Fixture::new("no-write-rejections");
-    let before = inventory(&fixture.0);
+    let fixture = calculator("no-write-rejections");
+    let before = fixture.inventory();
     let mut daemon = Daemon::start(&fixture, true, &[]);
     let (project, workspace) = open(&mut daemon, 1);
 
     let stale = daemon.call(preview_request(2, "sha256:stale", &workspace));
     assert_eq!(stale["error"]["code"], -32602);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 
     let mut notification = preview_request(0, &project, &workspace);
     notification.as_object_mut().unwrap().remove("id");
     daemon.notify(notification);
     let ping = daemon.call(json!({"jsonrpc":"2.0","id":3,"method":"ping"}));
     assert_eq!(ping["result"]["state"], "open");
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 
     let preview = daemon.call(preview_request(4, &project, &workspace));
     let digest = preview["result"]["preview"]["preview_digest"]
@@ -605,32 +536,32 @@ fn stale_notifications_and_preview_digest_mismatch_are_no_write() {
         .unwrap();
     let mismatch = daemon.call(apply_request(5, &project, &workspace, "sha256:mismatch"));
     assert_eq!(mismatch["error"]["code"], -32602);
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 
     let mut apply_notification = apply_request(0, &project, &workspace, digest);
     apply_notification.as_object_mut().unwrap().remove("id");
     daemon.notify(apply_notification);
     let ping = daemon.call(json!({"jsonrpc":"2.0","id":6,"method":"ping"}));
     assert_eq!(ping["result"]["state"], "prepared");
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 
     let reopen = daemon.call(json!({"jsonrpc":"2.0","id":7,"method":"workspace/open"}));
     assert_eq!(reopen["error"]["code"], -32000);
     let still_prepared = daemon.call(json!({"jsonrpc":"2.0","id":8,"method":"ping"}));
     assert_eq!(still_prepared["result"]["state"], "prepared");
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 
     daemon.call(json!({"jsonrpc":"2.0","id":9,"method":"shutdown"}));
     let (status, stderr) = daemon.finish();
     assert!(status.success(), "daemon failed: {stderr}");
     assert!(stderr.is_empty());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn preview_response_overflow_is_terminal_and_never_writes() {
-    let fixture = Fixture::new("response-cap");
-    let before = inventory(&fixture.0);
+    let fixture = calculator("response-cap");
+    let before = fixture.inventory();
     let mut daemon = Daemon::start(&fixture, true, &["--max-response-bytes", "512"]);
     let (project, workspace) = open(&mut daemon, 1);
     let overflow = daemon.call(preview_request(2, &project, &workspace));
@@ -639,20 +570,20 @@ fn preview_response_overflow_is_terminal_and_never_writes() {
     let (status, stderr) = daemon.finish();
     assert!(status.success(), "daemon failed: {stderr}");
     assert!(stderr.is_empty());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn a0_lock_contention_rejects_apply_without_source_or_plan_loss() {
-    let fixture = Fixture::new("lock-contention");
-    let before = inventory(&fixture.0);
+    let fixture = calculator("lock-contention");
+    let before = fixture.inventory();
     let mut daemon = Daemon::start(&fixture, true, &[]);
     let (project, workspace) = open(&mut daemon, 1);
     let preview = daemon.call(preview_request(2, &project, &workspace));
     let digest = preview["result"]["preview"]["preview_digest"]
         .as_str()
         .unwrap();
-    let lock = fixture.0.join("src/.core.spx.semaprax-patch.lock");
+    let lock = fixture.path().join("src/.core.spx.semaprax-patch.lock");
     std::fs::write(&lock, b"foreign lock").unwrap();
 
     let rejected = daemon.call(apply_request(3, &project, &workspace, digest));
@@ -662,8 +593,8 @@ fn a0_lock_contention_rejects_apply_without_source_or_plan_loss() {
         .unwrap()
         .contains("SPX-I205"));
     assert_eq!(
-        std::fs::read_to_string(fixture.core()).unwrap(),
-        String::from_utf8(before["src/core.spx"].clone()).unwrap()
+        std::fs::read_to_string(fixture.path().join("src/core.spx")).unwrap(),
+        std::str::from_utf8(before[Path::new("src/core.spx")].as_deref().unwrap()).unwrap()
     );
     let state = daemon.call(json!({"jsonrpc":"2.0","id":4,"method":"ping"}));
     assert_eq!(state["result"]["state"], "prepared");
@@ -673,14 +604,14 @@ fn a0_lock_contention_rejects_apply_without_source_or_plan_loss() {
     let (status, stderr) = daemon.finish();
     assert!(status.success(), "daemon failed: {stderr}");
     assert!(stderr.is_empty());
-    assert_eq!(inventory(&fixture.0), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[cfg(unix)]
 #[test]
 fn same_byte_target_substitution_after_preview_invalidates_without_commit() {
-    let fixture = Fixture::new("same-byte-target-substitution");
-    let before = std::fs::read(fixture.core()).unwrap();
+    let fixture = calculator("same-byte-target-substitution");
+    let before = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let mut daemon = Daemon::start(&fixture, true, &[]);
     let (project, workspace) = open(&mut daemon, 1);
     let preview = daemon.call(preview_request(2, &project, &workspace));
@@ -688,16 +619,19 @@ fn same_byte_target_substitution_after_preview_invalidates_without_commit() {
         .as_str()
         .unwrap();
 
-    let replacement = fixture.0.join("src/core.replacement");
+    let replacement = fixture.path().join("src/core.replacement");
     std::fs::write(&replacement, &before).unwrap();
-    std::fs::rename(&replacement, fixture.core()).unwrap();
+    std::fs::rename(&replacement, fixture.path().join("src/core.spx")).unwrap();
     let rejected = daemon.call(apply_request(3, &project, &workspace, digest));
     assert_eq!(rejected["error"]["code"], -32000);
     assert!(rejected["error"]["message"]
         .as_str()
         .unwrap()
         .contains("SPX-J102"));
-    assert_eq!(std::fs::read(fixture.core()).unwrap(), before);
+    assert_eq!(
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
+        before
+    );
     let absorbing = daemon.call(
         json!({"jsonrpc":"2.0","id":4,"method":"check","params":subject(&project,&workspace)}),
     );
@@ -706,4 +640,33 @@ fn same_byte_target_substitution_after_preview_invalidates_without_commit() {
     let (status, stderr) = daemon.finish();
     assert!(!status.success());
     assert!(stderr.contains("SPX-J102"));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_write_inventory_distinguishes_literal_backslashes_from_nested_paths() {
+    let project = ProjectFixture::new("rename-inventory");
+    let nested = project.path().join("src/core.spx");
+    let literal = project.path().join(r"src\core.spx");
+    std::fs::write(&nested, b"before").unwrap();
+    std::fs::write(&literal, b"before").unwrap();
+    let before = project.inventory();
+    assert_eq!(before.len(), 3);
+    for file in [&nested, &literal] {
+        std::fs::write(file, b"changed").unwrap();
+        assert_ne!(project.inventory(), before);
+        std::fs::write(file, b"before").unwrap();
+        assert_eq!(project.inventory(), before);
+    }
+}
+
+#[test]
+fn no_write_inventory_distinguishes_empty_files_and_directories() {
+    let project = ProjectFixture::new("rename-empty-entry");
+    let path = project.path().join("src");
+    let before = project.inventory();
+    std::fs::remove_dir(&path).unwrap();
+    assert_ne!(project.inventory(), before);
+    std::fs::write(&path, b"").unwrap();
+    assert_ne!(project.inventory(), before);
 }

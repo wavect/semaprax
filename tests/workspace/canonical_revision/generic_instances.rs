@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeMap;
 
 fn fixture(label: &str, marker: bool) -> ProjectFixture {
     let fixture = owned_vec(label, false);

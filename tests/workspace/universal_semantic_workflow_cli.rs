@@ -1,5 +1,4 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::Arc;
 
@@ -46,28 +45,6 @@ impl Fixture {
     }
 }
 
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, output: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut entries = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        entries.sort();
-        for path in entries {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                output.insert(relative, Vec::new());
-                visit(root, &path, output);
-            } else {
-                output.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut output = BTreeMap::new();
-    visit(root, root, &mut output);
-    output
-}
-
 fn assert_success(output: &Output) {
     assert!(
         output.status.success(),
@@ -81,7 +58,7 @@ fn assert_success(output: &Output) {
 #[test]
 fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace_revision = service.active_generation().workspace_revision().to_owned();
@@ -194,13 +171,13 @@ fn all_five_query_modes_equal_the_exact_direct_core_results_and_write_nothing() 
             "{arguments:?}"
         );
     }
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn declaration_paging_and_legacy_query_remain_exact() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace_revision = service.active_generation().workspace_revision();
@@ -247,13 +224,13 @@ fn declaration_paging_and_legacy_query_remain_exact() {
     ]);
     assert_success(&output);
     assert_eq!(output.stdout, expected.as_bytes());
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn explicit_stale_revision_and_malformed_query_grammar_fail_closed() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let stale = format!("sha256:{}", "0".repeat(64));
     let output = fixture.invoke(&[
         "query",
@@ -298,13 +275,13 @@ fn explicit_stale_revision_and_malformed_query_grammar_fail_closed() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_targets() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -347,10 +324,10 @@ fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_ta
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(!output.stderr.is_empty());
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 
     let commented = Fixture::new(true);
-    let commented_before = inventory(commented.0.path());
+    let commented_before = commented.0.inventory();
     let output = commented.invoke(&[
         "change",
         "preview",
@@ -362,13 +339,13 @@ fn change_preview_result_and_evidence_equal_direct_transaction_and_reject_bad_ta
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-G525"));
-    assert_eq!(inventory(commented.0.path()), commented_before);
+    assert_eq!(commented.0.inventory(), commented_before);
 }
 
 #[test]
 fn add_contract_preview_prints_exact_core_result_and_evidence_without_writes() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -411,13 +388,13 @@ fn add_contract_preview_prints_exact_core_result_and_evidence_without_writes() {
     let output = fixture.invoke(&evidence);
     assert_success(&output);
     assert_eq!(output.stdout, artifacts.evidence().as_bytes());
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn add_declaration_preview_prints_a_validated_result_without_writes() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let declaration = json!({
         "id":"calculator.increment", "name":"increment",
         "parameters":[{"mode":"value","name":"value","type":"i64"}],
@@ -443,13 +420,13 @@ fn add_declaration_preview_prints_a_validated_result_without_writes() {
         json!(["calculator.increment"])
     );
     assert_eq!(result["authority"]["commit_performed"], false);
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn malformed_change_grammar_is_status_two_and_inert() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     for arguments in [
         vec!["change"],
         vec!["change", "preview", fixture.0.path().to_str().unwrap()],
@@ -475,5 +452,5 @@ fn malformed_change_grammar_is_status_two_and_inert() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }

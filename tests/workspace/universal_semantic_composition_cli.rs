@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 
@@ -43,28 +41,6 @@ impl Fixture {
     }
 }
 
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, output: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                output.insert(relative, Vec::new());
-                visit(root, &path, output);
-            } else {
-                output.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut output = BTreeMap::new();
-    visit(root, root, &mut output);
-    output
-}
-
 fn rename(
     revision: &ProjectRevision,
     target: &str,
@@ -92,7 +68,7 @@ fn assert_success(output: &Output) {
 #[test]
 fn preview_structural_diff_is_exact_core_output_and_legacy_artifacts_stay_exact() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let base = fixture.revision();
     let transaction = rename(&base, "calculator.add", "add", "sum");
     let artifacts = transaction.validate(Arc::clone(&base)).unwrap();
@@ -127,7 +103,7 @@ fn preview_structural_diff_is_exact_core_output_and_legacy_artifacts_stay_exact(
     let output = fixture.invoke(&evidence);
     assert_success(&output);
     assert_eq!(output.stdout, artifacts.evidence().as_bytes());
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
@@ -135,8 +111,8 @@ fn rebase_is_exact_core_output_and_rechecks_both_unchanged_roots() {
     let base_fixture = Fixture::new();
     let onto_fixture = Fixture::new();
     onto_fixture.rename_subtract_projection();
-    let base_before = inventory(base_fixture.0.path());
-    let onto_before = inventory(onto_fixture.0.path());
+    let base_before = base_fixture.0.inventory();
+    let onto_before = onto_fixture.0.inventory();
     let base = base_fixture.revision();
     let onto = onto_fixture.revision();
     let transaction = rename(&base, "calculator.add", "add", "sum");
@@ -164,14 +140,14 @@ fn rebase_is_exact_core_output_and_rechecks_both_unchanged_roots() {
     ]);
     assert_success(&output);
     assert_eq!(output.stdout, expected.to_json().as_bytes());
-    assert_eq!(inventory(base_fixture.0.path()), base_before);
-    assert_eq!(inventory(onto_fixture.0.path()), onto_before);
+    assert_eq!(base_fixture.0.inventory(), base_before);
+    assert_eq!(onto_fixture.0.inventory(), onto_before);
 }
 
 #[test]
 fn both_explicit_merge_orders_equal_the_exact_core_artifacts() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let base = fixture.revision();
     let left = rename(&base, "calculator.add", "add", "sum");
     let right = rename(&base, "calculator.subtract", "subtract", "difference");
@@ -205,15 +181,15 @@ fn both_explicit_merge_orders_equal_the_exact_core_artifacts() {
         assert_success(&output);
         assert_eq!(output.stdout, expected.to_json().as_bytes(), "{cli_order}");
     }
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn hostile_options_orders_and_stale_revisions_fail_without_writes() {
     let fixture = Fixture::new();
     let onto = Fixture::new();
-    let fixture_before = inventory(fixture.0.path());
-    let onto_before = inventory(onto.0.path());
+    let fixture_before = fixture.0.inventory();
+    let onto_before = onto.0.inventory();
     let stale = format!("sha256:{}", "0".repeat(64));
     let root = fixture.0.path().to_str().unwrap();
     let onto_root = onto.0.path().to_str().unwrap();
@@ -330,6 +306,6 @@ fn hostile_options_orders_and_stale_revisions_fail_without_writes() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
-    assert_eq!(inventory(fixture.0.path()), fixture_before);
-    assert_eq!(inventory(onto.0.path()), onto_before);
+    assert_eq!(fixture.0.inventory(), fixture_before);
+    assert_eq!(onto.0.inventory(), onto_before);
 }

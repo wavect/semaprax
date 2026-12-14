@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -80,28 +78,6 @@ record Pair
     fn revision(&self) -> Arc<ProjectRevision> {
         self.0.revision()
     }
-}
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, result: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                result.insert(relative, Vec::new());
-                visit(root, &path, result);
-            } else {
-                result.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut result = BTreeMap::new();
-    visit(root, root, &mut result);
-    result
 }
 
 fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
@@ -227,7 +203,7 @@ fn checked_ownership_and_direct_consumer_facts_are_canonical_and_replayable() {
 #[test]
 fn five_query_constructors_round_trip_and_delegate_exact_payloads() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let snapshot = service
@@ -288,7 +264,7 @@ fn five_query_constructors_round_trip_and_delegate_exact_payloads() {
             .impact(kind, "calculator.add", WorkspaceImpactOptions::default())
             .unwrap()
     );
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
@@ -341,7 +317,7 @@ fn declaration_pages_are_complete_nonoverlapping_and_match_the_direct_project_qu
 #[test]
 fn available_rename_is_truthful_but_still_requires_full_transaction_validation() {
     let fixture = Fixture::new(false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let snapshot = service
@@ -411,7 +387,7 @@ fn available_rename_is_truthful_but_still_requires_full_transaction_validation()
         service.active_generation().workspace_revision(),
         snapshot.workspace_revision()
     );
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]

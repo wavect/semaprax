@@ -1,6 +1,5 @@
 use crate::image_project::ProjectFixture;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -134,28 +133,6 @@ fn canonical_revision_selects_the_exact_highest_authenticated_prelude_contract()
         assert_eq!(descriptor["compiler_prelude"]["schema"], expected_schema);
         assert_eq!(descriptor["compiler_prelude"]["digest"], expected_digest);
     }
-}
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path.strip_prefix(root).unwrap().to_path_buf();
-            if path.is_dir() {
-                entries.insert(relative, Vec::new());
-                visit(root, &path, entries);
-            } else {
-                entries.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    visit(root, root, &mut entries);
-    entries
 }
 
 fn framed(domain: &[u8], bytes: &[u8]) -> String {
@@ -392,7 +369,7 @@ fn canonical_revision_components_replay_and_legacy_bytes_are_read_only() {
 
     let fixture = calculator("components", |source| source);
     let revision = fixture.revision();
-    let before = inventory(fixture.path());
+    let before = fixture.inventory();
     let legacy = (
         revision.project_revision().to_owned(),
         revision.workspace_revision().to_owned(),
@@ -563,7 +540,7 @@ fn canonical_revision_components_replay_and_legacy_bytes_are_read_only() {
             .to_json(),
         legacy.3
     );
-    assert_eq!(inventory(fixture.path()), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]

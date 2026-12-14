@@ -1,6 +1,5 @@
 use crate::image_project::ProjectFixture;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
 use semaprax::project::{self, ProjectNpmBuild};
@@ -8,79 +7,48 @@ use serde_json::{json, Value};
 
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
-struct Fixture(ProjectFixture);
-
-impl Fixture {
-    fn new(label: &str) -> Self {
-        let project = ProjectFixture::new(&format!("project-transport-v5-{label}"));
-        let root = project.path();
-        std::fs::write(
+fn owned(label: &str) -> ProjectFixture {
+    let project = ProjectFixture::new(&format!("project-transport-v5-{label}"));
+    let root = project.path();
+    std::fs::write(
             root.join("semaprax.toml"),
             format!(
                 "schema = \"semaprax.project.v8\"\nname = \"agent-owned-{label}\"\nversion = \"1.0.0\"\nprofile = \"owned-data-api.v1\"\nentry = \"agent_owned.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"agent-owned.payload\"]\ntests = [\"agent_owned.tests\"]\n"
             ),
         )
         .unwrap();
-        std::fs::write(
+    std::fs::write(
             root.join("src/app.spx"),
             "module agent_owned.app;\n\n@id(\"agent-owned.payload\")\nfn payload(input: borrow Slice<u8>) -> Bytes\n{\n    bytes_copy(input)\n}\n\n@id(\"agent-owned.app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         )
         .unwrap();
-        std::fs::write(
+    std::fs::write(
             root.join("src/tests.spx"),
             "module agent_owned.tests;\n\n@id(\"agent-owned.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
         )
         .unwrap();
-        Self(project)
-    }
+    project
+}
 
-    fn manifest(&self) -> PathBuf {
-        self.0.manifest()
-    }
-
-    fn legacy(label: &str) -> Self {
-        let project = ProjectFixture::new(&format!("project-transport-v5-legacy-{label}"));
-        let root = project.path();
-        std::fs::write(
+fn legacy_fixture(label: &str) -> ProjectFixture {
+    let project = ProjectFixture::new(&format!("project-transport-v5-legacy-{label}"));
+    let root = project.path();
+    std::fs::write(
             root.join("semaprax.toml"),
             "schema = \"semaprax.project.v1\"\nname = \"legacy\"\nentry = \"legacy.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"legacy.value\"]\ntests = [\"legacy.tests\"]\n",
         )
         .unwrap();
-        std::fs::write(
+    std::fs::write(
             root.join("src/app.spx"),
             "module legacy.app;\n\n@id(\"legacy.value\")\nfn value() -> i64\n{\n    1\n}\n\n@id(\"legacy.app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         )
         .unwrap();
-        std::fs::write(
-            root.join("src/tests.spx"),
-            "module legacy.tests;\n\n@id(\"legacy.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
-        )
-        .unwrap();
-        Self(project)
-    }
-
-    fn inventory(&self) -> Vec<(String, Vec<u8>)> {
-        fn visit(root: &Path, directory: &Path, rows: &mut Vec<(String, Vec<u8>)>) {
-            for entry in std::fs::read_dir(directory).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    visit(root, &path, rows);
-                } else {
-                    rows.push((
-                        path.strip_prefix(root)
-                            .unwrap()
-                            .to_string_lossy()
-                            .into_owned(),
-                        std::fs::read(path).unwrap(),
-                    ));
-                }
-            }
-        }
-        let mut rows = Vec::new();
-        visit(self.0.path(), self.0.path(), &mut rows);
-        rows.sort_by(|left, right| left.0.cmp(&right.0));
-        rows
-    }
+    std::fs::write(
+        root.join("src/tests.spx"),
+        "module legacy.tests;\n\n@id(\"legacy.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    project
 }
 
 struct Daemon {
@@ -91,7 +59,7 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn start(fixture: &Fixture, profile: bool, max_response_bytes: usize) -> Self {
+    fn start(fixture: &ProjectFixture, profile: bool, max_response_bytes: usize) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semapraxd"));
         command
             .arg("--stdio")
@@ -181,7 +149,7 @@ fn extract_build(raw: &str) -> &str {
     &raw[start..raw.len() - 2]
 }
 
-fn direct_descriptor(fixture: &Fixture) -> project::PublicApiDescriptor {
+fn direct_descriptor(fixture: &ProjectFixture) -> project::PublicApiDescriptor {
     project::with_authenticated_project(&fixture.manifest(), |snapshot| {
         snapshot.public_api_descriptor()
     })
@@ -189,7 +157,7 @@ fn direct_descriptor(fixture: &Fixture) -> project::PublicApiDescriptor {
 }
 
 fn direct_descriptor_and_build(
-    fixture: &Fixture,
+    fixture: &ProjectFixture,
 ) -> (project::PublicApiDescriptor, ProjectNpmBuild) {
     project::with_authenticated_project(&fixture.manifest(), |snapshot| {
         let descriptor = snapshot.public_api_descriptor()?;
@@ -201,7 +169,7 @@ fn direct_descriptor_and_build(
 
 #[test]
 fn v5_returns_one_exact_descriptor_and_replayable_carrier_without_authority() {
-    let fixture = Fixture::new("primary");
+    let fixture = owned("primary");
     let before = fixture.inventory();
     let (direct_descriptor, direct_build) = direct_descriptor_and_build(&fixture);
     direct_build
@@ -335,8 +303,8 @@ fn v5_returns_one_exact_descriptor_and_replayable_carrier_without_authority() {
 
 #[test]
 fn v5_rejects_decoys_foreign_remints_and_legacy_profile_confusion() {
-    let first = Fixture::new("first");
-    let second = Fixture::new("second");
+    let first = owned("first");
+    let second = owned("second");
     let (first_descriptor, first_build) = direct_descriptor_and_build(&first);
     let (second_descriptor, second_build) = direct_descriptor_and_build(&second);
     assert!(first_build
@@ -373,7 +341,7 @@ fn v5_rejects_decoys_foreign_remints_and_legacy_profile_confusion() {
     }
     legacy.finish();
 
-    let legacy_project = Fixture::legacy("startup-confusion");
+    let legacy_project = legacy_fixture("startup-confusion");
     let output = Command::new(env!("CARGO_BIN_EXE_semapraxd"))
         .arg("--stdio")
         .arg("--manifest-path")
@@ -389,7 +357,7 @@ fn v5_rejects_decoys_foreign_remints_and_legacy_profile_confusion() {
 
 #[test]
 fn v5_descriptor_response_uses_the_exact_framed_capacity_boundary() {
-    let fixture = Fixture::new("response-boundary");
+    let fixture = owned("response-boundary");
     let descriptor = direct_descriptor(&fixture);
     let canonical = String::from_utf8(descriptor.canonical_bytes()).unwrap();
     let canonical = canonical.strip_suffix('\n').unwrap();

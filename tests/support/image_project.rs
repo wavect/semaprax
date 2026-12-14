@@ -2,6 +2,7 @@
 use super::temp_dir::TempDir;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectRevision};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -101,6 +102,10 @@ impl ProjectFixture {
         VNextSession::open(&self.manifest(), policy).unwrap()
     }
 
+    pub(crate) fn inventory(&self) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+        inventory(self.path())
+    }
+
     pub(crate) fn calculator_bytes(&self) -> Vec<Vec<u8>> {
         self.file_bytes(&CALCULATOR_FILES)
     }
@@ -121,4 +126,29 @@ impl ProjectFixture {
             .map(|path| fs::read(self.path().join(path)).unwrap())
             .collect()
     }
+}
+
+/// Include unexpected files in no-write checks. Preserve native paths.
+/// Directories use None so an empty file cannot replace one undetected.
+/// Distinct filenames cannot collapse to the same lossy display string.
+pub(crate) fn inventory(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut pending = vec![root.to_owned()];
+    let mut files = BTreeMap::new();
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(directory).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let kind = entry.file_type().unwrap();
+            let relative = path.strip_prefix(root).unwrap().to_owned();
+            let content = if kind.is_dir() {
+                pending.push(path);
+                None
+            } else {
+                assert!(kind.is_file(), "unexpected fixture entry {path:?}");
+                Some(fs::read(path).unwrap())
+            };
+            assert!(files.insert(relative, content).is_none());
+        }
+    }
+    files
 }

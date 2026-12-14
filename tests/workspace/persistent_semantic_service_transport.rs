@@ -1,6 +1,4 @@
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 
@@ -51,28 +49,6 @@ impl Fixture {
             })
             .collect()
     }
-}
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, result: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                result.insert(relative, Vec::new());
-                visit(root, &path, result);
-            } else {
-                result.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut result = BTreeMap::new();
-    visit(root, root, &mut result);
-    result
 }
 
 fn request(id: Value, method: &str, params: Value) -> Value {
@@ -148,7 +124,7 @@ fn transaction(revision: &str) -> SemanticTransaction {
 #[test]
 fn one_session_retains_one_generation_and_delegates_exact_query_and_transaction_results() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let direct = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace = direct.active_generation().workspace_revision().to_owned();
@@ -374,13 +350,13 @@ fn one_session_retains_one_generation_and_delegates_exact_query_and_transaction_
         session.service().active_generation().workspace_revision(),
         workspace
     );
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn refresh_is_atomic_reusable_cold_equivalent_and_rolls_back_stale_or_failed_inputs() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let manifest = fixture.manifest();
     let manifest_text = manifest.to_canonical_toml();
     let sources = fixture.sources();
@@ -461,13 +437,13 @@ fn refresh_is_atomic_reusable_cold_equivalent_and_rolls_back_stale_or_failed_inp
     );
     let status = result(&call(&mut session, json!(7), "workspace/status", json!({}))).clone();
     assert_eq!(status["workspace_revision"], current);
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn malformed_unknown_oversized_and_lifecycle_inputs_fail_closed_without_mutation() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let mut session = SemanticWorkspaceStdioSession::open(fixture.revision()).unwrap();
     let initial = session
         .service()
@@ -510,7 +486,7 @@ fn malformed_unknown_oversized_and_lifecycle_inputs_fail_closed_without_mutation
     assert!(session
         .handle_frame(br#"{"jsonrpc":"2.0","method":"shutdown","params":{}}"#)
         .is_none());
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 struct LiveService {
@@ -568,7 +544,7 @@ impl LiveService {
 #[test]
 fn real_service_cli_retains_the_same_process_generation_across_multiple_requests() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let direct = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let workspace = direct.active_generation().workspace_revision().to_owned();
@@ -594,7 +570,7 @@ fn real_service_cli_retains_the_same_process_generation_across_multiple_requests
         json!({"opened":true,"state":"ready"})
     );
     live.finish();
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 
     // The new protocol is additive and does not reuse or replace frozen v5.
     assert_eq!(

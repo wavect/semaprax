@@ -1,6 +1,5 @@
 //! Authored read-only image evidence; execution is deliberately left to CI.
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -14,27 +13,6 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::image_project::ProjectFixture as Fixture;
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, path: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(path).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            if entry.file_type().unwrap().is_dir() {
-                entries.insert(path.strip_prefix(root).unwrap().to_path_buf(), Vec::new());
-                visit(root, &path, entries);
-            } else {
-                entries.insert(
-                    path.strip_prefix(root).unwrap().to_path_buf(),
-                    std::fs::read(&path).unwrap(),
-                );
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    visit(root, root, &mut entries);
-    entries
-}
 
 fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
     match result {
@@ -63,7 +41,7 @@ fn digest(bytes: &[u8]) -> String {
 #[test]
 fn exact_image_binds_declared_sources_graph_and_typed_indexes_without_writes() {
     let fixture = Fixture::calculator();
-    let before = inventory(fixture.path());
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let image = derive(&revision);
     let wire: Value = serde_json::from_str(image.to_json()).unwrap();
@@ -145,13 +123,13 @@ fn exact_image_binds_declared_sources_graph_and_typed_indexes_without_writes() {
     )
     .unwrap();
     assert_eq!(image.image_digest(), replay.image_digest());
-    assert_eq!(inventory(fixture.path()), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn symbol_and_analysis_use_existing_revision_indexes_and_image_selection() {
     let fixture = Fixture::calculator();
-    let before = inventory(fixture.path());
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let image = derive(&revision);
     let symbol = image
@@ -225,13 +203,13 @@ fn symbol_and_analysis_use_existing_revision_indexes_and_image_selection() {
         assert_code(image.symbol(image.image_digest(), id), "SPX-G219");
     }
     assert_code(image.symbol("bad-digest", "calculator.add"), "SPX-G219");
-    assert_eq!(inventory(fixture.path()), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
 fn replay_rejects_noncanonical_tampered_reminted_stale_and_oversized_inputs() {
     let fixture = Fixture::calculator();
-    let before = inventory(fixture.path());
+    let before = fixture.inventory();
     let revision = fixture.revision();
     let image = derive(&revision);
     let replay = |bytes: &[u8]| {
@@ -271,7 +249,7 @@ fn replay_rejects_noncanonical_tampered_reminted_stale_and_oversized_inputs() {
         ProjectSemanticImage::replay(Arc::clone(&revision), &stale, canonical.as_bytes()),
         "SPX-G221",
     );
-    assert_eq!(inventory(fixture.path()), before);
+    assert_eq!(fixture.inventory(), before);
 }
 
 #[test]
@@ -284,8 +262,11 @@ fn old_image_remains_immutable_but_live_held_snapshot_rejects_source_drift() {
     let source = std::fs::read_to_string(&core).unwrap();
     let changed = source.replace("fn add(", "fn sum(");
     assert_ne!(source, changed);
-    let mut expected_after = inventory(fixture.path());
-    expected_after.insert(PathBuf::from("src/core.spx"), changed.as_bytes().to_vec());
+    let mut expected_after = fixture.inventory();
+    expected_after.insert(
+        PathBuf::from("src/core.spx"),
+        Some(changed.as_bytes().to_vec()),
+    );
     let result = with_authenticated_project(&fixture.manifest(), |snapshot| {
         let retained = snapshot.retain_revision();
         let derived =
@@ -310,5 +291,5 @@ fn old_image_remains_immutable_but_live_held_snapshot_rejects_source_drift() {
         ),
         "SPX-G221",
     );
-    assert_eq!(inventory(fixture.path()), expected_after);
+    assert_eq!(fixture.inventory(), expected_after);
 }

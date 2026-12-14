@@ -1,7 +1,5 @@
 //! Candidate-safe exact ProgramRoot-v3 refresh and rollback regressions.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -82,28 +80,6 @@ impl Fixture {
     }
 }
 
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                entries.insert(relative, Vec::new());
-                visit(root, &path, entries);
-            } else {
-                entries.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    visit(root, root, &mut entries);
-    entries
-}
-
 fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
     let errors = result.err().unwrap_or_else(|| panic!("expected {code}"));
     assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
@@ -140,7 +116,7 @@ fn exact_v3_refresh_matches_direct_candidate_replay_and_adopts_one_generation() 
         .to_owned();
     let old_root_v2 = current.program_root_v2().to_json().to_owned();
     let old_root_v3 = current.program_root_v3().to_json().to_owned();
-    let before_disk = inventory(candidate_fixture.0.path());
+    let before_disk = candidate_fixture.0.inventory();
 
     let mut service = SemanticWorkspaceService::open_exact_v2(Arc::clone(&current)).unwrap();
     let old_snapshot = service.snapshot_exact_v2(&old_workspace, &old_v3).unwrap();
@@ -219,7 +195,7 @@ fn exact_v3_refresh_matches_direct_candidate_replay_and_adopts_one_generation() 
     );
     assert_eq!(current.program_root_v2().to_json(), old_root_v2);
     assert_eq!(current.program_root_v3().to_json(), old_root_v3);
-    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
+    assert_eq!(candidate_fixture.0.inventory(), before_disk);
 
     let repeated = service
         .refresh_owned_sources_exact_v2(
@@ -240,7 +216,7 @@ fn exact_v3_refresh_matches_direct_candidate_replay_and_adopts_one_generation() 
         repeated_value["frontend_work"]["work"]["checked_HIR_reused"],
         3
     );
-    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
+    assert_eq!(candidate_fixture.0.inventory(), before_disk);
 }
 
 #[test]
@@ -265,7 +241,7 @@ fn exact_v3_refresh_rejects_stale_cross_paired_and_invalid_candidates_atomically
         .program_root_v3_digest()
         .to_owned();
     let stale = format!("sha256:{}", "0".repeat(64));
-    let before_disk = inventory(candidate_fixture.0.path());
+    let before_disk = candidate_fixture.0.inventory();
     let mut service = SemanticWorkspaceService::open_exact_v2(Arc::clone(&current)).unwrap();
     let active = Arc::clone(service.active_generation());
     let index_query =
@@ -353,7 +329,7 @@ fn exact_v3_refresh_rejects_stale_cross_paired_and_invalid_candidates_atomically
             .len(),
         0
     );
-    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
+    assert_eq!(candidate_fixture.0.inventory(), before_disk);
 
     let receipt = service
         .refresh_owned_sources_exact_v2(&manifest, &sources, &old_workspace, &old_v3, candidate)
@@ -367,5 +343,5 @@ fn exact_v3_refresh_rejects_stale_cross_paired_and_invalid_candidates_atomically
         receipt_value["frontend_work"]["work"]["checked_HIR_reused"],
         2
     );
-    assert_eq!(inventory(candidate_fixture.0.path()), before_disk);
+    assert_eq!(candidate_fixture.0.inventory(), before_disk);
 }

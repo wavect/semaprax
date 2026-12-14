@@ -1,11 +1,10 @@
+use crate::image_project::ProjectFixture;
+use crate::temp_dir::TempDir;
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    mpsc,
-};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -24,7 +23,6 @@ const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const PROCESS_DEADLINE: Duration = Duration::from_secs(30);
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy)]
 struct ProfileCase {
@@ -74,59 +72,12 @@ const CASES: [ProfileCase; 4] = [
     },
 ];
 
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new(case: ProfileCase) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-v6-sdk-live-{}-{}-{}",
-            case.label,
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("semaprax.toml"), case.manifest).unwrap();
-        for (name, source) in [("app.spx", case.source), ("tests.spx", TEST_SOURCE)] {
-            let canonical = semaprax::format::canonical(
-                &semaprax::parse(source, Path::new(name)).expect("valid SDK fixture"),
-            );
-            std::fs::write(root.join("src").join(name), canonical).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-
-    fn inventory(&self) -> Vec<(String, Vec<u8>)> {
-        fn visit(root: &Path, path: &Path, rows: &mut Vec<(String, Vec<u8>)>) {
-            for entry in std::fs::read_dir(path).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    visit(root, &path, rows);
-                } else {
-                    rows.push((
-                        path.strip_prefix(root)
-                            .unwrap()
-                            .to_string_lossy()
-                            .into_owned(),
-                        std::fs::read(path).unwrap(),
-                    ));
-                }
-            }
-        }
-        let mut rows = Vec::new();
-        visit(&self.0, &self.0, &mut rows);
-        rows.sort_by(|left, right| left.0.cmp(&right.0));
-        rows
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn fixture(case: ProfileCase) -> ProjectFixture {
+    ProjectFixture::from_sources(
+        &format!("v6-sdk-live-{}", case.label),
+        case.manifest,
+        &[("src/app.spx", case.source), ("src/tests.spx", TEST_SOURCE)],
+    )
 }
 
 struct OwnedChild(Option<Child>);
@@ -193,7 +144,7 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn start(fixture: &Fixture) -> Self {
+    fn start(fixture: &ProjectFixture) -> Self {
         let executable = Path::new(env!("CARGO_BIN_EXE_semapraxd"));
         assert!(
             executable.is_absolute() && executable.is_file(),
@@ -351,15 +302,15 @@ struct Codec {
     language: Language,
     command: Option<PathBuf>,
     arguments: Vec<String>,
-    root: Fixture,
+    root: TempDir,
 }
 
 impl Codec {
     fn python() -> Self {
-        let root = Fixture::empty("python");
+        let root = TempDir::new("v6-sdk-codec-python");
         let generated = generated(ProjectTransportClientLanguage::Python);
         std::fs::write(
-            root.0.join("client.py"),
+            root.join("client.py"),
             format!("{generated}\n{PYTHON_ADAPTER}"),
         )
         .unwrap();
@@ -382,14 +333,14 @@ impl Codec {
             command: Some(command),
             arguments: vec![
                 "-B".to_owned(),
-                root.0.join("client.py").to_string_lossy().into_owned(),
+                root.join("client.py").to_string_lossy().into_owned(),
             ],
             root,
         }
     }
 
     fn rust() -> Self {
-        let root = Fixture::empty("rust");
+        let root = TempDir::new("v6-sdk-codec-rust");
         assert_eq!(
             generated(ProjectTransportClientLanguage::Rust),
             include_str!("generated_rust.txt")
@@ -407,7 +358,7 @@ impl Codec {
     }
 
     fn typescript() -> Self {
-        let root = Fixture::empty("typescript");
+        let root = TempDir::new("v6-sdk-codec-typescript");
         let tsc = configured_tool("SEMAPRAX_TEST_TSC", &[]);
         let node = configured_tool("SEMAPRAX_TEST_NODE", &[]);
         let tsc_source = std::fs::read_to_string(&tsc).expect("read held TypeScript entry");
@@ -426,7 +377,7 @@ impl Codec {
         let version = run_bounded(
             &node,
             &[tsc.as_os_str(), OsStr::new("--version")],
-            &root.0,
+            &root,
             b"",
         );
         assert_success(&version, "query held TypeScript compiler");
@@ -434,7 +385,7 @@ impl Codec {
             String::from_utf8(version.stdout).unwrap().trim(),
             "Version 5.8.3"
         );
-        let version = run_bounded(&node, &["--version"], &root.0, b"");
+        let version = run_bounded(&node, &["--version"], &root, b"");
         assert_success(&version, "query held Node runtime");
         let major: u64 = String::from_utf8(version.stdout)
             .unwrap()
@@ -447,7 +398,7 @@ impl Codec {
             .unwrap();
         assert!(major >= 22);
         std::fs::write(
-            root.0.join("client.ts"),
+            root.join("client.ts"),
             format!(
                 "{}\n{}",
                 generated(ProjectTransportClientLanguage::TypeScript),
@@ -455,7 +406,7 @@ impl Codec {
             ),
         )
         .unwrap();
-        std::fs::write(root.0.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
+        std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
         let output = run_bounded(
             &node,
             &[
@@ -470,14 +421,14 @@ impl Codec {
                 "NodeNext",
                 "client.ts",
             ],
-            &root.0,
+            &root,
             b"",
         );
         assert_success(&output, "compile generated TypeScript codec");
         Self {
             language: Language::TypeScript,
             command: Some(node),
-            arguments: vec![root.0.join("client.js").to_string_lossy().into_owned()],
+            arguments: vec![root.join("client.js").to_string_lossy().into_owned()],
             root,
         }
     }
@@ -488,7 +439,7 @@ impl Codec {
         run_bounded(
             self.command.as_deref().expect("process-backed codec"),
             &all,
-            &self.root.0,
+            &self.root,
             input,
         )
     }
@@ -542,18 +493,6 @@ impl Codec {
         let output = self.invoke(&["hostile"], b"");
         assert_success(&output, "generated-client hostile request checks");
         assert_eq!(output.stdout, b"ok\n");
-    }
-}
-
-impl Fixture {
-    fn empty(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-v6-sdk-codec-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&root).unwrap();
-        Self(root.canonicalize().unwrap())
     }
 }
 
@@ -694,7 +633,7 @@ fn exercise_live(codec: &Codec) {
     assert_direct_child_contract();
     codec.assert_hostile_requests();
     for case in CASES {
-        let fixture = Fixture::new(case);
+        let fixture = fixture(case);
         let before = fixture.inventory();
         let mut daemon = Daemon::start(&fixture);
         let (project, workspace) = daemon.open();
@@ -796,7 +735,7 @@ fn assert_profile_binding_rejections(
 }
 
 fn exercise_hostile_decoders(codec: &Codec) {
-    let fixture = Fixture::new(CASES[3]);
+    let fixture = fixture(CASES[3]);
     let mut daemon = Daemon::start(&fixture);
     let (project, workspace) = daemon.open();
     let response = daemon.request(&codec.request("describe", &project, &workspace));

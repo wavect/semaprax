@@ -1,5 +1,4 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -61,28 +60,6 @@ impl Fixture {
     fn revision(&self) -> Arc<ProjectRevision> {
         self.0.revision()
     }
-}
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                entries.insert(relative, Vec::new());
-                visit(root, &path, entries);
-            } else {
-                entries.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    visit(root, root, &mut entries);
-    entries
 }
 
 fn replace_source(
@@ -288,7 +265,7 @@ fn index_refresh_is_atomic_and_old_queries_stale_while_snapshots_remain_exact() 
 #[test]
 fn cold_open_snapshot_and_revision_bound_queries_are_exact_and_deterministic() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let service = SemanticWorkspaceService::open(Arc::clone(&revision)).unwrap();
     let explicit = SemanticWorkspaceService::open_with_semantic_cache(
@@ -344,13 +321,13 @@ fn cold_open_snapshot_and_revision_bound_queries_are_exact_and_deterministic() {
         service.snapshot(&format!("sha256:{}", "0".repeat(64))),
         "SPX-G530",
     );
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn refresh_is_incremental_cold_equivalent_and_rolls_back_stale_or_failed_work() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let manifest = fixture.manifest();
     let sources = fixture.sources();
     let mut service = SemanticWorkspaceService::open(fixture.revision()).unwrap();
@@ -447,13 +424,13 @@ fn refresh_is_incremental_cold_equivalent_and_rolls_back_stale_or_failed_work() 
         .unwrap();
     let warm_value: Value = serde_json::from_str(warm.to_json()).unwrap();
     frontend_work(&warm_value["frontend_work"], 0, 4);
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn transaction_validation_is_direct_exact_read_only_and_stales_after_refresh() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let manifest = fixture.manifest();
     let sources = fixture.sources();
     let base = fixture.revision();
@@ -506,7 +483,7 @@ fn transaction_validation_is_direct_exact_read_only_and_stales_after_refresh() {
         service.validate_transaction(transaction.to_json().as_bytes()),
         "SPX-G530",
     );
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]

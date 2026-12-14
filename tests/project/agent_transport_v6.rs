@@ -1,6 +1,5 @@
 use crate::image_project::ProjectFixture;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
 use semaprax::project::{self, ProjectNpmBuild, ProjectProfile};
@@ -55,50 +54,12 @@ const CASES: [ProfileCase; 4] = [
     },
 ];
 
-struct Fixture(ProjectFixture);
-
-impl Fixture {
-    fn new(case: ProfileCase) -> Self {
-        let project = ProjectFixture::new(&format!("project-transport-v6-{}", case.label));
-        let root = project.path();
-        std::fs::write(root.join("semaprax.toml"), case.manifest).unwrap();
-        let source = semaprax::format::canonical(
-            &semaprax::parse(case.source, Path::new("src/app.spx")).unwrap(),
-        );
-        let tests = semaprax::format::canonical(
-            &semaprax::parse(TESTS, Path::new("src/tests.spx")).unwrap(),
-        );
-        std::fs::write(root.join("src/app.spx"), source).unwrap();
-        std::fs::write(root.join("src/tests.spx"), tests).unwrap();
-        Self(project)
-    }
-
-    fn manifest(&self) -> PathBuf {
-        self.0.manifest()
-    }
-
-    fn inventory(&self) -> Vec<(String, Vec<u8>)> {
-        fn visit(root: &Path, directory: &Path, rows: &mut Vec<(String, Vec<u8>)>) {
-            for entry in std::fs::read_dir(directory).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    visit(root, &path, rows);
-                } else {
-                    rows.push((
-                        path.strip_prefix(root)
-                            .unwrap()
-                            .to_string_lossy()
-                            .into_owned(),
-                        std::fs::read(path).unwrap(),
-                    ));
-                }
-            }
-        }
-        let mut rows = Vec::new();
-        visit(self.0.path(), self.0.path(), &mut rows);
-        rows.sort_by(|left, right| left.0.cmp(&right.0));
-        rows
-    }
+fn fixture(case: ProfileCase) -> ProjectFixture {
+    ProjectFixture::from_sources(
+        &format!("project-transport-v6-{}", case.label),
+        case.manifest,
+        &[("src/app.spx", case.source), ("src/tests.spx", TESTS)],
+    )
 }
 
 struct Daemon {
@@ -109,11 +70,15 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn start(fixture: &Fixture, enabled: bool) -> Self {
+    fn start(fixture: &ProjectFixture, enabled: bool) -> Self {
         Self::start_with_limit(fixture, enabled, MAX_RESPONSE_BYTES)
     }
 
-    fn start_with_limit(fixture: &Fixture, enabled: bool, max_response_bytes: usize) -> Self {
+    fn start_with_limit(
+        fixture: &ProjectFixture,
+        enabled: bool,
+        max_response_bytes: usize,
+    ) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_semapraxd"));
         command
             .arg("--stdio")
@@ -190,7 +155,7 @@ fn raw_build(response: &str) -> &str {
     &response[start..response.len() - 2]
 }
 
-fn direct(fixture: &Fixture, profile: ProjectProfile) -> (Value, String, ProjectNpmBuild) {
+fn direct(fixture: &ProjectFixture, profile: ProjectProfile) -> (Value, String, ProjectNpmBuild) {
     project::with_authenticated_project(&fixture.manifest(), |snapshot| {
         assert_eq!(snapshot.manifest().project_profile(), profile);
         let (bytes, digest) = match profile {
@@ -221,7 +186,7 @@ fn direct(fixture: &Fixture, profile: ProjectProfile) -> (Value, String, Project
 #[test]
 fn v6_returns_exact_v8_through_v11_descriptors_and_authenticated_carriers() {
     for case in CASES {
-        let fixture = Fixture::new(case);
+        let fixture = fixture(case);
         let before = fixture.inventory();
         let (descriptor, descriptor_digest, direct_build) = direct(&fixture, case.profile);
         let mut daemon = Daemon::start(&fixture, true);
@@ -319,7 +284,7 @@ fn v6_returns_exact_v8_through_v11_descriptors_and_authenticated_carriers() {
 #[test]
 fn v6_build_wrapper_budget_is_exact_and_rejections_are_recoverable() {
     let case = CASES[3];
-    let fixture = Fixture::new(case);
+    let fixture = fixture(case);
     let (_, _, build) = direct(&fixture, case.profile);
     let mut wide = Daemon::start(&fixture, true);
     let opened = wide.call(json!({"jsonrpc":"2.0","id":1,"method":"workspace/open"}));
@@ -373,7 +338,7 @@ fn v6_build_wrapper_budget_is_exact_and_rejections_are_recoverable() {
 #[test]
 fn v6_methods_are_explicit_and_subject_bound() {
     let case = CASES[3];
-    let fixture = Fixture::new(case);
+    let fixture = fixture(case);
     let mut daemon = Daemon::start(&fixture, false);
     let opened = daemon.call(json!({"jsonrpc":"2.0","id":1,"method":"workspace/open"}));
     let revisions = subject(

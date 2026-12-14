@@ -1,5 +1,4 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
@@ -33,28 +32,6 @@ impl Fixture {
     }
 }
 
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut paths = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                entries.insert(relative, Vec::new());
-                visit(root, &path, entries);
-            } else {
-                entries.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    visit(root, root, &mut entries);
-    entries
-}
-
 fn framed(domain: &[u8], bytes: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest.update(domain);
@@ -84,7 +61,7 @@ fn exact_project_lock_association_is_replayable_and_changes_no_default_bytes() {
         b"semaprax.program-root.dependency-lock-association.lock-bytes.digest.v1\0";
 
     let fixture = Fixture::new("base", false);
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         let workspace = snapshot.canonical_workspace_revision()?;
         let workspace_bytes = workspace.to_json().to_owned();
@@ -251,7 +228,7 @@ fn exact_project_lock_association_is_replayable_and_changes_no_default_bytes() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]

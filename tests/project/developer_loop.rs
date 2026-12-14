@@ -1,38 +1,8 @@
 use crate::cli_fixture::{calculator as fixture, cli};
-use std::collections::BTreeMap;
-use std::path::Path;
+use crate::image_project::inventory;
 use std::process::Output;
 
 use sha2::{Digest, Sha256};
-
-fn inventory(root: &Path) -> BTreeMap<String, Vec<u8>> {
-    fn visit(root: &Path, directory: &Path, output: &mut BTreeMap<String, Vec<u8>>) {
-        let mut entries = std::fs::read_dir(directory)
-            .unwrap()
-            .map(|entry| entry.unwrap())
-            .collect::<Vec<_>>();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            if entry.file_type().unwrap().is_dir() {
-                visit(root, &entry.path(), output);
-            } else {
-                output.insert(
-                    entry
-                        .path()
-                        .strip_prefix(root)
-                        .unwrap()
-                        .to_string_lossy()
-                        .replace('\\', "/"),
-                    std::fs::read(entry.path()).unwrap(),
-                );
-            }
-        }
-    }
-
-    let mut output = BTreeMap::new();
-    visit(root, root, &mut output);
-    output
-}
 
 fn stdout(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()

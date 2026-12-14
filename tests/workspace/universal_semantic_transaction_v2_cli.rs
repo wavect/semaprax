@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
@@ -78,28 +77,6 @@ impl Fixture {
     }
 }
 
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, current: &Path, output: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        let mut entries = std::fs::read_dir(current)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect::<Vec<_>>();
-        entries.sort();
-        for path in entries {
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if path.is_dir() {
-                output.insert(relative, Vec::new());
-                visit(root, &path, output);
-            } else {
-                output.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut output = BTreeMap::new();
-    visit(root, root, &mut output);
-    output
-}
-
 fn selection(revision: &Arc<ProjectRevision>, target: &str, snippet: &str) -> (String, String) {
     let candidate =
         ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap();
@@ -146,7 +123,7 @@ fn assert_code<T>(result: Result<T, Vec<semaprax::diagnostic::Diagnostic>>, code
 #[test]
 fn replace_expression_preview_matches_core_and_service_exactly_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -226,13 +203,13 @@ fn replace_expression_preview_matches_core_and_service_exactly_without_writes() 
     )
     .unwrap();
     assert_eq!(output.stdout, expected_diff.to_json().as_bytes());
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let (expression_id, _) = selection(&revision, "calculator.add", "left + right");
     let stale = format!("sha256:{}", "0".repeat(64));
@@ -290,13 +267,13 @@ fn replace_expression_preview_rejects_stale_and_closed_grammar_without_writes() 
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert!(output.stdout.is_empty());
     }
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn replace_expression_preview_admits_explicit_monomorphic_main_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let revision = fixture.revision();
     let workspace_revision = revision
         .canonical_workspace_revision()
@@ -323,7 +300,7 @@ fn replace_expression_preview_admits_explicit_monomorphic_main_without_writes() 
         "calculator.app.main"
     );
     assert_eq!(result["operation_results"][0]["outcome"], "validated");
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
@@ -511,7 +488,7 @@ impl CommentedFixture {
 #[test]
 fn workflow_over_two_files_matches_the_direct_core_when_the_first_files_comment_is_admitted() {
     let fixture = CommentedFixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let base = fixture.revision();
     let workspace_revision = base
         .canonical_workspace_revision()
@@ -614,13 +591,13 @@ fn workflow_over_two_files_matches_the_direct_core_when_the_first_files_comment_
         direct.structural_diff().to_json().as_bytes()
     );
 
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }
 
 #[test]
 fn workflow_grammar_rejects_a_malformed_second_step_without_writes() {
     let fixture = Fixture::new();
-    let before = inventory(fixture.0.path());
+    let before = fixture.0.inventory();
     let base = fixture.revision();
     let workspace_revision = base
         .canonical_workspace_revision()
@@ -652,5 +629,5 @@ fn workflow_grammar_rejects_a_malformed_second_step_without_writes() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("SPX-G527"));
-    assert_eq!(inventory(fixture.0.path()), before);
+    assert_eq!(fixture.0.inventory(), before);
 }

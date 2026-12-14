@@ -3,6 +3,8 @@ use std::path::Path;
 
 #[path = "support/ci_workflow.rs"]
 mod ci_workflow;
+#[path = "support/rust_sources.rs"]
+mod rust_sources;
 
 fn read(relative: &str) -> String {
     fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
@@ -15,23 +17,7 @@ fn read(relative: &str) -> String {
 /// only the root would let an invocation added in a submodule escape the count
 /// while the assertion still passed against the smaller file.
 fn read_consumer(relative: &str) -> String {
-    let mut source = read(relative);
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(relative.strip_suffix(".rs").expect("consumer module root"));
-    let Ok(entries) = fs::read_dir(&directory) else {
-        return source;
-    };
-    let mut submodules: Vec<_> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-        .collect();
-    submodules.sort();
-    for submodule in submodules {
-        source.push('\n');
-        source.push_str(&fs::read_to_string(&submodule).expect("consumer submodule"));
-    }
-    source
+    rust_sources::module_source(&Path::new(env!("CARGO_MANIFEST_DIR")).join(relative))
 }
 
 #[test]
@@ -94,7 +80,7 @@ fn hosted_matrix_routes_public_sdk_evidence_on_all_three_operating_systems() {
 
 #[test]
 fn node_entrypoint_stays_relative_to_the_canonical_fixture_authority() {
-    let consumer = read("tests/public_native_rust_sdk_v1.rs");
+    let consumer = read_consumer("tests/public_native_rust_sdk_v1.rs");
     let helper = consumer
         .split_once("fn calculator_node_command(fixture: &Path) -> Command {")
         .and_then(|(_, tail)| tail.split_once("\n}\n"))
@@ -186,7 +172,7 @@ fn external_consumers_share_one_bounded_nested_cargo_linker_path_binder() {
         );
     }
 
-    let consumers = read("tests/public_native_rust_sdk_v1.rs");
+    let consumers = read_consumer("tests/public_native_rust_sdk_v1.rs");
     assert_eq!(
         consumers
             .matches("native_rust_cargo::cargo_command()")

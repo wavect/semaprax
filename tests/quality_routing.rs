@@ -4,6 +4,9 @@ use std::process::Command;
 
 use semaprax::quality_route;
 
+#[path = "support/rust_sources.rs"]
+mod rust_sources;
+
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 use temp_dir::TempDir;
@@ -21,104 +24,56 @@ fn profiles_are_deterministic_and_broad_dispatch_files_force_full() {
     assert!(plan.contains("gate\ttest-workspace\n"));
     assert!(!plan.contains("gate\ttest-cli\n"));
 
-    repository.write(
-        "src/graph/prelude_binding.rs",
-        "pub fn select_prelude() { /* changed */ }\n",
+    let graph_paths = repository.change_tree(
+        "src/graph",
+        &[
+            "src/graph/prelude_binding.rs",
+            "src/graph/affine.rs",
+            "src/graph/stdin_stream.rs",
+            "src/graph/vec_loop_renewal.rs",
+            "src/graph/function_values.rs",
+            "src/graph/expression.rs",
+            "src/graph/function_facts.rs",
+            "src/graph/filesystem.rs",
+            "src/graph/environment.rs",
+            "src/graph/process.rs",
+            "src/graph/session_protocol_facet.rs",
+            "src/graph/session_protocol_decl.rs",
+            "src/graph/session_protocol_follows.rs",
+            "src/graph/agent_execution.rs",
+            "src/graph/owned_iterator.rs",
+            "src/graph/agent_instances.rs",
+            "src/graph/agent_query.rs",
+            "src/graph/nested_owned.rs",
+            "src/graph/work_counter.rs",
+            "src/graph/agent_render.rs",
+            "src/graph/traversal.rs",
+            "src/graph/generic_instances.rs",
+            "src/graph/generic_mapping.rs",
+            "src/graph/owned_collection_records.rs",
+            "src/graph/owned_nested_outcome.rs",
+            "src/graph/projected_string_view.rs",
+            "src/graph/scoped_vec_field.rs",
+            "src/graph/byte_helper_renewal.rs",
+            "src/graph/finite_byte_scratch.rs",
+            "src/graph/consuming_vec_renewal.rs",
+            "src/graph/static_text.rs",
+            "src/graph/view_render.rs",
+            "src/graph/native_import.rs",
+            "src/graph/revision_digest.rs",
+            "src/graph/evidence_schema.rs",
+            "src/graph/lexical_exit.rs",
+            "src/graph/operator_text.rs",
+            "src/graph/byte_buffer_renewal.rs",
+            "src/graph/filesystem_outcome.rs",
+            "src/graph/owned_text_record_loans.rs",
+            "src/graph/owned_string_byte_view.rs",
+            "src/graph/string_replacement.rs",
+        ],
     );
-    repository.write("src/graph/affine.rs", "pub fn affine() {}\n");
-    repository.write("src/graph/stdin_stream.rs", "pub fn stream() {}\n");
-    repository.write("src/graph/vec_loop_renewal.rs", "pub fn renewal() {}\n");
-    repository.write(
-        "src/graph/function_values.rs",
-        "pub fn function_values() {}\n",
-    );
-    repository.write("src/graph/expression.rs", "pub fn expression() {}\n");
-    repository.write(
-        "src/graph/function_facts.rs",
-        "pub fn function_facts() {}\n",
-    );
-    repository.write("src/graph/filesystem.rs", "pub fn filesystem() {}\n");
-    repository.write("src/graph/environment.rs", "pub fn environment() {}\n");
-    repository.write("src/graph/process.rs", "pub fn process() {}\n");
-    repository.write(
-        "src/graph/session_protocol_facet.rs",
-        "pub fn session_protocol_facet() {}\n",
-    );
-    repository.write(
-        "src/graph/session_protocol_decl.rs",
-        "pub fn session_protocol_decl() {}\n",
-    );
-    repository.write(
-        "src/graph/session_protocol_follows.rs",
-        "pub fn session_protocol_follows() {}\n",
-    );
-    repository.write(
-        "src/graph/agent_execution.rs",
-        "pub fn agent_execution() {}\n",
-    );
-    repository.write(
-        "src/graph/owned_iterator.rs",
-        "pub fn owned_iterator() {}\n",
-    );
-    repository.write(
-        "src/graph/agent_instances.rs",
-        "pub fn agent_instances() {}\n",
-    );
-    repository.write("src/graph/agent_query.rs", "pub fn agent_query() {}\n");
-    repository.write("src/graph/nested_owned.rs", "pub fn nested_owned() {}\n");
-    repository.write("src/graph/work_counter.rs", "pub fn work_counter() {}\n");
-    let additive_graph_modules = [
-        "src/graph/generic_instances.rs",
-        "src/graph/generic_mapping.rs",
-        "src/graph/owned_collection_records.rs",
-        "src/graph/owned_nested_outcome.rs",
-        "src/graph/projected_string_view.rs",
-        "src/graph/scoped_vec_field.rs",
-        "src/graph/byte_helper_renewal.rs",
-        "src/graph/finite_byte_scratch.rs",
-        "src/graph/consuming_vec_renewal.rs",
-        "src/graph/static_text.rs",
-        "src/graph/view_render.rs",
-        "src/graph/native_import.rs",
-        "src/graph/revision_digest.rs",
-        "src/graph/evidence_schema.rs",
-        "src/graph/lexical_exit.rs",
-        "src/graph/operator_text.rs",
-        "src/graph/byte_buffer_renewal.rs",
-        "src/graph/filesystem_outcome.rs",
-        "src/graph/owned_text_record_loans.rs",
-        "src/graph/owned_string_byte_view.rs",
-        "src/graph/string_replacement.rs",
-    ];
-    for path in additive_graph_modules {
-        repository.write(path, "pub fn changed() {}\n");
-    }
     let plan = repository.changed_plan(&[]).unwrap();
     assert!(plan.contains("effective\tfull\n"));
-    assert!(plan.contains(
-        "path\tsrc/graph/prelude_binding.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
-    ));
-    assert!(plan
-        .contains("path\tsrc/graph/affine.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"));
-    assert!(plan.contains(
-        "path\tsrc/graph/vec_loop_renewal.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/graph/process.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/graph/function_facts.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/graph/session_protocol_facet.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/graph/owned_iterator.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/graph/agent_execution.rs\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
-    ));
-    for path in additive_graph_modules {
+    for path in graph_paths {
         assert!(plan.contains(&format!(
             "path\t{path}\tbroad-compiler-or-graph-dispatch\tfull-workspace\n"
         )));
@@ -130,41 +85,33 @@ const BASE_CHANGED_GATES: &str = "gate\tdiff-check\ngate\tfmt-check\ngate\tcheck
 #[test]
 fn cli_and_editor_surfaces_route_changed_with_their_own_gates_in_fixed_order() {
     let repository = Repository::new();
-    repository.write("src/cli/help.rs", "pub fn help() { /* changed */ }\n");
-    repository.write("src/cli/help/library.rs", "pub fn library() {}\n");
-    repository.write("src/cli/help/shapes.rs", "pub fn shapes() {}\n");
-    repository.write("src/cli/help/authoring.rs", "pub fn scoped() {}\n");
-    repository.write(
-        "src/cli/help/diagnostic_index.rs",
-        "pub fn response() { /* changed */ }\n",
+    let cli_paths = repository.change_tree(
+        "src/cli/help",
+        &[
+            "src/cli/help.rs",
+            "src/cli/help/library.rs",
+            "src/cli/help/shapes.rs",
+            "src/cli/help/authoring.rs",
+            "src/cli/help/authoring/contract_owners.rs",
+            "src/cli/help/authoring/discovery.rs",
+            "src/cli/help/authoring/tasks.rs",
+            "src/cli/help/authoring/tasks/derive.rs",
+            "src/cli/help/diagnostic_index.rs",
+            "src/cli_driver/report_options.rs",
+            "src/main.rs",
+        ],
     );
-    repository.write(
-        "src/cli_driver/report_options.rs",
-        "pub fn report_options() { /* changed */ }\n",
-    );
-    repository.write("src/main.rs", "fn main() { println!(\"cli\"); }\n");
     let plan = repository.changed_plan(&[]).unwrap();
-    assert!(plan.contains(
-        "path\tsrc/cli/help/authoring.rs\tcli-surface\tcli-harnesses,documentation,rustdoc\n"
-    ));
     assert!(plan.contains("effective\tchanged\n"));
     assert!(plan.contains("reason\tcomplete-git-state-has-narrow-mappings\n"));
-    assert!(
-        plan.contains("path\tsrc/cli/help.rs\tcli-surface\tcli-harnesses,documentation,rustdoc\n")
-    );
-    assert!(plan.contains(
-        "path\tsrc/cli/help/diagnostic_index.rs\tcli-surface\tcli-harnesses,documentation,rustdoc\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/cli/help/library.rs\tcli-surface\tcli-harnesses,documentation,rustdoc\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/cli/help/shapes.rs\tcli-surface\tcli-harnesses,documentation,rustdoc\n"
-    ));
-    assert!(plan.contains(
-        "path\tsrc/cli_driver/report_options.rs\tcli-surface\tcli-harnesses,documentation,rustdoc\n"
-    ));
-    assert!(plan.contains("path\tsrc/main.rs\tcli-surface\tcli-harnesses,documentation,rustdoc\n"));
+    for path in cli_paths {
+        assert!(
+            plan.contains(&format!(
+                "path\t{path}\tcli-surface\tcli-harnesses,documentation,rustdoc\n"
+            )),
+            "missing CLI routing for {path}"
+        );
+    }
     assert!(plan.contains(&format!(
         "{BASE_CHANGED_GATES}gate\ttest-cli\nend\tquality-plan\n"
     )));
@@ -712,143 +659,14 @@ impl Repository {
         fs::write(directory.join("docs/deleted.md"), "baseline\n").unwrap();
         fs::write(directory.join("docs/renamed-old.md"), "baseline\n").unwrap();
         fs::write(directory.join("src/main.rs"), "fn main() {}\n").unwrap();
-        fs::write(
-            directory.join("src/graph.rs"),
-            concat!(
-                concat!(
-                    include_str!("../src/graph.rs"),
-                    include_str!("../src/graph/vec_field_origin.rs"),
-                ),
-                "\n",
-                include_str!("../src/graph/agent_block.rs"),
-                "\n",
-                include_str!("../src/graph/call_inventory.rs"),
-                "\n",
-                include_str!("../src/graph/affine.rs"),
-                "\n",
-                include_str!("../src/graph/agent_execution.rs"),
-                "\n",
-                include_str!("../src/graph/agent_instances.rs"),
-                "\n",
-                include_str!("../src/graph/agent_query.rs"),
-                "\n",
-                include_str!("../src/graph/byte_buffer_renewal.rs"),
-                "\n",
-                include_str!("../src/graph/environment.rs"),
-                "\n",
-                include_str!("../src/graph/expression.rs"),
-                "\n",
-                include_str!("../src/graph/lexical_exit.rs"),
-                "\n",
-                include_str!("../src/graph/operator_text.rs"),
-                "\n",
-                include_str!("../src/graph/filesystem.rs"),
-                "\n",
-                include_str!("../src/graph/filesystem_outcome.rs"),
-                "\n",
-                include_str!("../src/graph/function_facts.rs"),
-                "\n",
-                include_str!("../src/graph/function_values.rs"),
-                "\n",
-                include_str!("../src/graph/owned_iterator.rs"),
-                "\n",
-                include_str!("../src/graph/owned_text_record_loans.rs"),
-                "\n",
-                include_str!("../src/graph/process.rs"),
-                "\n",
-                include_str!("../src/graph/session_protocol_decl.rs"),
-                "\n",
-                include_str!("../src/graph/session_protocol_facet.rs"),
-                "\n",
-                include_str!("../src/graph/session_protocol_follows.rs"),
-                "\n",
-                include_str!("../src/graph/stdin_stream.rs"),
-                "\n",
-                include_str!("../src/graph/string_replacement.rs"),
-                "\n",
-                include_str!("../src/graph/vec_loop_renewal.rs"),
-                "\n",
-                include_str!("../src/graph/work_counter.rs"),
-                "\n",
-                include_str!("../src/graph/generic_instances.rs"),
-                "\n",
-                include_str!("../src/graph/generic_mapping.rs"),
-                "\n",
-                include_str!("../src/graph/owned_collection_records.rs"),
-                "\n",
-                include_str!("../src/graph/owned_nested_outcome.rs"),
-                "\n",
-                include_str!("../src/graph/owned_string_byte_view.rs"),
-                "\n",
-                include_str!("../src/graph/projected_string_view.rs"),
-                "\n",
-                include_str!("../src/graph/scoped_vec_field.rs"),
-                "\n",
-                include_str!("../src/graph/base_lattice.rs"),
-                "\n",
-                include_str!("../src/graph/byte_helper_renewal.rs"),
-                "\n",
-                include_str!("../src/graph/byte_traversal.rs"),
-                "\n",
-                include_str!("../src/graph/consuming_vec_renewal.rs"),
-                "\n",
-                include_str!("../src/graph/facts_object.rs"),
-                "\n",
-                include_str!("../src/graph/string_slots.rs"),
-                "\n",
-                include_str!("../src/graph/vec_constructor.rs"),
-                "\n",
-                include_str!("../src/graph/copy_discard.rs"),
-                "\n",
-                include_str!("../src/graph/copy_discard/finite_composition.rs"),
-                "\n",
-                include_str!("../src/graph/finite_byte_scratch.rs"),
-                "\n",
-                include_str!("../src/graph/row_loan.rs"),
-                "\n",
-                include_str!("../src/graph/static_text.rs"),
-                "\n",
-                include_str!("../src/graph/view_render.rs"),
-                "\n",
-                include_str!("../src/graph/native_import.rs"),
-                "\n",
-                include_str!("../src/graph/nested_owned.rs"),
-                "\n",
-                include_str!("../src/graph/prelude_binding.rs"),
-                "\n",
-                include_str!("../src/graph/revision_digest.rs"),
-                "\n",
-                include_str!("../src/graph/evidence_schema.rs"),
-                "\n",
-                include_str!("../src/graph/byte_partition.rs")
-            ),
-        )
-        .unwrap();
-        fs::write(
-            directory.join("src/cli/help.rs"),
-            concat!(
-                include_str!("../src/cli/help.rs"),
-                include_str!("../src/cli/help/usages.rs"),
-                "\n",
-                concat!(
-                    include_str!("../src/cli/help/authoring.rs"),
-                    include_str!("../src/cli/help/authoring/contract_owners.rs"),
-                    include_str!("../src/cli/help/authoring/discovery.rs"),
-                    include_str!("../src/cli/help/authoring/tasks.rs"),
-                ),
-                "\n",
-                include_str!("../src/cli/help/diagnostic_index.rs"),
-                "\n",
-                include_str!("../src/cli/help/language_details.rs"),
-                "\n",
-                include_str!("../src/cli/help/library.rs"),
-                "\n",
-                include_str!("../src/cli/help/reference_links.rs"),
-                "\n",
-                include_str!("../src/cli/help/shapes.rs")
-            ),
-        )
-        .unwrap();
+        // Share the immutable source bytes, never the temporary Git repositories.
+        static SOURCES: std::sync::OnceLock<[(&str, String); 2]> = std::sync::OnceLock::new();
+        for (path, source) in SOURCES.get_or_init(|| {
+            ["src/graph.rs", "src/cli/help.rs"]
+                .map(|path| (path, rust_sources::module_source(&root().join(path))))
+        }) {
+            fs::write(directory.join(path), source).unwrap();
+        }
         fs::write(
             directory.join("editors/vscode/extension.js"),
             "'use strict';\n",
@@ -884,6 +702,32 @@ impl Repository {
             directory,
             baseline,
         }
+    }
+
+    // Exercise every current descendant while keeping the original path
+    // cases even after a source file moves or a module is folded back in.
+    fn change_tree(
+        &self,
+        directory: &str,
+        examples: &[&str],
+    ) -> std::collections::BTreeSet<String> {
+        let mut files = Vec::new();
+        rust_sources::collect(&root().join(directory), &mut files, |_| true);
+        let mut paths =
+            std::collections::BTreeSet::from_iter(examples.iter().map(|path| path.to_string()));
+        for file in files {
+            let path = file
+                .strip_prefix(root())
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace('\\', "/");
+            paths.insert(path);
+        }
+        for path in &paths {
+            self.write(path, "pub fn changed() {}\n");
+        }
+        paths
     }
 
     fn write(&self, path: &str, contents: &str) {

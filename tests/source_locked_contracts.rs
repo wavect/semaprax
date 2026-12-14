@@ -155,6 +155,16 @@ const ACKNOWLEDGED: &[(&str, &str, &str)] = &[
         "binds the root's own macro/`mod` ordering, not resolver bodies",
     ),
     (
+        "tests/quality_routing.rs",
+        "src/graph.rs",
+        "the synthetic repository joins the entire graph tree at runtime via rust_sources::module_source",
+    ),
+    (
+        "tests/quality_routing.rs",
+        "src/cli/help.rs",
+        "the synthetic repository joins the entire CLI help tree at runtime via rust_sources::module_source",
+    ),
+    (
         "tests/public_native_rust_sdk_ci_contract.rs",
         "tests/frame_payload_product_v1.rs",
         "joined at runtime by read_consumer, which walks the consumer directory",
@@ -202,22 +212,42 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
 }
 
+#[path = "support/rust_sources.rs"]
+mod rust_sources;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
+#[test]
+fn module_audit_follows_nested_splits_in_stable_order() {
+    let work = temp_dir::TempDir::new("consumer-audit");
+    let root = work.join("sample.rs");
+    fs::write(&root, "root").unwrap();
+    assert_eq!(rust_sources::module_source(&root), "root");
+    let directory = work.join("sample");
+    fs::create_dir_all(directory.join("child")).unwrap();
+    fs::write(directory.join("last.rs"), "last").unwrap();
+    fs::write(directory.join("child/command.rs"), "nested").unwrap();
+    fs::write(directory.join("child/notes.md"), "ignore").unwrap();
+    fs::write(directory.join("child.rs"), "child").unwrap();
+    assert_eq!(
+        rust_sources::module_source(&root),
+        "root\nchild\nlast\nnested"
+    );
+}
+
+#[test]
+#[should_panic(expected = "expected module directory")]
+fn module_audit_rejects_an_obstructed_module_directory() {
+    let work = temp_dir::TempDir::new("obstructed-audit");
+    fs::write(work.join("sample.rs"), "root").unwrap();
+    fs::write(work.join("sample"), "obstruction").unwrap();
+    rust_sources::module_source(&work.join("sample.rs"));
+}
+
 fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-    let entries =
-        fs::read_dir(dir).unwrap_or_else(|error| panic!("scan {}: {error}", dir.display()));
-    for entry in entries {
-        let path = entry
-            .unwrap_or_else(|error| panic!("scan {}: {error}", dir.display()))
-            .path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|name| name == "target") {
-                continue;
-            }
-            rust_files(&path, found);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            found.push(path);
-        }
-    }
+    rust_sources::collect(dir, found, |path| {
+        path.file_name().is_none_or(|name| name != "target")
+    });
 }
 
 /// Repository-relative `.rs` paths a file names in a string literal.

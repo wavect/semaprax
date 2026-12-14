@@ -17,6 +17,7 @@ use crate::patch::{
     self, PatchPreflight, PreflightChange, PreflightOperation, SourceConsumerKey,
     SourceConsumerKind, SourceConsumerRole,
 };
+use crate::report_size::{decimal_digits, with_used_bytes};
 
 const DEFAULT_DEPTH: usize = 1;
 const DEFAULT_MAX_BYTES: usize = 64 * 1024;
@@ -736,10 +737,6 @@ fn frontier_json(fact: &AffectedFunction<'_>, reason: &'static str) -> String {
     )
 }
 
-fn decimal_len(value: usize) -> usize {
-    value.to_string().len()
-}
-
 fn joined_range_len(prefix: &[usize], start: usize, end: usize) -> usize {
     if start == end {
         0
@@ -837,27 +834,20 @@ fn render_with_budget(
             .map_or(0, |fact| fact.depth);
         let frontier_len = joined_range_len(&frontier_prefix, selected, frontier_end);
         let affected_len = joined_range_len(&affected_prefix, 0, selected);
-        let mut without_used = baseline
-            + decimal_len(selected)
-            + decimal_len(max_depth_used)
-            + decimal_len(omitted)
-            + decimal_len(deferred)
+        let mut with_placeholder = baseline
+            + decimal_digits(selected)
+            + decimal_digits(max_depth_used)
+            + decimal_digits(omitted)
+            + decimal_digits(deferred)
             + reasons.len()
             + frontier_len
             + affected_len
             - 4;
         if omitted != 0 {
-            without_used -= 1;
+            with_placeholder -= 1;
         }
-        let mut used_digits = 1usize;
-        let used_bytes = loop {
-            let value = without_used + used_digits - 1;
-            let next = decimal_len(value);
-            if next == used_digits {
-                break value;
-            }
-            used_digits = next;
-        };
+        // The baseline already includes one digit for used_bytes.
+        let used_bytes = with_used_bytes(with_placeholder - 1);
         if used_bytes <= inputs.options.max_bytes && used_bytes <= max_complete_bytes {
             chosen = Some((selected, used_bytes, frontier_end, reasons, max_depth_used));
             break;

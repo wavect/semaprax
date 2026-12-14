@@ -139,15 +139,6 @@ pub(super) struct AgentResponse<'f, F> {
 
 const RESPONSE_CLOSE: &str = "]}";
 
-fn decimal_width(mut value: usize) -> usize {
-    let mut width = 1;
-    while value >= 10 {
-        value /= 10;
-        width += 1;
-    }
-    width
-}
-
 impl<'f, F: AgentFactJson> AgentResponse<'f, F> {
     /// Fix `used_bytes` exactly as the former render loop did: start at zero
     /// and re-evaluate with the previous length until it is self-consistent.
@@ -161,14 +152,7 @@ impl<'f, F: AgentFactJson> AgentResponse<'f, F> {
             .saturating_add(tail.len())
             .saturating_add(joined_facts)
             .saturating_add(RESPONSE_CLOSE.len());
-        let mut used_bytes = 0;
-        loop {
-            let actual = fixed.saturating_add(decimal_width(used_bytes));
-            if actual == used_bytes {
-                break;
-            }
-            used_bytes = actual;
-        }
+        let used_bytes = crate::report_size::with_used_bytes(fixed);
         Self {
             head,
             tail,

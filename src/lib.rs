@@ -519,6 +519,7 @@ pub(crate) mod network_io_ops;
 )]
 pub mod network_provider;
 mod prelude;
+mod report_size;
 pub mod semantic_workspace;
 pub mod semantic_workspace_change;
 pub mod semantic_workspace_operations;

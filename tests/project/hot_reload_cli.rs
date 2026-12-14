@@ -1,51 +1,21 @@
+use crate::calculator_project::calculator;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-            "semaprax-hot-reload-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(root.join("src")).unwrap();
-        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for relative in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            fs::copy(source.join(relative), root.join(relative)).unwrap();
-        }
-        Self(root)
-    }
-    fn child(&self) -> std::process::Child {
-        Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .arg("dev")
-            .arg(self.0.join("semaprax.toml"))
-            .arg("--jsonl")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn start_child(root: &Path) -> std::process::Child {
+    Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("dev")
+        .arg(root.join("semaprax.toml"))
+        .arg("--jsonl")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
 }
 
 fn request(id: u64, op: &str) -> String {
@@ -72,8 +42,8 @@ fn rewrite(path: &std::path::Path, old: &str, new: &str) {
 
 #[test]
 fn dev_jsonl_child_handles_split_coalesced_eof_stop_and_bounded_output() {
-    let fixture = Fixture::new();
-    let mut child = fixture.child();
+    let fixture = calculator("hot-reload-cli");
+    let mut child = start_child(&fixture);
     let mut stdin = child.stdin.take().unwrap();
     let start = request(1, "start");
     stdin.write_all(&start.as_bytes()[..11]).unwrap();
@@ -115,7 +85,7 @@ fn dev_jsonl_child_handles_split_coalesced_eof_stop_and_bounded_output() {
     assert_eq!(rows[2]["message"], "request id is stale");
     assert_eq!(rows[3]["invocation"]["outcome"]["kind"], "returned");
 
-    let mut eof = fixture.child();
+    let mut eof = start_child(&fixture);
     eof.stdin
         .take()
         .unwrap()
@@ -134,8 +104,8 @@ fn dev_jsonl_child_handles_split_coalesced_eof_stop_and_bounded_output() {
 
 #[test]
 fn dev_jsonl_child_rejects_malformed_and_oversized_frames() {
-    let fixture = Fixture::new();
-    let mut child = fixture.child();
+    let fixture = calculator("hot-reload-cli");
+    let mut child = start_child(&fixture);
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(b"{bad}\n").unwrap();
     stdin.write_all(&vec![b'x'; 4097]).unwrap();
@@ -155,8 +125,8 @@ fn dev_jsonl_child_rejects_malformed_and_oversized_frames() {
 
 #[test]
 fn dev_jsonl_child_keeps_b_active_when_invalid_c_is_rejected() {
-    let fixture = Fixture::new();
-    let mut child = fixture.child();
+    let fixture = calculator("hot-reload-cli");
+    let mut child = start_child(&fixture);
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
 
@@ -166,7 +136,7 @@ fn dev_jsonl_child_keeps_b_active_when_invalid_c_is_rejected() {
     assert_eq!(a["generation"], 0);
 
     rewrite(
-        &fixture.0.join("src/app.spx"),
+        &fixture.join("src/app.spx"),
         "multiply(6, 7)",
         "multiply(6, 8)",
     );
@@ -180,11 +150,7 @@ fn dev_jsonl_child_keeps_b_active_when_invalid_c_is_rejected() {
     assert_eq!(b["event"], "activated");
     assert_eq!(b["generation"], 1);
 
-    rewrite(
-        &fixture.0.join("src/app.spx"),
-        "multiply(6, 8)",
-        "multiply(",
-    );
+    rewrite(&fixture.join("src/app.spx"), "multiply(6, 8)", "multiply(");
     send(&mut input, 4, "plan");
     let invalid_c = receive(&mut output);
     assert_eq!(invalid_c["event"], "candidate_rejected");
@@ -208,10 +174,10 @@ fn dev_jsonl_child_keeps_b_active_when_invalid_c_is_rejected() {
 
 #[test]
 fn dev_jsonl_child_discards_a_pending_candidate_when_source_returns_to_the_active_revision() {
-    let fixture = Fixture::new();
-    let app = fixture.0.join("src/app.spx");
+    let fixture = calculator("hot-reload-cli");
+    let app = fixture.join("src/app.spx");
     let original = fs::read(&app).unwrap();
-    let mut child = fixture.child();
+    let mut child = start_child(&fixture);
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
 

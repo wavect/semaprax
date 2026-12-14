@@ -3,16 +3,19 @@ mod full_toolchain;
 
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Mutex;
 
+#[path = "support/native_project.rs"]
+mod native_project;
+use native_project::publication_guard;
 #[path = "support/native_rust_cargo.rs"]
 mod native_rust_cargo;
 #[path = "support/native_rust_target.rs"]
 mod native_rust_target;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-static PACKAGE_PUBLICATION: Mutex<()> = Mutex::new(());
+#[path = "support/native_tools.rs"]
+mod native_tools;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 
 #[test]
 fn nested_toolchain_build_uses_a_separate_artifact_directory() {
@@ -21,49 +24,8 @@ fn nested_toolchain_build_uses_a_separate_artifact_directory() {
     assert_ne!(full_toolchain::binary().parent(), Some(profile));
 }
 
-fn publication_guard() -> std::sync::MutexGuard<'static, ()> {
-    // These tests exercise the same real compiler and archiver authorities.
-    // Keep their package-publication lifetimes disjoint within this test binary.
-    PACKAGE_PUBLICATION
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn configured_tool(variable: &str, candidates: &[&str]) -> PathBuf {
-    if let Some(configured) = std::env::var_os(variable)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute() && path.is_file())
-    {
-        #[cfg(windows)]
-        if variable == "SEMAPRAX_ARCHIVER" {
-            return configured;
-        }
-        if let Ok(canonical) = configured.canonicalize() {
-            return canonical;
-        }
-    }
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .filter_map(|path| path.canonicalize().ok())
-        .find(|path| path.is_absolute() && path.is_file())
-        .unwrap_or_else(|| panic!("{variable} must name an installed absolute tool"))
-}
-
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fixture() -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-v10-rust-route-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
+fn fixture() -> TempDir {
+    let root = TempDir::new_canonical("project-v10-rust-route");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
         root.join("semaprax.toml"),
@@ -80,35 +42,15 @@ fn fixture() -> Fixture {
         "module utf8.tests;\n\n@id(\"utf8.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
     )
     .unwrap();
-    Fixture(root.canonicalize().unwrap())
+    root
 }
 
 #[test]
 fn project_v10_rust_route_emits_a_distinct_mixed_safe_string_package() {
     let _publication = publication_guard();
     let fixture = fixture();
-    let output = fixture.0.join("rust");
-    let clang = configured_tool("CLANG", &["/usr/bin/clang"]);
-    let archiver = if cfg!(target_os = "macos") {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/libtool"])
-    } else {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/ar", "/bin/ar"])
-    };
-    let built = Command::new(full_toolchain::binary())
-        .args([
-            "build",
-            "--manifest-path",
-            "semaprax.toml",
-            "--target",
-            "rust",
-            "-o",
-        ])
-        .arg(&output)
-        .current_dir(&fixture.0)
-        .env("CLANG", clang)
-        .env("SEMAPRAX_ARCHIVER", archiver)
-        .output()
-        .unwrap();
+    let output = fixture.join("rust");
+    let built = native_project::build_rust(fixture.path(), &output);
     assert!(
         built.status.success(),
         "{}",
@@ -142,11 +84,7 @@ fn project_v10_rust_route_emits_a_distinct_mixed_safe_string_package() {
 
 #[test]
 fn unsupported_rust_profile_rejection_precedes_explicit_parent_creation() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-rust-profile-rejection-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
+    let root = TempDir::new_canonical("project-rust-profile-rejection");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
         root.join("semaprax.toml"),
@@ -163,8 +101,7 @@ fn unsupported_rust_profile_rejection_precedes_explicit_parent_creation() {
         "module legacy.tests;\n\n@id(\"legacy.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
     )
     .unwrap();
-    let fixture = Fixture(root.canonicalize().unwrap());
-    let output = fixture.0.join("missing-parent/rust");
+    let output = root.join("missing-parent/rust");
     let rejected = Command::new(full_toolchain::binary())
         .args([
             "build",
@@ -175,13 +112,13 @@ fn unsupported_rust_profile_rejection_precedes_explicit_parent_creation() {
             "-o",
         ])
         .arg(&output)
-        .current_dir(&fixture.0)
+        .current_dir(root.path())
         .output()
         .unwrap();
     assert!(!rejected.status.success());
     let stderr = String::from_utf8_lossy(&rejected.stderr);
     assert!(stderr.contains("SPX-J114"), "stderr was: {stderr}");
-    assert!(!fixture.0.join("missing-parent").exists());
+    assert!(!root.join("missing-parent").exists());
 }
 
 #[test]
@@ -190,17 +127,10 @@ fn real_v10_generated_rust_consumer_recovers_after_string_semantic_failures() {
     // This is the actual Project -> provider archive -> generated safe package
     // route, not the ABI double used by the separate hostile guard tests.
     // Physical C heap counts belong to native_owned_utf8_settlement_v1.
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-v10-string-consumer-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        SERIAL.fetch_add(1, Ordering::Relaxed),
-    ));
-    std::fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    // Keep the explicit inventory and cleanup below for generated consumer files.
+    let root = temp_dir::reserve_in(&std::env::temp_dir(), "v10-string-consumer")
+        .canonicalize()
+        .unwrap();
     std::fs::create_dir(root.join("src")).unwrap();
     std::fs::write(
         root.join("semaprax.toml"),
@@ -230,27 +160,7 @@ fn real_v10_generated_rust_consumer_recovers_after_string_semantic_failures() {
         );
         std::fs::write(root.join(path), canonical).unwrap();
     }
-    let clang = configured_tool("CLANG", &["/usr/bin/clang"]);
-    let archiver = if cfg!(target_os = "macos") {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/libtool"])
-    } else {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/ar", "/bin/ar"])
-    };
-    let built = Command::new(full_toolchain::binary())
-        .args([
-            "build",
-            "--manifest-path",
-            "semaprax.toml",
-            "--target",
-            "rust",
-            "-o",
-            "generated",
-        ])
-        .current_dir(&root)
-        .env("CLANG", clang)
-        .env("SEMAPRAX_ARCHIVER", archiver)
-        .output()
-        .unwrap();
+    let built = native_project::build_rust(&root, "generated");
     assert!(
         built.status.success(),
         "{}: {}",

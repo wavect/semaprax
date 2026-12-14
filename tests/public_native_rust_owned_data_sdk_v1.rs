@@ -1,8 +1,7 @@
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "public_native_rust_owned_data_sdk_v1/consumer_toolchain.rs"]
 mod consumer_toolchain;
@@ -10,6 +9,11 @@ mod consumer_toolchain;
 mod native_rust_cargo;
 #[path = "support/native_rust_target.rs"]
 mod native_rust_target;
+#[path = "support/native_tools.rs"]
+mod native_tools;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use native_tools::configured_tool;
 
 use semaprax::project::{
     derive_public_api_descriptor, PublicApiSubject, PUBLIC_OWNED_DATA_PROJECT_SCHEMA,
@@ -24,49 +28,17 @@ const SELECTED: [&str; 3] = [
 ];
 const PACKAGE_CRATE_FILE: &str = "semaprax-generated-native-rust-owned-data-sdk-0.1.0.crate";
 const PACKAGE_CRATE_DIRECTORY: &str = "semaprax-generated-native-rust-owned-data-sdk-0.1.0";
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 #[path = "public_native_rust_owned_data_sdk_v1/handle_identity.rs"]
 mod handle_identity;
 
-fn configured_tool(variable: &str, candidates: &[&str]) -> PathBuf {
-    if let Some(configured) = std::env::var_os(variable)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute() && path.is_file())
-    {
-        #[cfg(windows)]
-        if variable == "SEMAPRAX_ARCHIVER" {
-            return configured;
-        }
-        if let Ok(canonical) = configured.canonicalize() {
-            return canonical;
-        }
-    }
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .filter_map(|path| path.canonicalize().ok())
-        .find(|path| path.is_absolute() && path.is_file())
-        .unwrap_or_else(|| panic!("{variable} must name an installed absolute tool"))
-}
-
-struct Fixture(PathBuf);
+struct Fixture(temp_dir::TempDir);
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-owned-data-sdk-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path.canonicalize().unwrap())
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(temp_dir::TempDir::new_canonical(&format!(
+            "owned-data-sdk-{label}"
+        )))
     }
 }
 

@@ -11,6 +11,8 @@ mod native_rust_cargo;
 
 #[path = "support/native_rust_target.rs"]
 mod native_rust_target;
+#[path = "support/native_tools.rs"]
+mod native_tools;
 
 #[path = "support/frame_consumer.rs"]
 mod frame_consumer;
@@ -342,15 +344,7 @@ fn build(binary: &Path, manifest: &Path, target: &str, output: &Path) {
         .args(["--target", target, "-o"])
         .arg(output);
     if target == "rust" {
-        let clang = configured_tool("CLANG", &["/usr/bin/clang"]);
-        let archiver = if cfg!(target_os = "macos") {
-            configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/libtool"])
-        } else {
-            configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/ar", "/bin/ar"])
-        };
-        command
-            .env("CLANG", clang)
-            .env("SEMAPRAX_ARCHIVER", archiver);
+        crate::native_tools::bind_project_tools(&mut command);
     }
     let result = command.output().unwrap();
     assert!(
@@ -359,27 +353,6 @@ fn build(binary: &Path, manifest: &Path, target: &str, output: &Path) {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
-}
-
-fn configured_tool(variable: &str, candidates: &[&str]) -> PathBuf {
-    if let Some(configured) = std::env::var_os(variable)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute() && path.is_file())
-    {
-        #[cfg(windows)]
-        if variable == "SEMAPRAX_ARCHIVER" {
-            return configured;
-        }
-        if let Ok(canonical) = configured.canonicalize() {
-            return canonical;
-        }
-    }
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .filter_map(|path| path.canonicalize().ok())
-        .find(|path| path.is_absolute() && path.is_file())
-        .unwrap_or_else(|| panic!("{variable} must name an installed absolute tool"))
 }
 
 #[test]

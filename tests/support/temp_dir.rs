@@ -13,6 +13,18 @@ impl TempDir {
         Self::new_in(&std::env::temp_dir(), label)
     }
 
+    /// Keep the canonical spelling used by native publisher path checks,
+    /// including the Windows verbatim prefix.
+    #[allow(
+        dead_code,
+        reason = "only native publication fixtures require canonical paths"
+    )]
+    pub fn new_canonical(label: &str) -> Self {
+        let mut directory = Self::new(label);
+        directory.0 = directory.0.canonicalize().expect("canonical fixture root");
+        directory
+    }
+
     pub fn new_in(parent: &Path, label: &str) -> Self {
         Self(reserve_in(parent, label))
     }

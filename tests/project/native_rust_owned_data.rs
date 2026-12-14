@@ -1,51 +1,10 @@
-use crate::full_toolchain;
-
+use crate::native_project::{build_rust, publication_guard};
+use crate::temp_dir::TempDir;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Mutex,
-};
+use std::path::Path;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-static PACKAGE_PUBLICATION: Mutex<()> = Mutex::new(());
-
-fn configured_tool(variable: &str, candidates: &[&str]) -> PathBuf {
-    if let Some(configured) = std::env::var_os(variable)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute() && path.is_file())
-    {
-        #[cfg(windows)]
-        if variable == "SEMAPRAX_ARCHIVER" {
-            return configured;
-        }
-        if let Ok(canonical) = configured.canonicalize() {
-            return canonical;
-        }
-    }
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .filter_map(|path| path.canonicalize().ok())
-        .find(|path| path.is_absolute() && path.is_file())
-        .unwrap_or_else(|| panic!("{variable} must name an installed absolute tool"))
-}
-
-struct Fixture(PathBuf);
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fixture(export_name: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-project-v8-rust-route-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
+fn fixture(export_name: &str) -> TempDir {
+    let root = TempDir::new_canonical("project-v8-rust-route");
     for directory in ["a", "t", "z"] {
         std::fs::create_dir_all(root.join(directory)).unwrap();
     }
@@ -75,40 +34,7 @@ fn fixture(export_name: &str) -> Fixture {
         ),
     )
     .unwrap();
-    Fixture(root.canonicalize().unwrap())
-}
-
-fn publication_guard() -> std::sync::MutexGuard<'static, ()> {
-    // Windows package publication holds real compiler, archiver, and SDK
-    // authorities. Keep each test's publication sequence disjoint; one test
-    // intentionally retains two independent fixtures for rename comparison.
-    PACKAGE_PUBLICATION
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn run(root: &Path, output: &str) -> Output {
-    let clang = configured_tool("CLANG", &["/usr/bin/clang"]);
-    let archiver = if cfg!(target_os = "macos") {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/libtool"])
-    } else {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/ar", "/bin/ar"])
-    };
-    Command::new(full_toolchain::binary())
-        .args([
-            "build",
-            "--manifest-path",
-            "semaprax.toml",
-            "--target",
-            "rust",
-            "-o",
-            output,
-        ])
-        .current_dir(root)
-        .env("CLANG", clang)
-        .env("SEMAPRAX_ARCHIVER", archiver)
-        .output()
-        .unwrap()
+    root
 }
 
 fn inventory(path: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -129,7 +55,7 @@ fn inventory(path: &Path) -> BTreeMap<String, Vec<u8>> {
 fn project_v8_rust_cli_normalizes_relative_output_replays_and_never_clobbers() {
     let _publication = publication_guard();
     let fixture = fixture("valid");
-    let result = run(&fixture.0, "dist/rust");
+    let result = build_rust(fixture.path(), "dist/rust");
     assert!(
         result.status.success(),
         "{}",
@@ -139,10 +65,10 @@ fn project_v8_rust_cli_normalizes_relative_output_replays_and_never_clobbers() {
         String::from_utf8(result.stdout).unwrap(),
         format!(
             "built Project v8 Native Rust owned-data package {}\n",
-            fixture.0.join("dist/rust").display()
+            fixture.join("dist/rust").display()
         )
     );
-    let package = fixture.0.join("dist/rust");
+    let package = fixture.join("dist/rust");
     let files = inventory(&package);
     let archive = if cfg!(windows) {
         "semaprax_native_rust_owned_data_sdk.lib"
@@ -194,7 +120,7 @@ fn project_v8_rust_cli_normalizes_relative_output_replays_and_never_clobbers() {
     assert!(lib.contains("pub fn spx_route_dot_size(&mut self)->Result<u64,CallError>"));
 
     let before = inventory(&package);
-    let second = run(&fixture.0, "dist/rust");
+    let second = build_rust(fixture.path(), "dist/rust");
     assert!(!second.status.success());
     assert_eq!(inventory(&package), before);
 }
@@ -205,16 +131,16 @@ fn display_rename_preserves_the_stable_rust_method_identity() {
     let original = fixture("valid");
     let renamed = fixture("renamed_valid");
     for (fixture, output) in [(&original, "original"), (&renamed, "renamed")] {
-        let result = run(&fixture.0, output);
+        let result = build_rust(fixture.path(), output);
         assert!(
             result.status.success(),
             "{}",
             String::from_utf8(result.stderr).unwrap()
         );
     }
-    let method = |fixture: &Fixture, output: &str| {
+    let method = |fixture: &TempDir, output: &str| {
         let descriptor: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(fixture.0.join(output).join("descriptor.json")).unwrap(),
+            &std::fs::read(fixture.join(output).join("descriptor.json")).unwrap(),
         )
         .unwrap();
         descriptor["exports"][2]["rust_method_name"]

@@ -1,18 +1,15 @@
 //! Executable Project-v11 native provider and generated safe-Rust conformance.
 #![cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 
-use crate::{full_toolchain, native_rust_cargo};
-
+use crate::{
+    native_project, native_rust_cargo, native_rust_target::CargoTarget, temp_dir::TempDir,
+};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use semaprax::project::{with_authenticated_project, PublicApiSubject};
 use sha2::{Digest, Sha256};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST: &str = "schema = \"semaprax.project.v11\"\nname = \"nested-native\"\nversion = \"1.0.0\"\nprofile = \"nested-owned-record-api.v1\"\nentry = \"nested.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"nested.build\"]\ntests = [\"nested.tests\"]\n";
 const SOURCE: &str = r#"module nested.app;
@@ -64,58 +61,8 @@ name = "semaprax-generated-native-rust-owned-data-sdk"
 version = "0.1.0"
 "#;
 
-struct Fixture(PathBuf);
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-struct CargoTarget(PathBuf);
-impl Drop for CargoTarget {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn unique(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-v11-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-/// Resolve a held tool exactly as the Project v8 evidence beside it does.
-///
-/// The publication authority holds a prepared tool image, so a configured
-/// `/usr/bin/clang` that is a symlink to the versioned binary is refused. Both
-/// the configured value and the fallbacks are canonicalized before use.
-fn configured_tool(variable: &str, candidates: &[&str]) -> PathBuf {
-    if let Some(configured) = std::env::var_os(variable)
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute() && path.is_file())
-    {
-        // The Windows archiver is held as configured; canonicalizing it there
-        // rewrites the verbatim prefix the toolchain expects.
-        #[cfg(windows)]
-        if variable == "SEMAPRAX_ARCHIVER" {
-            return configured;
-        }
-        if let Ok(canonical) = configured.canonicalize() {
-            return canonical;
-        }
-    }
-    candidates
-        .iter()
-        .map(PathBuf::from)
-        .filter_map(|path| path.canonicalize().ok())
-        .find(|path| path.is_absolute() && path.is_file())
-        .unwrap_or_else(|| panic!("{variable} must name an installed absolute tool"))
-}
-
-fn write_project() -> Fixture {
-    let root = unique("native");
+fn write_project() -> TempDir {
+    let root = TempDir::new_canonical("v11-native");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
     fs::write(
@@ -130,7 +77,7 @@ fn write_project() -> Fixture {
         ),
     )
     .unwrap();
-    Fixture(root.canonicalize().unwrap())
+    root
 }
 
 fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -174,11 +121,11 @@ fn main(){{let mut sdk=NativeRustOwnedDataSdk::new().unwrap();let exact=vec![3u8
 #[test]
 fn project_v11_native_provider_and_safe_rust_are_atomic_and_repeatable() {
     let fixture = write_project();
-    let manifest = fixture.0.join("semaprax.toml");
+    let manifest = fixture.join("semaprax.toml");
     let source_before = [
         fs::read(&manifest).unwrap(),
-        fs::read(fixture.0.join("src/app.spx")).unwrap(),
-        fs::read(fixture.0.join("src/tests.spx")).unwrap(),
+        fs::read(fixture.join("src/app.spx")).unwrap(),
+        fs::read(fixture.join("src/tests.spx")).unwrap(),
     ];
     let (descriptor_bytes, descriptor_digest, provider_bytes) =
         with_authenticated_project(&manifest, |snapshot| {
@@ -208,34 +155,17 @@ fn project_v11_native_provider_and_safe_rust_are_atomic_and_repeatable() {
         .unwrap();
     assert!(String::from_utf8_lossy(&provider_bytes).contains("spx_owned_data_attach_batch_v1"));
 
-    let clang = configured_tool("CLANG", &["/usr/bin/clang"]);
-    let archiver = if cfg!(target_os = "macos") {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/libtool"])
-    } else {
-        configured_tool("SEMAPRAX_ARCHIVER", &["/usr/bin/ar", "/bin/ar"])
+    let output = {
+        let _publication = native_project::publication_guard();
+        native_project::build_rust(fixture.path(), "sdk")
     };
-    let output = Command::new(full_toolchain::binary())
-        .args([
-            "build",
-            "--manifest-path",
-            "semaprax.toml",
-            "--target",
-            "rust",
-            "-o",
-            "sdk",
-        ])
-        .current_dir(&fixture.0)
-        .env("CLANG", clang)
-        .env("SEMAPRAX_ARCHIVER", archiver)
-        .output()
-        .unwrap();
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let sdk = fixture.0.join("sdk");
+    let sdk = fixture.join("sdk");
     let package = files(&sdk);
     let archive = if cfg!(windows) {
         "semaprax_native_rust_owned_data_sdk.lib"
@@ -276,18 +206,17 @@ fn project_v11_native_provider_and_safe_rust_are_atomic_and_repeatable() {
     );
     assert_eq!(manifest_json["files"].as_array().unwrap().len(), 6);
 
-    let consumer = fixture.0.join("consumer");
+    let consumer = fixture.join("consumer");
     fs::create_dir_all(consumer.join("src")).unwrap();
     fs::write(consumer.join("Cargo.toml"), CONSUMER_MANIFEST).unwrap();
     fs::write(consumer.join("Cargo.lock"), LOCK).unwrap();
     fs::write(consumer.join("src/main.rs"), consumer_source()).unwrap();
-    let target = CargoTarget(unique("cargo-target"));
-    fs::create_dir(&target.0).unwrap();
+    let target = CargoTarget::new();
     let ran = native_rust_cargo::cargo_command()
         .args(["run", "--quiet", "--locked", "--offline", "--manifest-path"])
         .arg(consumer.join("Cargo.toml"))
         .current_dir(&consumer)
-        .env("CARGO_TARGET_DIR", &target.0)
+        .env("CARGO_TARGET_DIR", target.path())
         .output()
         .unwrap();
     assert!(
@@ -305,8 +234,8 @@ fn project_v11_native_provider_and_safe_rust_are_atomic_and_repeatable() {
         source_before,
         [
             fs::read(&manifest).unwrap(),
-            fs::read(fixture.0.join("src/app.spx")).unwrap(),
-            fs::read(fixture.0.join("src/tests.spx")).unwrap(),
+            fs::read(fixture.join("src/app.spx")).unwrap(),
+            fs::read(fixture.join("src/tests.spx")).unwrap(),
         ]
     );
 }

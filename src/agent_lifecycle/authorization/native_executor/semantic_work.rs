@@ -56,16 +56,16 @@ pub(super) fn run_metered(
     let outcome = compile_and_run(&generated, &body, &root, host, optimization, cancellation);
     root.cleanup();
     let stdout = outcome?;
-    let (boundary, semantic) = stdout
-        .strip_suffix('\n')
-        .and_then(|text| text.rsplit_once('\n'))
+    let (output, semantic) = split_metered_output(&stdout)
         .ok_or_else(|| invariant("native_executor.semantic.receipt"))?;
     let receipt = parse_receipt(semantic, &entry.id, profile)?;
-    if boundary.starts_with("STATUS_FAILURE\n") {
-        let settlement = boundary
-            .strip_prefix("STATUS_FAILURE\n")
-            .filter(|rest| !rest.contains('\n'))
-            .ok_or_else(|| invariant("native_executor.decode.settlement"))?;
+    if let Some(settlement) = output
+        .strip_suffix('\n')
+        .and_then(|boundary| boundary.strip_prefix("STATUS_FAILURE\n"))
+    {
+        if settlement.contains('\n') {
+            return Err(invariant("native_executor.decode.settlement"));
+        }
         check_receipt(settlement, &entry.id, borrowed_count, 0)?;
         let (domain, code) = receipt
             .status
@@ -103,12 +103,19 @@ pub(super) fn run_metered(
         &program.declarations,
         entry.id.clone(),
         result_declaration,
-        &format!("{boundary}\n"),
+        output,
         max_steps,
         borrowed_count,
     )?;
     evaluation.semantic_work = Some(receipt.work);
     Ok(evaluation)
+}
+
+/// Keep the separator on the result and settlement so the ordinary decoder
+/// can validate the original two lines without copying the entire payload.
+fn split_metered_output(stdout: &str) -> Option<(&str, &str)> {
+    let text = stdout.strip_suffix('\n')?;
+    Some(text.split_at(text.rfind('\n')? + 1))
 }
 
 /// C statements printing the one semantic receipt row. `domain_id` strings
@@ -212,6 +219,27 @@ mod tests {
         let program = hir::resolve(&checked).unwrap();
         let profile = StageSemanticProfile::admit(&program, "app.main", 9).unwrap();
         (program, profile)
+    }
+
+    #[test]
+    fn metered_output_borrows_the_exact_terminated_boundary() {
+        for malformed in ["", "result", "result\n", "result\nsettlement\nwork"] {
+            assert_eq!(split_metered_output(malformed), None);
+        }
+        // The individual decoders still own malformed fields and extra lines.
+        for boundary in [
+            "\n",
+            "RECORD λ\nreceipt\n",
+            "STATUS_FAILURE\n\n",
+            "a\nb\nc\r\n",
+        ] {
+            for work in ["", "work", "work\r"] {
+                let wire = format!("{boundary}{work}\n");
+                let (output, receipt) = split_metered_output(&wire).unwrap();
+                assert_eq!((output, receipt), (boundary, work));
+                assert_eq!(output.as_ptr(), wire.as_ptr());
+            }
+        }
     }
 
     #[test]

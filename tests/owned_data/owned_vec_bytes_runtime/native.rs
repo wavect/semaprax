@@ -1,8 +1,5 @@
 //! Native O0/O2 settlement probe for the owned Bytes Vec profile.
 use semaprax::codegen;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-static NEXT_NATIVE_CASE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn run_native(
     source: &str,
@@ -88,48 +85,12 @@ static __attribute__((unused)) void *spx_test_calloc(size_t n,size_t s){void*p=c
 static __attribute__((unused)) void *spx_test_realloc(void*p,size_t n){void*r=realloc(p,n);if(r && !p)++spx_test_live_allocations;return r;}
 static __attribute__((unused)) void *spx_test_refused_calloc(size_t n,size_t s){(void)n;(void)s;return NULL;}
 static __attribute__((unused)) void spx_test_free(void*p){if(p){if(!spx_test_live_allocations)abort();--spx_test_live_allocations;free(p);}}"#;
+    let instrumented = format!("{allocator}\n{tracked}");
     for opt in ["-O0", "-O2"] {
-        // `module_path!` is part of the name because this file is
-        // `#[path]`-included by two modules of the same test binary, so it is
-        // compiled twice and each copy owns a *separate* `NEXT_NATIVE_CASE`
-        // starting at zero. Without it both copies name the same file in the
-        // same process: one test then compiles over another's source, executes
-        // a binary a concurrent `clang` still holds open (`ETXTBSY`), or has
-        // its `.c` deleted by the other's cleanup mid-compile.
-        let base = std::env::temp_dir().join(format!(
-            "semaprax-owned-vec-bytes-native-{}-{}-{}-{opt}",
-            std::process::id(),
-            module_path!().replace("::", "-"),
-            NEXT_NATIVE_CASE.fetch_add(1, Ordering::Relaxed)
-        ));
-        let c = base.with_extension("c");
-        let bin = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-        let out = Command::new("clang")
-            .args([
-                "-std=c11",
-                opt,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c)
-            .arg("-o")
-            .arg(&bin)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{opt}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let status = Command::new(&bin).status().unwrap();
+        let status = crate::backend::execute(&instrumented, &probe, opt).status;
         assert!(
             status.success(),
             "native {opt} refusal={refusal_mode}: {status}"
         );
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(bin);
     }
 }

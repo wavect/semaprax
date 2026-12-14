@@ -1,11 +1,7 @@
 //! Owned vector mutation must settle both the vector and staged payloads.
 use semaprax::{interpreter, wasm};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static WASM_FIXTURE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
-#[allow(clippy::duplicate_mod)]
 #[path = "owned_vec_bytes_runtime/native.rs"]
 mod native;
 pub(crate) use native::run_native;
@@ -116,10 +112,9 @@ fn owned_vec_bytes_interpreter_and_native_mutation_settlement() {
             0,
         ),
     ];
-    let path = std::env::temp_dir().join(format!("owned-vec-bytes-{}.spx", std::process::id()));
     for (source, domain, code, value) in &cases {
+        let path = crate::temp_source::write_temp(source);
         semaprax::check(source, &path).unwrap();
-        std::fs::write(&path, source).unwrap();
         for _ in 0..4 {
             let outcome = interpreter::interpret(
                 &path,
@@ -146,7 +141,6 @@ fn owned_vec_bytes_interpreter_and_native_mutation_settlement() {
     }
     run_native(SUCCESS, "semaprax.vec.v1", 3, 0, "allocation");
     run_native(SUCCESS, "semaprax.vec.v1", 3, 0, "reserve");
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -218,11 +212,8 @@ fn run_wasm_with_abi(
         .unwrap_or("unnamed");
     let parsed = semaprax::check(source, "vec-bytes-wasm.spx").unwrap();
     let bytes = wasm::emit_module(&parsed).unwrap();
-    let sequence = WASM_FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "owned-vec-bytes-{}-{sequence}.wasm",
-        std::process::id()
-    ));
+    let root = crate::temp_dir::TempDir::new("owned-vec");
+    let path = root.join("program.wasm");
     std::fs::write(&path, bytes).unwrap();
     let script = r#"
 const fs=require('fs'),moduleBytes=fs.readFileSync(process.argv[1]),expected=Number(process.argv[2]),expectsTrap=expected===4294967295,expectedCopies=Number(process.argv[3]),refusal=process.argv[4],expectedValue=BigInt(process.argv[5]);
@@ -275,7 +266,6 @@ spx_iter_bytes_into_v2:iterInto,spx_iter_bytes_next_v2:iterNext,spx_iter_bytes_d
         "case {case} status {status} refusal {refusal}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

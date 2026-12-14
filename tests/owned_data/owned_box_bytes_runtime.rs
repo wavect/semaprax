@@ -59,8 +59,7 @@ fn owned_box_bytes_contract_failures_keep_cleanup_in_the_execution_plan() {
             .unwrap();
         assert!(function.cleanup_plan.slots.iter().any(|slot| matches!(&slot.field_liveness_shape, semaprax::cleanup::FieldLivenessShape::Leaf { lifecycle, .. } if lifecycle.as_str() == "core.box.drop")) || function_id.ends_with("before"));
     }
-    let path = std::env::temp_dir().join(format!("box-bytes-contract-{}.spx", std::process::id()));
-    std::fs::write(&path, CONTRACT_FAILURE).unwrap();
+    let path = crate::temp_source::write_temp(CONTRACT_FAILURE);
     for (id, code) in [("box.bytes.before", 1), ("box.bytes.after", 2)] {
         for _ in 0..4 {
             let result =
@@ -76,7 +75,6 @@ fn owned_box_bytes_contract_failures_keep_cleanup_in_the_execution_plan() {
             assert_eq!(envelope["payload"]["outcome"]["status"]["code"], code);
         }
     }
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -103,11 +101,7 @@ fn owned_box_bytes_interpreter_has_consuming_and_lexical_cleanup() {
         })
         .unwrap();
     assert!(facts.sized && facts.needs_drop && !facts.copy);
-    let root =
-        std::env::temp_dir().join(format!("semaprax-owned-box-bytes-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("program.spx");
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     for _ in 0..4 {
         let result = interpreter::interpret(
             &path,
@@ -119,7 +113,6 @@ fn owned_box_bytes_interpreter_has_consuming_and_lexical_cleanup() {
         assert!(result.returned);
         assert!(result.envelope.contains("\"value\":\"29\""));
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -148,11 +141,7 @@ fn owned_box_bytes_wasm_host_transfers_and_detaches_inner_handle() {
 fn run_wasm(source: &str, expected: u32) {
     let parsed = parse(source, "owned-box-bytes-wasm.spx").unwrap();
     let bytes = wasm::emit_module(&parsed).unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-box-bytes-wasm-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-box");
     let wasm_path = root.join("program.wasm");
     std::fs::write(&wasm_path, bytes).unwrap();
     let script = r#"
@@ -190,5 +179,4 @@ for(let i=0;i<4;i++){copies=0;let failed=false;try{instance.exports.semaprax_mai
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let _ = std::fs::remove_dir_all(root);
 }

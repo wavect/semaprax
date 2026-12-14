@@ -69,9 +69,7 @@ fn owned_bounded_box_copy_scalars_interpret_with_exact_cleanup() {
     // ninth owner is intentionally settled by lexical cleanup.
     assert_eq!(box_leaves, 26);
 
-    let root =
-        std::env::temp_dir().join(format!("semaprax-owned-bounded-box-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-box");
     let path = root.join("program.spx");
     std::fs::write(&path, SOURCE).unwrap();
     for _ in 0..4 {
@@ -158,7 +156,6 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){c
         "Core-Wasm: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -171,8 +168,7 @@ fn owned_bounded_box_allocation_failure_is_exact_and_reentrant() {
         1,
     );
     assert_ne!(generated, injected);
-    let root = std::env::temp_dir().join(format!("semaprax-box-refusal-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-box");
     let c_path = root.join("program.c");
     std::fs::write(&c_path, injected).unwrap();
     for optimization in ["-O0", "-O2"] {
@@ -220,7 +216,6 @@ WebAssembly.instantiate(bytes,{env}).then(({instance})=>{for(let i=0;i<4;i+=1){l
         "Core-Wasm refusal: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -251,11 +246,7 @@ int main(int argc, char **argv) {
     return 5;
 }
 "#;
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-owned-box-native-hostile-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-box");
     let c_path = root.join("probe.c");
     std::fs::write(
         &c_path,
@@ -292,5 +283,4 @@ int main(int argc, char **argv) {
             );
         }
     }
-    let _ = std::fs::remove_dir_all(root);
 }

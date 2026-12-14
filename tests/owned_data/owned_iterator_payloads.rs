@@ -1,8 +1,6 @@
 //! Owned iteration transfers payloads and the remaining window independently.
+use crate::owned_vec_bytes_runtime::run_native;
 use semaprax::interpreter;
-#[allow(clippy::duplicate_mod)]
-#[path = "owned_vec_bytes_runtime/native.rs"]
-mod native;
 #[path = "owned_iterator_payloads/wasm.rs"]
 mod wasm;
 
@@ -86,12 +84,8 @@ fn owned_iterator_payloads_interpreter_and_native_transfer_and_settlement() {
         (EMPTY, "", 0, 1),
         (&failure, "semaprax.contract.v1", 2, 0),
     ];
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-owned-iterator-{}.spx",
-        std::process::id()
-    ));
     for (source, domain, code, value) in cases {
-        std::fs::write(&path, source).unwrap();
+        let path = crate::temp_source::write_temp(source);
         for _ in 0..4 {
             let outcome = interpreter::interpret(
                 &path,
@@ -114,8 +108,7 @@ fn owned_iterator_payloads_interpreter_and_native_transfer_and_settlement() {
                 assert_eq!(envelope["payload"]["outcome"]["status"]["code"], code);
             }
         }
-        native::run_native(source, domain, code, value, "none");
+        run_native(source, domain, code, value, "none");
     }
-    native::run_native(ORDERED, "semaprax.vec.v1", 3, 0, "allocation");
-    std::fs::remove_file(path).unwrap();
+    run_native(ORDERED, "semaprax.vec.v1", 3, 0, "allocation");
 }

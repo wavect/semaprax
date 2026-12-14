@@ -1,6 +1,5 @@
 //! Native O0/O2 settlement probe for the owned Bytes Box profile.
 use semaprax::codegen;
-use std::process::Command;
 
 pub(super) fn run_native(
     source: &str,
@@ -65,39 +64,12 @@ int main(void) {{
 static uint64_t spx_test_live_allocations=UINT64_C(0);
 static void *spx_test_malloc(size_t n){void*p=malloc(n);if(p)++spx_test_live_allocations;return p;}
 static void spx_test_free(void*p){if(p){if(!spx_test_live_allocations)abort();--spx_test_live_allocations;free(p);}}"#;
+    let instrumented = format!("{allocator}\n{tracked}");
     for opt in ["-O0", "-O2"] {
-        let base = std::env::temp_dir().join(format!(
-            "semaprax-owned-box-bytes-native-{}-{opt}",
-            std::process::id()
-        ));
-        let c = base.with_extension("c");
-        let bin = base.with_extension(std::env::consts::EXE_EXTENSION);
-        std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
-        let out = Command::new("clang")
-            .args([
-                "-std=c11",
-                opt,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&c)
-            .arg("-o")
-            .arg(&bin)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{opt}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let status = Command::new(&bin).status().unwrap();
+        let status = crate::backend::execute(&instrumented, &probe, opt).status;
         assert!(
             status.success(),
             "native {opt} refusal={refuse_box} expected={expected_status}: {status}"
         );
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(bin);
     }
 }

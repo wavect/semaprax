@@ -610,3 +610,21 @@ representations of values or errors. The physical native cleanup tests also
 passed for record and active variant results. These measurements cover local
 decoding only. Initial funding, cumulative reservations and application caps
 remain separate obligations under #785.
+
+## Retained workspace traversal owners
+
+The validator for lowered `for own` statements shares the existing declaration
+ID when it reconstructs the monomorphic execution ID. It still charges the
+owner's UTF-8 byte length at the same point. A refused clone still yields the
+empty spelling, including when a reserved floor leaves room for later work.
+
+A focused local allocation probe held the owner outside the measured operation
+and compared the previous text copy and reconstruction with the shared ID.
+For `app.main` and `é:命`, two allocations fell to zero. Requested bytes
+and peak live bytes both fell from 32 and 30 respectively to zero. The empty
+owner went from one 16-byte allocation to zero. The regression test compares
+the resulting ID, a subsequent one-byte clone, overflow, usage and first
+refusal across 69 combinations of spelling, limit and floor. All matched.
+Five workspace iterator tests also passed, including imported records and
+source drift. This observation covers one validator operation. It grants no
+reduction in application reservations or limits under #785.

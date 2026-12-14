@@ -90,9 +90,7 @@ fn authenticate_for_own<'a>(
     let ([element], [source]) = (type_arguments.as_slice(), args.as_slice()) else {
         return None;
     };
-    let execution = FunctionExecutionId::Monomorphic(hir::DeclarationId::new(
-        crate::bounded_output::budgeted_clone(owner.as_str()),
-    ));
+    let execution = traversal_execution(owner);
     let value_path = crate::bounded_output::budgeted_format(format_args!("{path}.value"));
     let step_path = crate::bounded_output::budgeted_format(format_args!("{value_path}.s0"));
     let source_path =
@@ -147,4 +145,58 @@ fn authenticate_for_own<'a>(
         source,
         body: protocol.authored_body,
     })
+}
+
+fn traversal_execution(owner: &hir::DeclarationId) -> FunctionExecutionId {
+    // Preserve the text debit and the empty spelling on refusal. A refused
+    // floor reservation can leave later work enabled under the same budget.
+    let text = crate::bounded_output::borrowed_clone_view(owner.as_str());
+    FunctionExecutionId::Monomorphic(if text.is_empty() && !owner.as_str().is_empty() {
+        hir::DeclarationId::new(String::new())
+    } else {
+        owner.clone()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bounded_output::{budgeted_clone, set_active_floor, with_limit_usage_refusal};
+    use crate::test_allocation_observer::measure;
+
+    #[test]
+    fn traversal_owner_shares_storage_and_preserves_refused_spelling() {
+        for spelling in ["", "app.main", "é:命"] {
+            let owner = hir::DeclarationId::new(spelling);
+            let previous = || {
+                FunctionExecutionId::Monomorphic(hir::DeclarationId::new(budgeted_clone(
+                    owner.as_str(),
+                )))
+            };
+            let replay = || traversal_execution(&owner);
+            let (expected, old) = measure(previous);
+            let (actual, new) = measure(replay);
+            assert_eq!(actual, expected);
+            assert!(!old.invalid && !new.invalid);
+            assert_eq!(new.allocations, 0);
+            assert!(old.allocations > new.allocations);
+            for floor in [0, 1, 3] {
+                for limit in floor..=floor + spelling.len() + 2 {
+                    let run = |operation: &dyn Fn() -> FunctionExecutionId| {
+                        with_limit_usage_refusal(limit, || {
+                            assert!(set_active_floor(floor));
+                            let result = operation();
+                            assert!(set_active_floor(0));
+                            (result, budgeted_clone("x"))
+                        })
+                    };
+                    assert_eq!(
+                        run(&previous),
+                        run(&replay),
+                        "{spelling:?}, {limit}, {floor}"
+                    );
+                }
+            }
+        }
+    }
 }

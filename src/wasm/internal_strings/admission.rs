@@ -306,9 +306,9 @@ fn prepare_profile(
                 ResolvedExprKind::LiteralFormat { .. } if literal_format => {}
                 ResolvedExprKind::Call { callee, instance, type_arguments, args }
                     if toolkit && instance.is_none()
-                        && crate::map_ops::by_id(callee.as_str()).and_then(|op| op.resolved_signature(type_arguments))
+                        && crate::map_ops::by_id(callee.as_str()).and_then(|op| op.type_signature(type_arguments))
                             .is_some_and(|(params, result)| result == expression.ty && params.len() == args.len()
-                                && params.iter().zip(args).all(|(param, arg)| param.ty == arg.ty)) => {}
+                                && params.iter().zip(args).all(|(ty, arg)| ty == &arg.ty)) => {}
                 ResolvedExprKind::Call {
                     callee,
                     instance,

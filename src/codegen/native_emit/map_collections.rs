@@ -47,7 +47,7 @@ impl<O: COutput> CEmitter<'_, O> {
             return self.emit_string_op(legacy, args, result_type, expression);
         }
         let (params, result) = op
-            .resolved_signature(types)
+            .operand_signature(types)
             .ok_or_else(|| backend_error("invalid typed collection signature"))?;
         self.require_type(result_type, &result, "typed collection result")?;
         let mut arguments = Vec::new();

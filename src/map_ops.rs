@@ -27,6 +27,12 @@ pub(crate) enum MapOp {
     SetKeyAt,
 }
 
+/// Runtime consumers need ownership and type, without source parameter identities.
+pub(crate) struct Operand {
+    pub(crate) ty: ResolvedType,
+    pub(crate) ownership: OwnershipMode,
+}
+
 impl MapOp {
     pub(crate) const ALL: [Self; 15] = [
         Self::New,
@@ -134,6 +140,19 @@ impl MapOp {
         })
     }
     pub(crate) fn ast_signature(self, arguments: &[Type]) -> Option<(Vec<Param>, Type)> {
+        self.signature(arguments, |_, name, ty, mode| Param {
+            name: name.into(),
+            ty,
+            mode,
+            span: Span::default(),
+        })
+    }
+
+    fn signature<P>(
+        self,
+        arguments: &[Type],
+        project: impl Fn(usize, &'static str, Type, ParamMode) -> P,
+    ) -> Option<(Vec<P>, Type)> {
         let collection = self.ast_type(arguments)?;
         let key = arguments[0].clone();
         let value = if self.is_set() {
@@ -142,10 +161,13 @@ impl MapOp {
             arguments[1].clone()
         };
         let mut params = Vec::with_capacity(self.arity());
+        let mut push = |name, ty, mode| {
+            params.push(project(params.len(), name, ty, mode));
+        };
         if matches!(self, Self::New | Self::SetNew) {
-            params.push(param("capacity", Type::Usize, ParamMode::Value));
+            push("capacity", Type::Usize, ParamMode::Value);
         } else {
-            params.push(param(
+            push(
                 "collection",
                 collection.clone(),
                 if self.reopens() {
@@ -153,12 +175,12 @@ impl MapOp {
                 } else {
                     ParamMode::Borrow
                 },
-            ));
+            );
             if !matches!(self, Self::Len | Self::SetLen) {
                 if matches!(self, Self::KeyAt | Self::ValueAt | Self::SetKeyAt) {
-                    params.push(param("index", Type::Usize, ParamMode::Value));
+                    push("index", Type::Usize, ParamMode::Value);
                 } else {
-                    params.push(param(
+                    push(
                         "key",
                         key.clone(),
                         if key == Type::String {
@@ -166,11 +188,11 @@ impl MapOp {
                         } else {
                             ParamMode::Value
                         },
-                    ));
+                    );
                 }
             }
             if matches!(self, Self::Add | Self::Set | Self::GetOr) {
-                params.push(param(
+                push(
                     "value",
                     value.clone(),
                     if value == Type::String {
@@ -178,7 +200,7 @@ impl MapOp {
                     } else {
                         ParamMode::Value
                     },
-                ));
+                );
             }
         }
         let result = if self.returns_collection() {
@@ -209,37 +231,52 @@ impl MapOp {
         self,
         arguments: &[ResolvedType],
     ) -> Option<(Vec<ResolvedParam>, ResolvedType)> {
+        self.project_resolved(arguments, |index, name, operand| ResolvedParam {
+            id: ValueId::monomorphic_parameter(self.id(), index),
+            name: name.into(),
+            ownership: operand.ownership,
+            ty: operand.ty,
+            span: Span::default(),
+        })
+    }
+
+    pub(crate) fn operand_signature(
+        self,
+        arguments: &[ResolvedType],
+    ) -> Option<(Vec<Operand>, ResolvedType)> {
+        self.project_resolved(arguments, |_, _, operand| operand)
+    }
+
+    pub(crate) fn type_signature(
+        self,
+        arguments: &[ResolvedType],
+    ) -> Option<(Vec<ResolvedType>, ResolvedType)> {
+        self.project_resolved(arguments, |_, _, operand| operand.ty)
+    }
+
+    fn project_resolved<P>(
+        self,
+        arguments: &[ResolvedType],
+        project: impl Fn(usize, &'static str, Operand) -> P,
+    ) -> Option<(Vec<P>, ResolvedType)> {
+        let parameter = |index, name, ty: Type, mode| {
+            let ownership = match mode {
+                ParamMode::Own => OwnershipMode::Own,
+                ParamMode::Borrow => OwnershipMode::Borrow,
+                _ => OwnershipMode::Value,
+            };
+            let ty = ast_resolved(&ty).expect("typed collection signature is closed");
+            project(index, name, Operand { ty, ownership })
+        };
         let (params, result) = match arguments {
-            [key] => self.ast_signature(&[resolved_scalar_ast(key)?])?,
-            [key, value] => {
-                self.ast_signature(&[resolved_scalar_ast(key)?, resolved_scalar_ast(value)?])?
-            }
+            [key] => self.signature(&[resolved_scalar_ast(key)?], parameter)?,
+            [key, value] => self.signature(
+                &[resolved_scalar_ast(key)?, resolved_scalar_ast(value)?],
+                parameter,
+            )?,
             _ => return None,
         };
-        let params = params
-            .into_iter()
-            .enumerate()
-            .map(|(index, param)| ResolvedParam {
-                id: ValueId::monomorphic_parameter(self.id(), index),
-                name: param.name,
-                ownership: match param.mode {
-                    ParamMode::Own => OwnershipMode::Own,
-                    ParamMode::Borrow => OwnershipMode::Borrow,
-                    _ => OwnershipMode::Value,
-                },
-                ty: ast_resolved(&param.ty).expect("typed collection signature is closed"),
-                span: param.span,
-            })
-            .collect();
         Some((params, ast_resolved(&result)?))
-    }
-}
-fn param(name: &str, ty: Type, mode: ParamMode) -> Param {
-    Param {
-        name: name.into(),
-        ty,
-        mode,
-        span: Span::default(),
     }
 }
 pub(crate) fn by_name(name: &str) -> Option<MapOp> {

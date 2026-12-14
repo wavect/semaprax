@@ -65,14 +65,7 @@ pub(super) fn validate_expression(
                     return Err(refuse());
                 }
                 let signature = if let Some(operation) = crate::map_ops::by_id(callee.as_str()) {
-                    operation
-                        .resolved_signature(type_arguments)
-                        .map(|(params, result)| {
-                            (
-                                params.into_iter().map(|param| param.ty).collect::<Vec<_>>(),
-                                result,
-                            )
-                        })
+                    operation.type_signature(type_arguments)
                 } else if !type_arguments.is_empty() {
                     None
                 } else if let Some(operation) = crate::string_ops::by_id(callee.as_str()) {

@@ -173,7 +173,7 @@ impl Emitter<'_> {
         legacy: bool,
     ) -> Result<Value, Diagnostic> {
         let (params, result) = op
-            .resolved_signature(types)
+            .operand_signature(types)
             .ok_or_else(|| error("invalid collection signature"))?;
         require_type(&expression.ty, &result, "collection result")?;
         let mut values = Vec::new();

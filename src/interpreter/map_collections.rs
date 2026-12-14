@@ -69,7 +69,7 @@ impl Evaluator<'_> {
         }
         self.charge()?;
         let (params, result) = op
-            .resolved_signature(types)
+            .operand_signature(types)
             .ok_or(Flow::Guard("invalid typed collection signature"))?;
         let mut values = Vec::new();
         for (index, arg) in args.iter().enumerate() {

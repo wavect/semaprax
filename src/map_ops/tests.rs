@@ -89,6 +89,49 @@ fn independent_generic_signatures_preserve_owner_and_copied_string_modes() {
 }
 
 #[test]
+fn runtime_and_validation_signatures_preserve_catalogue_admission_and_modes() {
+    use ResolvedType::*;
+    fn compare(op: MapOp, types: &[ResolvedType]) {
+        let full = op.resolved_signature(types);
+        let runtime = op.operand_signature(types);
+        let validation = op.type_signature(types);
+        match (full, runtime, validation) {
+            (None, None, None) => {}
+            (
+                Some((params, result)),
+                Some((operands, runtime_result)),
+                Some((inputs, validation_result)),
+            ) => {
+                assert_eq!(result, runtime_result);
+                assert_eq!(result, validation_result);
+                assert_eq!(params.len(), operands.len());
+                assert_eq!(params.len(), inputs.len());
+                for ((param, operand), ty) in params.iter().zip(operands).zip(inputs) {
+                    assert_eq!(param.ty, ty);
+                    assert_eq!(param.ty, operand.ty);
+                    assert_eq!(param.ownership, operand.ownership);
+                }
+            }
+            _ => panic!("inconsistent signature admission for {op:?} {types:?}"),
+        }
+    }
+
+    let domain = [
+        String, I64, I32, U8, Usize, Char, F32, F64, Bool, Bytes, SliceU8,
+    ];
+    for op in MapOp::ALL {
+        compare(op, &[]);
+        compare(op, &[I64, I64, I64]);
+        for key in &domain {
+            compare(op, std::slice::from_ref(key));
+            for value in &domain {
+                compare(op, &[key.clone(), value.clone()]);
+            }
+        }
+    }
+}
+
+#[test]
 fn canonical_cleanup_leaf_cannot_be_replayed_as_a_string_or_legacy_map() {
     let baseline = resolved();
     for forged in [

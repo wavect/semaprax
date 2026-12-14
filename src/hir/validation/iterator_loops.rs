@@ -366,14 +366,11 @@ impl HirValidator<'_> {
                     }
                     if let Some(operation) = crate::map_ops::by_id(callee.as_str()) {
                         let (params, ty) = operation
-                            .resolved_signature(type_arguments)
+                            .type_signature(type_arguments)
                             .ok_or_else(|| hir_error("loop collection signature is invalid"))?;
                         if args.len() != params.len()
                             || expression.ty != ty
-                            || args
-                                .iter()
-                                .zip(params)
-                                .any(|(arg, param)| arg.ty != param.ty)
+                            || args.iter().zip(params).any(|(arg, param)| arg.ty != param)
                         {
                             return Err(hir_error("loop collection operands are invalid"));
                         }

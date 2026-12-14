@@ -9,68 +9,21 @@
 //! action descriptors must agree with Canonical ABI Report v1 signatures for
 //! the same program. No rendering, no runtime, no DOM, no target execution.
 
+use crate::report_support::{cli, domain_digest, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::abi_report::{self, AbiReportOptions};
 use semaprax::graph;
 use semaprax::ui_schema::{self, UiSchemaOptions};
-use sha2::{Digest as _, Sha256};
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.ui-dialect-schema.payload.v1\0";
-
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 /// Re-mints the outer digest around `tampered_envelope`'s exact payload
 /// bytes so replay must rely on its derivation rules rather than the outer
 /// digest alone.
 fn remint_digest(tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
-    let (prefix, _) = tampered_envelope
-        .split_once("\"digest\":")
-        .expect("digest member");
-    format!(
-        "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
-        semaprax::diagnostic::quote_json(&domain_digest(PAYLOAD_DIGEST_DOMAIN, payload.as_bytes())),
-        payload.len(),
-        payload
-    )
+    crate::report_support::remint_digest(PAYLOAD_DIGEST_DOMAIN, tampered_envelope)
 }
 
 const MEANING_PATH: &str = "examples/meaning.spx";

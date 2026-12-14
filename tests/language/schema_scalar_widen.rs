@@ -14,16 +14,15 @@
 //! package-report exports and openapi operations over the same widened
 //! program. No target execution is involved.
 
+use crate::report_support::{cli, domain_digest, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::graph;
 use semaprax::openapi::{self, OpenApiOptions};
 use semaprax::package_report::{self, PackageReportOptions};
 use semaprax::ui_schema::{self, UiSchemaOptions};
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
 const MIXED_PATH: &str = "tests/schema-widen-fixtures/mixed.spx";
 const STATE_PATH: &str = "tests/schema-widen-fixtures/state.spx";
@@ -37,61 +36,9 @@ const UI_STATE_SHAPE_DIGEST_DOMAIN: &[u8] = b"semaprax.ui-dialect-schema.state-s
 const UI_ACTION_SIGNATURE_DIGEST_DOMAIN: &[u8] =
     b"semaprax.ui-dialect-schema.action-signature.v1\0";
 
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-/// Re-mints an outer digest around `tampered_envelope`'s exact payload bytes
-/// so replay must rely on its derivation rules rather than the outer digest
-/// alone. Works for both compact wrapper envelopes (package-report,
-/// ui-schema).
+/// Recompute the package report wrapper around the edited payload.
 fn remint_wrapper_digest(tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
-    let (prefix, _) = tampered_envelope
-        .split_once("\"digest\":")
-        .expect("digest member");
-    format!(
-        "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
-        semaprax::diagnostic::quote_json(&domain_digest(
-            PACKAGE_PAYLOAD_DIGEST_DOMAIN,
-            payload.as_bytes()
-        )),
-        payload.len(),
-        payload
-    )
+    crate::report_support::remint_digest(PACKAGE_PAYLOAD_DIGEST_DOMAIN, tampered_envelope)
 }
 
 // ---------------------------------------------------------------------------
@@ -859,24 +806,7 @@ fn ui_schema_widened_tamper_and_remint_are_rejected() {
 /// Ui-dialect variant of the wrapper re-mint helper; only the payload digest
 /// domain differs from the package-report one.
 fn remint_ui_digest(tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
-    let (prefix, _) = tampered_envelope
-        .split_once("\"digest\":")
-        .expect("digest member");
-    format!(
-        "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
-        semaprax::diagnostic::quote_json(&domain_digest(
-            UI_PAYLOAD_DIGEST_DOMAIN,
-            payload.as_bytes()
-        )),
-        payload.len(),
-        payload
-    )
+    crate::report_support::remint_digest(UI_PAYLOAD_DIGEST_DOMAIN, tampered_envelope)
 }
 
 #[test]

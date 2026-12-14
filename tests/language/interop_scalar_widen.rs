@@ -13,16 +13,15 @@
 //! rejection including forged-but-re-signed envelopes, and CLI exit codes.
 //! No C/C++ compiler, Node runtime, or target execution is involved.
 
+use crate::report_support::{cli, domain_digest, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 
 use semaprax::abi_report::{self, AbiReportOptions};
 use semaprax::c_header::{self, CHeaderOptions};
 use semaprax::cxx_shim::{self, CxxShimOptions};
 use semaprax::{codegen, graph, hir, parse, verify, wasm};
-use sha2::{Digest as _, Sha256};
 use wasmparser::{Parser, Payload};
 
 const MIXED_SOURCE: &str = r#"
@@ -96,27 +95,6 @@ fn all_widened_options() -> AbiReportOptions {
         64 * 1024,
     )
     .expect("valid options")
-}
-
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -539,14 +517,7 @@ fn resign_with_domain(envelope: &mut String, domain: &[u8]) {
     let offset = envelope.find(marker).expect("payload member");
     let payload_len = envelope.len() - 1 - (offset + marker.len());
     let payload = &envelope[offset + marker.len()..envelope.len() - 1];
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    let digest = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    );
+    let digest = domain_digest(domain, payload.as_bytes());
     let start = envelope.find("\"digest\":\"").expect("digest member");
     let rest = envelope[start + "\"digest\":\"".len()..].to_owned();
     let end = rest.find('"').expect("digest value end") + start + "\"digest\":\"".len();

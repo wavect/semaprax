@@ -6,35 +6,13 @@
 //! reason, and verifies fail-closed behavior including per-digest-field tamper
 //! rejection. No C compiler, Node runtime, or target execution is involved.
 
+use crate::report_support::{cli, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::abi_report::{self, AbiReportOptions};
 use semaprax::{codegen, graph, parse, verify, wasm};
-use sha2::{Digest as _, Sha256};
 use wasmparser::{ExternalKind, Parser, Payload, TypeRef, ValType};
-
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 const MEANING_PATH: &str = "examples/meaning.spx";
 const CALCULATOR_PATH: &str = "examples/calculator.spx";

@@ -41,6 +41,8 @@ mod release_verify_cli;
 mod release_workflow;
 #[path = "offline_package/report.rs"]
 mod report;
+#[path = "support/report.rs"]
+mod report_support;
 #[path = "offline_package/repository_policy_audit.rs"]
 mod repository_policy_audit;
 #[path = "offline_package/resolution_snapshot.rs"]

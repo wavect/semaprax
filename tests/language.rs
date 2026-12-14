@@ -26,6 +26,8 @@ mod native_probe;
 mod node_probe;
 #[path = "language/probes.rs"]
 mod probes;
+#[path = "support/report.rs"]
+mod report_support;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 #[path = "support/temp_source.rs"]

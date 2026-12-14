@@ -8,6 +8,7 @@
 //! The interpreter itself never invokes a toolchain; only the parity corpus
 //! does.
 
+use crate::report_support::{cli, domain_digest, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
 use std::process::Command;
@@ -16,7 +17,6 @@ use semaprax::interpreter::{
     self, InterpreterOptions, DEFAULT_MAX_STEPS, MAX_CALL_DEPTH, MAX_STEPS_LIMIT, SCHEMA,
 };
 use semaprax::{codegen, parse, verify, wasm};
-use sha2::{Digest as _, Sha256};
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.interpret.payload.v1\0";
 const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.interpret.source.v1\0";
@@ -26,6 +26,8 @@ const MEANING_PATH: &str = "examples/meaning.spx";
 
 #[path = "interpreter_v1/copy_records.rs"]
 mod copy_records;
+#[path = "support/report.rs"]
+mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]
 mod retained_call;
 #[path = "support/temp_dir.rs"]
@@ -486,67 +488,14 @@ fn owned_args(arguments: &[&str]) -> Vec<String> {
         .collect()
 }
 
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-fn payload_digest(payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(PAYLOAD_DIGEST_DOMAIN);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
 fn source_digest_hex(source: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(SOURCE_DIGEST_DOMAIN);
-    hasher.update((source.len() as u64).to_le_bytes());
-    hasher.update(source.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
+    domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())
 }
 
 /// Re-mints the outer digest around `tampered_envelope`'s exact payload bytes
 /// so replay must rely on its derivation rules rather than the digest alone.
 fn remint_digest(tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
-    let (prefix, _) = tampered_envelope
-        .split_once("\"digest\":")
-        .expect("digest member");
-    format!(
-        "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
-        semaprax::diagnostic::quote_json(&payload_digest(payload)),
-        payload.len(),
-        payload
-    )
+    crate::report_support::remint_digest(PAYLOAD_DIGEST_DOMAIN, tampered_envelope)
 }
 
 fn interpret_case(

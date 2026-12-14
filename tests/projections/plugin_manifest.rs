@@ -12,72 +12,23 @@
 //! versioning negotiation, no resource-limit enforcement, no hostile-plugin
 //! execution testing, and no target execution is involved.
 
+use crate::report_support::{cli, domain_digest, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::abi_report::AbiReportOptions;
 use semaprax::capability_manifest::CapabilityManifestOptions;
 use semaprax::plugin_manifest::{self, PluginManifestOptions};
 use semaprax::{abi_report, capability_manifest};
-use sha2::{Digest as _, Sha256};
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.plugin-manifest.payload.v1\0";
 const EXPORT_SIGNATURE_DIGEST_DOMAIN: &[u8] = b"semaprax.plugin-manifest.export-signature.v1\0";
-
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-/// The exact domain-separated digest minted by the generator, reproduced
-/// independently so hostile tests can re-mint consistent-looking envelopes.
-fn payload_digest(payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(PAYLOAD_DIGEST_DOMAIN);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 /// Re-mints the outer digest around `tampered_envelope`'s exact payload
 /// bytes so replay must rely on its derivation rules rather than the digest
 /// alone.
 fn remint_digest(tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
-    let (prefix, _) = tampered_envelope
-        .split_once("\"digest\":")
-        .expect("digest member");
-    format!(
-        "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
-        semaprax::diagnostic::quote_json(&payload_digest(payload)),
-        payload.len(),
-        payload
-    )
+    crate::report_support::remint_digest(PAYLOAD_DIGEST_DOMAIN, tampered_envelope)
 }
 
 /// A module exercising every nontrivial descriptor input at once: module
@@ -199,16 +150,9 @@ fn exports_carry_interface_facts_and_exact_native_signatures() {
     // The embedded export-signature digest equals an independent
     // domain-separated recomputation over the exact signature bytes.
     let signature = exports[1]["native64"]["signature"].as_str().unwrap();
-    let mut hasher = Sha256::new();
-    hasher.update(EXPORT_SIGNATURE_DIGEST_DOMAIN);
-    hasher.update((signature.len() as u64).to_le_bytes());
-    hasher.update(signature.as_bytes());
     assert_eq!(
         exports[1]["native64"]["signature_sha256"],
-        format!(
-            "sha256:{:x}",
-            semaprax::digest_hex::LowerHex(hasher.finalize())
-        )
+        domain_digest(EXPORT_SIGNATURE_DIGEST_DOMAIN, signature.as_bytes())
     );
 
     let verified = plugin_manifest::verify_envelope(&envelope).expect("verified");

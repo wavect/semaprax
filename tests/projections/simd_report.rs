@@ -12,71 +12,22 @@
 //! SPIR-V/WebGPU/GPU kernels are produced, no autovectorization is claimed,
 //! and no target is executed.
 
+use crate::report_support::{cli, domain_digest, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::hir::{ResolvedExpr, ResolvedExprKind, ResolvedFunction};
 use semaprax::simd_report::{self, SimdReportOptions};
 use semaprax::{graph, hir, parse, verify};
-use sha2::{Digest as _, Sha256};
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.simd-report.payload.v1\0";
 const REGION_DIGEST_DOMAIN: &[u8] = b"semaprax.simd-report.region.v1\0";
-
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-/// The exact domain-separated digest minted by the generator, reproduced
-/// independently so hostile tests can re-mint consistent-looking envelopes.
-fn payload_digest(payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(PAYLOAD_DIGEST_DOMAIN);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 /// Re-mints the outer digest around `tampered_envelope`'s exact payload
 /// bytes so replay must rely on its derivation rules rather than the digest
 /// alone.
 fn remint_digest(tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
-    let (prefix, _) = tampered_envelope
-        .split_once("\"digest\":")
-        .expect("digest member");
-    format!(
-        "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
-        semaprax::diagnostic::quote_json(&payload_digest(payload)),
-        payload.len(),
-        payload
-    )
+    crate::report_support::remint_digest(PAYLOAD_DIGEST_DOMAIN, tampered_envelope)
 }
 
 const MEANING_PATH: &str = "examples/meaning.spx";
@@ -350,17 +301,10 @@ fn verify_envelope_replays_and_returns_region_summaries() {
     // dedicated domain, reproducible independently here.
     let value: serde_json::Value = serde_json::from_str(&envelope).unwrap();
     let region = &value["payload"]["functions"][1]["regions"][0];
-    let mut hasher = Sha256::new();
-    hasher.update(REGION_DIGEST_DOMAIN);
     let root = region["root"].as_str().unwrap();
-    hasher.update((root.len() as u64).to_le_bytes());
-    hasher.update(root.as_bytes());
     assert_eq!(
         region["root_sha256"],
-        format!(
-            "sha256:{:x}",
-            semaprax::digest_hex::LowerHex(hasher.finalize())
-        )
+        domain_digest(REGION_DIGEST_DOMAIN, root.as_bytes())
     );
 }
 

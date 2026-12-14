@@ -8,6 +8,7 @@
 //! end of this file by spawning the real binary, not merely by checking it
 //! is registered in the CLI catalog.
 
+use crate::report_support::domain_digest;
 use crate::temp_source::write_temp;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -17,23 +18,8 @@ use semaprax::assurance_manifest::{
     self, delta, public_view, verify_envelope, verify_envelope_against_source,
     AssuranceManifestOptions,
 };
-use sha2::{Digest as _, Sha256};
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.assurance-manifest.payload.v1\0";
-
-/// The exact domain-separated digest [`assurance_manifest::generate`] mints,
-/// reproduced independently so hostile tests can re-mint consistent-looking
-/// envelopes without importing the producer's private digest function.
-fn payload_digest(payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(PAYLOAD_DIGEST_DOMAIN);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 /// Re-wrap a (possibly hostile-mutated) payload JSON object into a
 /// structurally valid outer envelope with a correctly recomputed digest, so
@@ -42,7 +28,7 @@ fn payload_digest(payload: &str) -> String {
 fn rewrap(payload: &str) -> String {
     format!(
         "{{\"schema\":\"semaprax.assurance-manifest.v1\",\"digest\":\"{}\",\"bytes\":{},\"payload\":{}}}",
-        payload_digest(payload),
+        domain_digest(PAYLOAD_DIGEST_DOMAIN, payload.as_bytes()),
         payload.len(),
         payload,
     )

@@ -4,24 +4,11 @@
 //! proves include-guard stability rules, and verifies fail-closed behavior.
 //! No C compiler, subprocess toolchain, or target execution is involved.
 
+use crate::report_support::{cli, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::c_header::{self, CHeaderOptions};
-use sha2::{Digest as _, Sha256};
-
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
 
 const MEANING_PATH: &str = "examples/meaning.spx";
 
@@ -60,15 +47,6 @@ fn golden_header_digest_is_pinned_and_path_independent() {
         sha256_hex(from_examples.as_bytes()),
         "sha256:a172cbf2f1912a4834873dfc6bf13475805b13b045895e1de131d2ddc979ac6a"
     );
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 #[test]

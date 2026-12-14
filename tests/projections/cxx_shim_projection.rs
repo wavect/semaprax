@@ -5,24 +5,11 @@
 //! every digest field, and verifies fail-closed behavior. No C++ compiler,
 //! subprocess toolchain, or target execution is involved.
 
+use crate::report_support::{cli, domain_digest, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
 use semaprax::cxx_shim::{self, CxxShimOptions};
-use sha2::{Digest as _, Sha256};
-
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
 
 const MEANING_PATH: &str = "examples/meaning.spx";
 
@@ -65,26 +52,6 @@ fn golden_fragment_digest_is_pinned_and_path_independent() {
     assert!(from_examples.ends_with("\n}\n\n#endif\n"));
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-fn payload_digest(payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"semaprax.cxx-shim.payload.v1\0");
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
 /// Replace the first occurrence of `needle`, failing the test when absent,
 /// and return the mutated envelope.
 fn spliced(envelope: &str, needle: &str, replacement: &str) -> String {
@@ -122,7 +89,10 @@ fn resign(mut envelope: String) -> String {
     let marker = "\"payload\":";
     let offset = envelope.find(marker).expect("payload member");
     let payload_len = envelope.len() - 1 - (offset + marker.len());
-    let digest = payload_digest(&envelope[offset + marker.len()..envelope.len() - 1]);
+    let digest = domain_digest(
+        b"semaprax.cxx-shim.payload.v1\0",
+        &envelope.as_bytes()[offset + marker.len()..envelope.len() - 1],
+    );
     let start = envelope.find("\"digest\":\"").expect("digest member");
     let rest = &envelope[start + "\"digest\":\"".len()..];
     let end = rest.find('"').expect("digest value end") + start + "\"digest\":\"".len();

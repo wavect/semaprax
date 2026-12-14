@@ -9,12 +9,12 @@
 //! graph schema. No conformance admission, dispatch lowering, backend
 //! change, or target execution is involved.
 
+use crate::report_support::{cli, sha256_hex};
 use crate::temp_source::write_temp;
 use std::path::Path;
-use std::process::Command;
 
+use semaprax::graph;
 use semaprax::protocol_check::{self, ProtocolCheckOptions, VerifiedMethod};
-use semaprax::{diagnostic, graph};
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.protocol.payload.v1\0";
 
@@ -37,59 +37,11 @@ protocol Shape {
 fn main() -> i64 { Point { x: 2 }.x }
 "#;
 
-fn cli(args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(args)
-        .output()
-        .expect("semaprax binary");
-    (
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::Digest as _;
-    let mut hasher = sha2::Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-fn payload_digest(payload: &str) -> String {
-    use sha2::Digest as _;
-    let mut hasher = sha2::Sha256::new();
-    hasher.update(PAYLOAD_DIGEST_DOMAIN);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
 /// Re-mints the outer digest around a tampered envelope's exact payload
 /// bytes so replay must rely on its closed derivation rules rather than the
 /// digest alone.
 fn remint_digest(tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
-    let (prefix, _) = tampered_envelope
-        .split_once("\"digest\":")
-        .expect("digest member");
-    format!(
-        "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
-        diagnostic::quote_json(&payload_digest(payload)),
-        payload.len(),
-        payload
-    )
+    crate::report_support::remint_digest(PAYLOAD_DIGEST_DOMAIN, tampered_envelope)
 }
 
 /// Golden envelope digest over the exact library bytes for the canonical
@@ -191,6 +143,19 @@ fn fmt_check_is_read_only_and_malformed_options_reject_before_reading() {
         );
         assert_eq!(std::fs::read(&path).unwrap(), before, "{arguments:?}");
     }
+}
+
+#[test]
+fn remint_preserves_duplicate_keys_and_counts_utf8_bytes() {
+    // The independently computed digest includes the space after the comma.
+    let edited = r#"{"schema":"semaprax.protocol.v1","digest":"stale","bytes":0,"payload":{"module":"λ", "module":"β"}}"#;
+    let repaired = remint_digest(edited);
+    assert_eq!(
+        repaired,
+        r#"{"schema":"semaprax.protocol.v1","digest":"sha256:201d625decbd6a377a0aa9c8c632eaa4bad41a1753f2bd551b303401f1080000","bytes":30,"payload":{"module":"λ", "module":"β"}}"#
+    );
+    let error = protocol_check::verify_envelope(&repaired).unwrap_err();
+    assert_eq!(error.code, "SPX-Q103");
 }
 
 #[test]

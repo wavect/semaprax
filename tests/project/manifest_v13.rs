@@ -1,6 +1,7 @@
-use std::path::{Path, PathBuf};
+use crate::image_project::ProjectFixture;
+use crate::temp_dir::TempDir;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::project::{
     prepare_project_interpreter, verify_execution_envelope, verify_project_source_trace,
@@ -11,62 +12,19 @@ use semaprax::project::{
 };
 
 const MANIFEST: &str = include_str!("../../examples/https-project/semaprax.toml");
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
-fn temp_https_project_root() -> PathBuf {
-    let base = std::env::temp_dir()
-        .canonicalize()
-        .unwrap_or_else(|_| std::env::temp_dir());
-    let root = base.join(format!(
-        "spx-https-project-{}-{:?}-{}-{}",
-        std::process::id(),
-        std::thread::current().id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/https-project");
-    // Copy the example project to the temp dir to avoid parallel tests
-    // racing on the same source directory (with_authenticated_project may
-    // write to the project or acquire locks).
-    std::fs::create_dir_all(&root).unwrap();
-    for entry in std::fs::read_dir(&src).unwrap() {
-        let entry = entry.unwrap();
-        let dest = root.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            // Recursively copy src directory if needed (for this project it's flat)
-            std::fs::create_dir_all(&dest).unwrap();
-            for sub in std::fs::read_dir(entry.path()).unwrap() {
-                let sub = sub.unwrap();
-                std::fs::copy(sub.path(), dest.join(sub.file_name())).unwrap();
-            }
-        } else {
-            std::fs::copy(entry.path(), dest).unwrap();
-        }
-    }
-    root
-}
-
-struct Output(PathBuf);
-
-impl Drop for Output {
-    fn drop(&mut self) {
-        // Leak to avoid deleting a live held directory that another parallel
-        // Windows test may still be using via a held file descriptor.
-        std::mem::forget(self.0.clone());
-    }
-}
-
-#[cfg(unix)]
-struct NativeOutput(PathBuf);
-
-#[cfg(unix)]
-impl Drop for NativeOutput {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
+fn https_project() -> ProjectFixture {
+    ProjectFixture::from_example(
+        "https-project",
+        "https-project",
+        &[
+            "semaprax.toml",
+            "src/app.spx",
+            "src/tests.spx",
+            "https.fixture.json",
+            "src/response.spx",
+        ],
+    )
 }
 
 #[test]
@@ -126,14 +84,14 @@ fn exhaustive_linux_ci_provisions_the_native_https_development_interface() {
 
 #[test]
 fn project_v13_authenticates_and_admits_the_https_command_closure() {
-    let root = temp_https_project_root();
-    with_authenticated_project(&root.join("semaprax.toml"), |snapshot| snapshot.check()).unwrap();
+    let project = https_project();
+    with_authenticated_project(&project.manifest(), |snapshot| snapshot.check()).unwrap();
 }
 
 #[test]
 fn project_v13_execution_and_prepared_trace_envelopes_replay() {
-    let root = temp_https_project_root();
-    with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+    let project = https_project();
+    with_authenticated_project(&project.manifest(), |snapshot| {
         let execution = snapshot.execute_entry(&ProjectExecutionOptions::default())?;
         verify_execution_envelope(execution.envelope()).map_err(|error| vec![error])?;
 
@@ -155,8 +113,8 @@ fn project_v13_execution_and_prepared_trace_envelopes_replay() {
 
 #[test]
 fn project_v13_builds_a_replayable_fixture_only_npm_web_carrier() {
-    let root = temp_https_project_root();
-    let build = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+    let project = https_project();
+    let build = with_authenticated_project(&project.manifest(), |snapshot| {
         snapshot.build_npm_inline(semaprax::project::MAX_PROJECT_NPM_BUILD_BYTES)
     })
     .unwrap();
@@ -170,63 +128,34 @@ fn project_v13_builds_a_replayable_fixture_only_npm_web_carrier() {
 #[cfg(unix)]
 #[test]
 fn project_v13_builds_the_libcurl_native_https_executable() {
-    let root = temp_https_project_root();
+    let project = https_project();
     let suffix = std::env::consts::EXE_SUFFIX;
-    let output = NativeOutput(
-        std::env::temp_dir()
-            .canonicalize()
-            .unwrap_or_else(|_| std::env::temp_dir())
-            .join(format!(
-                "semaprax-https-project-native-{}-{:?}-{}-{}{}",
-                std::process::id(),
-                std::thread::current().id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos(),
-                SERIAL.fetch_add(1, Ordering::Relaxed),
-                suffix
-            )),
-    );
-    with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-        snapshot.build_native(&output.0)
+    let destination = TempDir::new("https-outputs");
+    let output = destination.join(format!("app{suffix}"));
+    with_authenticated_project(&project.manifest(), |snapshot| {
+        snapshot.build_native(&output)
     })
     .unwrap();
-    let metadata = std::fs::metadata(&output.0).unwrap();
+    let metadata = std::fs::metadata(&output).unwrap();
     assert!(metadata.is_file() && metadata.len() != 0);
 }
 
 #[cfg(not(windows))]
 #[test]
 fn generated_https_web_package_runs_fixture_v3_under_node() {
-    let root = temp_https_project_root();
-    let output = Output(
-        std::env::temp_dir()
-            .canonicalize()
-            .unwrap_or_else(|_| std::env::temp_dir())
-            .join(format!(
-                "semaprax-https-project-npm-{}-{:?}-{}-{}",
-                std::process::id(),
-                std::thread::current().id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            )),
-    );
-    with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-        snapshot.build_npm(&output.0)
-    })
-    .unwrap();
-    let metadata = std::fs::read_to_string(output.0.join("semaprax.https.json")).unwrap();
+    let project = https_project();
+    let destination = TempDir::new("https-outputs");
+    let output = destination.join("npm");
+    with_authenticated_project(&project.manifest(), |snapshot| snapshot.build_npm(&output))
+        .unwrap();
+    let metadata = std::fs::read_to_string(output.join("semaprax.https.json")).unwrap();
     assert!(metadata.contains("\"provider\":\"fixture-only.v3\""));
     assert!(metadata.contains("\"capabilities\":[\"network.http\""));
     let script = r#"import fs from'node:fs';import{createFixture,createInvocation,instantiate}from'./semaprax.bindings.js';const fixture=createFixture(JSON.parse(fs.readFileSync(process.argv[1],'utf8')));const invocation=createInvocation([],new Uint8Array(),fixture);const result=await instantiate(new Uint8Array(fs.readFileSync('./app.wasm')),invocation);process.stdout.write(result.stdout);process.stderr.write(result.stderr);if(!result.result)process.exitCode=1;"#;
     let run = Command::new("node")
-        .current_dir(&output.0)
+        .current_dir(&output)
         .args(["--input-type=module", "--eval", script])
-        .arg(root.join("https.fixture.json"))
+        .arg(project.path().join("https.fixture.json"))
         .output()
         .unwrap();
     assert!(
@@ -244,29 +173,14 @@ fn generated_https_web_package_runs_fixture_v3_under_node() {
 #[cfg(not(windows))]
 #[test]
 fn generated_https_web_package_rejects_untrusted_fixture_and_provider_results() {
-    let root = temp_https_project_root();
-    let output = Output(
-        std::env::temp_dir()
-            .canonicalize()
-            .unwrap_or_else(|_| std::env::temp_dir())
-            .join(format!(
-                "semaprax-https-project-hostile-{}-{:?}-{}-{}",
-                std::process::id(),
-                std::thread::current().id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            )),
-    );
-    with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-        snapshot.build_npm(&output.0)
-    })
-    .unwrap();
+    let project = https_project();
+    let destination = TempDir::new("https-outputs");
+    let output = destination.join("npm");
+    with_authenticated_project(&project.manifest(), |snapshot| snapshot.build_npm(&output))
+        .unwrap();
     let script = r#"import fs from'node:fs';import{createFixture,createInvocation,instantiate}from'./semaprax.bindings.js';const wasm=new Uint8Array(fs.readFileSync('./app.wasm'));const expectThrow=async(fn,check)=>{let error;try{await fn()}catch(value){error=value}if(!error||!check(error))throw Error('expected rejection')};await expectThrow(()=>createFixture({schema:'semaprax.network-fixture.v2',connections:[],https:[]}),error=>error instanceof TypeError);const oversized=createFixture({schema:'semaprax.network-fixture.v3',connections:[],https:[{url:'https://example.test/data',response:'x'.repeat(1025)}]});const once=createInvocation([],new Uint8Array(),oversized);await expectThrow(()=>instantiate(wasm,once),error=>error.domain==='semaprax.http.v1'&&error.code===4);await expectThrow(()=>instantiate(wasm,once),error=>error instanceof TypeError);const mismatch=createFixture({schema:'semaprax.network-fixture.v3',connections:[],https:[{url:'https://other.test/',response:'ok'}]});await expectThrow(()=>instantiate(wasm,createInvocation([],new Uint8Array(),mismatch)),error=>error.domain==='semaprax.http.v1'&&error.code===3);const tampered=new Uint8Array(wasm);tampered[tampered.length-1]^=1;const valid=createFixture({schema:'semaprax.network-fixture.v3',connections:[],https:[{url:'https://example.test/data',response:'ok'}]});await expectThrow(()=>instantiate(tampered,createInvocation([],new Uint8Array(),valid)),error=>error.message==='Wasm authentication');"#;
     let run = Command::new("node")
-        .current_dir(&output.0)
+        .current_dir(&output)
         .args(["--input-type=module", "--eval", script])
         .output()
         .unwrap();
@@ -282,44 +196,30 @@ fn generated_https_web_package_rejects_untrusted_fixture_and_provider_results() 
 #[cfg(windows)]
 #[test]
 fn project_v13_npm_publication_fails_closed_without_windows_authority() {
-    let root = temp_https_project_root();
-    let output = Output(
-        std::env::temp_dir()
-            .canonicalize()
-            .unwrap_or_else(|_| std::env::temp_dir())
-            .join(format!(
-                "semaprax-https-project-npm-rejected-{}-{:?}-{}-{}",
-                std::process::id(),
-                std::thread::current().id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            )),
-    );
-    let errors = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
-        snapshot.build_npm(&output.0)
-    })
-    .unwrap_err();
+    let project = https_project();
+    let destination = TempDir::new("https-outputs");
+    let output = destination.join("npm");
+    let errors =
+        with_authenticated_project(&project.manifest(), |snapshot| snapshot.build_npm(&output))
+            .unwrap_err();
     assert!(
         errors.iter().any(|error| error.code == "SPX-W120"),
         "{errors:?}"
     );
     assert!(
-        !output.0.exists(),
+        !output.exists(),
         "rejected publication created an output directory"
     );
 }
 
 #[test]
 fn https_network_run_replays_fixture_v3_without_opening_a_socket() {
-    let root = temp_https_project_root();
+    let project = https_project();
     let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .arg("network-run")
-        .arg(&root)
+        .arg(project.path())
         .arg("--fixture")
-        .arg(root.join("https.fixture.json"))
+        .arg(project.path().join("https.fixture.json"))
         .output()
         .unwrap();
     assert!(

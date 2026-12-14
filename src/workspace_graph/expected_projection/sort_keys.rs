@@ -34,38 +34,82 @@ pub(super) fn verify(
     resolved: &hir::ResolvedProgram,
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
 ) -> Result<(), Vec<Diagnostic>> {
-    let fail = || {
-        vec![graph_error(
-            "SPX-G173",
-            "explicit record sort source descriptor disagrees with retained HIR",
-        )]
+    verify_descriptor(
+        program,
+        resolved,
+        authored,
+        Descriptor {
+            name: crate::vec_ops::sort_keys::NAME,
+            prefix: crate::vec_ops::sort_keys::PREFIX,
+            mismatch: "explicit record sort source descriptor disagrees with retained HIR",
+            derive: |declaration, args| {
+                let [_, literal] = args else { return None };
+                let ExprKind::String(keys) = &literal.kind else {
+                    return None;
+                };
+                crate::vec_ops::sort_keys::source(declaration, keys)?.identity()
+            },
+        },
+    )
+}
+
+/// A descriptor binds the source operation, its retained identity family and
+/// the independent reconstruction of the literal from the authored call.
+pub(super) struct Descriptor {
+    pub(super) name: &'static str,
+    pub(super) prefix: &'static str,
+    pub(super) mismatch: &'static str,
+    pub(super) derive: fn(&crate::ast::TypeDeclaration, &[Expr]) -> Option<String>,
+}
+
+pub(super) fn verify_descriptor(
+    program: &Program,
+    resolved: &hir::ResolvedProgram,
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+    descriptor: Descriptor,
+) -> Result<(), Vec<Diagnostic>> {
+    let fail = || vec![graph_error("SPX-G173", descriptor.mismatch)];
+    let contains_source = |expression: &Expr| {
+        may_contain(
+            expression,
+            Expr::child,
+            |node| matches!(&node.kind, ExprKind::Call { name, .. } if name == descriptor.name),
+        )
     };
-    // A retained sort requires independent source replay, including the case
+    let contains_resolved = |expression: &hir::ResolvedExpr| {
+        may_contain(expression, hir::lexical_exit::child, |node| {
+            matches!(&node.kind,
+                hir::ResolvedExprKind::Call { callee: target, .. }
+                    | hir::ResolvedExprKind::FunctionReference { target }
+                    if target.as_str().starts_with(descriptor.prefix))
+        })
+    };
+    // A retained descriptor requires independent source replay, including the case
     // where HIR has an extra call. Otherwise a path-free source census can
     // prove the whole module needs no replay.
-    let resolved_sort = resolved.functions.iter().any(|function| {
+    let resolved_uses = resolved.functions.iter().any(|function| {
         function
             .requires
             .iter()
             .chain(std::iter::once(&function.body))
             .chain(&function.ensures)
-            .any(contains_resolved_sort)
+            .any(contains_resolved)
     }) || resolved.function_templates.iter().any(|function| {
         function
             .requires
             .iter()
             .chain(std::iter::once(&function.body))
             .chain(&function.ensures)
-            .any(contains_resolved_sort)
+            .any(contains_resolved)
     });
-    if !resolved_sort
+    if !resolved_uses
         && !program.functions.iter().any(|function| {
             function
                 .requires
                 .iter()
                 .chain(std::iter::once(&function.body))
                 .chain(&function.ensures)
-                .any(contains_sort)
+                .any(contains_source)
         })
     {
         return Ok(());
@@ -77,15 +121,15 @@ pub(super) fn verify(
             .requires
             .iter()
             .enumerate()
-            .filter(|(_, expression)| contains_sort(expression))
+            .filter(|(_, expression)| contains_source(expression))
             .map(|(i, e)| (budgeted_format(format_args!("requires.{i}")), e))
-            .chain(contains_sort(&function.body).then(|| (String::from("body"), &function.body)))
+            .chain(contains_source(&function.body).then(|| (String::from("body"), &function.body)))
             .chain(
                 function
                     .ensures
                     .iter()
                     .enumerate()
-                    .filter(|(_, expression)| contains_sort(expression))
+                    .filter(|(_, expression)| contains_source(expression))
                     .map(|(i, e)| (budgeted_format(format_args!("ensures.{i}")), e)),
             )
         {
@@ -101,7 +145,7 @@ pub(super) fn verify(
                     else {
                         unreachable!()
                     };
-                    if name != crate::vec_ops::sort_keys::NAME {
+                    if name != descriptor.name {
                         return Ok(());
                     }
                     let [Type::Named { name, arguments }] = type_arguments.as_slice() else {
@@ -110,12 +154,6 @@ pub(super) fn verify(
                     if !arguments.is_empty() {
                         return Err(fail());
                     }
-                    let [_, literal] = args.as_slice() else {
-                        return Err(fail());
-                    };
-                    let ExprKind::String(keys) = &literal.kind else {
-                        return Err(fail());
-                    };
                     let local = program.types.iter().find(|ty| ty.name == *name);
                     let declaration = local
                         .or_else(|| {
@@ -129,18 +167,16 @@ pub(super) fn verify(
                                 .and_then(|item| item.ty)
                         })
                         .ok_or_else(fail)?;
-                    let descriptor = crate::vec_ops::sort_keys::source(declaration, keys)
-                        .and_then(|d| d.identity())
-                        .ok_or_else(fail)?;
+                    let identity = (descriptor.derive)(declaration, args).ok_or_else(fail)?;
                     reserve_builder_structure(
                         std::mem::size_of::<(String, String, String)>()
                             + function.stable_id.len()
-                            + descriptor.len(),
+                            + identity.len(),
                     )?;
                     expected.push((
                         function.stable_id.clone(),
                         hir::workspace_expression_identity(&owner, path),
-                        descriptor,
+                        identity,
                     ));
                     Ok(())
                 },
@@ -149,10 +185,7 @@ pub(super) fn verify(
     }
     let mut actual = Vec::new();
     hir::visit_workspace_call_sites(resolved, &mut |owner, expression, target| {
-        if target
-            .as_str()
-            .starts_with(crate::vec_ops::sort_keys::PREFIX)
-        {
+        if target.as_str().starts_with(descriptor.prefix) {
             reserve_builder_structure(
                 std::mem::size_of::<(String, String, String)>()
                     + owner.as_str().len()
@@ -175,37 +208,20 @@ pub(super) fn verify(
     Ok(())
 }
 
-fn contains_sort(expression: &Expr) -> bool {
-    may_contain_sort(
-        expression,
-        Expr::child,
-        |node| matches!(&node.kind, ExprKind::Call { name, .. } if name == crate::vec_ops::sort_keys::NAME),
-    )
-}
-
-fn contains_resolved_sort(expression: &hir::ResolvedExpr) -> bool {
-    may_contain_sort(expression, hir::lexical_exit::child, |node| {
-        matches!(&node.kind,
-            hir::ResolvedExprKind::Call { callee: target, .. }
-                | hir::ResolvedExprKind::FunctionReference { target }
-                if target.as_str().starts_with(crate::vec_ops::sort_keys::PREFIX))
-    })
-}
-
 // One indexed frame per ancestor. Width creates neither paths nor heap
 // scratch. Excess depth takes the full verifier instead of proving absence.
-fn may_contain_sort<T>(
+fn may_contain<T>(
     root: &T,
     child: impl Fn(&T, usize) -> Option<&T>,
-    is_sort: impl Fn(&T) -> bool,
+    matches: impl Fn(&T) -> bool,
 ) -> bool {
     let mut stack = [None; 514];
     stack[0] = Some((root, 0usize));
     let mut len = 1usize;
     while len != 0 {
         len -= 1;
-        let (node, next) = stack[len].take().expect("sort census frame");
-        if next == 0 && is_sort(node) {
+        let (node, next) = stack[len].take().expect("descriptor census frame");
+        if next == 0 && matches(node) {
             return true;
         }
         if let Some(descendant) = child(node, next) {
@@ -307,13 +323,11 @@ mod tests {
         }
         let wide = Node((0..1024).map(|_| Node(Vec::new())).collect());
         let last = wide.0.last().unwrap();
-        assert!(super::may_contain_sort(&wide, child, |n| std::ptr::eq(
-            n, last
-        )));
-        assert!(!super::may_contain_sort(&wide, child, |_| false));
+        assert!(super::may_contain(&wide, child, |n| std::ptr::eq(n, last)));
+        assert!(!super::may_contain(&wide, child, |_| false));
 
         let deep = (0..1024).fold(Node(Vec::new()), |node, _| Node(vec![node]));
-        assert!(super::may_contain_sort(&deep, child, |_| false));
+        assert!(super::may_contain(&deep, child, |_| false));
     }
 
     #[test]

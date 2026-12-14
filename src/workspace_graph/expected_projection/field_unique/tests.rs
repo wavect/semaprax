@@ -44,9 +44,16 @@ fn independent_source_projection_binds_the_literal_field_at_exact_call_identity(
     let hir::ResolvedExprKind::Block { statements, .. } = &mut function.body.kind else {
         panic!()
     };
-    let hir::ResolvedStatement::Let { value, .. } = &mut statements[1] else {
-        panic!()
-    };
+    let mut operands = statements
+        .iter_mut()
+        .filter_map(|statement| match statement {
+            hir::ResolvedStatement::Let { binding, value, .. } if binding.name == "unique" => {
+                Some(value)
+            }
+            _ => None,
+        });
+    let value = operands.next().expect("unique binding");
+    assert!(operands.next().is_none(), "ambiguous unique binding");
     let hir::ResolvedExprKind::Call { callee, .. } = &mut value.kind else {
         panic!()
     };
@@ -90,4 +97,84 @@ fn imported_nominal_authority_reconstructs_same_descriptor_and_rejects_prefix_im
     assert!(errors.iter().any(|d| d
         .message
         .contains("field uniqueness descriptors cannot be imported")));
+}
+
+#[test]
+fn field_replay_skips_unrelated_contracts_without_shifting_refusal_boundaries() {
+    let extra = r#"
+@id("other") fn other(x:i64)->i64 requires x == x ensures result == x { x }
+"#;
+    for source in [
+        SOURCE,
+        include_str!("../../../../examples/inventory-field-update/main.spx"),
+    ] {
+        let base = crate::check(source, "fields.spx").unwrap();
+        let extended = crate::check(&format!("{source}{extra}"), "fields.spx").unwrap();
+        let base_hir = hir::resolve(&base).unwrap();
+        let extended_hir = hir::resolve(&extended).unwrap();
+        let observe = |limit, ast, resolved| {
+            crate::bounded_output::with_limit_usage_refusal(limit, || {
+                verify(ast, resolved, &BTreeMap::new())
+            })
+        };
+        let (result, refused, exact, first) = observe(usize::MAX, &base, &base_hir);
+        result.unwrap();
+        assert!(exact > 0 && !refused && first.is_none());
+        for limit in [0, exact - 1, exact] {
+            let original = observe(limit, &base, &base_hir);
+            assert_eq!(original, observe(limit, &extended, &extended_hir));
+            assert_eq!(original.0.is_ok(), limit == exact);
+            assert_eq!(original.1, limit < exact);
+        }
+    }
+}
+
+#[test]
+fn scalar_updates_reject_missing_extra_and_swapped_retained_descriptors() {
+    let source = include_str!("../../../../examples/inventory-field-update/main.spx");
+    let ast = crate::check(source, "inventory.spx").unwrap();
+    let mut program = hir::resolve(&ast).unwrap();
+    let empty = crate::check(
+        "module empty; @id(\"app.main\") fn main()->i64{0}",
+        "empty.spx",
+    )
+    .unwrap();
+    let empty_program = hir::resolve(&empty).unwrap();
+    let reject = |ast: &crate::ast::Program, resolved: &hir::ResolvedProgram| {
+        let errors = verify(ast, resolved, &BTreeMap::new()).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, "SPX-G173");
+        assert_eq!(
+            errors[0].message,
+            "scalar field update source descriptor disagrees with retained HIR"
+        );
+    };
+    reject(&ast, &empty_program);
+    reject(&empty, &program);
+    let main = program
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "inventory.main")
+        .unwrap();
+    let hir::ResolvedExprKind::Block { statements, .. } = &mut main.body.kind else {
+        panic!("main block")
+    };
+    let mut updates = statements.iter_mut().filter_map(|statement| {
+        let hir::ResolvedStatement::Assign { value, .. } = statement else {
+            return None;
+        };
+        let hir::ResolvedExprKind::Call { callee, .. } = &mut value.kind else {
+            return None;
+        };
+        callee
+            .as_str()
+            .starts_with(crate::vec_ops::field_update::PREFIX)
+            .then_some(callee)
+    });
+    let first = updates.next().unwrap();
+    let second = updates.next().unwrap();
+    assert!(updates.next().is_none());
+    assert_ne!(first, second);
+    std::mem::swap(first, second);
+    reject(&ast, &program);
 }

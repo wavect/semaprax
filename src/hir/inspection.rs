@@ -1134,20 +1134,51 @@ pub(crate) fn budgeted_workspace_expression_identity_text(owner: &str, path: &st
     ))
 }
 
+/// Projection visitors only need the spelling. The owning inspection API
+/// materializes a private declaration at most once per closure body.
+pub(crate) enum WorkspaceCallOwner<'a> {
+    Declared(&'a DeclarationId),
+    Closure {
+        text: String,
+        retained: std::cell::OnceCell<DeclarationId>,
+    },
+}
+
+impl WorkspaceCallOwner<'_> {
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Self::Declared(id) => id.as_str(),
+            Self::Closure { text, .. } => text,
+        }
+    }
+
+    fn retained(&self) -> DeclarationId {
+        match self {
+            Self::Declared(id) => (*id).clone(),
+            Self::Closure { text, retained } => retained
+                .get_or_init(|| DeclarationId::new_unfunded_borrowed(text))
+                .clone(),
+        }
+    }
+}
+
 /// Visit every call site in authored order without copying retained identities.
 /// The owner may be a temporary closure identity; expression and target borrow HIR.
 pub(crate) fn visit_workspace_call_sites<'a, E>(
     program: &'a ResolvedProgram,
-    visit: &mut impl FnMut(&DeclarationId, &'a str, &'a DeclarationId) -> Result<(), E>,
+    visit: &mut impl FnMut(&WorkspaceCallOwner<'_>, &'a str, &'a DeclarationId) -> Result<(), E>,
 ) -> Result<(), E> {
     fn walk<'a, E>(
-        owner: &DeclarationId,
+        owner: &WorkspaceCallOwner<'_>,
         expression: &'a ResolvedExpr,
-        visit: &mut impl FnMut(&DeclarationId, &'a str, &'a DeclarationId) -> Result<(), E>,
+        visit: &mut impl FnMut(&WorkspaceCallOwner<'_>, &'a str, &'a DeclarationId) -> Result<(), E>,
     ) -> Result<(), E> {
         match &expression.kind {
             ResolvedExprKind::Closure { body, captures, .. } => {
-                let closure_owner = super::closure::closure_id(&expression.id);
+                let closure_owner = WorkspaceCallOwner::Closure {
+                    text: super::closure::identity_text(&expression.id),
+                    retained: std::cell::OnceCell::new(),
+                };
                 walk(&closure_owner, body, visit)?;
                 for capture in captures {
                     walk(owner, &capture.value, visit)?;
@@ -1280,7 +1311,11 @@ pub(crate) fn visit_workspace_call_sites<'a, E>(
             .chain(std::iter::once(&function.body))
             .chain(&function.ensures)
         {
-            walk(&function.id, expression, visit)?;
+            walk(
+                &WorkspaceCallOwner::Declared(&function.id),
+                expression,
+                visit,
+            )?;
         }
     }
     for template in &program.function_templates {
@@ -1290,7 +1325,11 @@ pub(crate) fn visit_workspace_call_sites<'a, E>(
             .chain(std::iter::once(&template.body))
             .chain(&template.ensures)
         {
-            walk(&template.id, expression, visit)?;
+            walk(
+                &WorkspaceCallOwner::Declared(&template.id),
+                expression,
+                visit,
+            )?;
         }
     }
     Ok(())
@@ -1302,7 +1341,7 @@ pub(crate) fn workspace_call_sites(
 ) -> Vec<(DeclarationId, String, DeclarationId)> {
     let mut sites = Vec::new();
     let result = visit_workspace_call_sites(program, &mut |owner, expression, target| {
-        sites.push((owner.clone(), expression.to_owned(), target.clone()));
+        sites.push((owner.retained(), expression.to_owned(), target.clone()));
         Ok::<(), std::convert::Infallible>(())
     });
     match result {

@@ -385,3 +385,39 @@ fn path_prefix_matching_is_directional() {
 mod type_identity;
 
 mod inline_worklists;
+
+#[test]
+fn closure_site_visitors_pay_for_only_the_spelling_and_share_retained_backing() {
+    use crate::test_allocation_observer::measure;
+    let program = resolved(
+        r#"
+module test.closure_calls;
+@id("twice") fn twice(value:i64)->i64 { value + value }
+@id("app.main") fn main()->i64 {
+    let callback=fn(x:i64)->i64 { twice(x)+twice(x) };
+    callback(1)
+}
+"#,
+        "closure-calls.spx",
+    );
+    let site = crate::hir::closure::inventory(&program)[0];
+    let expected = crate::hir::closure::closure_id(&site.id);
+    let (_, spelling) = measure(|| drop(crate::hir::closure::identity_text(&site.id)));
+    let mut seen = 0;
+    let (result, observed) = measure(|| {
+        visit_workspace_call_sites(&program, &mut |owner, _, target| {
+            assert_eq!(owner.as_str(), expected.as_str());
+            assert_eq!(target.as_str(), "twice");
+            seen += 1;
+            Ok::<(), ()>(())
+        })
+    });
+    result.unwrap();
+    assert_eq!(seen, 2);
+    assert_eq!(observed, spelling);
+    let sites = workspace_call_sites(&program);
+    assert_eq!(sites.len(), 2);
+    assert_eq!(sites[0].0, expected);
+    assert_eq!(sites[1].0, expected);
+    assert!(std::ptr::eq(sites[0].0.as_str(), sites[1].0.as_str()));
+}

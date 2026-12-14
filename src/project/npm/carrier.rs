@@ -1002,7 +1002,7 @@ pub(in crate::project) fn render_carrier_artifacts(
                 "{{\"path\":{},\"sha256\":\"sha256:{:x}\",\"hex\":\"{}\"}}",
                 quote_json(artifact.path),
                 crate::digest_hex::LowerHex(Sha256::digest(&artifact.bytes)),
-                encode_hex(&artifact.bytes),
+                crate::digest_hex::encode_bytes(&artifact.bytes),
             )
         })
         .collect::<Vec<_>>()
@@ -1023,42 +1023,12 @@ pub(in crate::project) fn render_carrier_artifacts(
     )
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push(HEX[(byte >> 4) as usize] as char);
-        output.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    output
-}
-
 fn decode_hex(value: &str, remaining: usize) -> Result<Vec<u8>, Diagnostic> {
-    if value.len() & 1 == 1 || value.len() / 2 > remaining {
-        return Err(package_error(
-            "npm build artifact hex exceeds the trusted limit",
-        ));
-    }
-    let mut bytes = Vec::with_capacity(value.len() / 2);
-    let encoded = value.as_bytes();
-    let mut offset = 0;
-    while offset < encoded.len() {
-        let high = hex_nibble(encoded[offset])
-            .ok_or_else(|| package_error("npm build artifact hex is not lowercase"))?;
-        let low = hex_nibble(encoded[offset + 1])
-            .ok_or_else(|| package_error("npm build artifact hex is not lowercase"))?;
-        bytes.push((high << 4) | low);
-        offset += 2;
-    }
-    Ok(bytes)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        _ => None,
-    }
+    use crate::digest_hex::HexError;
+    crate::digest_hex::try_decode_bytes(value, remaining).map_err(|error| match error {
+        HexError::Length => package_error("npm build artifact hex exceeds the trusted limit"),
+        HexError::Digit => package_error("npm build artifact hex is not lowercase"),
+    })
 }
 
 pub(super) fn require_exact_keys(

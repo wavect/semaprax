@@ -131,32 +131,6 @@ fn entry_preimage(payload: &[u8], entry: &SignatureEntry) -> Vec<u8> {
     bytes
 }
 
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        _ => None,
-    }
-}
-
-/// Decodes exactly `2 * N` lowercase hexadecimal characters into `N` bytes.
-/// Uppercase, short, long, or non-hex input is rejected rather than
-/// tolerated -- the same "strict lower hex" discipline
-/// `super::is_sha256_wire_form` already applies to digests.
-fn decode_lower_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
-    if text.len() != N * 2 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return None;
-    }
-    let mut out = [0u8; N];
-    let bytes = text.as_bytes();
-    for (index, slot) in out.iter_mut().enumerate() {
-        let high = hex_nibble(bytes[index * 2])?;
-        let low = hex_nibble(bytes[index * 2 + 1])?;
-        *slot = (high << 4) | low;
-    }
-    Some(out)
-}
-
 /// Cryptographically checks every signature in `capsule` against
 /// `ctx.identity_public_keys` when that roster is non-empty; a no-op when it
 /// is empty (see the module doc: empty is the strictly-backward-compatible
@@ -212,7 +186,7 @@ fn verify_one(
             entry.role, entry.identity, entry.algorithm
         )));
     }
-    let Some(signature_bytes) = decode_lower_hex::<64>(&entry.signature) else {
+    let Some(signature_bytes) = crate::digest_hex::decode_fixed::<64>(&entry.signature) else {
         return Err(signature_error(format!(
             "signature role `{}` identity `{}` is not 128 lowercase-hex characters encoding a \
              64-byte `{ED25519_ENTRY_V2}` signature; it is unverifiable",

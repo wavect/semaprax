@@ -77,7 +77,7 @@ impl EmailRequest {
             .iter()
             .map(|attachment| {
                 serde_json::json!({
-                    "body_hex": lower_hex(&attachment.body),
+                    "body_hex": crate::digest_hex::encode_bytes(&attachment.body),
                     "media_type": attachment.media_type,
                     "name": attachment.name,
                 })
@@ -85,7 +85,7 @@ impl EmailRequest {
             .collect::<Vec<_>>();
         let value = serde_json::json!({
             "attachments": attachments,
-            "body_hex": lower_hex(&self.body),
+            "body_hex": crate::digest_hex::encode_bytes(&self.body),
             "recipients": self.recipients,
             "reply_to": self.reply_to,
             "schema": "semaprax.outbound.email-request.v1",
@@ -746,26 +746,11 @@ fn decode_email_attachment(
 }
 
 fn decode_lower_hex(value: &str, maximum_bytes: usize) -> Result<Vec<u8>, EmailEnvelopeMismatch> {
-    if value.len() % 2 != 0 || value.len() / 2 > maximum_bytes {
-        return Err(EmailEnvelopeMismatch::Bound);
-    }
-    let mut output = Vec::with_capacity(value.len() / 2);
-    for pair in value.as_bytes().chunks_exact(2) {
-        let high = lower_hex_digit(pair[0]).ok_or(EmailEnvelopeMismatch::Malformed)?;
-        let low = lower_hex_digit(pair[1]).ok_or(EmailEnvelopeMismatch::Malformed)?;
-        output.push((high << 4) | low);
-    }
-    Ok(output)
-}
-
-fn lower_hex_digit(byte: u8) -> Option<u8> {
-    if byte.is_ascii_digit() {
-        Some(byte - b'0')
-    } else if (b'a'..=b'f').contains(&byte) {
-        Some(byte - b'a' + 10)
-    } else {
-        None
-    }
+    use crate::digest_hex::HexError;
+    crate::digest_hex::try_decode_bytes(value, maximum_bytes).map_err(|error| match error {
+        HexError::Length => EmailEnvelopeMismatch::Bound,
+        HexError::Digit => EmailEnvelopeMismatch::Malformed,
+    })
 }
 
 fn validate_email(policy: &OutboundPolicy, request: &EmailRequest) -> Result<String, Refusal> {
@@ -928,14 +913,4 @@ fn valid_media_type(value: &str) -> bool {
                         | b'~'
                 )
         })
-}
-
-fn lower_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        output.push(HEX[(byte >> 4) as usize] as char);
-        output.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    output
 }

@@ -2900,28 +2900,13 @@ fn verify_embedded_project_web_manifest(
     Ok(())
 }
 fn decode_lower_hex(value: &str) -> Result<Vec<u8>, Diagnostic> {
-    if value.len() & 1 == 1 {
-        return Err(project_web_build_error(
-            "Project Web build content_hex has odd length",
-        ));
-    }
-    let mut bytes = Vec::with_capacity(value.len() / 2);
-    for index in (0..value.len()).step_by(2) {
-        let pair = &value.as_bytes()[index..index + 2];
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            _ => None,
-        };
-        let high = digit(pair[0]).ok_or_else(|| {
+    use crate::digest_hex::HexError;
+    crate::digest_hex::try_decode_bytes(value, usize::MAX).map_err(|error| match error {
+        HexError::Length => project_web_build_error("Project Web build content_hex has odd length"),
+        HexError::Digit => {
             project_web_build_error("Project Web build content_hex is not lowercase hexadecimal")
-        })?;
-        let low = digit(pair[1]).ok_or_else(|| {
-            project_web_build_error("Project Web build content_hex is not lowercase hexadecimal")
-        })?;
-        bytes.push((high << 4) | low);
-    }
-    Ok(bytes)
+        }
+    })
 }
 pub(crate) fn prepare_project_web_with_scalar_exports(
     program: &ResolvedProgram,

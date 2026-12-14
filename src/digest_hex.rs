@@ -21,19 +21,41 @@ pub(crate) fn encode_prefixed_bytes(prefix: &str, bytes: &[u8]) -> String {
     text
 }
 
-/// Validate the complete lowercase wire representation before allocating output.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HexError {
+    Length,
+    Digit,
+}
+
 pub(crate) fn decode_bytes(text: &str, max_bytes: usize) -> Option<Vec<u8>> {
+    try_decode_bytes(text, max_bytes).ok()
+}
+
+/// Check framing and limits before syntax, and validate before allocating.
+pub(crate) fn try_decode_bytes(text: &str, max_bytes: usize) -> Result<Vec<u8>, HexError> {
     let (pairs, tail) = text.as_bytes().as_chunks::<2>();
-    if !tail.is_empty() || pairs.len() > max_bytes || !is_lower_hex(text) {
+    if !tail.is_empty() || pairs.len() > max_bytes {
+        return Err(HexError::Length);
+    }
+    if !is_lower_hex(text) {
+        return Err(HexError::Digit);
+    }
+    Ok(pairs.iter().copied().map(decode_pair).collect())
+}
+
+/// Exact-width fields never need a heap allocation.
+pub(crate) fn decode_fixed<const N: usize>(text: &str) -> Option<[u8; N]> {
+    let (pairs, tail) = text.as_bytes().as_chunks::<2>();
+    if !tail.is_empty() || pairs.len() != N || !is_lower_hex(text) {
         return None;
     }
+    Some(std::array::from_fn(|i| decode_pair(pairs[i])))
+}
+
+// Both callers validate the entire field before converting pairs.
+fn decode_pair([hi, lo]: [u8; 2]) -> u8 {
     let digit = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
-    Some(
-        pairs
-            .iter()
-            .map(|&[hi, lo]| digit(hi) * 16 + digit(lo))
-            .collect(),
-    )
+    digit(hi) * 16 + digit(lo)
 }
 
 fn is_lower_hex(text: &str) -> bool {
@@ -115,6 +137,24 @@ mod tests {
         assert_eq!(decode_bytes("", 0), Some(vec![]));
         for invalid in ["a", "0A", "ff0g", "é", " 0", "0:", "00\0f"] {
             assert_eq!(decode_bytes(invalid, usize::MAX), None);
+        }
+    }
+
+    #[test]
+    fn exact_fields_and_bounded_bytes_preserve_framing_and_error_order() {
+        use super::{decode_fixed, try_decode_bytes, HexError};
+        assert_eq!(decode_fixed::<0>(""), Some([]));
+        assert_eq!(decode_fixed::<2>("00af"), Some([0, 175]));
+        for invalid in ["", "abc", "abcde", "abcdef", "abCF", "ab+1", "abé", "🦀"] {
+            assert_eq!(decode_fixed::<2>(invalid), None, "{invalid:?}");
+        }
+        assert_eq!(try_decode_bytes("ZZ", 0), Err(HexError::Length));
+        assert_eq!(try_decode_bytes("Z", 1), Err(HexError::Length));
+        assert_eq!(try_decode_bytes("ZZ", 1), Err(HexError::Digit));
+        for byte in 0..=u8::MAX {
+            let text = format!("{byte:02x}");
+            assert_eq!(decode_fixed::<1>(&text), Some([byte]));
+            assert_eq!(try_decode_bytes(&text, 1), Ok(vec![byte]));
         }
     }
 

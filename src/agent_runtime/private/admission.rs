@@ -469,7 +469,7 @@ pub(in crate::agent_runtime) fn parse_task(source: &str) -> Result<Task, Diagnos
         return Err(g204("task", TASK_SCHEMA));
     }
     let nonce = string_member(top, "nonce", "task", TASK_SCHEMA)?.to_owned();
-    if decode_hex_32(&nonce).is_none() {
+    if crate::digest_hex::decode_fixed::<32>(&nonce).is_none() {
         return Err(g204("task", TASK_SCHEMA));
     }
     let objective = string_member(top, "objective", "task", TASK_SCHEMA)?.to_owned();

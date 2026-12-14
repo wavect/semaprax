@@ -90,7 +90,7 @@ pub(super) fn build_and_publish(
                 "OCI packaging input envelope's app.wasm artifact carries no content",
             )
         })?;
-    let wasm_bytes = decode_lowercase_hex(content_hex).ok_or_else(|| {
+    let wasm_bytes = crate::digest_hex::decode_bytes(content_hex, usize::MAX).ok_or_else(|| {
         error(
             "SPX-J143",
             "OCI packaging input envelope's app.wasm content is not lowercase hex",
@@ -152,30 +152,6 @@ fn publish(
 ) -> Result<crate::oci_package::OciBundle, Diagnostic> {
     crate::oci_package::build_and_publish(plan, output)
         .map_err(|_| error("SPX-J144", "OCI artifact publication failed"))
-}
-
-fn decode_lowercase_hex(value: &str) -> Option<Vec<u8>> {
-    if value.len() % 2 != 0 {
-        return None;
-    }
-    let raw = value.as_bytes();
-    let mut bytes = Vec::with_capacity(raw.len() / 2);
-    let mut index = 0;
-    while index < raw.len() {
-        let high = hex_nibble(raw[index])?;
-        let low = hex_nibble(raw[index + 1])?;
-        bytes.push((high << 4) | low);
-        index += 2;
-    }
-    Some(bytes)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

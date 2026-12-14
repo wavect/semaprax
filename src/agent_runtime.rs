@@ -871,7 +871,8 @@ fn digest(domain: &[u8], bytes: &[u8]) -> String {
 }
 
 fn run_id(profile_digest: &str, task_digest: &str, nonce: &str) -> Result<String, Diagnostic> {
-    let nonce = decode_hex_32(nonce).ok_or_else(|| g204("task", TASK_SCHEMA))?;
+    let nonce =
+        crate::digest_hex::decode_fixed::<32>(nonce).ok_or_else(|| g204("task", TASK_SCHEMA))?;
     let mut hash = Sha256::new();
     hash.update(RUN_ID_DOMAIN);
     hash.update(profile_digest.as_bytes());
@@ -891,21 +892,6 @@ fn call_id(run_id: &str, turn: u64, tool_id: &str, arguments: &str) -> String {
     hash.update(tool_id.as_bytes());
     hash.update(arguments.as_bytes());
     format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
-}
-
-fn decode_hex_32(value: &str) -> Option<[u8; 32]> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
-        return None;
-    }
-    let mut output = [0u8; 32];
-    for (index, slot) in output.iter_mut().enumerate() {
-        *slot = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).ok()?;
-    }
-    Some(output)
 }
 
 /// Checks size, LF framing, JSON syntax, nesting depth and the schema member,

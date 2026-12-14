@@ -66,9 +66,9 @@ Both the active builder payer and the Selected physical reservation admitted the
 ### Whole producers and invocation scope
 
 The [scope probe](scope.rs) exercises the historical baseline and the same
-six-file candidate. It uses four functions in source order. Two have
-one non-call expression each, one nests three calls around a literal, and
-the entry has two calls with no other expressions. For each function the
+six-file candidate. It uses four functions in source order. Two blocks
+return a parameter or a literal, one nests three calls around a literal,
+and the entry calls `leaf(nested())`. For each function the
 probe runs ordinary builder-backed `with_budget`, physically reserved
 `with_budget` with legacy errors and physically reserved `paid_arena` with
 Selected errors. Every successful arena must match the independent tree
@@ -113,6 +113,24 @@ returns empty storage and the next function succeeds. Repeating either
 a call ID or a non-call ID in a postcondition reproduces the tree error
 and returns no partially constructed backing.
 
+The depth controls wrap the two entry calls in synthetic HIR blocks.
+Each of the three routes visits chains of 513, 514 and 515 expressions,
+with and without the outermost ID repeated at the innermost call. The
+independent tree accepts unique chains through 514 and reports the repeated
+ID at those same depths. At 515 the depth refusal precedes the final
+identity check in both cases. The probe checks the complete diagnostic,
+the Selected receipt's identity operands, and every successful fact against
+the tree. It measures each producer through destruction, including the
+conversion of Selected errors to diagnostics. The `exact` column on these
+rows records the observed debit under an ample budget. The synthetic
+inputs exercise the collector only and make no claim about source admission.
+
+All 18 boundary cases matched on outcomes and work. Every sparse debit
+increased. For the unique 514-expression chain on the ordinary route,
+both builds spent 103,860 work units. Peak live requested bytes fell from
+201,284 to 102,980, while the debit rose from 858,730 to 869,418 and
+the allocation count rose from 22 to 24. Both runs freed all measured bytes.
+
 The local measurements used Homebrew Rust 1.98.0 on Darwin arm64 and
 the original dev dependencies with workflow profiling. Direct rustc
 builds used the pinned Rust tree and private harness attachments. Both
@@ -128,7 +146,7 @@ python3 -B docs/evidence/expression-fact-arena/opt946/scope.py \
 
 These fixtures still show higher ledger charges. They cover the ordinary
 invocation and three fact producers, leaving the full Selected replay
-caller, depth boundaries, broader hostile inputs and a design with a
+caller, broader hostile inputs and a design with a
 favorable complete invoice open. No production cap or implementation changed.
 
 ### Reproduce the comparison

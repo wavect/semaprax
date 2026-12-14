@@ -169,6 +169,7 @@ pub(crate) fn scope_probe() {
     let program = fixture();
     scopes(&program);
     duplicates();
+    depth_boundaries(&program);
     producer_boundaries(&program);
     let (ok, exact) = invoice(&program, usize::MAX, 0);
     assert!(ok && exact > 0);
@@ -194,6 +195,24 @@ fn payload_state(arena: &Arena<'_>) -> (usize, usize) {
 #[cfg(not(sparse_candidate))]
 fn payload_state(_: &Arena<'_>) -> (usize, usize) {
     (0, 0)
+}
+
+fn compare_facts(arena: &Arena<'_>, oracle: &BTreeMap<ExpressionId, Option<CallFact<'_>>>) {
+    assert_eq!(arena.len(), oracle.len());
+    assert_eq!(arena.entries().count(), oracle.len());
+    for ((key, fact), (reference_key, reference)) in arena.entries().zip(oracle) {
+        assert_eq!(key, reference_key);
+        match (fact, reference) {
+            (Some(a), Some(b)) => {
+                assert_eq!(a.callee, b.callee);
+                assert_eq!(a.instance, b.instance);
+                assert_eq!(a.arguments, b.arguments);
+                assert_eq!(a.type_arguments, b.type_arguments);
+            }
+            (None, None) => (),
+            _ => panic!("missing or fabricated call"),
+        }
+    }
 }
 
 fn produce(
@@ -224,21 +243,7 @@ fn produce(
         let Facts::Arena(arena) = facts else {
             panic!("expected full producer")
         };
-        assert_eq!(arena.len(), oracle.len());
-        assert_eq!(arena.entries().count(), oracle.len());
-        for ((key, fact), (reference_key, reference)) in arena.entries().zip(oracle) {
-            assert_eq!(key, reference_key);
-            match (fact, reference) {
-                (Some(a), Some(b)) => {
-                    assert_eq!(a.callee, b.callee);
-                    assert_eq!(a.instance, b.instance);
-                    assert_eq!(a.arguments, b.arguments);
-                    assert_eq!(a.type_arguments, b.type_arguments);
-                }
-                (None, None) => (),
-                _ => panic!("missing or fabricated call"),
-            }
-        }
+        compare_facts(&arena, oracle);
         let calls = arena.entries().filter(|(_, fact)| fact.is_some()).count();
         let expected = match function.id.as_str() {
             "nested" => 3,
@@ -334,5 +339,106 @@ fn duplicates() {
         });
         assert!(!failed && first.is_none());
         println!("duplicate {} {}", function.id.as_str(), error.code);
+    }
+}
+
+// Raw collector inputs only. The parser and verifier do not admit arbitrary depth.
+fn depth_boundaries(program: &ResolvedProgram) {
+    use super::super::super::{errors::EngineError, expression_facts, paid_arena, with_budget};
+    let template = program
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "main")
+        .unwrap();
+    let ResolvedExprKind::Block { tail, .. } = &template.body.kind else {
+        panic!("block")
+    };
+    for depth in [513, 514, 515] {
+        for duplicate in [false, true] {
+            let mut function = template.clone();
+            // The two innermost calls are leaf(nested()). A repeated deepest
+            // ID is visible at 514 and unreachable at 515.
+            let mut root = tail.as_ref().clone();
+            let ResolvedExprKind::Call { args, .. } = &root.kind else {
+                panic!("call")
+            };
+            let deepest = args[0].id.clone();
+            for level in 3..=depth {
+                let mut next = template.body.clone();
+                next.id = if level == depth && duplicate {
+                    deepest.clone()
+                } else {
+                    ExpressionId::from_owned(format!("depth.{level}"))
+                };
+                let ResolvedExprKind::Block { tail, .. } = &mut next.kind else {
+                    unreachable!()
+                };
+                **tail = root;
+                root = next;
+            }
+            function.body = root;
+            let oracle = expression_facts(&function);
+            let expected = if depth > 514 {
+                "depth"
+            } else if duplicate {
+                "duplicate"
+            } else {
+                "ok"
+            };
+            match &oracle {
+                Ok(facts) => {
+                    assert_eq!(expected, "ok");
+                    assert_eq!(facts.len(), depth);
+                }
+                Err(e) if expected == "depth" => {
+                    assert!(e.message.contains("exceeds the admitted depth"))
+                }
+                Err(e) => {
+                    assert_eq!(expected, "duplicate");
+                    assert!(e.message.contains("is repeated"));
+                }
+            }
+            for route in ["ordinary", "legacy", "selected"] {
+                let ((work, metrics), failed, exact, first) =
+                    ledger::with_limit_usage_refusal(usize::MAX, || {
+                        measure(|| {
+                            let mut budget = if route == "ordinary" {
+                                ReplayBudget::new()
+                            } else {
+                                ReplayBudget::with_physical(&function, usize::MAX).unwrap()
+                            };
+                            let result = if route == "selected" {
+                                paid_arena(&function, &mut budget).map_err(|error| {
+                                    let EngineError::Fact(receipt) = error else {
+                                        panic!("expected fact refusal")
+                                    };
+                                    assert_eq!(receipt.source, function.body.id);
+                                    assert_eq!(
+                                        receipt.expression.as_ref(),
+                                        (expected == "duplicate").then_some(&deepest)
+                                    );
+                                    receipt.legacy(&function)
+                                })
+                            } else {
+                                with_budget(&function, &mut budget)
+                            };
+                            match (result, &oracle) {
+                                (Ok(Facts::Arena(arena)), Ok(reference)) => {
+                                    compare_facts(&arena, reference);
+                                }
+                                (Err(actual), Err(reference)) => {
+                                    assert_eq!(actual.code, reference.code);
+                                    assert_eq!(actual.message, reference.message);
+                                }
+                                _ => panic!("depth {depth} duplicate {duplicate} route {route}"),
+                            }
+                            MAX_REPLAY_WORK_UNITS - budget.remaining
+                        })
+                    });
+                complete(metrics);
+                assert!(!failed && first.is_none() && exact > 0 && work > 0);
+                println!("boundary {depth} {duplicate} {route} {expected} work={work} exact={exact} {metrics:?}");
+            }
+        }
     }
 }

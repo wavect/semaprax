@@ -5,6 +5,24 @@ scope program overflow=false first=None
 scope unwind overflow=false first=None
 duplicate nested SPX-H006
 duplicate tiny SPX-H006
+boundary 513 false ordinary ok work=103501 exact=857636 Metrics { allocations: 22, reallocations: 0, allocated: 295308, freed: 295308, live: 0, highwater: 201284, invalid: false }
+boundary 513 false legacy ok work=103501 exact=866160 Metrics { allocations: 23, reallocations: 0, allocated: 295356, freed: 295356, live: 0, highwater: 201332, invalid: false }
+boundary 513 false selected ok work=103501 exact=866160 Metrics { allocations: 23, reallocations: 0, allocated: 295356, freed: 295356, live: 0, highwater: 201332, invalid: false }
+boundary 513 true ordinary duplicate work=115861 exact=857552 Metrics { allocations: 26, reallocations: 2, allocated: 295872, freed: 295872, live: 0, highwater: 201284, invalid: false }
+boundary 513 true legacy duplicate work=115861 exact=866076 Metrics { allocations: 27, reallocations: 2, allocated: 295920, freed: 295920, live: 0, highwater: 201332, invalid: false }
+boundary 513 true selected duplicate work=115861 exact=866076 Metrics { allocations: 27, reallocations: 2, allocated: 295920, freed: 295920, live: 0, highwater: 201332, invalid: false }
+boundary 514 false ordinary ok work=103860 exact=858730 Metrics { allocations: 22, reallocations: 0, allocated: 295308, freed: 295308, live: 0, highwater: 201284, invalid: false }
+boundary 514 false legacy ok work=103860 exact=867254 Metrics { allocations: 23, reallocations: 0, allocated: 295356, freed: 295356, live: 0, highwater: 201332, invalid: false }
+boundary 514 false selected ok work=103860 exact=867254 Metrics { allocations: 23, reallocations: 0, allocated: 295356, freed: 295356, live: 0, highwater: 201332, invalid: false }
+boundary 514 true ordinary duplicate work=116020 exact=858646 Metrics { allocations: 26, reallocations: 2, allocated: 295872, freed: 295872, live: 0, highwater: 201284, invalid: false }
+boundary 514 true legacy duplicate work=116020 exact=867170 Metrics { allocations: 27, reallocations: 2, allocated: 295920, freed: 295920, live: 0, highwater: 201332, invalid: false }
+boundary 514 true selected duplicate work=116020 exact=867170 Metrics { allocations: 27, reallocations: 2, allocated: 295920, freed: 295920, live: 0, highwater: 201332, invalid: false }
+boundary 515 false ordinary depth work=103677 exact=858724 Metrics { allocations: 25, reallocations: 1, allocated: 295700, freed: 295700, live: 0, highwater: 201284, invalid: false }
+boundary 515 false legacy depth work=103677 exact=867248 Metrics { allocations: 26, reallocations: 1, allocated: 295748, freed: 295748, live: 0, highwater: 201332, invalid: false }
+boundary 515 false selected depth work=103677 exact=867248 Metrics { allocations: 26, reallocations: 1, allocated: 295748, freed: 295748, live: 0, highwater: 201332, invalid: false }
+boundary 515 true ordinary depth work=116242 exact=858724 Metrics { allocations: 25, reallocations: 1, allocated: 295700, freed: 295700, live: 0, highwater: 201284, invalid: false }
+boundary 515 true legacy depth work=116242 exact=867248 Metrics { allocations: 26, reallocations: 1, allocated: 295748, freed: 295748, live: 0, highwater: 201332, invalid: false }
+boundary 515 true selected depth work=116242 exact=867248 Metrics { allocations: 26, reallocations: 1, allocated: 295748, freed: 295748, live: 0, highwater: 201332, invalid: false }
 allocation leaf ordinary Metrics { allocations: 4, reallocations: 0, allocated: 940, freed: 940, live: 0, highwater: 940, invalid: false }
 producer leaf ordinary exact=3496 work=207
 allocation leaf legacy Metrics { allocations: 5, reallocations: 0, allocated: 988, freed: 988, live: 0, highwater: 988, invalid: false }

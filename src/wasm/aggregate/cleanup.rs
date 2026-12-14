@@ -136,9 +136,7 @@ impl Emitter<'_> {
                     if map_leaf {
                         *self
                             .function_indexes
-                            .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                                map_collections::DROP_ID,
-                            )))
+                            .get(&map_collections::DROP_ID)
                             .ok_or_else(|| error("collection drop import absent"))?
                     } else if iter_leaf
                         && crate::iterator_ops::element(value_type(&value)).is_some_and(|element| {

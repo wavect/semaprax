@@ -100,6 +100,10 @@ mod vec_record_payload;
 use crate::wasm::vec_ops::is_wasm_owned_vec_type as owned_vec;
 use scalar_shape::{scalar_local, scalar_size_align, scalar_wasm_type, vec_element_tag};
 
+const fn compiler_function(id: CompilerDeclaration) -> FunctionExecutionId {
+    FunctionExecutionId::Monomorphic(DeclarationId::compiler(id))
+}
+
 const BYTE_IMPORT_COUNT: u32 = 4;
 const OWNED_BUFFER_IMPORT_COUNT: u32 = 5;
 const VEC_IMPORT_COUNT: u32 = 6;
@@ -1635,8 +1639,10 @@ fn emit_byte_exports_profile(
             (ByteOp::Set1Or5, base + 3),
             (ByteOp::Set1Or6Or48, base + 4),
         ] {
-            let id = DeclarationId::compiler(CompilerDeclaration::ByteOperation(op));
-            function_indexes.insert(FunctionExecutionId::Monomorphic(id), index);
+            function_indexes.insert(
+                compiler_function(CompilerDeclaration::ByteOperation(op)),
+                index,
+            );
         }
     }
     if map_count != 0 {
@@ -2457,12 +2463,7 @@ fn emit_profile_with_scalar_exports(
     });
     str_helpers::insert_indexes(text_helper_count, &mut function_indexes)?;
     if let Some(index) = partition_index {
-        function_indexes.insert(
-            FunctionExecutionId::Monomorphic(crate::hir::DeclarationId::new(
-                crate::construction_fusion::partition::ID,
-            )),
-            index,
-        );
+        function_indexes.insert(byte_partition::PARTITION_ID, index);
     }
 
     let mut module = b"\0asm\x01\0\0\0".to_vec();

@@ -1,6 +1,9 @@
 //! Private source-checked partition lowering. Ordinary source admission stays closed.
 use super::*;
 
+pub(super) const PARTITION_ID: FunctionExecutionId =
+    compiler_function(CompilerDeclaration::ByteOperation(ByteOp::Partition));
+
 pub(super) fn uses(program: &ResolvedProgram) -> bool {
     program.functions.iter().any(|function| function.requires.iter()
         .chain(std::iter::once(&function.body)).chain(&function.ensures).any(|root| {
@@ -36,9 +39,7 @@ impl Emitter<'_> {
         };
         let index = *self
             .function_indexes
-            .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                crate::construction_fusion::partition::ID,
-            )))
+            .get(&PARTITION_ID)
             .ok_or_else(|| error("partition producer is not current-module indexed"))?;
         let result = self.plan.expr_scalar(expr)?;
         self.get_scalar(owner);

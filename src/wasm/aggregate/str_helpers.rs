@@ -37,9 +37,7 @@ pub(super) fn insert_indexes(
 }
 
 fn predicate_key(op: StrOp) -> FunctionExecutionId {
-    FunctionExecutionId::Monomorphic(DeclarationId::compiler(
-        crate::hir::CompilerDeclaration::StrOperation(op),
-    ))
+    compiler_function(CompilerDeclaration::StrOperation(op))
 }
 
 pub(super) fn insert_at(indexes: &mut HashMap<FunctionExecutionId, u32>, base: u32) {

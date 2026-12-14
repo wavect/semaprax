@@ -26,9 +26,7 @@ pub(super) fn emit_import(output: &mut Vec<u8>, ty: Option<u32>) {
 }
 
 fn format_step_id() -> FunctionExecutionId {
-    FunctionExecutionId::Monomorphic(DeclarationId::compiler(
-        crate::hir::CompilerDeclaration::WasmFormatStep,
-    ))
+    compiler_function(CompilerDeclaration::WasmFormatStep)
 }
 
 pub(super) fn insert_index(

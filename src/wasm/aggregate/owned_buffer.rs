@@ -108,12 +108,12 @@ impl<'a> Emitter<'a> {
         for value in arguments {
             self.get_scalar(value);
         }
-        let callee = DeclarationId::compiler(CompilerDeclaration::ByteOperation(callee));
+        let callee = compiler_function(CompilerDeclaration::ByteOperation(callee));
         self.output.push(0x10);
         write_u32(
             self.output,
             self.function_indexes
-                .get(&FunctionExecutionId::Monomorphic(callee))
+                .get(&callee)
                 .copied()
                 .unwrap_or(default_import),
         );

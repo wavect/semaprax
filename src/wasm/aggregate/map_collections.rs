@@ -1,8 +1,10 @@
 //! Private typed Map/Set host adapter. Checked failures settle canonical owners.
 use super::*;
 use crate::map_ops::MapOp;
-pub(super) const CHECKED_ID: &str = "core.collection.wasm.checked.v2";
-pub(super) const DROP_ID: &str = "core.collection.wasm.drop.v2";
+const CHECKED_ID: FunctionExecutionId =
+    compiler_function(CompilerDeclaration::WasmCollectionChecked);
+pub(super) const DROP_ID: FunctionExecutionId =
+    compiler_function(CompilerDeclaration::WasmCollectionDrop);
 pub(super) const IMPORT_COUNT: u32 = 2;
 fn cleanup_uses(function: &ResolvedFunction) -> bool {
     function.cleanup_plan.exits.iter().any(|exit| {
@@ -119,14 +121,8 @@ pub(super) fn emit_imports(output: &mut Vec<u8>, types: [u32; 2]) {
     function_import(output, "env", "spx_collection_drop_v2", types[1]);
 }
 pub(super) fn insert_indexes(indexes: &mut HashMap<FunctionExecutionId, u32>, base: u32) {
-    indexes.insert(
-        FunctionExecutionId::Monomorphic(DeclarationId::new(CHECKED_ID)),
-        base,
-    );
-    indexes.insert(
-        FunctionExecutionId::Monomorphic(DeclarationId::new(DROP_ID)),
-        base + 1,
-    );
+    indexes.insert(CHECKED_ID, base);
+    indexes.insert(DROP_ID, base + 1);
 }
 fn tag(ty: &ResolvedType) -> Result<i32, Diagnostic> {
     Ok(match ty {
@@ -256,9 +252,7 @@ impl Emitter<'_> {
             self.output,
             *self
                 .function_indexes
-                .get(&FunctionExecutionId::Monomorphic(DeclarationId::new(
-                    CHECKED_ID,
-                )))
+                .get(&CHECKED_ID)
                 .ok_or_else(|| error("collection checked import absent"))?,
         );
         self.output.push(0x21);

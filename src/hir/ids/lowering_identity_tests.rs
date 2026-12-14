@@ -282,6 +282,8 @@ pub(super) fn cases() -> Vec<(CompilerDeclaration, &'static str)> {
         (C::ListCons, crate::list_ops::CONS_CASE_ID),
         (C::ListHead, crate::list_ops::HEAD_ID),
         (C::ListTail, crate::list_ops::TAIL_ID),
+        (C::WasmCollectionChecked, "core.collection.wasm.checked.v2"),
+        (C::WasmCollectionDrop, "core.collection.wasm.drop.v2"),
         (C::BytesDrop, crate::cleanup::BYTES_DROP_LIFECYCLE_ID),
         (C::VecDrop, crate::cleanup::VEC_DROP_LIFECYCLE_ID),
         (C::BoxDrop, crate::cleanup::BOX_DROP_LIFECYCLE_ID),

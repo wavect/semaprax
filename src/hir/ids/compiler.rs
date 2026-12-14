@@ -61,6 +61,8 @@ pub(crate) enum CompilerDeclaration {
     IterDrop,
     StringOperation(crate::string_ops::StringOp),
     WasmFormatStep,
+    WasmCollectionChecked,
+    WasmCollectionDrop,
     StringDrop,
     StringMapDrop,
     CollectionDrop,
@@ -78,6 +80,8 @@ impl CompilerDeclaration {
         match self {
             Self::StringOperation(op) => op.id(),
             Self::WasmFormatStep => "core.string.format.private-step.v1",
+            Self::WasmCollectionChecked => "core.collection.wasm.checked.v2",
+            Self::WasmCollectionDrop => "core.collection.wasm.drop.v2",
             Self::Vec => crate::prelude::VEC_ID,
             Self::VecOperation(op) => op.id(),
             Self::BoxOperation(op) => op.id(),

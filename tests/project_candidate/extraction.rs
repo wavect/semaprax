@@ -1,6 +1,5 @@
 //! Authored extraction evidence. This change did not run tests or compilers.
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use crate::image_project::inventory;
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -28,24 +27,6 @@ impl Fixture {
         })
         .unwrap()
     }
-}
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, path: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(path).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            let relative = path.strip_prefix(root).unwrap().to_path_buf();
-            if entry.file_type().unwrap().is_dir() {
-                out.insert(relative, Vec::new());
-                visit(root, &path, out);
-            } else {
-                out.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    visit(root, root, &mut out);
-    out
 }
 fn open(revision: &Arc<ProjectRevision>) -> ProjectCandidate {
     ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap()

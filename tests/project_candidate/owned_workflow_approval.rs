@@ -1,7 +1,7 @@
 //! #128 (SPX-AI-029): conservative owned-data staleness and separately
 //! approved publication for Universal Semantic Transaction v2 workflows.
 //! See `docs/OWNED-WORKFLOW-APPROVAL-V1.md`.
-use std::collections::BTreeMap;
+use crate::image_project::inventory;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -43,25 +43,6 @@ impl Fixture {
             .workspace_revision()
             .to_owned()
     }
-}
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, path: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(path).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            let relative = path.strip_prefix(root).unwrap().to_path_buf();
-            if entry.file_type().unwrap().is_dir() {
-                entries.insert(relative, Vec::new());
-                visit(root, &path, entries);
-            } else {
-                entries.insert(relative, std::fs::read(&path).unwrap());
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    visit(root, root, &mut entries);
-    entries
 }
 
 fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
@@ -446,7 +427,10 @@ fn approving_one_candidate_never_authorizes_publishing_a_different_one() {
         "src/tests.spx",
     ] {
         let path = Path::new(file);
-        assert_eq!(&std::fs::read(fixture.0.join(path)).unwrap(), &before[path]);
+        assert_eq!(
+            &std::fs::read(fixture.0.join(path)).unwrap(),
+            before[path].as_ref().unwrap()
+        );
     }
 
     // Re-applying the same already-consumed approval/proof a second time is

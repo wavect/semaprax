@@ -1,6 +1,6 @@
+use crate::image_project::inventory;
 use crate::image_project::ProjectFixture;
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -47,25 +47,6 @@ impl Fixture {
         std::fs::write(root.join("src/core.spx"), core_source).unwrap();
         Self(root)
     }
-}
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, path: &Path, entries: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(path).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            let relative = path.strip_prefix(root).unwrap().to_path_buf();
-            if entry.file_type().unwrap().is_dir() {
-                entries.insert(relative, Vec::new());
-                visit(root, &path, entries);
-            } else {
-                entries.insert(relative, std::fs::read(&path).unwrap());
-            }
-        }
-    }
-    let mut entries = BTreeMap::new();
-    visit(root, root, &mut entries);
-    entries
 }
 
 fn assert_code<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {

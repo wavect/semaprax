@@ -1,5 +1,4 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use crate::image_project::inventory;
 use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
@@ -33,25 +32,6 @@ impl Fixture {
         let canonical = semaprax::format::canonical(&semaprax::parse(&source, &path).unwrap());
         std::fs::write(path, canonical).unwrap();
     }
-}
-
-fn inventory(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fn visit(root: &Path, path: &Path, output: &mut BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(path).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            let relative = path.strip_prefix(root).unwrap().to_owned();
-            if entry.file_type().unwrap().is_dir() {
-                output.insert(relative, Vec::new());
-                visit(root, &path, output);
-            } else {
-                output.insert(relative, std::fs::read(path).unwrap());
-            }
-        }
-    }
-    let mut output = BTreeMap::new();
-    visit(root, root, &mut output);
-    output
 }
 
 fn rename(revision: &ProjectRevision, target: &str, old: &str, new: &str) -> SemanticTransaction {

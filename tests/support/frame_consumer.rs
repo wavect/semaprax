@@ -113,23 +113,12 @@ fn assert_names(root: &Path, expected: &[&str]) {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     const BASE: &[u8] = include_bytes!("../../examples/frame-payload-project/corpus.json");
     const SUPPLEMENT: &[u8] = include_bytes!("../frame_payload_product_v1/adversarial.json");
-    static NEXT: AtomicU64 = AtomicU64::new(0);
 
     fn empty_root() -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-frame-consumer-{}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-        ));
-        fs::create_dir(&root).unwrap();
+        let root = crate::reserve_dir::reserve_in(&std::env::temp_dir(), "frame-consumer");
         let root = root.canonicalize().unwrap();
         eprintln!("retained frame consumer helper fixture: {}", root.display());
         root

@@ -1,8 +1,9 @@
 //! Shared expectations for the standalone and full help surfaces.
-use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "reserve_dir.rs"]
+mod reserve_dir;
 
 use super::CLI_BINARY;
 
@@ -79,19 +80,7 @@ pub(super) fn guide_commands(guide: &str) -> Vec<&str> {
 }
 
 pub(super) fn empty_working_directory() -> PathBuf {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    loop {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-cli-help-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        match std::fs::create_dir(&path) {
-            Ok(()) => return path,
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-            Err(error) => panic!("could not create {}: {error}", path.display()),
-        }
-    }
+    reserve_dir::reserve_in(&std::env::temp_dir(), "cli-help")
 }
 
 pub(super) fn invoke(arguments: &[&str]) -> (Output, PathBuf) {

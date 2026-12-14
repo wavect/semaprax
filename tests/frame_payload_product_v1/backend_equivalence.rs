@@ -192,7 +192,6 @@ int main(void){{
     // remain intact, followed by a second corpus in the same executable.
     let plain = format!("{provider}\n#define main fixture_canonical_main\n{probe}\n#undef main\n{extra_declarations}\nint main(void){{\nif(fixture_canonical_main()!=0)return 101;\nspx_context_v1 storage;spx_context_v1 *context=&storage;\nif(spx_owned_data_context_init_v1(context,sizeof(storage))!=0)return 102;\n{extra_cases}\nif(drops!=UINT32_C(63)||context->live_slots!=0)return 103;\nif(spx_owned_data_context_drop_v1(context)!=0)return 104;return 0;}}\n");
     let root = temporary(label);
-    fs::create_dir_all(&root).unwrap();
     for optimization in ["-O0", "-O2"] {
         let source = root.join(format!("provider-{optimization}.c"));
         let executable = root.join(format!("provider-{optimization}"));

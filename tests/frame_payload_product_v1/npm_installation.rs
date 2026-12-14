@@ -172,7 +172,6 @@ fn installed_owned_npm_package_resolves_and_runs_without_compiler() {
     let npm = tool("NPM_CLI");
     let tsc = tool("TSC_CLI");
     let root = temporary("installed-owned-npm");
-    fs::create_dir(&root).unwrap();
     let version = success(node(&executable, &root).arg(&tsc).arg("--version"));
     assert_eq!(
         String::from_utf8(version.stdout).unwrap().trim(),

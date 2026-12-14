@@ -5,7 +5,6 @@ use sha2::{Digest, Sha256};
 
 pub(super) fn run(package: &Path, descriptor: &PublicApiDescriptor) {
     let root = temporary("raw-wasm");
-    fs::create_dir(&root).unwrap();
     let wasm = fs::read(package.join("app.wasm")).unwrap();
     let digest = Sha256::digest(&wasm)
         .iter()

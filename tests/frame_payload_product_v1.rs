@@ -4,7 +4,9 @@ mod full_toolchain;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "support/reserve_dir.rs"]
+mod reserve_dir;
 
 #[path = "support/native_rust_cargo.rs"]
 mod native_rust_cargo;
@@ -26,8 +28,6 @@ use semaprax::project::{
     derive_public_api_descriptor, prepare_owned_data_npm_build, ProjectNpmBuild,
     PublicApiResultType, PublicApiSubject, PUBLIC_OWNED_DATA_PROJECT_SCHEMA,
 };
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const FRAME_SOURCE: &str = include_str!("../examples/frame-payload-project/src/frame.spx");
 const MANIFEST: &str = include_str!("../examples/frame-payload-project/semaprax.toml");
@@ -59,11 +59,8 @@ const SELECTED: [&str; 3] = [
 ];
 
 fn temporary(label: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().canonicalize().unwrap().join(format!(
-        "semaprax-frame-payload-{label}-{}-{id}",
-        std::process::id()
-    ))
+    let parent = std::env::temp_dir().canonicalize().unwrap();
+    reserve_dir::reserve_in(&parent, &format!("frame-payload-{label}"))
 }
 
 fn subject() -> PublicApiSubject<'static> {

@@ -176,13 +176,13 @@ fn provisioned_frame_consumer_handoff_binds_both_revisions() {
         .expect("SEMAPRAX_FRAME_CONSUMER_HANDOFF must name a provisioned empty private directory");
     // All rejection above the first compiler/source effect is read-only.
     let root = admit(Path::new(&supplied)).unwrap();
-    let scratch = temporary("msrv-handoff-producer");
+    let parent = std::env::temp_dir().canonicalize().unwrap();
     assert!(
-        !scratch.starts_with(&root),
+        !parent.starts_with(&root),
         "producer scratch must be outside handoff"
     );
     let binary = Path::new(full_toolchain::binary());
-    fs::create_dir(&scratch).unwrap();
+    let scratch = reserve_dir::reserve_in(&parent, "frame-payload-msrv-handoff-producer");
     eprintln!("retained frame producer scratch: {}", scratch.display());
     let mut products = Vec::new();
     let mut sources = Vec::new();
@@ -247,7 +247,7 @@ fn provisioned_frame_consumer_handoff_binds_both_revisions() {
 #[test]
 fn handoff_admission_rejects_nonempty_alias_and_nonprivate_roots_without_effects() {
     use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
-    let root = temporary("handoff-admission");
+    let root = temporary("handoff-admission").join("private");
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     assert_eq!(admit(&root), Ok(root.clone()));
     assert_eq!(
@@ -262,7 +262,7 @@ fn handoff_admission_rejects_nonempty_alias_and_nonprivate_roots_without_effects
     assert_eq!(fs::read(root.join("sentinel")).unwrap(), b"foreign bytes");
     assert_eq!(fs::read_link(alias).unwrap(), root);
     names(&root, &["alias", "sentinel"]);
-    let nonprivate = temporary("handoff-nonprivate");
+    let nonprivate = temporary("handoff-nonprivate").join("nonprivate");
     fs::DirBuilder::new()
         .mode(0o700)
         .create(&nonprivate)

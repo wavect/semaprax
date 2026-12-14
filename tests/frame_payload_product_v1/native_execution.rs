@@ -90,7 +90,6 @@ impl Execution {
     fn calibrate(&self) {
         assert!(matches!(self, Self::Sanitized(_)));
         let root = temporary("sanitizer-calibration");
-        fs::create_dir_all(&root).unwrap();
         // These deliberately invalid, independent runtime controls are not
         // product cases. Volatile reads retain the faults at both optimizations.
         for (name, source, diagnostic) in [

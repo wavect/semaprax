@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::cleanup_plan::{
     execute_for_conformance, CleanupScenario, ContractPhase, ExitContinuation, StatusCase,
@@ -12,8 +11,6 @@ use semaprax::conformance::{NormalizedStatus, OperationOutcome, TraceOutcome, Tr
 use semaprax::hir::{DeclarationId, ResolvedFunction, ResolvedProgram};
 use semaprax::semantic_trace::build_semantic_event_dictionary;
 use semaprax::{hir, parse, wasm};
-
-static NEXT_OUTPUT: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"module test.wasm_owned;
 
@@ -63,35 +60,6 @@ fn ensures_false(value: own Token) -> Token
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-
-struct OutputDirectory {
-    path: PathBuf,
-}
-
-impl OutputDirectory {
-    fn create() -> Self {
-        let ordinal = NEXT_OUTPUT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-wasm-owned-{}-{ordinal}",
-            std::process::id()
-        ));
-        assert!(!path.exists(), "fresh web output path already exists");
-        Self { path }
-    }
-}
-
-impl Drop for OutputDirectory {
-    fn drop(&mut self) {
-        let Ok(metadata) = std::fs::symlink_metadata(&self.path) else {
-            return;
-        };
-        if metadata.file_type().is_symlink() || metadata.is_file() {
-            let _ = std::fs::remove_file(&self.path);
-        } else if metadata.is_dir() {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
-}
 
 struct ConformanceCase {
     id: &'static str,
@@ -312,35 +280,41 @@ fn direct_trivial_resource_slice_executes_in_real_node_wasm() {
     let first_bytes = wasm::emit_module(&program).unwrap();
     let second_bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(first_bytes, second_bytes);
-    let output = OutputDirectory::create();
-    wasm::build_web(&program, &output.path).unwrap();
+    let fixture = crate::temp_dir::TempDir::new("wasm-owned");
+    let output = fixture.join("package");
+    wasm::build_web(&program, &output).unwrap();
 
-    let manifest = std::fs::read_to_string(output.path.join("semaprax.manifest.json")).unwrap();
-    assert!(manifest.contains("\"schema\":\"semaprax.web.v3\""));
-    assert!(manifest.contains("\"schema\":\"semaprax.wasm-owned.v1\""));
-    assert!(manifest.contains("\"resource\":\"token.type\""));
-    assert!(manifest.contains("\"lifecycle\":\"token.drop\""));
-    for (function, export) in [
-        ("token.discard", "semaprax_owned_0"),
-        ("token.discard-two", "semaprax_owned_1"),
-        ("token.requires", "semaprax_owned_2"),
-        ("token.checked", "semaprax_owned_3"),
-        ("token.identity", "semaprax_owned_4"),
-        ("token.choose-second", "semaprax_owned_5"),
-        ("token.ensures-false", "semaprax_owned_6"),
-    ] {
-        assert!(manifest.contains(&format!("\"function\":\"{function}\"")));
-        assert!(manifest.contains(&format!("\"export\":\"{export}\"")));
+    let manifest = std::fs::read_to_string(output.join("semaprax.manifest.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    assert_eq!(manifest["schema"], "semaprax.web.v3");
+    let abi = &manifest["owned_abi"];
+    assert_eq!(abi["schema"], "semaprax.wasm-owned.v1");
+    let functions = abi["functions"].as_array().unwrap();
+    let expected = [
+        "token.discard",
+        "token.discard-two",
+        "token.requires",
+        "token.checked",
+        "token.identity",
+        "token.choose-second",
+        "token.ensures-false",
+    ];
+    assert_eq!(functions.len(), expected.len());
+    for (ordinal, (entry, id)) in functions.iter().zip(expected).enumerate() {
+        assert_eq!(entry["function"], id);
+        assert_eq!(entry["export"], format!("semaprax_owned_{ordinal}"));
+        assert_eq!(entry["resource"], "token.type");
+        assert_eq!(entry["lifecycle"], "token.drop");
     }
 
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
-    let script = output.path.join("verify-owned.mjs");
+    let script = output.join("verify-owned.mjs");
     std::fs::write(&script, NODE_TEST).unwrap();
     let result = Command::new("node")
         .arg(&script)
-        .arg(&output.path)
+        .arg(&output)
         .output()
         .unwrap();
     assert!(
@@ -354,12 +328,12 @@ fn direct_trivial_resource_slice_executes_in_real_node_wasm() {
         "wasm-owned-ok"
     );
 
-    let poisoned_script = output.path.join("verify-poisoned-allocator.mjs");
+    let poisoned_script = output.join("verify-poisoned-allocator.mjs");
     std::fs::write(&poisoned_script, POISONED_ALLOCATOR_TEST).unwrap();
     for mode in ["invalid", "repeated"] {
         let poisoned = Command::new("node")
             .arg(&poisoned_script)
-            .arg(&output.path)
+            .arg(&output)
             .arg(mode)
             .output()
             .unwrap();
@@ -378,20 +352,21 @@ fn direct_trivial_resource_slice_executes_in_real_node_wasm() {
 
 #[test]
 fn fourteen_case_wasm_ordinals_materialize_to_the_exact_reference_trace() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !crate::backend_tools::command_available("node") {
         return;
     }
     let parsed = parse(SOURCE, Path::new("wasm-owned-conformance.spx")).unwrap();
     let resolved = hir::resolve(&parsed).unwrap();
     let cases = conformance_cases(&resolved);
     assert_eq!(cases.len(), 14);
-    let output = OutputDirectory::create();
-    wasm::build_web(&parsed, &output.path).unwrap();
-    let script = output.path.join("wasm-conformance.mjs");
+    let fixture = crate::temp_dir::TempDir::new("wasm-owned");
+    let output = fixture.join("package");
+    wasm::build_web(&parsed, &output).unwrap();
+    let script = output.join("wasm-conformance.mjs");
     std::fs::write(&script, NODE_CONFORMANCE).unwrap();
     let execution = Command::new("node")
         .arg(&script)
-        .arg(&output.path)
+        .arg(&output)
         .output()
         .unwrap();
     assert!(

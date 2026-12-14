@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{diagnostic::quote_json, graph, hir, parse, verify, wasm};
 use sha2::{Digest, Sha256};
@@ -27,8 +26,6 @@ const PACKAGE_INVENTORY: &[&str] = &[
     "semaprax.scalar-exports.json",
 ];
 
-static TEMP_ORDINAL: AtomicU64 = AtomicU64::new(0);
-
 fn parsed(source: &str) -> semaprax::ast::Program {
     let program = parse(source, Path::new("scalar-exports-v1.spx")).unwrap();
     let diagnostics = verify::verify(&program);
@@ -46,14 +43,6 @@ fn parsed(source: &str) -> semaprax::ast::Program {
 
 fn selected() -> Vec<String> {
     EXPORT_IDS.iter().map(|id| (*id).to_owned()).collect()
-}
-
-fn temporary(label: &str) -> PathBuf {
-    let ordinal = TEMP_ORDINAL.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-scalar-v1-{label}-{}-{ordinal}",
-        std::process::id()
-    ))
 }
 
 fn raw_symbol(id: &str) -> String {
@@ -238,8 +227,9 @@ fn replay_calculator_manifest(directory: &Path) -> Result<(), String> {
 #[test]
 fn scalar_profile_package_is_deterministic_exact_and_node_executable() {
     let program = parsed(CALCULATOR);
-    let first = temporary("package-a");
-    let second = temporary("package-b");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let first = fixture.join("package-a");
+    let second = fixture.join("package-b");
     let mut reversed = selected();
     reversed.reverse();
 
@@ -298,7 +288,7 @@ fn scalar_profile_package_is_deterministic_exact_and_node_executable() {
             .contains("readonly \"calculator.add\"")
     );
 
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let verifier =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-wasm-scalar-exports.mjs");
         let output = Command::new("node")
@@ -317,9 +307,6 @@ fn scalar_profile_package_is_deterministic_exact_and_node_executable() {
             "scalar-exports-v1-ok"
         );
     }
-
-    let _ = std::fs::remove_dir_all(first);
-    let _ = std::fs::remove_dir_all(second);
 }
 
 #[test]
@@ -340,8 +327,9 @@ fn display_rename_preserves_wasm_and_public_bindings() {
         function_exports(&renamed_wasm)
     );
 
-    let first = temporary("rename-a");
-    let second = temporary("rename-b");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let first = fixture.join("rename-a");
+    let second = fixture.join("rename-b");
     wasm::build_web_with_scalar_exports(&original, &first, &selected()).unwrap();
     wasm::build_web_with_scalar_exports(&renamed, &second, &selected()).unwrap();
     for artifact in ["app.wasm", "semaprax.bindings.js", "semaprax.bindings.d.ts"] {
@@ -351,14 +339,13 @@ fn display_rename_preserves_wasm_and_public_bindings() {
             "display rename changed {artifact}"
         );
     }
-    let _ = std::fs::remove_dir_all(first);
-    let _ = std::fs::remove_dir_all(second);
 }
 
 #[test]
 fn existing_destination_is_rejected_without_clobber() {
     let program = parsed(CALCULATOR);
-    let output = temporary("no-clobber");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let output = fixture.join("no-clobber");
     std::fs::create_dir(&output).unwrap();
     std::fs::write(output.join("foreign.txt"), b"foreign bytes").unwrap();
 
@@ -368,7 +355,6 @@ fn existing_destination_is_rejected_without_clobber() {
         package_files(&output),
         BTreeMap::from([("foreign.txt".to_owned(), b"foreign bytes".to_vec())])
     );
-    let _ = std::fs::remove_dir_all(output);
 }
 
 #[cfg(unix)]
@@ -377,7 +363,8 @@ fn destination_symlink_is_rejected_without_writing_through_it() {
     use std::os::unix::fs::symlink;
 
     let program = parsed(CALCULATOR);
-    let root = temporary("symlink-no-clobber");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let root = fixture.join("symlink-no-clobber");
     let foreign = root.join("foreign");
     let output = root.join("output");
     std::fs::create_dir_all(&foreign).unwrap();
@@ -389,7 +376,6 @@ fn destination_symlink_is_rejected_without_writing_through_it() {
         .unwrap()
         .file_type()
         .is_symlink());
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -462,9 +448,10 @@ fn scalar_profile_normalizes_every_frozen_arithmetic_and_contract_status() {
         "failure.ensures",
     ]
     .map(str::to_owned);
-    let output = temporary("all-statuses");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let output = fixture.join("all-statuses");
     wasm::build_web_with_scalar_exports(&program, &output, &ids).unwrap();
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let script = output.join("verify-all-statuses.mjs");
         std::fs::write(
             &script,
@@ -499,7 +486,6 @@ assert.deepEqual(runtime.call("failure.ensures", 0n), contract(2));
             String::from_utf8_lossy(&result.stderr)
         );
     }
-    let _ = std::fs::remove_dir_all(output);
 }
 
 #[test]
@@ -532,10 +518,11 @@ fn hostile_but_admitted_ids_keep_bytewise_order_and_null_prototype_lookup() {
 @id("2") fn two(value: i64) -> i64 { value }
 "#,
     );
-    let output = temporary("hostile-ids");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let output = fixture.join("hostile-ids");
     let ids = ["2", "__proto__", "10"].map(str::to_owned);
     wasm::build_web_with_scalar_exports(&program, &output, &ids).unwrap();
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let script = output.join("verify-hostile-ids.mjs");
         std::fs::write(
             &script,
@@ -559,7 +546,6 @@ assert.deepEqual(runtime.functions["__proto__"](7n), { ok:true, value:7n });
             String::from_utf8_lossy(&result.stderr)
         );
     }
-    let _ = std::fs::remove_dir_all(output);
 }
 
 #[test]
@@ -625,7 +611,8 @@ fn selected_wrapper_wasm_has_exact_types_imports_and_exports() {
 #[test]
 fn canonical_manifest_replay_rejects_structural_and_digest_drift() {
     let program = parsed(CALCULATOR);
-    let output = temporary("manifest-replay");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let output = fixture.join("manifest-replay");
     wasm::build_web_with_scalar_exports(&program, &output, &selected()).unwrap();
     replay_calculator_manifest(&output).unwrap();
 
@@ -664,15 +651,14 @@ fn canonical_manifest_replay_rejects_structural_and_digest_drift() {
     assert!(replay_calculator_manifest(&output).is_err());
     std::fs::write(&wasm_path, original_wasm).unwrap();
     replay_calculator_manifest(&output).unwrap();
-
-    let _ = std::fs::remove_dir_all(output);
 }
 
 #[test]
 fn cli_repeated_exports_succeed_and_malformed_duplicate_or_wrong_target_fail_closed() {
     let binary = env!("CARGO_BIN_EXE_semaprax");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator.spx");
-    let parent = temporary("cli");
+    let fixture = crate::temp_dir::TempDir::new("scalar-exports");
+    let parent = fixture.join("cli");
     std::fs::create_dir(&parent).unwrap();
 
     let success_path = parent.join("success");
@@ -771,6 +757,4 @@ fn cli_repeated_exports_succeed_and_malformed_duplicate_or_wrong_target_fail_clo
     assert!(String::from_utf8_lossy(&wrong_target.stderr)
         .contains("--export is only valid with --target web"));
     assert!(!wrong_target_path.exists());
-
-    let _ = std::fs::remove_dir_all(parent);
 }

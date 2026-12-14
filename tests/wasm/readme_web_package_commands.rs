@@ -42,15 +42,8 @@ fn the_readme_browser_package_commands_run_as_documented() {
     let verify = commands.pop().unwrap();
     let build = commands.pop().unwrap();
 
-    let output = std::env::temp_dir().join(format!(
-        "semaprax-readme-web-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let _ = std::fs::remove_dir_all(&output);
+    let fixture = crate::temp_dir::TempDir::new("readme-web");
+    let output = fixture.join("package");
 
     assert_eq!(build.first().map(String::as_str), Some("semaprax"));
     let build_arguments = redirect_output(&build[1..], &output);
@@ -78,7 +71,7 @@ fn the_readme_browser_package_commands_run_as_documented() {
         "the verifier must read the package the documented build wrote"
     );
 
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let verify_result = Command::new("node")
             .arg(&script)
             .arg(&output)
@@ -94,8 +87,6 @@ fn the_readme_browser_package_commands_run_as_documented() {
             DOCUMENTED_OUTPUT
         );
     }
-
-    let _ = std::fs::remove_dir_all(&output);
 }
 
 /// Splits the documented block into argument vectors, joining the shell line

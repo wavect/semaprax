@@ -8,6 +8,7 @@
 //! values and the normalized checked-arithmetic failures the minimum still
 //! selects under `-MIN` and `MIN / -1`.
 
+use crate::backend_tools::command_available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -100,10 +101,6 @@ fn write_temp(source: &str) -> PathBuf {
 
 fn cleanup(path: &Path) {
     let _ = std::fs::remove_file(path);
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 fn hex_symbol(id: &str) -> String {

@@ -5,6 +5,7 @@
 //! String-settling Core Wasm profile, plus the shapes that stay refused with
 //! stable diagnostics.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -283,10 +284,6 @@ const WASM_CASES: &[&str] = &[
     "calls.literal_contract",
     "calls.scalar_match",
 ];
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 #[test]
 fn loop_calls_round_trip_and_resolve() {

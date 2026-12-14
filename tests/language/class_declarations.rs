@@ -1,3 +1,4 @@
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -174,14 +175,6 @@ fn inheritance_syntax_is_admitted_and_verifies_cleanly() {
     assert!(canonical.contains("class B : A"), "{canonical}");
     let reparsed = parse(&canonical, Path::new("inheritance-canonical.spx")).unwrap();
     assert_eq!(format::canonical(&reparsed), canonical);
-}
-
-fn command_available(name: &str) -> bool {
-    Command::new(name)
-        .arg("--version")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
 }
 
 fn unique_id() -> u64 {

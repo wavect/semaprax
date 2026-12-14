@@ -8,6 +8,7 @@
 //! diagnostic. Command-line programs run through `semaprax run` on both the
 //! interpreter and `--native` routes.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -211,10 +212,6 @@ const CASES: &[(&str, &str)] = &[
     ("text.loop_failure", "semaprax.text.v1|1"),
     ("text.loop_temporaries", "ok|15"),
 ];
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 #[test]
 fn text_toolkit_round_trips_and_projects_compiler_identities() {

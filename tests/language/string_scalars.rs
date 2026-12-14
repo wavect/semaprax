@@ -5,6 +5,7 @@
 //! for unsupported operators, and identical results on the native C11 O0/O2
 //! and Node/Wasm backends used by the sibling scalar suites.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -50,10 +51,6 @@ fn main() -> i64 {
 fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("strings.spx")).unwrap();
     verify::verify(&program)
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 #[test]

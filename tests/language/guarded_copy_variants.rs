@@ -1,5 +1,6 @@
 //! Copy Variant Guards v1: fallthrough, ownership-neutral guards, and settlement.
 use super::owned_string_loops_v1::support::Fixture;
+use crate::backend_tools::command_available;
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::wasm::internal_strings::{
     emit_copy_variant_module, emit_module, InternalStringOptions,
@@ -241,10 +242,6 @@ const WASM_CASES: &[&str] = &[
     "guards.constructed-failure",
     "guards.constructed-operand-failure",
 ];
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 #[test]
 fn guarded_copy_variants_round_trip_and_resolve() {

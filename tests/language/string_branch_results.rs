@@ -7,6 +7,7 @@
 //! case, and on the String-settling Core Wasm profile. A String-bearing record outside the bounded executable profile retains
 //! its stable signature refusal.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -193,10 +194,6 @@ const WASM_CASES: &[&str] = &[
     "branch.match_scalar",
     "branch.string_parameter",
 ];
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 #[test]
 fn string_branch_results_round_trip_and_project_their_joins() {

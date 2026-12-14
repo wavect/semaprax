@@ -11,6 +11,7 @@
 //! unknown-field, effectful, and generic-record shapes keep stable
 //! diagnostics.
 
+use crate::backend_tools::command_available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -114,10 +115,6 @@ fn write_source(source: &str, stem: &str) -> PathBuf {
     let path = directory.join("main.spx");
     std::fs::write(&path, source).expect("corpus source");
     path
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 /// The interpreter's `app.main` outcome object.

@@ -16,6 +16,7 @@
 //! `semaprax.byte-buffer.v1` failure, and leaves the buffer in its canonical
 //! call-argument slot for the one destruction path that exit already owns.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -373,13 +374,6 @@ fn assert_rejected(source: &str, expected: &'static str) {
 
 fn program_source(body: &str) -> String {
     format!("module test.owned_byte_buffer_case;\n\n@id(\"buffer.main\")\nfn main() -> i64\n{{\n{body}\n}}\n")
-}
-
-fn command_available(program: &str) -> bool {
-    Command::new(program)
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
 }
 
 fn main_function(program: &hir::ResolvedProgram) -> &ResolvedFunction {

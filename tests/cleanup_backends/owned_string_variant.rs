@@ -1,5 +1,6 @@
 //! Direct owned-string variant evidence across every executable backend.
 
+use crate::backend_tools::command_available;
 use crate::native_probe::run_native_probe;
 use crate::temp_dir::TempDir;
 use std::fs;
@@ -65,10 +66,6 @@ fn main() -> i64 {
     borrow_value(value) + consume(value) + consume(empty) + scoped()
 }
 "#;
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 fn checked() -> semaprax::ast::Program {
     let program = parse(SOURCE, Path::new("owned-string-variant.spx")).unwrap();

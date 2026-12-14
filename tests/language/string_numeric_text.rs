@@ -1,5 +1,6 @@
 //! Canonical integer-to-decimal string operations across all three runtime lanes.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,10 +27,6 @@ fn main() -> i64
     check()
 }
 "#;
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 fn fixture_path(suffix: &str) -> std::path::PathBuf {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);

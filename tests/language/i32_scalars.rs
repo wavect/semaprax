@@ -1,3 +1,4 @@
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -86,10 +87,6 @@ fn main() -> i64 {
 fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("ints.spx")).unwrap();
     verify::verify(&program)
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 #[test]

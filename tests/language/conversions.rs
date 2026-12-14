@@ -5,6 +5,7 @@
 //! `semaprax.convert.v1` failure, and through `semaprax run` on both routes.
 //! Core Wasm refuses the family with one stable diagnostic.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -138,10 +139,6 @@ const CASES: &[(&str, &str)] = &[
 
 /// `main` = 25 + 180 + i64::MIN + 1 + 7 + 6, which stays in range.
 const MAIN: &str = "-9223372036854775589";
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 #[test]
 fn conversions_round_trip_and_project_compiler_identities() {

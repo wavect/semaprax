@@ -8,6 +8,7 @@
 //! diagnostic (SPX-T251/T252/T253) plus the additive Graph-v15 selection are
 //! stable. Programs without while syntax must stay byte-identical.
 
+use crate::backend_tools::command_available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -128,10 +129,6 @@ fn write_corpus(stem: &str) -> PathBuf {
     let path = directory.join("corpus.spx");
     std::fs::write(&path, CORPUS).expect("corpus source");
     path
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 fn hex_identity(value: &str) -> String {

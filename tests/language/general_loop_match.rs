@@ -1,5 +1,6 @@
 //! General Copy loop matches, private helper boundaries and scoped guards.
 use super::owned_string_loops_v1::support::Fixture;
+use crate::backend_tools::command_available;
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::wasm::internal_strings::{
     emit_copy_variant_module, emit_general_loop_match_module, emit_module,
@@ -119,10 +120,6 @@ const WASM_CASES: &[&str] = &[
     "general.scalar-result",
     "general.staging-failure",
 ];
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
-
 #[test]
 fn general_loop_match_source_graph_and_roundtrip() {
     let program = parse(SOURCE, Path::new("general-loop-match.spx")).unwrap();

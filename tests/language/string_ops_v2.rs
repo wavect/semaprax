@@ -9,6 +9,7 @@
 //! execution equality, and the group gating that keeps programs without v2
 //! operations byte-identical.
 
+use crate::backend_tools::command_available;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
@@ -94,10 +95,6 @@ const V2_HELPER_NAMES: [&str; 4] = [
 fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("string_ops_v2.spx")).unwrap();
     verify::verify(&program)
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 #[test]

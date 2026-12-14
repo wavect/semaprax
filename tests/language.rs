@@ -16,6 +16,8 @@
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
 
+#[path = "support/backend_tools.rs"]
+mod backend_tools;
 #[path = "support/native_probe.rs"]
 mod native_probe;
 #[path = "support/temp_dir.rs"]

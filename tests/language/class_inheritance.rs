@@ -1,3 +1,4 @@
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -852,14 +853,6 @@ int main(void) {{
             String::from_utf8_lossy(&executed.stderr)
         );
     }
-}
-
-fn command_available(name: &str) -> bool {
-    Command::new(name)
-        .arg("--version")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
 }
 
 fn unique_id() -> u64 {

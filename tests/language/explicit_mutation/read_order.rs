@@ -4,6 +4,7 @@
 //! v1 and Field Mutation v1 must agree with the interpreter, including which
 //! checked arithmetic failure (if any) the evaluated values select.
 
+use crate::backend_tools::command_available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -154,10 +155,6 @@ fn main() -> i64 { let mut p = Point { x: 1, y: 2 }; point_x(p, { p.x = 30; 0 })
 enum Expected {
     Value(i64),
     AdditionOverflow,
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 fn required_or_available(command: &str, requirement: &str) -> bool {

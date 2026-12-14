@@ -1,10 +1,10 @@
 //! Condition temporaries settle before both loop outcomes and on failure.
 use super::owned_string_loops_v1::support::Fixture;
+use crate::backend_tools::command_available;
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{format, graph, hir, parse, verify};
 use serde_json::Value;
 use std::path::Path;
-use std::process::Command;
 const SOURCE: &str = r#"
 module test.string_conditions;
 @id("condition.render") fn render(n:i64)->string {string_concat("n",string_from_i64(n))}
@@ -29,10 +29,6 @@ const CASES: &[(&str, &str)] = &[
     ("condition.contract", "semaprax.contract.v1|1"),
     ("condition.text-failure", "semaprax.text.v1|1"),
 ];
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
-
 #[test]
 fn string_conditions_roundtrip_and_reject_missing_scope_finalizers() {
     let ast = parse(SOURCE, Path::new("conditions.spx")).unwrap();

@@ -1,6 +1,7 @@
 //! Runtime equivalence for Function Value v1.  The source keeps callback
 //! values private while exercising genuine dynamic dispatch in every lane.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -48,10 +49,6 @@ module test.function_values_runtime;
 @id("fv.bool.probe") fn probe_bool(flag: bool) -> i64 { let callback = pick_bool(flag); if callback(true) == true { 1 } else { 0 } }
 @id("app.main") fn main() -> i64 { nested(true, nested(false, 42)) + probe_i32(true) + probe_i32(false) + probe_u8(true) + probe_u8(false) + probe_usize(true) + probe_usize(false) + probe_char(true) + probe_char(false) + probe_f32(true) + probe_f32(false) + probe_f64(true) + probe_f64(false) + probe_bool(true) + probe_bool(false) }
 "#;
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 fn required_or_available(command: &str, requirement: &str) -> bool {
     let available = command_available(command);

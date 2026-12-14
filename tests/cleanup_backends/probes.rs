@@ -1,9 +1,6 @@
+pub(super) use crate::backend_tools::command_available;
 use crate::temp_dir::TempDir;
 use std::process::{Command, Output};
-
-pub(super) fn command_available(name: &str) -> bool {
-    Command::new(name).arg("--version").output().is_ok()
-}
 
 pub(super) fn run_node_probe(bytes: &[u8], script: &str, args: &[String]) -> Output {
     let dir = TempDir::new("node-probe");

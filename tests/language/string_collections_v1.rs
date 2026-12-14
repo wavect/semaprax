@@ -7,6 +7,7 @@
 //! failures inside loops. Invalid collection shapes and ownership modes keep
 //! stable source diagnostics.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 
@@ -282,10 +283,6 @@ const CASES: &[(&str, &str)] = &[
     ("coll.underflow", "semaprax.map.v1|4"),
     ("coll.condition", "ok|5"),
 ];
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 #[test]
 fn string_collections_round_trip_and_project_compiler_identities() {

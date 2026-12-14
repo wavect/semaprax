@@ -9,6 +9,7 @@
 //! `if` that ends a block that needs a value keeps the diagnostics the value
 //! grammar always produced.
 
+use crate::backend_tools::command_available;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -172,10 +173,6 @@ fn main() -> i64
     odd * 1000 + big
 }
 "#;
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
-}
 
 #[test]
 fn literal_if_values_verify_in_a_large_scope_without_changing_owners() {

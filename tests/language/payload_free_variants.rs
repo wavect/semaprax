@@ -10,6 +10,7 @@
 //! and the or-pattern as an `or_pattern` of `variant_pattern` alternatives; and
 //! every rejected shape keeps a stable diagnostic.
 
+use crate::backend_tools::command_available;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -85,10 +86,6 @@ fn write_source(source: &str, stem: &str) -> PathBuf {
     let path = directory.join("main.spx");
     std::fs::write(&path, source).expect("corpus source");
     path
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command).arg("--version").output().is_ok()
 }
 
 fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {

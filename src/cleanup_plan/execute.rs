@@ -1076,7 +1076,7 @@ impl<'a> Executor<'a> {
                 return Ok(operation.clone());
             }
             if let hir::ResolvedExprKind::HostCommandCall(command) = &expression.kind {
-                return Ok(DeclarationId::new(crate::command_io_ops::id(
+                return Ok(DeclarationId::compiler(hir::CompilerDeclaration::Command(
                     command.operation,
                 )));
             }

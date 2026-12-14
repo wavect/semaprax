@@ -6,24 +6,21 @@ impl PlanBuilder<'_> {
         expression: &ResolvedExpr,
         callee: &DeclarationId,
         flow: EvalResult,
-        commits: Vec<CallArgumentTransfer>,
+        mut commits: Vec<CallArgumentTransfer>,
         active_region: CleanupRegionId,
     ) -> Result<EvalResult, Diagnostic> {
         let (block, mut state) =
             self.admit_owners(expression, callee, flow.block, flow.state, active_region)?;
         let (vec_op, defer_commit) = super::super::deferred_commit::call_behavior(expression);
-        if !defer_commit {
-            for commit in &commits {
-                self.consume_place(&commit.source, &mut state, &expression.id)?;
-            }
-            self.push_transition(
-                block,
-                CleanupTransition::CallCommit {
-                    call: expression.id.clone(),
-                    arguments: commits.clone(),
-                },
-            );
-        }
+        let deferred = if defer_commit {
+            Some(commits)
+        } else {
+            // Staging may reserve for parameters that never transfer an owner.
+            // Keep the compact capacity previously supplied by cloning the vector.
+            commits.shrink_to_fit();
+            self.commit_arguments(expression, block, &mut state, commits)?;
+            None
+        };
         if super::super::deferred_commit::is_total_byte_operation(callee)
             || super::super::deferred_commit::is_total_str_len_bytes(callee)
             || crate::string_ops::take::operand(expression).is_some()
@@ -44,30 +41,18 @@ impl PlanBuilder<'_> {
                 owned_source: destination,
             });
         }
-        let source = StatusSourceId {
-            expression: expression.id.clone(),
-            lane: StatusLane::OperationFailure,
-        };
-        self.add_status_source(
-            source.clone(),
-            StatusProducer::PropagatedCall {
-                callee: callee.clone(),
-            },
+        let (success, success_state) = self.split_call_status(
+            expression,
+            callee.clone(),
+            StatusLane::OperationFailure,
+            block,
+            state,
+            active_region,
         )?;
-        let (success, success_state) = self.split_status(block, state, active_region, source)?;
         let (success, mut success_state) =
             self.split_allocation(expression, success, success_state, active_region)?;
-        if defer_commit {
-            for commit in &commits {
-                self.consume_place(&commit.source, &mut success_state, &expression.id)?;
-            }
-            self.push_transition(
-                success,
-                CleanupTransition::CallCommit {
-                    call: expression.id.clone(),
-                    arguments: commits,
-                },
-            );
+        if let Some(commits) = deferred {
+            self.commit_arguments(expression, success, &mut success_state, commits)?;
         }
         let destination = self.expression_slot(expression, active_region)?;
         if let Some(destination) = destination.clone() {
@@ -78,6 +63,44 @@ impl PlanBuilder<'_> {
             state: success_state,
             owned_source: destination,
         })
+    }
+
+    /// Move the staged transfers into the plan at the caller's chosen commit boundary.
+    fn commit_arguments(
+        &mut self,
+        expression: &ResolvedExpr,
+        block: BlockId,
+        state: &mut FlowState,
+        arguments: Vec<CallArgumentTransfer>,
+    ) -> Result<(), Diagnostic> {
+        for argument in &arguments {
+            self.consume_place(&argument.source, state, &expression.id)?;
+        }
+        self.push_transition(
+            block,
+            CleanupTransition::CallCommit {
+                call: expression.id.clone(),
+                arguments,
+            },
+        );
+        Ok(())
+    }
+
+    pub(super) fn split_call_status(
+        &mut self,
+        expression: &ResolvedExpr,
+        callee: DeclarationId,
+        lane: StatusLane,
+        block: BlockId,
+        state: FlowState,
+        region: CleanupRegionId,
+    ) -> Result<(BlockId, FlowState), Diagnostic> {
+        let source = StatusSourceId {
+            expression: expression.id.clone(),
+            lane,
+        };
+        self.add_status_source(source.clone(), StatusProducer::PropagatedCall { callee })?;
+        self.split_status(block, state, region, source)
     }
 
     pub(super) fn admit_owners(
@@ -91,21 +114,16 @@ impl PlanBuilder<'_> {
         if !super::super::owner_admission::required(self.program, expression) {
             return Ok((block, state));
         }
-        let source = StatusSourceId {
-            expression: expression.id.clone(),
-            lane: StatusLane::OwnerAdmission,
-        };
-        self.add_status_source(
-            source.clone(),
-            StatusProducer::PropagatedCall {
-                callee: callee.clone(),
-            },
-        )?;
-        self.split_status(block, state, region, source)
+        self.split_call_status(
+            expression,
+            callee.clone(),
+            StatusLane::OwnerAdmission,
+            block,
+            state,
+            region,
+        )
     }
-}
 
-impl PlanBuilder<'_> {
     pub(super) fn finish_host_command(
         &mut self,
         expression: &ResolvedExpr,
@@ -124,19 +142,14 @@ impl PlanBuilder<'_> {
         let (block, mut state) = if crate::command_io_ops::failure(operation)
             == crate::command_io_ops::CommandIoFailure::Status
         {
-            let source = StatusSourceId {
-                expression: expression.id.clone(),
-                lane: StatusLane::OperationFailure,
-            };
-            self.add_status_source(
-                source.clone(),
-                StatusProducer::PropagatedCall {
-                    callee: DeclarationId::compiler(crate::hir::CompilerDeclaration::Command(
-                        operation,
-                    )),
-                },
-            )?;
-            self.split_status(flow.block, state, active_region, source)?
+            self.split_call_status(
+                expression,
+                DeclarationId::compiler(crate::hir::CompilerDeclaration::Command(operation)),
+                StatusLane::OperationFailure,
+                flow.block,
+                state,
+                active_region,
+            )?
         } else {
             (flow.block, state)
         };

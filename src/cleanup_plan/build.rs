@@ -2621,6 +2621,10 @@ impl<'a> PlanBuilder<'a> {
                             Vec::new()
                         };
                         let params = authored.unwrap_or_else(|| Cow::Owned(synthetic));
+                        let owners = params
+                            .iter()
+                            .filter(|param| param.ownership == OwnershipMode::Own)
+                            .count();
                         frames.push(Frame::CallNext {
                             expression,
                             callee,
@@ -2632,7 +2636,7 @@ impl<'a> PlanBuilder<'a> {
                                 state,
                                 owned_source: None,
                             },
-                            commits: Vec::with_capacity(args.len()),
+                            commits: Vec::with_capacity(owners),
                         });
                     }
                     ResolvedExprKind::Block { statements, tail }
@@ -3187,18 +3191,16 @@ impl<'a> PlanBuilder<'a> {
                             arguments: Vec::new(),
                         },
                     );
-                    let source = StatusSourceId {
-                        expression: expression.id.clone(),
-                        lane: StatusLane::OperationFailure,
-                    };
-                    self.add_status_source(
-                        source.clone(),
-                        StatusProducer::PropagatedCall {
-                            callee: DeclarationId::new(crate::byte_ops::RANGE_ID),
-                        },
+                    let (block, state) = self.split_call_status(
+                        expression,
+                        DeclarationId::compiler(crate::hir::CompilerDeclaration::ByteOperation(
+                            crate::byte_ops::ByteOp::Range,
+                        )),
+                        StatusLane::OperationFailure,
+                        evaluated.block,
+                        evaluated.state,
+                        active_region,
                     )?;
-                    let (block, state) =
-                        self.split_status(evaluated.block, evaluated.state, active_region, source)?;
                     results.push(EvalResult {
                         block,
                         state,

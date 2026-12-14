@@ -509,6 +509,92 @@ fn checked_status_edges_emit_exact_success_and_failure_traces() {
 }
 
 #[test]
+fn range_and_command_commits_reuse_compiler_ids_and_stop_at_range_failure() {
+    let source = r#"
+module test.commit;
+permit { process.stdout.write }
+@id("window") fn window(input: borrow Slice<u8>) -> bool uses { process.stdout.write } {
+ let view=byte_range(input,0usize,byte_len(input));
+ let count=stdout_append(view);
+ count==byte_len(view)
+}
+@id("main") fn main()->i64 {0}
+"#;
+    let parsed = parse(source, Path::new("commit.spx")).unwrap();
+    let program = hir::resolve(&parsed).unwrap();
+    let function = function(&program, "window");
+    let range = operation_source(function, "core.bytes.range");
+    let append = operation_source(function, "core.host.stdout-append");
+    let mut success = CleanupScenario::new("window-success", Some(TraceResult::Bool(true)));
+    for source in [&range, &append] {
+        let callee = callee_for_call(function, &source.expression);
+        assert_eq!(callee.owned_allocation_bytes(), 0);
+        success
+            .operations
+            .insert(source.clone(), OperationOutcome::Success);
+    }
+    let trace = execute_for_conformance(&program, &function.id, success).unwrap();
+    let commits = trace
+        .events
+        .iter()
+        .filter_map(|event| match &event.event {
+            TraceEventKind::CallCommit {
+                callee, arguments, ..
+            } => {
+                assert!(arguments.is_empty());
+                assert_eq!(callee.owned_allocation_bytes(), 0);
+                Some(callee.as_str())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        commits,
+        [
+            "core.bytes.len",
+            "core.bytes.range",
+            "core.host.stdout-append",
+            "core.bytes.len"
+        ]
+    );
+    assert_eq!(
+        trace.outcome,
+        TraceOutcome::Success {
+            result: TraceResult::Bool(true)
+        }
+    );
+
+    let status = NormalizedStatus::try_new(
+        "semaprax.byte-range.v1",
+        1,
+        StatusClass::Adapter,
+        Retryability::Known(false),
+    )
+    .unwrap();
+    let mut failure = CleanupScenario::new("window-range-failure", None);
+    failure
+        .operations
+        .insert(range.clone(), OperationOutcome::Failure(status.clone()));
+    let failed = execute_for_conformance(&program, &function.id, failure).unwrap();
+    let mut expected = trace.events[..2].to_vec();
+    expected.push(trace_event(
+        function,
+        TraceEventKind::SelectFailure {
+            source: range.clone(),
+            status: status.clone(),
+        },
+    ));
+    assert_eq!(failed.events, expected);
+    assert_eq!(
+        failed.outcome,
+        TraceOutcome::Failure {
+            selected_source: range,
+            status
+        }
+    );
+}
+
+#[test]
 fn owned_transfer_and_atomic_call_commit_cover_supplied_success_and_failure() {
     let program = program();
     let function = function(&program, "token.forward");

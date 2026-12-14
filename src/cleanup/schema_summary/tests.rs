@@ -68,6 +68,58 @@ fn ordinary_byte_leaves_use_compiler_ids_in_discovery_order() {
 }
 
 #[test]
+fn nested_generic_shape_matches_original_walker_and_reuses_lifecycle_ids() {
+    let source = crate::check(
+        r#"module summary.generic_inventory;
+@id("summary.pair") record Pair<T, U> {
+    @id("summary.left") left: T,
+    @id("summary.right") right: U,
+}
+@id("summary.take") fn take(value: own Pair<Pair<Bytes, bool>, Bytes>) -> i64 { 1 }
+@id("summary.main") fn main() -> i64 { 0 }
+"#,
+        "summary-generic.spx",
+    )
+    .unwrap();
+    let program = crate::hir::resolve(&source).unwrap();
+    let function = program
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "summary.take")
+        .unwrap();
+    let mut original = InventoryBuilder {
+        program: &program,
+        slots: Slots::default(),
+        flags: Flags::default(),
+        live_owned_parameters: Discard::default(),
+        conditional_owned_parameters: Discard::default(),
+    };
+    let expected = original
+        .shape_for_concrete_generic_record(&function.params[0].ty, CleanupStorageId(0), &[])
+        .unwrap();
+    let inventory = build_inventory(&program, function).unwrap();
+    assert_eq!(inventory.slots[0].shape, expected);
+    assert_eq!(original.flags.len(), 2);
+    assert_eq!(inventory.flags.len(), original.flags.len());
+    assert_eq!(collect(&program, function), full(&program, function));
+    for (flag, path) in inventory.flags.iter().zip([
+        &["summary.left", "summary.left"][..],
+        &["summary.right"][..],
+    ]) {
+        assert_eq!(
+            flag.place
+                .projections
+                .iter()
+                .map(DeclarationId::as_str)
+                .collect::<Vec<_>>(),
+            path
+        );
+        assert_eq!(flag.lifecycle.as_str(), BYTES_DROP_LIFECYCLE_ID);
+        assert_eq!(flag.lifecycle.owned_allocation_bytes(), 0);
+    }
+}
+
+#[test]
 fn late_missing_type_preserves_full_first_diagnostic_after_earlier_owners() {
     let program = program();
     let mut function = program
@@ -130,14 +182,16 @@ fn independently_compiled_full_producer_sources_remain_byte_exact() {
         complete_inventory_predecessor(include_str!("../inventory_builder.rs")),
         include_str!("../../../docs/evidence/schema-summary/inventory_builder.rs.before")
     );
-    assert_eq!(
+    let original = crate::source_reflows_merge::main_e177_final_inputs::value_direct(
+        "src/cleanup/generic_record.rs",
+        "a46d2b2b6b83918f72eab634ced94c6982b4e25f92b3b585afd4b40f84328c1a",
         include_str!("../generic_record.rs"),
+    );
+    assert_eq!(
+        original,
         include_str!("../../../docs/evidence/schema-summary/generic_record.rs.before")
     );
-    assert_eq!(
-        include_str!("generic_record.rs"),
-        include_str!("../generic_record.rs")
-    );
+    assert_eq!(include_str!("generic_record.rs"), original);
 }
 
 // Keep the original whole-source assertion and independently compiled old

@@ -361,12 +361,6 @@ pub(super) trait OrdinaryShape<'program> {
     fn context(&self) -> &'program dyn ReplayContext;
     fn charge_frame(&self) -> Result<(), Diagnostic>;
     fn shape_needs_drop(&self, ty: &ResolvedType) -> Result<bool, Diagnostic>;
-    fn generic_shape(
-        &mut self,
-        ty: &ResolvedType,
-        storage: CleanupStorageId,
-        projections: &[DeclarationId],
-    ) -> Result<FieldLivenessShape, Diagnostic>;
     fn flag_count(&self) -> usize;
     fn push_flag(&mut self, flag: CleanupFlag);
     #[cfg(test)]
@@ -383,21 +377,32 @@ pub(super) trait OrdinaryShape<'program> {
         variant: Option<(&DeclarationId, &DeclarationId)>,
         lifecycle: DeclarationId,
     ) -> Result<FieldLivenessShape, Diagnostic> {
+        self.register_leaf(storage, lifecycle, || {
+            let mut path =
+                Vec::with_capacity(projections.len() + if variant.is_some() { 2 } else { 0 });
+            path.extend_from_slice(projections);
+            if let Some((case, field)) = variant {
+                path.push(case.clone());
+                path.push(field.clone());
+            }
+            path
+        })
+    }
+
+    fn register_leaf(
+        &mut self,
+        storage: CleanupStorageId,
+        lifecycle: DeclarationId,
+        projections: impl FnOnce() -> Vec<DeclarationId>,
+    ) -> Result<FieldLivenessShape, Diagnostic> {
         let index = u32::try_from(self.flag_count())
             .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
         let flag = LivenessFlagId(index);
-        let mut path =
-            Vec::with_capacity(projections.len() + if variant.is_some() { 2 } else { 0 });
-        path.extend_from_slice(projections);
-        if let Some((case, field)) = variant {
-            path.push(case.clone());
-            path.push(field.clone());
-        }
         self.push_flag(CleanupFlag {
             id: flag,
             place: CleanupPlace {
                 storage,
-                projections: path,
+                projections: projections(),
             },
             lifecycle: lifecycle.clone(),
         });
@@ -496,7 +501,12 @@ pub(super) trait OrdinaryShape<'program> {
                                         ty.identity_key()
                                     )));
                                 }
-                                shapes.push(self.generic_shape(ty, storage, &projections)?);
+                                shapes.push(super::generic_record::shape(
+                                    self,
+                                    ty,
+                                    storage,
+                                    &projections,
+                                )?);
                                 continue;
                             }
                             frames.try_reserve(2).map_err(|_| {
@@ -521,7 +531,9 @@ pub(super) trait OrdinaryShape<'program> {
                                         let mut nested = projections.clone();
                                         nested.push(case.id.clone());
                                         nested.push(field.id.clone());
-                                        self.generic_shape(&field_ty, storage, &nested)?
+                                        super::generic_record::shape(
+                                            self, &field_ty, storage, &nested,
+                                        )?
                                     } else if self.shape_needs_drop(&field_ty)? {
                                         let lifecycle = variant_leaf_identity(program, ty, &case.id, &field.id, &field_ty)
                                             .ok_or_else(|| cleanup_error("droppable variant field is outside its admitted cleanup profile"))?;
@@ -648,7 +660,7 @@ pub(super) trait OrdinaryShape<'program> {
     }
 }
 
-fn inventory_leaf(
+pub(super) fn inventory_leaf(
     program: &dyn ReplayContext,
     ty: &ResolvedType,
 ) -> Option<crate::hir::CompilerDeclaration> {
@@ -680,14 +692,6 @@ impl<'a> OrdinaryShape<'a> for InventoryBuilder<'a> {
     }
     fn shape_needs_drop(&self, ty: &ResolvedType) -> Result<bool, Diagnostic> {
         self.needs_drop(ty)
-    }
-    fn generic_shape(
-        &mut self,
-        ty: &ResolvedType,
-        storage: CleanupStorageId,
-        projections: &[DeclarationId],
-    ) -> Result<FieldLivenessShape, Diagnostic> {
-        self.shape_for_concrete_generic_record(ty, storage, projections)
     }
     fn flag_count(&self) -> usize {
         self.flags.len()

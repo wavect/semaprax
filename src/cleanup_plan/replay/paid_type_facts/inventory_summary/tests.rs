@@ -175,7 +175,11 @@ fn complete_old_inventory_and_generic_shape_sources_remain_independent_byte_exac
         include_str!("../../../../../docs/evidence/schema-summary/inventory_builder.rs.before")
     );
     assert_eq!(
-        include_str!("../../../../cleanup/generic_record.rs"),
+        crate::source_reflows_merge::main_e177_final_inputs::value_direct(
+            "src/cleanup/generic_record.rs",
+            "a46d2b2b6b83918f72eab634ced94c6982b4e25f92b3b585afd4b40f84328c1a",
+            include_str!("../../../../cleanup/generic_record.rs"),
+        ),
         include_str!("../../../../../docs/evidence/schema-summary/generic_record.rs.before")
     );
 }

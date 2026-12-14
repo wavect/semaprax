@@ -2487,7 +2487,6 @@
         "src/cleanup/inventory_builder/typed/selected.rs",
         "src/cleanup/inventory_builder/typed/traversal.rs",
         "src/cleanup/schema_summary.rs",
-        "src/cleanup/schema_summary/generic_record.rs",
         "src/cleanup/schema_summary/support.rs",
         "src/cleanup_plan/build/helper_index/ordinary_view.rs",
         "src/cleanup_plan/build/helper_index/validation.rs",
@@ -3247,9 +3246,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "94a1199d8bc836c8883a1aeb8c440f25b56eb9fb4534ecb7897ef245b7fd7cb0",
-      "full_raw_sha256": "cdab12000b47f62ad88aef5f34dcd188836d02d9498bb82f8d6a28a636864ee0",
-      "full_authenticated_production_sha256": "357a4ded2977552c8016840972bce66cc0630a242223971abb63b6b906978149"
+      "full_manifest_sha256": "0c14313b4c4988d3ad62bae9de0b8bbba5a9568a699092444560161ee676c94e",
+      "full_raw_sha256": "09ad8f60bafa99eb3055df1328124bf92d1fa2762579b39250768d4e56dc30ab",
+      "full_authenticated_production_sha256": "4f174ec3ff98756a553315161e71975365e3a287c40177a038b63feb9ee4c086"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -3816,7 +3815,6 @@
         "src/cleanup/inventory_builder.rs",
         "src/cleanup/inventory_builder/selected_inline.rs",
         "src/cleanup/schema_summary.rs",
-        "src/cleanup/schema_summary/generic_record.rs",
         "src/cleanup/schema_summary/support.rs",
         "src/cleanup_plan.rs",
         "src/cleanup_plan/renewal_profile.rs",
@@ -4542,9 +4540,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "c29c1c942a47e3079ea592ce00f1a52fe570176628fab555e423eda2c98a3e7a",
-      "full_raw_sha256": "4ef244b513a60c0fc052915835e42e74f70cb883510c975e11503db49274481d",
-      "full_authenticated_production_sha256": "1afd588032e1107277d07d1e47578de77aa6dd055002dc877880bb47f052f366"
+      "full_manifest_sha256": "7be16ef1b28873f5c766fc6e56ee284d8237eae51293601f7f1125ff0ad93157",
+      "full_raw_sha256": "d383789623f95ca664a16d663632ed26ef39adb18aea7df746241a48d4394f7f",
+      "full_authenticated_production_sha256": "11fd62c0e6074ab4ed426a82b76625d0f0fd520dbd028e948d5c58eb28d8272b"
     }
   }
 }

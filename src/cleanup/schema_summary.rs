@@ -3,6 +3,8 @@
 //! it must not be confused with the selected primitive constructor boundary.
 use super::inventory_builder::OrdinaryShape;
 use super::*;
+// Compile the original walker independently as a differential test oracle.
+#[cfg(test)]
 mod generic_record;
 mod support;
 #[cfg(test)]
@@ -150,14 +152,6 @@ impl<'a> OrdinaryShape<'a> for InventoryBuilder<'a> {
     }
     fn shape_needs_drop(&self, ty: &ResolvedType) -> Result<bool, Diagnostic> {
         self.needs_drop(ty)
-    }
-    fn generic_shape(
-        &mut self,
-        ty: &ResolvedType,
-        storage: CleanupStorageId,
-        projections: &[DeclarationId],
-    ) -> Result<FieldLivenessShape, Diagnostic> {
-        self.shape_for_concrete_generic_record(ty, storage, projections)
     }
     fn flag_count(&self) -> usize {
         self.flags.len()

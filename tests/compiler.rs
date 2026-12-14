@@ -3,6 +3,12 @@ use std::process::Command;
 
 use semaprax::{ast::Span, codegen, diagnostic::Diagnostic, graph, parse, verify};
 
+#[path = "support/backend_tools.rs"]
+mod backend_tools;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
+
 #[cfg(any(unix, windows))]
 #[path = "support/project_directory_link.rs"]
 mod project_directory_link;
@@ -64,14 +70,16 @@ fn revision_is_a_canonical_sha256_content_address() {
 
 #[test]
 fn malformed_graph_invocations_reject_before_loading_source() {
-    let missing = format!("semaprax-graph-missing-{}.spx", std::process::id());
-    assert!(!Path::new(&missing).exists());
+    let directory = TempDir::new("graph-missing");
+    let missing = "missing.spx";
+    assert!(!directory.join(missing).exists());
     for arguments in [
-        vec!["graph", missing.as_str(), "extra"],
-        vec!["graph", missing.as_str(), "--unknown"],
+        vec!["graph", missing, "extra"],
+        vec!["graph", missing, "--unknown"],
         vec!["graph", "--unknown"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .current_dir(directory.path())
             .args(&arguments)
             .output()
             .unwrap();
@@ -289,23 +297,27 @@ fn main() -> i64 ensures tick(result) == 43 { 42 }
     assert!(diagnostics.iter().any(|item| item.code == "SPX-C102"));
 }
 
+fn run_native(program: &semaprax::ast::Program) -> std::process::Output {
+    let directory = TempDir::new("compiler-native");
+    let output = directory.join(format!("program{}", std::env::consts::EXE_SUFFIX));
+    codegen::build(program, &output).unwrap();
+    Command::new(output).output().unwrap()
+}
+
 #[test]
 fn native_backend_produces_executable() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !backend_tools::command_available("clang") {
         return;
     }
     let program = parse(VALID, Path::new("valid.spx")).unwrap();
-    let output = std::env::temp_dir().join(format!("semaprax-test-{}", std::process::id()));
-    codegen::build(&program, &output).unwrap();
-    let result = Command::new(&output).output().unwrap();
-    let _ = std::fs::remove_file(&output);
+    let result = run_native(&program);
     assert!(result.status.success());
     assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "42");
 }
 
 #[test]
 fn native_backend_accepts_legal_scalar_self_comparisons_under_werror() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !backend_tools::command_available("clang") {
         return;
     }
     let source = r#"
@@ -330,18 +342,14 @@ fn main() -> i64 {
 "#;
     let program = parse(source, Path::new("native-self-comparison.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
-    let output =
-        std::env::temp_dir().join(format!("semaprax-self-comparison-{}", std::process::id()));
-    codegen::build(&program, &output).unwrap();
-    let result = Command::new(&output).output().unwrap();
-    let _ = std::fs::remove_file(&output);
+    let result = run_native(&program);
     assert!(result.status.success());
     assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "1");
 }
 
 #[test]
 fn native_recursion_depth_is_a_reported_runtime_failure_not_a_signal() {
-    if Command::new("clang").arg("--version").output().is_err() {
+    if !backend_tools::command_available("clang") {
         return;
     }
     let cases = [
@@ -370,16 +378,10 @@ fn main() -> i64 { down(1000000) }
 "#,
         ),
     ];
-    for (ordinal, (name, source)) in cases.into_iter().enumerate() {
+    for (name, source) in cases {
         let program = parse(source, Path::new("native-recursion.spx")).unwrap();
         assert!(verify::verify(&program).is_empty());
-        let output = std::env::temp_dir().join(format!(
-            "semaprax-recursion-{}-{ordinal}",
-            std::process::id()
-        ));
-        codegen::build(&program, &output).unwrap();
-        let result = Command::new(&output).output().unwrap();
-        let _ = std::fs::remove_file(&output);
+        let result = run_native(&program);
         assert_eq!(result.status.code(), Some(73), "{name}");
         assert!(result.stdout.is_empty(), "{name}");
         let line_ending = if cfg!(windows) { "\r\n" } else { "\n" };
@@ -401,11 +403,7 @@ fn main() -> i64 { down(100) }
 "#;
     let program = parse(shallow, Path::new("native-shallow-recursion.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
-    let output =
-        std::env::temp_dir().join(format!("semaprax-shallow-recursion-{}", std::process::id()));
-    codegen::build(&program, &output).unwrap();
-    let result = Command::new(&output).output().unwrap();
-    let _ = std::fs::remove_file(&output);
+    let result = run_native(&program);
     assert!(result.status.success());
     assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "7");
 }
@@ -483,16 +481,8 @@ fn human_diagnostics_include_terminal_safe_source_locations() {
 #[cfg(any(unix, windows))]
 #[test]
 fn single_file_native_build_names_linked_parent_and_resolved_output() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-source-build-linked-parent-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
-    let root = std::fs::canonicalize(&root).unwrap();
+    let directory = TempDir::new("source-build-linked-parent");
+    let root = std::fs::canonicalize(directory.path()).unwrap();
     let source = root.join("input.spx");
     std::fs::write(&source, VALID).unwrap();
     let linked = project_directory_link::create(&root);
@@ -599,7 +589,7 @@ fn single_file_native_build_names_linked_parent_and_resolved_output() {
     assert!(!missing.exists());
 
     project_directory_link::remove_link(&root);
-    if Command::new("clang").arg("--version").output().is_ok() {
+    if backend_tools::command_available("clang") {
         let result = build(&suggested, false);
         assert!(
             result.status.success(),
@@ -612,20 +602,13 @@ fn single_file_native_build_names_linked_parent_and_resolved_output() {
     std::fs::remove_file(resolved.join("sentinel")).unwrap();
     std::fs::remove_dir(&resolved).unwrap();
     std::fs::remove_file(&source).unwrap();
-    std::fs::remove_dir(&root).unwrap();
+    directory.close_empty().unwrap();
 }
 
 #[test]
 fn single_file_build_refuses_existing_and_invalid_destinations_without_clobbering() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-source-build-freshness-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let directory = TempDir::new("source-build-freshness");
+    let root = directory.path();
     let source = root.join("input.spx");
     std::fs::write(&source, VALID).unwrap();
     let source_bytes = std::fs::read(&source).unwrap();
@@ -730,7 +713,7 @@ fn single_file_build_refuses_existing_and_invalid_destinations_without_clobberin
         std::fs::remove_dir(read_only).unwrap();
     }
 
-    if Command::new("clang").arg("--version").output().is_ok() {
+    if backend_tools::command_available("clang") {
         let fresh = root.join(format!("fresh{}", std::env::consts::EXE_SUFFIX));
         let result = run("native", &fresh);
         assert!(
@@ -782,7 +765,7 @@ fn single_file_build_refuses_existing_and_invalid_destinations_without_clobberin
     std::fs::remove_dir(web).unwrap();
     std::fs::remove_file(victim).unwrap();
     std::fs::remove_file(source).unwrap();
-    std::fs::remove_dir(root).unwrap();
+    directory.close_empty().unwrap();
 }
 
 #[test]

@@ -23,6 +23,14 @@ impl TempDir {
         std::fs::remove_dir_all(std::mem::take(&mut self.0))
     }
 
+    /// Require that the test accounted for every entry before releasing the directory.
+    #[allow(dead_code, reason = "only some harnesses require an empty directory")]
+    pub fn close_empty(mut self) -> std::io::Result<()> {
+        std::fs::remove_dir(&self.0)?;
+        self.0.clear();
+        Ok(())
+    }
+
     pub fn path(&self) -> &Path {
         &self.0
     }

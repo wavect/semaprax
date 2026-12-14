@@ -9,7 +9,7 @@
 //! not become byte-coupled to that module's internal rendering choices
 //! while it is under separate, concurrent development.
 
-use sha2::{Digest as _, Sha256};
+pub(super) use crate::digest_hex::payload_digest as domain_digest;
 
 use crate::bounded_output::{bformat, BudgetedJoin as _};
 use crate::diagnostic::quote_json;
@@ -46,17 +46,6 @@ const NONCLAIMS_JSON: &str = "\"no_assurance_manifest_merge\",\
 \"not_safe_compatible_or_target_conformant\",\
 \"proved_verdict_requires_a_separate_solver_rerun_of_the_embedded_script_for_full_independence\",\
 \"read_only_no_source_changes\"";
-
-pub(super) fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 pub(super) fn source_digest(source: &str) -> String {
     domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())

@@ -34,7 +34,7 @@
 
 use std::path::Path;
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::payload_digest as domain_digest;
 
 use crate::aggregate_layout::{self, AggregateTarget};
 use crate::ast::{Function, ParamMode, Type, TypeDeclaration, TypeDeclarationKind};
@@ -481,17 +481,6 @@ fn action_signature_text(parameters: &[(&str, &str)], result_ty: &str) -> String
 
 fn source_digest(source: &str) -> String {
     domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn render(

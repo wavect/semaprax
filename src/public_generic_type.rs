@@ -33,7 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::payload_digest as digest;
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
@@ -345,14 +345,6 @@ fn malformed(subject: &str) -> Diagnostic {
         MALFORMED_TERM,
         format!("not a canonical {PUBLIC_GENERIC_TYPE_GRAMMAR_SCHEMA} term: {subject}"),
     )
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 /// Length-prefixed identity framing. The prefix counts bytes, so punctuation

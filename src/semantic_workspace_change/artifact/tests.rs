@@ -1,5 +1,6 @@
 use crate::source_reflows::unit_wire_pin as wire_pin;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::fs::OpenOptions;
 use std::io::Write as _;
 

@@ -138,7 +138,7 @@ use scalar_profile::{is_admitted_resolved_scalar, pattern_value_matches};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::{path::Path, sync::Arc};
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::payload_digest as domain_digest;
 
 use crate::ast::{BinaryOp, Function, ParamMode, Program, Type, UnaryOp};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
@@ -4184,17 +4184,6 @@ fn render_with_profile(facts: &RenderFacts<'_>, profile: SourceProfile) -> Strin
 
 fn source_digest(source: &str) -> String {
     domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 /// Independently verify one envelope produced by [`interpret`].

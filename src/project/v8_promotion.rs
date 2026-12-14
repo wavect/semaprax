@@ -3,7 +3,7 @@
 //! A receipt records caller-owned evidence facts. It does not run a gate,
 //! authenticate a host, approve support, or grant publication authority.
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest;
 
 use crate::diagnostic::{quote_json, Diagnostic};
 
@@ -714,16 +714,6 @@ fn finish(wire: WireReceipt) -> Result<ProjectV8PromotionReceipt, Vec<Diagnostic
         canonical,
         digest,
     })
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn valid_digest(value: &str) -> bool {

@@ -5,7 +5,7 @@
 //! "Canonical envelope" for the exact key order and digest domains this
 //! module implements.
 
-use sha2::{Digest as _, Sha256};
+pub(super) use crate::digest_hex::payload_digest as domain_digest;
 
 use crate::bounded_output::{bformat, BudgetedJoin as _};
 use crate::diagnostic::quote_json;
@@ -30,17 +30,6 @@ const NONCLAIMS_JSON: &str = "\"no_smt_solver_invoked\",\
 \"no_repository_or_multi_file_analysis\",\
 \"no_architecture_law_derivation_yet\",\
 \"read_only_no_source_changes\"";
-
-pub(super) fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 pub(super) fn source_digest(source: &str) -> String {
     domain_digest(SOURCE_DIGEST_DOMAIN, source.as_bytes())

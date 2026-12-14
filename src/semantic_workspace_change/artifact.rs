@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 #[cfg(test)]
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use super::{
     incomplete, limit, replay, SemanticWorkspaceChangeEdge, SemanticWorkspaceChangeImpactEdge,
@@ -724,16 +724,6 @@ fn artifact_bounded(
         digest: digest(domain, bytes.as_bytes()),
         bytes,
     })
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn render_preview(

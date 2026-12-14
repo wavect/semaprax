@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 mod agent_execution;
 
+use crate::digest_hex::payload_digest as digest;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::package_lock_v2::Coordinate;
@@ -418,13 +418,6 @@ fn nonclaims() -> Value {
     "imports_do_not_prove_calls","calls_are_all_authenticated_cross_package_source_sites_not_runtime_execution_or_linked_closure_coverage",
     "no_same_package_dynamic_or_external_consumer_completeness","no_dependency_resolution_network_or_filesystem_authority",
     "no_installed_package_artifact_or_deployment_conformance"])
-}
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 struct ConstructionBudget {
     bytes: usize,

@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
+pub(super) use crate::digest_hex::payload_digest as digest;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::{
     capacity, invalid, stale, ProjectRevision, MAX_PROJECT_CANDIDATE_BYTES,
@@ -62,14 +62,6 @@ pub(super) fn validate_value(value: &Value) -> Result<(), Vec<Diagnostic>> {
         }
     }
     Ok(())
-}
-
-pub(super) fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 /// Byte limit and failure diagnostic of a canonical candidate document.

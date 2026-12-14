@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::payload_digest as domain_digest;
 
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::semantic_workspace::SemanticWorkspaceSource;
@@ -495,17 +495,6 @@ fn source_fact_json(source: &ProjectSource) -> String {
 
 fn diagnostic_path(snapshot: &ProjectSnapshot, relative: &str) -> PathBuf {
     snapshot.root.join(relative)
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn rename_error(message: impl Into<String>) -> Vec<Diagnostic> {

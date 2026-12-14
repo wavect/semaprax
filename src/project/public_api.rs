@@ -6,8 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::digest_hex::payload_digest as domain_digest;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 use super::public_utf8_api::{
     validate_closure_shape as validate_owned_utf8_shape, PUBLIC_OWNED_UTF8_API_SCHEMA,
@@ -1181,17 +1181,6 @@ pub(super) fn valid_sha256_fact(value: &str) -> bool {
         && value.as_bytes()[7..]
             .iter()
             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn api_error(message: impl Into<String>) -> Diagnostic {

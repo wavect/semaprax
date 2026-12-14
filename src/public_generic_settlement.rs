@@ -43,7 +43,7 @@
 
 use std::fmt::Write as _;
 
-use sha2::{Digest as _, Sha256};
+use crate::digest_hex::payload_digest as digest;
 
 use crate::cleanup::{CleanupPlace as InventoryPlace, CleanupStorageOrigin};
 use crate::cleanup::{FieldLiveness, FieldLivenessShape};
@@ -365,14 +365,6 @@ fn render_inventory_place(place: &InventoryPlace) -> String {
 fn frame(preimage: &mut Vec<u8>, bytes: &[u8]) {
     preimage.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
     preimage.extend_from_slice(bytes);
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 #[cfg(test)]

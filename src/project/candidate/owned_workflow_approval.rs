@@ -50,8 +50,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::digest_hex::payload_digest as digest;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::project::{
@@ -405,14 +405,6 @@ fn render(mut value: Value, limit: usize) -> Result<String> {
         return Err(capacity("owned workflow approval exceeds its byte limit"));
     }
     String::from_utf8(bytes).map_err(|_| invalid("owned workflow approval is not UTF-8"))
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

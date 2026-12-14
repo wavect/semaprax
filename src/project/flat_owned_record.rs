@@ -5,8 +5,8 @@
 //! scalar values, copy the bytes, settle the handle, and only then construct a
 //! JavaScript object or safe Rust struct.
 
+use crate::digest_hex::payload_digest as domain_digest;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::hir::{DeclarationId, ResolvedProgram};
@@ -321,17 +321,6 @@ fn render_descriptor(descriptor: &FlatOwnedRecordApiDescriptor) -> String {
     }
     output.push_str("],\"limits\":{\"max_exports\":32,\"max_parameters\":8,\"max_closure_functions\":256,\"max_record_fields\":64,\"max_borrowed_input_bytes\":65536,\"max_owned_output_bytes\":65536,\"max_descriptor_bytes\":1048576},\"settlement\":{\"carrier\":\"opaque-handle-plus-scalars.v1\",\"copy_before_settle\":true,\"publish_after_settle\":true,\"exactly_one_owned_field\":true}}\n");
     output
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn error(message: impl Into<String>) -> Diagnostic {

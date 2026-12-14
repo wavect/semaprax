@@ -35,8 +35,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::digest_hex::payload_digest as domain_digest;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::bounded_output::{bformat, with_limit};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -349,17 +349,6 @@ pub fn verify_discovery_manifest_against_source(
         )]);
     }
     Ok(())
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 /// Render the closed `SEMANTIC_DISCOVERY_OPERATIONS` catalog as one JSON

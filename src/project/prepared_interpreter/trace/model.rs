@@ -1,4 +1,4 @@
-use sha2::{Digest as _, Sha256};
+pub(super) use crate::digest_hex::payload_digest as domain_digest;
 
 use crate::cleanup_plan::{ContractPhase, StatusCase};
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
@@ -226,17 +226,6 @@ pub(super) fn digest<'a>(
         )));
     }
     Ok(value)
-}
-
-pub(super) fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 pub(super) fn verification_error(message: &str) -> Diagnostic {

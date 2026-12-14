@@ -4,6 +4,7 @@ mod discard_boundary;
 mod scoped_vec_field;
 use crate::ast::{Expr, ExprKind, ParamMode, Program, Type};
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::payload_digest as domain_digest;
 use crate::hir::{
     self, DeclarationId, ExpressionId, IdentityOrigin, ResolvedBinding, ResolvedExpr,
     ResolvedExprKind, ResolvedFunction, ResolvedStatement, ValueId,
@@ -1358,17 +1359,6 @@ fn bounded_output(output: String) -> Result<String, Vec<Diagnostic>> {
     } else {
         Ok(output)
     }
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn derived_rebase_digest(entries: &[RebaseEntry]) -> String {

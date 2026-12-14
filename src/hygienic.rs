@@ -39,6 +39,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
+use crate::digest_hex::domain_digest;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -984,16 +985,6 @@ fn render_bounded(
     let outer_digest = domain_digest(OUTER_DIGEST_DOMAIN, payload.as_bytes());
     let trimmed = &payload[..payload.len() - 1];
     Ok(bformat!("{trimmed},\"outer_sha256\":\"{outer_digest}\"}}"))
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 fn entry_json(artifact: &GeneratedArtifact, identity: &str, digest: &str) -> String {

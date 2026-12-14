@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use sha2::{Digest, Sha256};
+use crate::digest_hex::domain_digest as digest;
 
 use super::{
     limit, replay, PreparedOperationsEvidenceInput, DERIVATION_SCHEMA, SCHEMA,
@@ -520,14 +520,4 @@ fn push_nonclaims(out: &mut CappedString) {
         json(out, claim);
     }
     out.push(']');
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    )
 }

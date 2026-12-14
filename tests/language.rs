@@ -24,6 +24,8 @@ mod native_names;
 mod native_probe;
 #[path = "support/node_probe.rs"]
 mod node_probe;
+#[path = "support/plain_graph.rs"]
+mod plain_graph;
 #[path = "language/probes.rs"]
 mod probes;
 #[path = "support/report.rs"]

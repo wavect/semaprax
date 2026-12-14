@@ -37,20 +37,6 @@ fn checked(flag: bool) -> i64 {
 fn main() -> i64 { accumulate() + checked(false) }
 "#;
 
-const PLAIN_STABLE: &str = r#"
-module test.mutation_plain;
-
-@id("plain.stable")
-fn stable() -> i64 {
-    let total = 1;
-    let frozen = 3;
-    total + frozen
-}
-
-@id("main")
-fn main() -> i64 { 0 }
-"#;
-
 fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("mutation.spx")).unwrap();
     verify::verify(&program)
@@ -79,7 +65,7 @@ fn mutation_programs_round_trip_canonically_and_hash_stably() {
 fn immutable_bindings_and_plain_programs_render_exactly_as_before_mutation() {
     // The canonical form of a program with no mutation syntax must be
     // unchanged: no `mut`, no assignment rendering.
-    let program = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
+    let program = parse(crate::plain_graph::SOURCE, Path::new("plain.spx")).unwrap();
     let canonical = format::canonical(&program);
     assert!(!canonical.contains("mut "));
     assert!(!canonical.contains("kind:\"assign\""));
@@ -335,15 +321,11 @@ fn graph_serialization_includes_assignments_and_mut_flags_additively() {
 fn non_mutation_graph_bytes_are_pinned_to_pre_feature_output() {
     // This digest was captured from a build without Explicit Mutation v1 and
     // must never drift: plain programs serialize byte-for-byte identically.
-    let program = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
+    let program = parse(crate::plain_graph::SOURCE, Path::new("plain.spx")).unwrap();
     let json = graph::to_json(&program).unwrap();
     assert!(!json.contains("\"kind\":\"assign\""));
     assert!(!json.contains("\"mutable\":"));
-    let digest = crate::report_support::sha256_hex(json.as_bytes());
-    assert_eq!(
-        digest,
-        "sha256:6fe42635e96022507876aabd25acfe06f28521aba50132a5dc16b5070c45cfa7"
-    );
+    crate::plain_graph::assert_pinned(&json);
 }
 
 #[test]

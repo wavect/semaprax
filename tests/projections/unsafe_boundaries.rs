@@ -43,20 +43,6 @@ fn main() -> i64 {
 }
 "#;
 
-const PLAIN_STABLE: &str = r#"
-module test.mutation_plain;
-
-@id("plain.stable")
-fn stable() -> i64 {
-    let total = 1;
-    let frozen = 3;
-    total + frozen
-}
-
-@id("main")
-fn main() -> i64 { 0 }
-"#;
-
 fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("unsafe.spx")).unwrap();
     verify::verify(&program)
@@ -261,19 +247,11 @@ fn non_unsafe_graph_bytes_are_pinned_to_pre_feature_output() {
     // This digest was captured from a build before Unsafe Boundary Mechanics
     // v1 (originally pinned by Explicit Mutation v1) and must never drift:
     // programs without boundary syntax serialize byte-for-byte identically.
-    let program = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
+    let program = parse(crate::plain_graph::SOURCE, Path::new("plain.spx")).unwrap();
     let json = graph::to_json(&program).unwrap();
     assert!(!json.contains("\"kind\":\"unsafe\""));
     assert!(!json.contains("\"audit\":"));
-    use sha2::{Digest, Sha256};
-    let digest = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(json.as_bytes()))
-    );
-    assert_eq!(
-        digest,
-        "sha256:6fe42635e96022507876aabd25acfe06f28521aba50132a5dc16b5070c45cfa7"
-    );
+    crate::plain_graph::assert_pinned(&json);
 }
 
 #[test]

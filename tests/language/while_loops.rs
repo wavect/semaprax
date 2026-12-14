@@ -111,20 +111,6 @@ fn main() -> i64 { "#,
 const CORPUS: &str = loop_corpus!("count_sum(4) + digit_sum(98765)");
 const FAILING: &str = loop_corpus!("div_fails(3)");
 
-const PLAIN_STABLE: &str = r#"
-module test.mutation_plain;
-
-@id("plain.stable")
-fn stable() -> i64 {
-    let total = 1;
-    let frozen = 3;
-    total + frozen
-}
-
-@id("main")
-fn main() -> i64 { 0 }
-"#;
-
 fn verify_diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("while-diag.spx")).unwrap();
     verify::verify(&program)
@@ -157,7 +143,7 @@ fn graph_serialization_is_deterministic_and_selects_v15_only_with_while_nodes() 
     assert_eq!(wire["schema"], "semaprax.graph.v15");
 
     // Programs without while syntax keep their exact previous lattice entry.
-    let plain = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
+    let plain = parse(crate::plain_graph::SOURCE, Path::new("plain.spx")).unwrap();
     let plain_json = graph::to_json(&plain).unwrap();
     assert!(!plain_json.contains("\"kind\":\"while\""));
     let wire = serde_json::from_str::<serde_json::Value>(&plain_json).unwrap();
@@ -168,14 +154,10 @@ fn graph_serialization_is_deterministic_and_selects_v15_only_with_while_nodes() 
 fn non_while_graph_bytes_are_pinned_to_pre_feature_output() {
     // This digest was captured from a build without Bounded While-Loops v1
     // (shared with Explicit Mutation v1's pin) and must never drift.
-    let program = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
+    let program = parse(crate::plain_graph::SOURCE, Path::new("plain.spx")).unwrap();
     let json = graph::to_json(&program).unwrap();
     assert!(!json.contains("\"kind\":\"while\""));
-    let digest = crate::report_support::sha256_hex(json.as_bytes());
-    assert_eq!(
-        digest,
-        "sha256:6fe42635e96022507876aabd25acfe06f28521aba50132a5dc16b5070c45cfa7"
-    );
+    crate::plain_graph::assert_pinned(&json);
 }
 
 #[test]

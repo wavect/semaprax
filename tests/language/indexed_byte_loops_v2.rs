@@ -33,20 +33,6 @@ fn count_ff(bytes: borrow Slice<u8>) -> usize {
 fn main() -> i64 { 0 }
 "#;
 
-const LEGACY: &str = r#"
-module test.mutation_plain;
-
-@id("plain.stable")
-fn stable() -> i64 {
-    let total = 1;
-    let frozen = 3;
-    total + frozen
-}
-
-@id("main")
-fn main() -> i64 { 0 }
-"#;
-
 fn error_codes(source: &str) -> (Vec<&'static str>, Vec<&'static str>) {
     let program = parse(source, "indexed-byte-loop-invalid.spx").unwrap();
     let source_codes = verify::verify(&program)
@@ -138,13 +124,9 @@ fn exact_indexed_byte_loop_is_canonical_graph_v17_and_legacy_bytes_stay_pinned()
     assert!(first.contains("\"kind\":\"while\""));
     assert!(first.contains("core.bytes.get"));
 
-    let legacy = parse(LEGACY, "indexed-byte-loop-legacy.spx").unwrap();
+    let legacy = parse(crate::plain_graph::SOURCE, "indexed-byte-loop-legacy.spx").unwrap();
     let legacy_json = graph::to_json(&legacy).unwrap();
-    let digest = crate::report_support::sha256_hex(legacy_json.as_bytes());
-    assert_eq!(
-        digest,
-        "sha256:6fe42635e96022507876aabd25acfe06f28521aba50132a5dc16b5070c45cfa7"
-    );
+    crate::plain_graph::assert_pinned(&legacy_json);
 }
 
 #[test]

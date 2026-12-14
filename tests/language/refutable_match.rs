@@ -200,22 +200,6 @@ fn record_destructure(pair: Pair) -> i64 {
 fn main() -> i64 { variant_dispatch(Shape::Box { width: 4 }) + record_destructure(Pair { left: 1, right: 2 }) }
 "#;
 
-/// Programs without any match syntax at all: the shared Explicit Mutation /
-/// While-Loops byte pin.
-const PLAIN_STABLE: &str = r#"
-module test.mutation_plain;
-
-@id("plain.stable")
-fn stable() -> i64 {
-    let total = 1;
-    let frozen = 3;
-    total + frozen
-}
-
-@id("main")
-fn main() -> i64 { 0 }
-"#;
-
 fn verify_diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("refutable-diag.spx")).unwrap();
     verify::verify(&program)
@@ -271,7 +255,7 @@ fn graph_serialization_is_deterministic_and_selects_v16_only_with_refutable_node
     assert_eq!(wire["schema"], "semaprax.graph.v13");
     assert!(!aggregate_json.contains("\"exhaustive\":false"));
 
-    let plain = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
+    let plain = parse(crate::plain_graph::SOURCE, Path::new("plain.spx")).unwrap();
     let wire = serde_json::from_str::<serde_json::Value>(&graph::to_json(&plain).unwrap()).unwrap();
     assert_eq!(wire["schema"], "semaprax.graph.v10");
 }
@@ -280,12 +264,9 @@ fn graph_serialization_is_deterministic_and_selects_v16_only_with_refutable_node
 fn non_refutable_graph_bytes_are_pinned_to_pre_feature_output() {
     // Captured from a build without Refutable Match v1; shared with the
     // Explicit Mutation v1 / While-Loops v1 pin family.
-    let program = parse(PLAIN_STABLE, Path::new("plain.spx")).unwrap();
+    let program = parse(crate::plain_graph::SOURCE, Path::new("plain.spx")).unwrap();
     let json = graph::to_json(&program).unwrap();
-    assert_eq!(
-        digest_of(&json),
-        "sha256:6fe42635e96022507876aabd25acfe06f28521aba50132a5dc16b5070c45cfa7"
-    );
+    crate::plain_graph::assert_pinned(&json);
 
     // The aggregate corpus exercises exhaustive variant matches and record
     // patterns plus their cleanup projections; its bytes are pinned from a

@@ -1,4 +1,5 @@
-use super::installed::{canonical, envelope, EmptyRoot};
+use super::installed::EmptyRoot;
+use super::installed_envelope::{canonical, envelope};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -63,14 +64,6 @@ fn tokens(source: &str) -> Vec<(usize, &str)> {
     result
 }
 
-fn line(source: &str, offset: usize) -> u32 {
-    (source.as_bytes()[..offset]
-        .iter()
-        .filter(|byte| **byte == b'\n')
-        .count()
-        + 1) as u32
-}
-
 fn independently_scan() -> (CodeOccurrences, SourceSites) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
@@ -86,30 +79,34 @@ fn independently_scan() -> (CodeOccurrences, SourceSites) {
             .to_string_lossy()
             .replace('\\', "/");
         let source = std::fs::read_to_string(&path).unwrap();
+        // Queries arrive in separate token and constructor passes, so their
+        // offsets need not be monotone. Skip indexing files without a match.
+        let newlines = std::cell::LazyCell::new(|| {
+            source
+                .match_indices('\n')
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>()
+        });
+        let line =
+            |offset| u32::try_from(1 + newlines.partition_point(|&index| index < offset)).unwrap();
         for (offset, code) in tokens(&source) {
             codes
                 .entry(code.to_owned())
                 .or_default()
-                .insert((relative.clone(), line(&source, offset)));
+                .insert((relative.clone(), line(offset)));
         }
         for needle in [
             "Diagnostic::error(",
             "Diagnostic::warning(",
             "Diagnostic::io(",
         ] {
-            let mut rest = source.as_str();
-            let mut base = 0;
-            while let Some(found) = rest.find(needle) {
-                let offset = base + found;
+            for (offset, _) in source.match_indices(needle) {
                 if !source[offset + needle.len()..]
                     .trim_start()
                     .starts_with("\"SPX-")
                 {
-                    dynamic.insert((relative.clone(), line(&source, offset)));
+                    dynamic.insert((relative.clone(), line(offset)));
                 }
-                let advance = found + needle.len();
-                base += advance;
-                rest = &rest[advance..];
             }
         }
     }

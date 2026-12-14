@@ -1,8 +1,9 @@
 use super::patch_fixture::Fixture;
+use super::report_support::domain_digest;
 use std::path::Path;
 
+use super::sha256;
 use semaprax::{graph, hir, parse, patch, patch_evidence, repair, review, target_evidence};
-use sha2::{Digest, Sha256};
 
 impl Fixture {
     fn v1(label: &str) -> Self {
@@ -73,24 +74,6 @@ impl Fixture {
         );
         Self::from_source(label, source, &patch)
     }
-}
-
-fn sha256(value: &str) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(value.as_bytes()))
-    )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 #[test]

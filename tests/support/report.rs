@@ -1,5 +1,9 @@
 //! Independent test-side checks for report bytes and edited envelopes.
 //! Each suite supplies its own protocol domain and golden values.
+#[path = "report_digest.rs"]
+mod report_digest;
+pub(crate) use report_digest::domain_digest;
+
 use sha2::{Digest as _, Sha256};
 use std::process::Command;
 
@@ -17,17 +21,6 @@ pub(crate) fn cli(args: &[&str]) -> (i32, String, String) {
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-pub(crate) fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
     hasher.update(bytes);
     format!(
         "sha256:{:x}",

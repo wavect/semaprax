@@ -1,3 +1,5 @@
+use super::installed_envelope::{canonical, envelope};
+use super::report_support::domain_digest;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -9,7 +11,7 @@ use semaprax::installed_fix_plan::{
     MAX_CURRENT_SOURCE_FIX_PLAN_BYTES, MAX_INSTALLED_FIX_PLAN_CATALOG_BYTES,
 };
 use semaprax::repair::{self, DiagnosticRepairQuery, PersistentDeclarationId};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const SOURCE: &str = "module fix.plan;\nfn helper(value:i64)->i64{value+1}\n@id(\"fix.caller\") fn caller(value:i64)->i64{helper(value)}\n@id(\"app.main\") fn main()->i64{caller(1)}\n";
@@ -42,60 +44,6 @@ impl Fixture {
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect()
     }
-}
-
-fn sorted(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-        Value::Object(object) => {
-            let mut keys = object.keys().collect::<Vec<_>>();
-            keys.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-            let mut result = Map::new();
-            for key in keys {
-                result.insert(key.clone(), sorted(&object[key]));
-            }
-            Value::Object(result)
-        }
-        other => other.clone(),
-    }
-}
-
-fn canonical(value: &Value) -> String {
-    let mut output = serde_json::to_string(&sorted(value)).unwrap();
-    output.push('\n');
-    output
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
-}
-
-fn envelope(bytes: &str, schema: &str, domain: &[u8], limit: usize) -> Value {
-    assert!(bytes.ends_with('\n'));
-    assert!(bytes.len() <= limit);
-    let value: Value = serde_json::from_str(bytes).unwrap();
-    assert_eq!(value["schema"], schema);
-    assert_eq!(canonical(&value), bytes);
-    let payload = canonical(&value["payload"]);
-    assert_eq!(value["digest"], digest(domain, payload.as_bytes()));
-    assert_eq!(value["payload"]["authority"], false);
-    assert_eq!(value["payload"]["compiler"]["package"], "semaprax");
-    assert_eq!(
-        value["payload"]["compiler"]["version"],
-        env!("CARGO_PKG_VERSION")
-    );
-    assert_eq!(
-        value["payload"]["compiler"]["binary_identity_claimed"],
-        false
-    );
-    value
 }
 
 fn code(errors: Vec<Diagnostic>) -> &'static str {
@@ -165,7 +113,7 @@ fn current_source_plan_exactly_embeds_existing_repair_discovery_and_replays() {
     );
     assert_eq!(
         plan.repair_report_digest(),
-        digest(
+        domain_digest(
             b"semaprax.current-source-fix-plan.repair-report.digest.v1\0",
             legacy.as_bytes()
         )

@@ -1,4 +1,5 @@
 use super::patch_fixture::Fixture;
+use super::report_support::domain_digest;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -32,17 +33,6 @@ fn independently_derived_repair_id(base_revision: &str, target: &str) -> String 
         hasher.update((value.len() as u64).to_le_bytes());
         hasher.update(value.as_bytes());
     }
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
     format!(
         "sha256:{:x}",
         semaprax::digest_hex::LowerHex(hasher.finalize())

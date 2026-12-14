@@ -1,4 +1,5 @@
-use super::installed::{envelope, EmptyRoot};
+use super::installed::EmptyRoot;
+use super::installed_envelope::envelope;
 use crate::report_support::domain_digest;
 use std::path::Path;
 use std::process::Output;

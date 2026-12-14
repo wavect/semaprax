@@ -22,8 +22,12 @@
 
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
+#[path = "support/installed_envelope.rs"]
+mod installed_envelope;
 #[path = "semantic/patch_fixture.rs"]
 mod patch_fixture;
+#[path = "support/report_digest.rs"]
+mod report_support;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
@@ -88,4 +92,12 @@ fn draft_candidate(
     })
     .unwrap();
     (root, candidate)
+}
+
+fn sha256(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(value.as_bytes()))
+    )
 }

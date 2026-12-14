@@ -1,9 +1,10 @@
 use super::patch_fixture::Fixture;
+use super::report_support::domain_digest;
 use std::path::Path;
 use std::process::Command;
 
+use super::sha256;
 use semaprax::{codegen, graph, parse, patch, repair, target_evidence, wasm};
-use sha2::{Digest, Sha256};
 
 impl Fixture {
     fn rename_v1(label: &str) -> Self {
@@ -43,24 +44,6 @@ impl Fixture {
         std::fs::write(&fixture.patch, preview["patch"]["source"].as_str().unwrap()).unwrap();
         fixture
     }
-}
-
-fn sha256(value: &str) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(value.as_bytes()))
-    )
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 #[test]

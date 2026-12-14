@@ -33,6 +33,8 @@ mod hygienic_gen;
 mod installed;
 #[path = "projections/installed_diagnostics.rs"]
 mod installed_diagnostics;
+#[path = "support/installed_envelope.rs"]
+mod installed_envelope;
 #[path = "projections/installed_guidance.rs"]
 mod installed_guidance;
 #[path = "support/node_probe.rs"]

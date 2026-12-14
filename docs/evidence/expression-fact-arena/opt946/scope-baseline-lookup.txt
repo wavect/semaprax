@@ -1,0 +1,26 @@
+allocation leaf ordinary Metrics { allocations: 3, reallocations: 0, allocated: 700, freed: 700, live: 0, highwater: 700, invalid: false }
+producer leaf ordinary exact=2162 work=70
+allocation leaf legacy Metrics { allocations: 4, reallocations: 0, allocated: 748, freed: 748, live: 0, highwater: 748, invalid: false }
+producer leaf legacy exact=10686 work=70
+allocation leaf selected Metrics { allocations: 4, reallocations: 0, allocated: 748, freed: 748, live: 0, highwater: 748, invalid: false }
+producer leaf selected exact=10686 work=70
+allocation tiny ordinary Metrics { allocations: 3, reallocations: 0, allocated: 700, freed: 700, live: 0, highwater: 700, invalid: false }
+producer tiny ordinary exact=2162 work=70
+allocation tiny legacy Metrics { allocations: 4, reallocations: 0, allocated: 748, freed: 748, live: 0, highwater: 748, invalid: false }
+producer tiny legacy exact=10686 work=70
+allocation tiny selected Metrics { allocations: 4, reallocations: 0, allocated: 748, freed: 748, live: 0, highwater: 748, invalid: false }
+producer tiny selected exact=10686 work=70
+allocation single ordinary Metrics { allocations: 3, reallocations: 0, allocated: 702, freed: 702, live: 0, highwater: 702, invalid: false }
+producer single ordinary exact=2168 work=70
+allocation single legacy Metrics { allocations: 4, reallocations: 0, allocated: 750, freed: 750, live: 0, highwater: 750, invalid: false }
+producer single legacy exact=10692 work=70
+allocation single selected Metrics { allocations: 4, reallocations: 0, allocated: 750, freed: 750, live: 0, highwater: 750, invalid: false }
+producer single selected exact=10692 work=70
+allocation main ordinary Metrics { allocations: 4, reallocations: 0, allocated: 940, freed: 940, live: 0, highwater: 940, invalid: false }
+producer main ordinary exact=3514 work=212
+allocation main legacy Metrics { allocations: 5, reallocations: 0, allocated: 988, freed: 988, live: 0, highwater: 988, invalid: false }
+producer main legacy exact=12038 work=212
+allocation main selected Metrics { allocations: 5, reallocations: 0, allocated: 988, freed: 988, live: 0, highwater: 988, invalid: false }
+producer main selected exact=12038 work=212
+lookup tails calls=3 plain=2 absent=4 work=2165 charged=20894 Metrics { allocations: 11, reallocations: 0, allocated: 2010, freed: 2010, live: 0, highwater: 1034, invalid: false }
+lookup alternating calls=272 plain=554 absent=9 work=1510296 charged=3576421 Metrics { allocations: 67, reallocations: 0, allocated: 267121, freed: 267121, live: 0, highwater: 93189, invalid: false }

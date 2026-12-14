@@ -27,8 +27,8 @@ def attach(root, comparison, variant):
             if child == "scope":
                 out.write('\n#[path = "scope.rs"] mod scope;\n')
             out.write(f"\npub(crate) use {child}::scope_probe;\n")
-    shutil.copyfile(HERE / "scope.rs", parent.parent / "scope.rs")
-    shutil.copyfile(HERE / "alternating.rs", parent.parent / "alternating.rs")
+    for name in ("scope.rs", "alternating.rs", "lookup.rs"):
+        shutil.copyfile(HERE / name, parent.parent / name)
     replay = src / "cleanup_plan" / "replay"
     with replay.with_suffix(".rs").open("a") as out:
         out.write("\n#[cfg(not(test))] mod primitive_fixture;\n")
@@ -70,8 +70,9 @@ def run(directory, comparison, variant):
 
     text = capture("")
     alternating = capture("-alternating", "--alternating")
+    lookup = capture("-lookup", "--lookup")
     return (work_by_producer(text), work_by_boundary(text), session_results(text),
-            alternating_results(alternating))
+            alternating_results(alternating), lookup_results(lookup))
 
 
 ROUTES = ("ordinary", "legacy", "selected")
@@ -148,10 +149,32 @@ def work_by_boundary(output):
     return work
 
 
-def work_by_producer(output):
+def lookup_results(output):
+    """Check all accessor populations, including one absent ID per function."""
+    populations = {"tails": (3, 2, 4), "alternating": (272, 554, 9)}
+    reads = {}
+    for line in output.splitlines():
+        if not line.startswith("lookup "):
+            continue
+        row = re.fullmatch(
+            r"lookup (\w+) calls=(\d+) plain=(\d+) absent=(\d+) work=([1-9]\d*) "
+            r"charged=[1-9]\d* Metrics .+", line,
+        )
+        if not row:
+            raise ValueError(f"malformed lookup control: {line}")
+        name, calls, plain, absent, work = row.groups()
+        if name in reads or populations.get(name) != tuple(map(int, (calls, plain, absent))):
+            raise ValueError(f"unexpected lookup population: {line}")
+        reads[name] = int(work)
+    if reads.keys() != populations.keys():
+        raise ValueError(f"missing lookup controls: {populations.keys() - reads.keys()}")
+    return work_by_producer(output, ("leaf", "tiny", "single", "main")), reads
+
+
+def work_by_producer(output, subjects=("leaf", "nested", "tiny", "main")):
     rows = re.findall(r"^producer (\S+) (\S+) exact=\d+ work=(\d+)$", output, re.MULTILINE)
     work = {(function, route): int(units) for function, route, units in rows}
-    expected = {(function, route) for function in ("leaf", "nested", "tiny", "main")
+    expected = {(function, route) for function in subjects
                 for route in ROUTES}
     if set(work) != expected or len(rows) != len(expected):
         raise ValueError("missing, duplicate or unexpected producer result")
@@ -170,7 +193,9 @@ if __name__ == "__main__":
     candidate = run(work, comparison, "candidate")
     if baseline != candidate:
         raise ValueError(f"work changed: {baseline} -> {candidate}")
-    producers, boundaries, sessions, (leases, alternating) = baseline
+    producers, boundaries, sessions, (leases, alternating), (tails, reads) = baseline
     print(f"Matched {len(producers)} producer results, {sum(producers.values())} short work limits, "
           f"{len(boundaries)} depth controls and {len(sessions) + len(alternating)} session controls, "
-          f"including alternating sizes with {leases} lease work units")
+          f"including alternating sizes with {leases} lease work units. "
+          f"Matched {len(tails)} bare-tail producers, {sum(tails.values())} short work limits "
+          f"and {len(reads)} lookup populations.")

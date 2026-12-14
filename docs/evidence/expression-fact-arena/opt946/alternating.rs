@@ -3,7 +3,7 @@ use super::*;
 
 const CALLS: [usize; 9] = [0, 64, 0, 16, 0, 128, 0, 64, 0];
 
-fn alternating() -> ResolvedProgram {
+pub(super) fn alternating() -> ResolvedProgram {
     use std::fmt::Write as _;
     let mut source =
         String::from("module facts.alternating;\n@id(\"leaf\") fn leaf(n:i64)->i64 { n }\n");

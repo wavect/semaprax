@@ -174,10 +174,15 @@ fn invoice(program: &ResolvedProgram, limit: usize, floor: usize) -> (bool, usiz
 
 #[path = "alternating.rs"]
 mod alternating;
+#[path = "lookup.rs"]
+mod lookup;
 
 pub(crate) fn scope_probe() {
-    if std::env::args().nth(1).as_deref() == Some("--alternating") {
-        return alternating::run();
+    match std::env::args().nth(1).as_deref() {
+        Some("--alternating") => return alternating::run(),
+        Some("--lookup") => return lookup::run(),
+        None => (),
+        Some(other) => panic!("unknown scope probe {other}"),
     }
     let program = fixture();
     crate::cleanup_plan::replay::selected_entry::selected_scope::run(&program);
@@ -265,6 +270,7 @@ fn produce(
         let calls = arena.entries().filter(|(_, fact)| fact.is_some()).count();
         let expected = match function.id.as_str() {
             "nested" => 3,
+            "single" => 1,
             "main" => 2,
             _ => 0,
         };

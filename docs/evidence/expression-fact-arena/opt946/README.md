@@ -194,15 +194,38 @@ and [candidate](scope-candidate-alternating.txt) transcripts give the exact
 refusal prefixes. Reusing the buffers reduced peak bytes while cumulative
 charges still rose in all three scopes.
 
+### Minimal collectors and borrowed lookups
+
+The [lookup probe](lookup.rs) removes block wrappers after resolution to
+isolate one-key and all-call trees. Only the collectors see those bare
+tails. This does not establish that the modified roots pass full semantic
+validation. Four functions across three producer routes matched on 1,266
+short work limits and exercised the same ledger boundaries as the block cases.
+
+For each of 13 functions across the two populations, the probe compares
+paid entries with an independent tree and adds one absent key. Direct
+prefix lookup, receiving lookup and the arena lookup must distinguish an
+absent key from a non-call and return the identical borrowed payload for a
+call. That gives 2,532 lookup outcomes per build.
+
+The [baseline](scope-baseline-lookup.txt) and [candidate](scope-candidate-lookup.txt)
+measure construction, reads and teardown together. Oracle construction and
+the missing key are outside the measurement. Work matched in both populations.
+
+| Population | Work | Allocations | Requested bytes | Peak live bytes | Ledger charge |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bare tails | 2,165 | 11 → 14 | 2,010 → 1,914 | 1,034 → 1,034 | 20,894 → 32,286 |
+| Alternating | 1,510,296 | 67 → 94 | 267,121 → 166,033 | 93,189 → 53,253 | 3,576,421 → 4,925,181 |
+
 ### Reproduce the scope checks
 
 The local measurements used Homebrew Rust 1.98.0 on Darwin arm64 and
 the original dev dependencies with workflow profiling. Direct rustc
 builds used the pinned Rust tree and private harness attachments. Both
-runs replayed byte for byte. All 5,885 files under `src` in each build
+runs replayed byte for byte. All 5,886 files under `src` in each build
 matched the corresponding prepared probe tree. The following Cargo
 runner recreates the source trees in fresh directories on the build disk.
-It prints the scratch path and retains all four transcripts for inspection.
+It prints the scratch path and retains all six transcripts for inspection.
 
 ```sh
 python3 -B docs/evidence/expression-fact-arena/opt946/scope.py \

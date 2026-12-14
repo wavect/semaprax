@@ -215,7 +215,7 @@ pub(super) fn verify_descriptor(
 
 // One indexed frame per ancestor. Width creates neither paths nor heap
 // scratch. Excess depth takes the full verifier instead of proving absence.
-fn may_contain<T>(
+pub(super) fn may_contain<T>(
     root: &T,
     child: impl Fn(&T, usize) -> Option<&T>,
     matches: impl Fn(&T) -> bool,

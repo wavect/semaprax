@@ -5,6 +5,8 @@ use crate::{
     diagnostic::Diagnostic,
     hir,
 };
+use std::borrow::Cow;
+
 fn fail() -> Vec<Diagnostic> {
     vec![graph_error(
         "SPX-G173",
@@ -34,7 +36,7 @@ pub(super) fn verify(
         return Ok(());
     }
     let work = std::cell::Cell::new(0usize);
-    let mut expected = Vec::<(String, String, String)>::new();
+    let mut expected = Vec::<Site<'_>>::new();
     let mut fused = Vec::<String>::new();
     for function in &source.functions {
         let owner = function.stable_id.as_str();
@@ -118,9 +120,9 @@ pub(super) fn verify(
                     grow(&mut expected)?;
                     reserve_builder_structure(function.stable_id.len() + target.len())?;
                     expected.push((
-                        function.stable_id.clone(),
-                        identity(owner, path)?,
-                        target.to_owned(),
+                        Cow::Borrowed(owner),
+                        Cow::Owned(identity(owner, path)?),
+                        Cow::Borrowed(target),
                     ));
                     Ok(())
                 },
@@ -139,9 +141,9 @@ pub(super) fn verify(
                 owner.as_str().len() + expression.len() + target.as_str().len(),
             )?;
             actual.push((
-                owner.as_str().to_owned(),
-                expression.to_owned(),
-                target.as_str().to_owned(),
+                Cow::Owned(owner.as_str().to_owned()),
+                Cow::Borrowed(expression),
+                Cow::Borrowed(target.as_str()),
             ));
         }
         Ok::<(), Vec<Diagnostic>>(())
@@ -151,39 +153,18 @@ pub(super) fn verify(
     for (left, right) in expected.iter().zip(&actual) {
         debit(&work, comparison_bytes(left, right))?;
     }
-    if expected.len() != actual.len()
-        || !expected
-            .iter()
-            .zip(&actual)
-            .all(|(e, a)| e.0 == a.0 && e.1 == a.1 && e.2 == a.2)
-    {
+    if expected != actual {
         return Err(fail());
     }
     Ok(())
 }
 
 fn contains(root: &crate::ast::Expr) -> bool {
-    let mut stack = [None; 514];
-    stack[0] = Some((root, 0usize));
-    let mut len = 1usize;
-    while len != 0 {
-        len -= 1;
-        let (expression, next) = stack[len].take().expect("slot census frame");
-        if next == 0
-            && matches!(&expression.kind, ExprKind::Call{name,..} if name == crate::vec_ops::string_slot::NAME)
-        {
-            return true;
-        }
-        if let Some(child) = expression.child(next) {
-            if len + 2 > stack.len() {
-                return true;
-            }
-            stack[len] = Some((expression, next + 1));
-            stack[len + 1] = Some((child, 0));
-            len += 2;
-        }
-    }
-    false
+    super::sort_keys::may_contain(
+        root,
+        crate::ast::Expr::child,
+        |expression| matches!(&expression.kind, ExprKind::Call { name, .. } if name == crate::vec_ops::string_slot::NAME),
+    )
 }
 
 // Charge each full replacement backing before allocation; old backing is never refunded.
@@ -237,14 +218,19 @@ fn search(
     Ok(Err(left))
 }
 
-type Site = (String, String, String);
-fn comparison_bytes(left: &Site, right: &Site) -> usize {
+// Source replay constructs the expression identity. HIR replay must keep a
+// copy of temporary closure owners. Borrow the other fields and preserve the
+// three-string backing charge, payload reservations and comparison work.
+type Site<'a> = (Cow<'a, str>, Cow<'a, str>, Cow<'a, str>);
+const _: () =
+    assert!(std::mem::size_of::<Site<'_>>() == std::mem::size_of::<(String, String, String)>());
+fn comparison_bytes(left: &Site<'_>, right: &Site<'_>) -> usize {
     left.0.len() + left.1.len() + left.2.len() + right.0.len() + right.1.len() + right.2.len()
 }
 // Fallible in-place heapsort: no merge scratch, and refusal stops comparisons immediately.
-fn sort(values: &mut [Site], work: &std::cell::Cell<usize>) -> Result<(), Vec<Diagnostic>> {
+fn sort(values: &mut [Site<'_>], work: &std::cell::Cell<usize>) -> Result<(), Vec<Diagnostic>> {
     fn sift(
-        values: &mut [Site],
+        values: &mut [Site<'_>],
         mut root: usize,
         end: usize,
         work: &std::cell::Cell<usize>,
@@ -281,6 +267,35 @@ fn sort(values: &mut [Site], work: &std::cell::Cell<usize>) -> Result<(), Vec<Di
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn direct_and_fused_slots_replay_at_exact_budget_and_refuse_changed_owners() {
+        let text = include_str!("../../../tests/fixtures/string-slot-views.spx");
+        let source = crate::check(text, "slots.spx").unwrap();
+        let resolved = crate::hir::resolve(&source).unwrap();
+        let replay = |limit| {
+            crate::bounded_output::with_limit_usage(limit, || super::verify(&source, &resolved))
+        };
+        let (result, refused, exact) = replay(usize::MAX);
+        result.unwrap();
+        assert!(!refused && exact > 0);
+        assert_eq!(replay(exact), (Ok(()), false, exact));
+        for limit in [0, exact - 1] {
+            let (result, refused, _) = replay(limit);
+            assert!(result.is_err() && refused);
+        }
+        let mut stale = source;
+        let owner = stale
+            .functions
+            .iter_mut()
+            .find(|f| f.stable_id == "slots.inspect")
+            .unwrap();
+        owner.stable_id = "slots.foreign".into();
+        assert_eq!(
+            super::verify(&stale, &resolved).unwrap_err()[0].code,
+            "SPX-G173"
+        );
+    }
+
     #[test]
     fn backing_growth_reserves_full_replacement_before_allocation() {
         let required = 4 * std::mem::size_of::<String>();

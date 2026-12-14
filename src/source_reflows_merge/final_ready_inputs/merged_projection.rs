@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2364595;
+const CURRENT_LENGTH: usize = 2365538;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "221cb5fb2f72c7f830e7d4ac1baca83881e9e81cd9a123877b39f744c14548bb";
+const CURRENT_SHA: &str = "da2dce5ba720962a0bf5acc9997323df8a37e495009241ba43e57285b04546fe";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -142,10 +142,10 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/ast/program_source/decl_slices_original.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ast/program_source/decl_slices_original.rs")), 5965, "2eef00bc4197488d860b8176d4c223d0f747cd6a6f8a670c1ad12758980b9ced"),
     ("", "\n", 1, "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"),
     ("src/workspace_graph/expected_projection/record_traversal.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/record_traversal.rs")), 3654, "6056465c93261dd5c9c99940e1f011da0816395bf0b2dfe7100afed683a2b61e"),
-    ("src/workspace_graph/expected_projection/sort_keys.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/sort_keys.rs")), 18858, "6c21ca57395cf00c2c761ed565945398bccfc0c609ab6c399432d5350bca0ba7"),
+    ("src/workspace_graph/expected_projection/sort_keys.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/sort_keys.rs")), 18869, "f0807039dd24639b15beb772fab17b80d32f4335678401e4bf43efdb9ea8df96"),
     ("src/workspace_graph/expected_projection/field_unique.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/field_unique.rs")), 1560, "750f161b2e41cab2bd4e6be66bf407274594a82cb5cb179eaad5663ea3ea0a0c"),
     ("src/workspace_graph/expected_projection/field_update.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/field_update.rs")), 1328, "eb25c5233a1edbfb0b3a6dde343dca9d100b2e80643824bff155ecd5ce5f7201"),
-    ("src/workspace_graph/expected_projection/string_slots.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/string_slots.rs")), 11811, "570d9033ca799f4564b0b2f9e90abd82f063747f45cb8f20a3f23a082db09a5f"),
+    ("src/workspace_graph/expected_projection/string_slots.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/string_slots.rs")), 12743, "8a4c08c7a296eb472613f2ba4f6a1a4a1367d5d3a5a30a70897c1b763e071840"),
     ("src/workspace_graph/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/tests.rs")), 69130, "c8ea169d80af23c627b95bdfed494f827558a19998415b21ba1c0e2ab912cffd"),
     ("src/cleanup_plan/replay/expression_facts/receiving/helpers/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/expression_facts/receiving/helpers/tests.rs")), 19806, "6745c50ef06c4bab501efe623044c0044977a946df0aff8c95873a0c92de0fd1"),
     ("src/cleanup_plan/replay/expression_facts/receiving/retained/exits/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/expression_facts/receiving/retained/exits/tests.rs")), 34068, "1c284867e62b0585a7975471511a9192b49a5cc03d595bd8d019d2dad927ab08"),
@@ -169,6 +169,7 @@ const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/sort_keys.rs", 11331, "9cea0d3c3425766255f7e0bc0b158e42d0613f480ab4a53b72654396de266649"),
     ("src/workspace_graph/expected_projection/field_unique.rs", 7839, "8283a892cb8ce7b4ad460be23c4c80a70c4de92eed4606aec008b3ee8650f6c9"),
     ("src/workspace_graph/expected_projection/field_update.rs", 7630, "b3e1eea8dd6bf25da2e9a2e928177973070450ffe34f095ed266b21d792fcebc"),
+    ("src/workspace_graph/expected_projection/string_slots.rs", 11811, "570d9033ca799f4564b0b2f9e90abd82f063747f45cb8f20a3f23a082db09a5f"),
 ];
 
 // Only these changed members use an archived value in the previous whole join.

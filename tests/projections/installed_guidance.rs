@@ -1,48 +1,14 @@
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+use super::installed::{envelope, EmptyRoot};
+use crate::report_support::domain_digest;
+use std::path::Path;
+use std::process::Output;
 
 use semaprax::installed_guidance::{
     installed_query_capabilities, installed_skill, InstalledSkill,
     INSTALLED_QUERY_CAPABILITIES_SCHEMA, INSTALLED_SKILL_SCHEMA, MAX_INSTALLED_GUIDANCE_BYTES,
 };
 use semaprax::query::QueryFilters;
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct EmptyRoot(PathBuf);
-
-impl EmptyRoot {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "spx-installed-guidance-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn invoke(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.0)
-            .args(arguments)
-            .output()
-            .unwrap()
-    }
-
-    fn assert_empty(&self) {
-        assert_eq!(std::fs::read_dir(&self.0).unwrap().count(), 0);
-    }
-}
-
-impl Drop for EmptyRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use serde_json::{json, Value};
 
 fn assert_success(output: &Output) {
     assert!(
@@ -54,57 +20,8 @@ fn assert_success(output: &Output) {
     assert!(output.stderr.is_empty(), "{:?}", output.stderr);
 }
 
-fn sorted(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-        Value::Object(object) => {
-            let mut keys = object.keys().collect::<Vec<_>>();
-            keys.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-            let mut result = Map::new();
-            for key in keys {
-                result.insert(key.clone(), sorted(&object[key]));
-            }
-            Value::Object(result)
-        }
-        other => other.clone(),
-    }
-}
-
-fn canonical(value: &Value) -> String {
-    let mut output = serde_json::to_string(&sorted(value)).unwrap();
-    output.push('\n');
-    output
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
-}
-
 fn assert_envelope(bytes: &str, schema: &str, domain: &[u8]) -> Value {
-    assert!(bytes.ends_with('\n'));
-    assert!(bytes.len() <= MAX_INSTALLED_GUIDANCE_BYTES);
-    let value: Value = serde_json::from_str(bytes).unwrap();
-    assert_eq!(value["schema"], schema);
-    assert_eq!(canonical(&value), bytes);
-    let payload = canonical(&value["payload"]);
-    assert_eq!(value["digest"], digest(domain, payload.as_bytes()));
-    assert_eq!(value["payload"]["authority"], false);
-    assert_eq!(value["payload"]["compiler"]["package"], "semaprax");
-    assert_eq!(
-        value["payload"]["compiler"]["version"],
-        env!("CARGO_PKG_VERSION")
-    );
-    assert_eq!(
-        value["payload"]["compiler"]["binary_identity_claimed"],
-        false
-    );
+    let value = envelope(bytes, schema, domain, MAX_INSTALLED_GUIDANCE_BYTES);
     let commit = &value["payload"]["compiler"]["build_commit"];
     assert!(
         commit.is_null()
@@ -225,7 +142,7 @@ fn malformed_installed_guidance_grammar_is_status_two_and_inert() {
 #[test]
 fn legacy_source_query_output_is_preserved() {
     let root = EmptyRoot::new();
-    let source_path = root.0.join("sample.spx");
+    let source_path = root.path().join("sample.spx");
     let source =
         "module guidance.sample;\n\n@id(\"guidance.main\")\nfn main() -> i64\n{\n    0\n}\n";
     std::fs::write(&source_path, source).unwrap();
@@ -265,7 +182,7 @@ fn installed_documents_reference_only_existing_embedded_sources() {
         assert_eq!(row["bytes"], bytes.len());
         assert_eq!(
             row["digest"],
-            digest(b"semaprax.installed-guidance.source.digest.v1\0", &bytes)
+            domain_digest(b"semaprax.installed-guidance.source.digest.v1\0", &bytes)
         );
     }
 }

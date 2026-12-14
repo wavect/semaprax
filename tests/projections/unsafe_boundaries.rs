@@ -1,11 +1,8 @@
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::cleanup_plan::CleanupPlan;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const BOUNDED: &str = r#"
 module test.unsafe_boundaries;
@@ -433,11 +430,9 @@ int main(void) {{
 
 fn run_native_probe(generated: &str, probe: &str, label: &str) {
     for optimization in ["-O0", "-O2"] {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let stem = format!("semaprax-unsafe-native-{label}-{}-{id}", std::process::id());
-        let source = std::env::temp_dir().join(format!("{stem}.c"));
-        let executable =
-            std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+        let dir = crate::temp_dir::TempDir::new(&format!("unsafe-native-{label}"));
+        let source = dir.join("probe.c");
+        let executable = dir.join(format!("probe{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
         let compiled = Command::new("clang")
             .args([
@@ -478,13 +473,8 @@ fn wasm_unsafe_boundaries_match_native_results_in_node() {
     let program = parse(BOUNDED, Path::new("unsafe-wasm.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
     assert_eq!(bytes, wasm::emit_module(&program).unwrap());
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-unsafe-wasm-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const expected = BigInt(process.argv[3]);
@@ -508,16 +498,8 @@ for (let index = 0; index < 4096; index += 1) {
 }
 console.log("unsafe-wasm-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .arg("142")
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &["142".to_owned()],
+    );
     assert!(
         output.status.success(),
         "Node unsafe boundary run failed: {}",
@@ -552,13 +534,8 @@ fn main() -> i64 {
 "#;
     let program = parse(source, Path::new("unsafe-wasm-overflow.spx")).unwrap();
     let bytes = wasm::emit_module(&program).unwrap();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let stem = format!("semaprax-unsafe-wasm-overflow-{}-{id}", std::process::id());
-    let wasm_path = std::env::temp_dir().join(format!("{stem}.wasm"));
-    let script_path = std::env::temp_dir().join(format!("{stem}.mjs"));
-    std::fs::write(&wasm_path, bytes).unwrap();
-    std::fs::write(
-        &script_path,
+    let output = crate::node_probe::run_node_probe(
+        &bytes,
         r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const fail = (name) => () => { throw new Error(`unexpected host import ${name}`); };
@@ -576,15 +553,8 @@ try {
 if (!trapped) throw new Error("boundary overflow must not wrap silently");
 console.log("unsafe-wasm-trap-ok");
 "#,
-    )
-    .unwrap();
-    let output = Command::new("node")
-        .arg(&script_path)
-        .arg(&wasm_path)
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_file(&script_path);
-    let _ = std::fs::remove_file(&wasm_path);
+        &[],
+    );
     assert!(
         output.status.success(),
         "Node unsafe overflow probe failed: {}",

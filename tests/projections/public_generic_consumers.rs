@@ -16,15 +16,12 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::public_generic_consumer::{
     generate, ConsumerLanguage, ConsumerMetadata, GeneratedConsumer, Refusal,
 };
 use semaprax::public_generic_surface::CandidateSurface;
 use semaprax::{hir, parse};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.public_generic_consumers;
@@ -65,17 +62,13 @@ fn make(input: borrow Slice<u8>) -> Pair<Leaf, bool> {
 fn main() -> i64 { 0 }
 "#;
 
-struct Workspace(PathBuf);
+struct Workspace(crate::temp_dir::TempDir);
 
 impl Workspace {
     fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-public-generic-consumers-{}-{}-{label}",
-            std::process::id(),
-            NEXT_ID.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&root).unwrap();
-        Self(root)
+        Self(crate::temp_dir::TempDir::new(&format!(
+            "generic-consumers-{label}"
+        )))
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -86,12 +79,6 @@ impl Workspace {
         let path = self.path(name);
         std::fs::write(&path, contents).unwrap();
         path
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

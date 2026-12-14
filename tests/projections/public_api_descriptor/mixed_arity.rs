@@ -77,16 +77,7 @@ fn selected_ninth_parameter_has_the_exact_arity_diagnostic_before_project_callba
         "selected public API export `mixed.arity9` exceeds the 8-parameter limit"
     );
 
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-mixed-arity-rejection-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = crate::temp_dir::TempDir::new("mixed-arity-rejection");
     let manifest = product::write_project(&root, 9);
     let originals = ["semaprax.toml", "src/app.spx", "src/tests.spx"]
         .map(|name| (name, std::fs::read(root.join(name)).unwrap()));
@@ -109,7 +100,7 @@ fn selected_ninth_parameter_has_the_exact_arity_diagnostic_before_project_callba
     for (name, bytes) in originals {
         assert_eq!(std::fs::read(root.join(name)).unwrap(), bytes);
     }
-    let mut names = std::fs::read_dir(&root)
+    let mut names = std::fs::read_dir(root.path())
         .unwrap()
         .map(|row| row.unwrap().file_name().into_string().unwrap())
         .collect::<Vec<_>>();

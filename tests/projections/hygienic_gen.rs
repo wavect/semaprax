@@ -1,23 +1,11 @@
-use std::path::{Path, PathBuf};
+use crate::temp_source::write_named as write_source;
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::digest_hex::LowerHex;
 use semaprax::hygienic::{self, HygienicGenOptions, Template};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_source(name: &str, source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-hygienic-gen-v1-{}-{}-{name}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
 
 fn generate_value(source_path: &Path, options: &HygienicGenOptions) -> Value {
     let report = hygienic::generate(source_path, options).unwrap();

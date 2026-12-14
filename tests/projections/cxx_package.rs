@@ -5,14 +5,11 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::report_support::domain_digest as digest;
 use semaprax::cxx_shim::{
     generate_package, verify_package_envelope, CxxShimOptions, PACKAGE_SCHEMA,
 };
-use sha2::{Digest as _, Sha256};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 const SOURCE: &str = r#"
 module test.cxx;
@@ -53,29 +50,17 @@ fn overflow(value: i64) -> i64 { value + 1 }
 fn main() -> i64 { 0 }
 "#;
 
-struct Fixture(PathBuf);
+struct Fixture(crate::temp_dir::TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-cxx-package-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        fs::create_dir(&path).expect("create unique C++ package fixture");
-        Self(path)
+        Self(crate::temp_dir::TempDir::new("cxx-package"))
     }
 
     fn write(&self, name: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
         let path = self.0.join(name);
         fs::write(&path, bytes).expect("write C++ package fixture file");
         path
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -103,17 +88,6 @@ const PACKAGE_PAYLOAD_DOMAIN: &[u8] = b"semaprax.cxx-package.payload.v1\0";
 const HEADER_DOMAIN: &[u8] = b"semaprax.cxx-package.header.v1\0";
 const PROVIDER_DOMAIN: &[u8] = b"semaprax.cxx-package.provider.v1\0";
 const SHIM_PAYLOAD_DOMAIN: &[u8] = b"semaprax.cxx-shim.payload.v1\0";
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 fn remint_artifact(package: &mut serde_json::Value, name: &str, domain: &[u8]) {
     let text = package["payload"][name]["text"]

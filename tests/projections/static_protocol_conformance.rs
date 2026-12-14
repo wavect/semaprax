@@ -189,16 +189,8 @@ fn explicit_impl_identity_and_capacity_are_fail_closed() {
 
 #[test]
 fn legacy_protocol_projection_rejects_real_impls_without_reporting_empty_conformance() {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "spx-static-protocol-{}-{}.spx",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, SOURCE).unwrap();
+    let path = crate::temp_source::write_temp(SOURCE);
     let result = semaprax::protocol_check::generate(&path, &Default::default());
-    let _ = std::fs::remove_file(path);
     let diagnostics = result.unwrap_err();
     assert!(diagnostics.iter().any(|item| item.code == "SPX-Q110"));
 }

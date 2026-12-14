@@ -1,7 +1,6 @@
+use super::installed::{canonical, envelope, EmptyRoot};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::ast::Span;
 use semaprax::diagnostic::Diagnostic;
@@ -10,99 +9,10 @@ use semaprax::installed_diagnostics::{
     INSTALLED_DIAGNOSTIC_CATALOG_SCHEMA, INSTALLED_DIAGNOSTIC_EXPLANATION_SCHEMA,
     MAX_INSTALLED_DIAGNOSTIC_CATALOG_BYTES, MAX_INSTALLED_DIAGNOSTIC_EXPLANATION_BYTES,
 };
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+use serde_json::{json, Value};
 
 type SourceSites = BTreeSet<(String, u32)>;
 type CodeOccurrences = BTreeMap<String, SourceSites>;
-
-struct EmptyRoot(PathBuf);
-
-impl EmptyRoot {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "spx-installed-diagnostics-v1-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-
-    fn invoke(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(&self.0)
-            .args(arguments)
-            .output()
-            .unwrap()
-    }
-
-    fn assert_empty(&self) {
-        assert_eq!(std::fs::read_dir(&self.0).unwrap().count(), 0);
-    }
-}
-
-impl Drop for EmptyRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn sorted(value: &Value) -> Value {
-    match value {
-        Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-        Value::Object(object) => {
-            let mut keys = object.keys().collect::<Vec<_>>();
-            keys.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
-            let mut result = Map::new();
-            for key in keys {
-                result.insert(key.clone(), sorted(&object[key]));
-            }
-            Value::Object(result)
-        }
-        other => other.clone(),
-    }
-}
-
-fn canonical(value: &Value) -> String {
-    let mut output = serde_json::to_string(&sorted(value)).unwrap();
-    output.push('\n');
-    output
-}
-
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
-}
-
-fn envelope(bytes: &str, schema: &str, domain: &[u8], limit: usize) -> Value {
-    assert!(bytes.ends_with('\n'));
-    assert!(bytes.len() <= limit);
-    let value: Value = serde_json::from_str(bytes).unwrap();
-    assert_eq!(value["schema"], schema);
-    assert_eq!(canonical(&value), bytes);
-    let payload = canonical(&value["payload"]);
-    assert_eq!(value["digest"], digest(domain, payload.as_bytes()));
-    assert_eq!(value["payload"]["authority"], false);
-    assert_eq!(value["payload"]["compiler"]["package"], "semaprax");
-    assert_eq!(
-        value["payload"]["compiler"]["version"],
-        env!("CARGO_PKG_VERSION")
-    );
-    assert_eq!(
-        value["payload"]["compiler"]["binary_identity_claimed"],
-        false
-    );
-    value
-}
 
 fn collect_rust(path: &Path, files: &mut Vec<PathBuf>) {
     if !path.exists() {

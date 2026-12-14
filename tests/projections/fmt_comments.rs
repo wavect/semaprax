@@ -2,24 +2,15 @@
 //! `docs/CANONICAL-COMMENTS-V1.md`. The placement rules themselves are pinned
 //! by the unit cases in `src/format/comments.rs`.
 
-use std::path::PathBuf;
+use crate::temp_dir::TempDir;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 const COMMENTED: &str = "// Calculator with notes.\nmodule app.calc;\n\n// Adds two numbers.\n@id(\"calc.add\")\nfn add(left: i64, right: i64) -> i64\n    requires left >= 0 // only non-negative\n{\n    left + right // the sum\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    // start\n    let base = add(19, 23);\n    base // done\n}\n// trailing note\n";
 
 const CANONICAL: &str = "// Calculator with notes.\nmodule app.calc;\n\n// Adds two numbers.\n// only non-negative\n@id(\"calc.add\")\nfn add(left: i64, right: i64) -> i64\n    requires left >= 0\n{\n    left + right\n    // the sum\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    // start\n    let base = add(19, 23);\n    base\n    // done\n}\n// trailing note\n";
 
-fn fixture(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-        "semaprax-fmt-comments-{label}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&root).unwrap();
-    root
+fn fixture(label: &str) -> TempDir {
+    TempDir::new(&format!("fmt-comments-{label}"))
 }
 
 fn cli(arguments: &[&str]) -> (i32, Vec<u8>, String) {
@@ -63,7 +54,7 @@ fn fmt_keeps_comments_and_is_idempotent() {
     let (status, stdout, _) = cli(&["run", text]);
     assert_eq!(status, 0);
     assert_eq!(stdout, b"42\n");
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -83,7 +74,7 @@ fn fmt_keeps_variant_and_resource_body_comments() {
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), once);
     assert_eq!(once.matches("//").count(), 8);
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -111,7 +102,7 @@ fn comments_do_not_reach_the_semantic_graph() {
             .replace("plain.spx", "calc.spx")
     };
     assert_eq!(normalize(with_comments), normalize(without_comments));
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 const PROJECT_MANIFEST: &str = "schema = \"semaprax.project.v1\"\nname = \"notes\"\nentry = \"notes.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\nweb_exports = [\"notes.add\"]\ntests = [\"notes.tests\"]\n";
@@ -176,7 +167,7 @@ fn fmt_formats_every_project_source_in_manifest_order() {
     let (status, stdout, _) = cli(&["run", dir]);
     assert_eq!(status, 0);
     assert_eq!(stdout, b"42\n");
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 /// A parse error in one source reports that file and writes nothing, and a
@@ -212,7 +203,7 @@ fn fmt_project_failures_write_nothing() {
         stderr.contains(&empty.join("semaprax.toml").display().to_string()),
         "{stderr}"
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
@@ -224,11 +215,12 @@ fn fmt_rejects_symlinked_sources_manifests_and_project_directories() {
     write_project(&root);
     let source_link = root.join("source-link.spx");
     let manifest_link = root.join("manifest-link").join("semaprax.toml");
-    let directory_link = root.with_extension("project-link");
+    let links = TempDir::new("fmt-links");
+    let directory_link = links.join("project-link");
     std::fs::create_dir(root.join("manifest-link")).unwrap();
     symlink(root.join("src/app.spx"), &source_link).unwrap();
     symlink(root.join("semaprax.toml"), &manifest_link).unwrap();
-    symlink(&root, &directory_link).unwrap();
+    symlink(root.path(), &directory_link).unwrap();
 
     for operand in [&source_link, &manifest_link, &directory_link] {
         let before = read(&root, "src/app.spx");
@@ -241,5 +233,5 @@ fn fmt_rejects_symlinked_sources_manifests_and_project_directories() {
     }
 
     std::fs::remove_file(&directory_link).unwrap();
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }

@@ -14,13 +14,10 @@
 //! says unsupported and unpublished, so the document cannot drift into one.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::verify::verify;
 use semaprax::{abi_report, c_header, hir, parse, wasm};
 use serde_json::Value;
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const MILESTONE: &str = "docs/PUBLIC-GENERIC-OWNERSHIP-MILESTONE-V1.md";
 
@@ -91,16 +88,8 @@ fn source_root() -> PathBuf {
 
 /// A distinct path per case: the projections keep source identity in their
 /// envelopes, so two cases must not share one.
-fn write_source(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "spx-public-generic-milestone-{}-{}-{label}",
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("boundary.spx");
-    std::fs::write(&path, SOURCE).unwrap();
-    path
+fn write_source() -> crate::temp_source::TempSource {
+    crate::temp_source::write_named("boundary.spx", SOURCE)
 }
 
 fn selection(ids: &[&str]) -> Vec<String> {
@@ -130,7 +119,7 @@ fn exclusion_reasons(payload: &Value) -> Vec<(String, String)> {
 /// rejection below would prove nothing about the public boundary.
 #[test]
 fn the_selected_generic_surface_is_an_admitted_program() {
-    let path = write_source("admitted");
+    let path = write_source();
     let parsed = parse(SOURCE, &path).unwrap();
     let resolved = hir::resolve(&parsed).unwrap();
     assert!(
@@ -167,7 +156,7 @@ fn the_selected_generic_surface_is_an_admitted_program() {
 /// selections and excludes each generic one with its recorded closed reason.
 #[test]
 fn the_abi_report_excludes_every_generic_selection() {
-    let path = write_source("abi-report");
+    let path = write_source();
     let mut requested = RECORDED_EXCLUSIONS
         .iter()
         .map(|(id, _)| *id)
@@ -203,7 +192,7 @@ fn the_abi_report_excludes_every_generic_selection() {
 /// refusals, and the emitted header must carry no template material at all.
 #[test]
 fn c_header_emission_excludes_every_generic_selection() {
-    let path = write_source("c-header");
+    let path = write_source();
     for (id, reason) in RECORDED_EXCLUSIONS {
         let options = c_header::CHeaderOptions::new(selection(&[id]), 64 * 1024).unwrap();
         let payload = payload(&c_header::generate(&path, &options).unwrap());
@@ -234,7 +223,7 @@ fn c_header_emission_excludes_every_generic_selection() {
 /// control cannot be taken from the same module.
 #[test]
 fn wasm_scalar_exports_reject_every_generic_selection() {
-    let path = write_source("wasm");
+    let path = write_source();
     let parsed = parse(SOURCE, &path).unwrap();
     let resolved = hir::resolve(&parsed).unwrap();
     for (id, _) in RECORDED_EXCLUSIONS {

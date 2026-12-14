@@ -95,6 +95,17 @@ pub(crate) const ALL: [VecOp; 17] = [
     VecOp::UpdateField,
 ];
 
+/// Runtime operands after literal selectors have been encoded in the callee.
+#[derive(Clone, Copy)]
+enum Operand {
+    Vector,
+    Element,
+    Size,
+    // Both signature builders use i64 as a placeholder. The descriptor
+    // selects the actual scalar, which validation checks separately.
+    FieldValue,
+}
+
 impl VecOp {
     pub(crate) const fn owned_leaf_only(self) -> bool {
         matches!(
@@ -219,44 +230,50 @@ impl VecOp {
             Self::UpdateField => field_update::PREFIX,
         }
     }
-    pub(crate) const fn arity(self) -> usize {
+    const fn operands(self) -> &'static [Operand] {
+        use Operand::*;
         match self {
-            Self::WithCapacity => 1,
-            Self::Push => 2,
-            Self::Len | Self::Capacity | Self::UniqueBy => 1,
-            Self::Get | Self::CloneAt | Self::StrAt => 2,
-            Self::ReserveExact | Self::ReserveOwned => 2,
-            Self::Set | Self::Replace | Self::UpdateField => 3,
-            Self::Clear | Self::Sort | Self::SortOwned | Self::SortBy => 1,
+            Self::WithCapacity => &[Size],
+            Self::Push => &[Vector, Element],
+            Self::Len
+            | Self::Capacity
+            | Self::UniqueBy
+            | Self::Clear
+            | Self::Sort
+            | Self::SortOwned
+            | Self::SortBy => &[Vector],
+            Self::Get | Self::CloneAt | Self::StrAt | Self::ReserveExact | Self::ReserveOwned => {
+                &[Vector, Size]
+            }
+            Self::Set | Self::Replace => &[Vector, Size, Element],
+            Self::UpdateField => &[Vector, Size, FieldValue],
         }
+    }
+
+    pub(crate) const fn arity(self) -> usize {
+        self.operands().len()
     }
     pub(crate) const fn param_ownership(self, index: usize) -> OwnershipMode {
-        match (self, index) {
-            (
-                Self::Push
-                | Self::ReserveExact
-                | Self::Set
-                | Self::Clear
-                | Self::Sort
-                | Self::Replace
-                | Self::UpdateField
-                | Self::ReserveOwned
-                | Self::SortOwned
-                | Self::SortBy,
-                0,
-            ) => OwnershipMode::Own,
-            (
-                Self::Len
-                | Self::Capacity
-                | Self::Get
-                | Self::CloneAt
-                | Self::StrAt
-                | Self::UniqueBy,
-                0,
-            ) => OwnershipMode::Borrow,
-            _ => OwnershipMode::Value,
+        if index != 0 || matches!(self, Self::WithCapacity) {
+            OwnershipMode::Value
+        } else if self.reopens_same_owner() {
+            OwnershipMode::Own
+        } else {
+            OwnershipMode::Borrow
         }
     }
+
+    const fn parameter_mode(self, index: usize, owned_element: bool) -> OwnershipMode {
+        if owned_element
+            && index < self.arity()
+            && matches!(self.operands()[index], Operand::Element)
+        {
+            OwnershipMode::Own
+        } else {
+            self.param_ownership(index)
+        }
+    }
+
     /// The element slot's ownership mode.
     ///
     /// An owned element transfers into the collection at the call's commit
@@ -272,17 +289,13 @@ impl VecOp {
         index: usize,
         element: &ResolvedType,
     ) -> OwnershipMode {
-        if matches!(
-            element,
-            ResolvedType::Bytes | ResolvedType::String | ResolvedType::Nominal { .. }
-        ) && matches!(
-            (self, index),
-            (Self::Push, 1) | (Self::Set | Self::Replace, 2)
-        ) {
-            OwnershipMode::Own
-        } else {
-            self.param_ownership(index)
-        }
+        self.parameter_mode(
+            index,
+            matches!(
+                element,
+                ResolvedType::Bytes | ResolvedType::String | ResolvedType::Nominal { .. }
+            ),
+        )
     }
     pub(crate) fn resolved_return_type(self, element: &ResolvedType) -> ResolvedType {
         match self {
@@ -331,30 +344,12 @@ impl VecOp {
         if self == Self::StrAt && *element != ResolvedType::String {
             return false;
         }
-        match (self, index) {
-            (Self::WithCapacity, 0) => *ty == ResolvedType::Usize,
-            (Self::Push, 0)
-            | (
-                Self::Len
-                | Self::Capacity
-                | Self::Get
-                | Self::CloneAt
-                | Self::StrAt
-                | Self::UniqueBy,
-                0,
-            ) => resolved_vec_matches(ty, element),
-            (Self::Push, 1) => ty == element,
-            (Self::Get | Self::CloneAt | Self::StrAt, 1) => *ty == ResolvedType::Usize,
-            (Self::ReserveExact | Self::ReserveOwned, 0)
-            | (Self::Set | Self::Replace | Self::UpdateField, 0)
-            | (Self::Clear | Self::Sort | Self::SortOwned | Self::SortBy, 0) => {
-                resolved_vec_matches(ty, element)
-            }
-            (Self::ReserveExact | Self::ReserveOwned, 1)
-            | (Self::Set | Self::Replace | Self::UpdateField, 1) => *ty == ResolvedType::Usize,
-            (Self::Set | Self::Replace, 2) => ty == element,
-            (Self::UpdateField, 2) => resolved_element_is_admitted(ty),
-            _ => false,
+        match self.operands().get(index) {
+            Some(Operand::Vector) => resolved_vec_matches(ty, element),
+            Some(Operand::Element) => ty == element,
+            Some(Operand::Size) => *ty == ResolvedType::Usize,
+            Some(Operand::FieldValue) => resolved_element_is_admitted(ty),
+            None => false,
         }
     }
 }
@@ -502,74 +497,40 @@ pub(crate) fn ast_params_with_owned_element(
     element: &Type,
     owned_element: bool,
 ) -> Vec<Param> {
-    let types = match op {
-        VecOp::WithCapacity => vec![Type::Usize],
-        VecOp::Push => vec![ast_vec(element.clone()), element.clone()],
-        VecOp::Len | VecOp::Capacity | VecOp::UniqueBy => vec![ast_vec(element.clone())],
-        VecOp::Get | VecOp::CloneAt | VecOp::StrAt => vec![ast_vec(element.clone()), Type::Usize],
-        VecOp::ReserveExact | VecOp::ReserveOwned => vec![ast_vec(element.clone()), Type::Usize],
-        VecOp::Set | VecOp::Replace => vec![ast_vec(element.clone()), Type::Usize, element.clone()],
-        VecOp::UpdateField => vec![ast_vec(element.clone()), Type::Usize, Type::I64],
-        VecOp::Clear | VecOp::Sort | VecOp::SortOwned | VecOp::SortBy => {
-            vec![ast_vec(element.clone())]
-        }
-    };
-    types
-        .into_iter()
+    op.operands()
+        .iter()
         .enumerate()
-        .map(|(index, ty)| Param {
+        .map(|(index, operand)| Param {
             name: format!("arg{index}"),
-            mode: match if owned_element
-                && matches!(
-                    (op, index),
-                    (VecOp::Push, 1) | (VecOp::Set | VecOp::Replace, 2)
-                ) {
-                OwnershipMode::Own
-            } else {
-                op.param_ownership(index)
-            } {
+            mode: match op.parameter_mode(index, owned_element) {
                 OwnershipMode::Own => ParamMode::Own,
                 OwnershipMode::Borrow => ParamMode::Borrow,
                 _ => ParamMode::Value,
             },
-            ty,
+            ty: match operand {
+                Operand::Vector => ast_vec(element.clone()),
+                Operand::Element => element.clone(),
+                Operand::Size => Type::Usize,
+                Operand::FieldValue => Type::I64,
+            },
             span: Span::default(),
         })
         .collect()
 }
 pub(crate) fn resolved_params(op: VecOp, element: &ResolvedType) -> Vec<ResolvedParam> {
-    let types = match op {
-        VecOp::WithCapacity => vec![ResolvedType::Usize],
-        VecOp::Push => vec![resolved_vec(element.clone()), element.clone()],
-        VecOp::Len | VecOp::Capacity | VecOp::UniqueBy => vec![resolved_vec(element.clone())],
-        VecOp::Get | VecOp::CloneAt | VecOp::StrAt => {
-            vec![resolved_vec(element.clone()), ResolvedType::Usize]
-        }
-        VecOp::ReserveExact | VecOp::ReserveOwned => {
-            vec![resolved_vec(element.clone()), ResolvedType::Usize]
-        }
-        VecOp::UpdateField => vec![
-            resolved_vec(element.clone()),
-            ResolvedType::Usize,
-            ResolvedType::I64,
-        ],
-        VecOp::Set | VecOp::Replace => vec![
-            resolved_vec(element.clone()),
-            ResolvedType::Usize,
-            element.clone(),
-        ],
-        VecOp::Clear | VecOp::Sort | VecOp::SortOwned | VecOp::SortBy => {
-            vec![resolved_vec(element.clone())]
-        }
-    };
-    types
-        .into_iter()
+    op.operands()
+        .iter()
         .enumerate()
-        .map(|(index, ty)| ResolvedParam {
+        .map(|(index, operand)| ResolvedParam {
             id: ValueId::intrinsic_parameter(op.id(), index),
             name: format!("arg{index}"),
             ownership: op.param_ownership_for(index, element),
-            ty,
+            ty: match operand {
+                Operand::Vector => resolved_vec(element.clone()),
+                Operand::Element => element.clone(),
+                Operand::Size => ResolvedType::Usize,
+                Operand::FieldValue => ResolvedType::I64,
+            },
             span: Span::default(),
         })
         .collect()
@@ -713,7 +674,8 @@ pub(crate) fn is_same_owner_reassignment_source(
         .filter(|op| op.reopens_same_owner());
     let op = direct.or(wrapper);
     let owner_type_matches = match type_arguments.as_slice() {
-        [element] => ast_vec(element.clone()) == *ty,
+        [element] => matches!(ty, Type::Named { name, arguments }
+            if name == "Vec" && arguments.as_slice() == std::slice::from_ref(element)),
         [] if direct.is_none() && wrapper.is_some() => matches!(
             ty,
             Type::Named { name, arguments }
@@ -736,41 +698,54 @@ pub(crate) fn is_same_owner_reassignment_hir(
     value: &ResolvedExpr,
     owner: &ValueId,
 ) -> bool {
-    let ResolvedExprKind::Call {
-        callee,
-        type_arguments,
-        instance,
-        args,
-    } = &value.kind
-    else {
-        return false;
-    };
-    let op = if instance.is_none() {
-        by_id(callee.as_str()).filter(|op| op.reopens_same_owner())
-    } else {
-        instance.as_ref().and_then(|instance| {
-            (crate::hir::FunctionInstanceId::derive(callee, type_arguments) == *instance)
-                .then(|| {
-                    program
-                        .function_templates
-                        .iter()
-                        .find(|template| template.id == *callee)
-                        .and_then(|template| hir_wrapper_in_program(program, template))
-                        .filter(|op| op.reopens_same_owner())
-                })
-                .flatten()
-        })
-    };
-    op.is_some_and(|op| args.len() == op.arity())
-        && matches!(type_arguments.as_slice(), [argument] if resolved_vec_element_is_admitted(argument) || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(&program.declarations, argument))
-        && matches!(&args[0].kind, ResolvedExprKind::Place(place)
-            if &place.root == owner && place.projections.is_empty())
+    same_owner_call(
+        value,
+        owner,
+        |callee| {
+            program
+                .function_templates
+                .iter()
+                .find(|template| template.id == *callee)
+                .and_then(|template| hir_wrapper_in_program(program, template))
+        },
+        |argument| {
+            crate::hir::owned_leaf_collection::copy_or_leaf_admitted(
+                &program.declarations,
+                argument,
+            )
+        },
+    )
 }
 
 pub(crate) fn is_same_owner_reassignment_hir_source(
     program: &dyn ProgramSource,
     value: &ResolvedExpr,
     owner: &ValueId,
+) -> bool {
+    same_owner_call(
+        value,
+        owner,
+        |callee| {
+            program
+                .functions()
+                .iter()
+                .find(|function| function.stable_id == callee.as_str())
+                .and_then(|function| source_wrapper(program, function))
+        },
+        |argument| {
+            crate::source_verify::copy_record_resolved_source_admitted(program, argument)
+                || crate::source_verify::owned_leaf_resolved_source_admitted(program, argument)
+        },
+    )
+}
+
+/// Resolution and replay consult different declaration stores. Both require
+/// the exact same instance, arity and unprojected first argument.
+fn same_owner_call(
+    value: &ResolvedExpr,
+    owner: &ValueId,
+    wrapper: impl FnOnce(&DeclarationId) -> Option<VecOp>,
+    record_admitted: impl FnOnce(&ResolvedType) -> bool,
 ) -> bool {
     let ResolvedExprKind::Call {
         callee,
@@ -781,24 +756,15 @@ pub(crate) fn is_same_owner_reassignment_hir_source(
     else {
         return false;
     };
-    let op = if instance.is_none() {
-        by_id(callee.as_str()).filter(|op| op.reopens_same_owner())
-    } else {
-        instance.as_ref().and_then(|instance| {
-            (crate::hir::FunctionInstanceId::derive(callee, type_arguments) == *instance)
-                .then(|| {
-                    program
-                        .functions()
-                        .iter()
-                        .find(|function| function.stable_id == callee.as_str())
-                        .and_then(|function| source_wrapper(program, function))
-                        .filter(|op| op.reopens_same_owner())
-                })
-                .flatten()
-        })
+    let op = match instance {
+        None => by_id(callee.as_str()),
+        Some(id) if crate::hir::FunctionInstanceId::derive(callee, type_arguments) == *id => {
+            wrapper(callee)
+        }
+        Some(_) => return false,
     };
-    op.is_some_and(|op| args.len() == op.arity())
-        && matches!(type_arguments.as_slice(), [argument] if resolved_vec_element_is_admitted(argument) || crate::source_verify::copy_record_resolved_source_admitted(program, argument) || crate::source_verify::owned_leaf_resolved_source_admitted(program, argument))
+    op.is_some_and(|op| op.reopens_same_owner() && args.len() == op.arity())
+        && matches!(type_arguments.as_slice(), [argument] if resolved_vec_element_is_admitted(argument) || record_admitted(argument))
         && matches!(&args[0].kind, ResolvedExprKind::Place(place)
             if &place.root == owner && place.projections.is_empty())
 }

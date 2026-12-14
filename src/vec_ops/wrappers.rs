@@ -5,11 +5,10 @@ use std::cell::Cell;
 
 use crate::ast::{Expr, ExprKind, Function, Type};
 use crate::hir::{
-    OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedFunctionTemplate, ResolvedProgram,
-    ResolvedType,
+    OwnershipMode, ResolvedExprKind, ResolvedFunctionTemplate, ResolvedProgram, ResolvedType,
 };
 
-use super::{resolved_vec, VecOp};
+use super::{resolved_vec_matches, Operand, VecOp};
 
 pub(crate) const MODULE: &str = "std.collections";
 
@@ -108,22 +107,8 @@ pub(crate) fn is_source_candidate_ref(
                 .any(|op| wrapper_name(op) == Some(function.name())))
 }
 
-pub(crate) fn source_wrapper(program: &dyn ProgramSource, function: &Function) -> Option<VecOp> {
-    if !source_module_is_authenticated(program)
-        || !function.explicit_id
-        || function.type_parameters.len() != 1
-        || function.type_parameters[0].name != "T"
-        || !function.effects.is_empty()
-        || !function.requires.is_empty()
-        || !function.ensures.is_empty()
-    {
-        return None;
-    }
-    let op = wrapper_by_id(&function.stable_id)?;
-    if function.name != wrapper_name(op)? {
-        return None;
-    }
-    let expected_names: &[&str] = match op {
+fn parameter_names(op: VecOp) -> Option<&'static [&'static str]> {
+    Some(match op {
         VecOp::WithCapacity => &["capacity"],
         VecOp::Push => &["values", "value"],
         VecOp::Len | VecOp::Capacity => &["values"],
@@ -139,7 +124,15 @@ pub(crate) fn source_wrapper(program: &dyn ProgramSource, function: &Function) -
         | VecOp::StrAt
         | VecOp::UniqueBy
         | VecOp::UpdateField => return None,
-    };
+    })
+}
+
+fn source_signature(function: &Function, declaration_name: &str) -> Option<VecOp> {
+    let op = wrapper_by_id(&function.stable_id)?;
+    if declaration_name != wrapper_name(op)? {
+        return None;
+    }
+    let expected_names = parameter_names(op)?;
     if function.params.len() != expected_names.len()
         || function
             .params
@@ -160,6 +153,21 @@ pub(crate) fn source_wrapper(program: &dyn ProgramSource, function: &Function) -
     {
         return None;
     }
+    Some(op)
+}
+
+pub(crate) fn source_wrapper(program: &dyn ProgramSource, function: &Function) -> Option<VecOp> {
+    if !source_module_is_authenticated(program)
+        || !function.explicit_id
+        || function.type_parameters.len() != 1
+        || function.type_parameters[0].name != "T"
+        || !function.effects.is_empty()
+        || !function.requires.is_empty()
+        || !function.ensures.is_empty()
+    {
+        return None;
+    }
+    let op = source_signature(function, &function.name)?;
     exact_source_body(&function.body, op, &function.params).then_some(op)
 }
 
@@ -180,48 +188,7 @@ pub(crate) fn source_wrapper_ref(
     {
         return None;
     }
-    let op = wrapper_by_id(&function.payload().stable_id)?;
-    if function.declaration_name() != wrapper_name(op)? {
-        return None;
-    }
-    let expected_names: &[&str] = match op {
-        VecOp::WithCapacity => &["capacity"],
-        VecOp::Push => &["values", "value"],
-        VecOp::Len | VecOp::Capacity => &["values"],
-        VecOp::Get => &["values", "index"],
-        VecOp::ReserveExact => &["values", "additional"],
-        VecOp::Set => &["values", "index", "value"],
-        VecOp::Clear | VecOp::Sort => &["values"],
-        VecOp::CloneAt
-        | VecOp::Replace
-        | VecOp::ReserveOwned
-        | VecOp::SortOwned
-        | VecOp::SortBy
-        | VecOp::StrAt
-        | VecOp::UniqueBy
-        | VecOp::UpdateField => return None,
-    };
-    if function.payload().params.len() != expected_names.len()
-        || function
-            .payload()
-            .params
-            .iter()
-            .zip(expected_names)
-            .enumerate()
-            .any(|(index, (actual, name))| {
-                let mode = match op.param_ownership(index) {
-                    OwnershipMode::Own => crate::ast::ParamMode::Own,
-                    OwnershipMode::Borrow => crate::ast::ParamMode::Borrow,
-                    _ => crate::ast::ParamMode::Value,
-                };
-                actual.name != *name
-                    || actual.mode != mode
-                    || !parameter_type(op, index, &actual.ty)
-            })
-        || !return_type(op, &function.payload().return_type)
-    {
-        return None;
-    }
+    let op = source_signature(function.payload(), function.declaration_name())?;
     exact_source_body(function.body(), op, &function.payload().params).then_some(op)
 }
 
@@ -255,13 +222,11 @@ fn generic_vec(ty: &Type) -> bool {
     matches!(ty, Type::Named { name, arguments } if name == "Vec" && matches!(arguments.as_slice(), [element] if generic_parameter(element)))
 }
 fn parameter_type(op: VecOp, index: usize, ty: &Type) -> bool {
-    match (op, index) {
-        (VecOp::WithCapacity, 0) | (VecOp::Get | VecOp::ReserveExact | VecOp::Set, 1) => {
-            *ty == Type::Usize
-        }
-        (VecOp::Push, 1) | (VecOp::Set, 2) => generic_parameter(ty),
-        (_, 0) => generic_vec(ty),
-        _ => false,
+    match op.operands().get(index) {
+        Some(Operand::Vector) => generic_vec(ty),
+        Some(Operand::Element) => generic_parameter(ty),
+        Some(Operand::Size) => *ty == Type::Usize,
+        Some(Operand::FieldValue) | None => false,
     }
 }
 fn return_type(op: VecOp, ty: &Type) -> bool {
@@ -336,43 +301,29 @@ pub(crate) fn hir_wrapper(template: &ResolvedFunctionTemplate) -> Option<VecOp> 
     if template.name != wrapper_name(op)? {
         return None;
     }
-    let parameter = ResolvedType::TypeParameter {
-        owner: template.id.clone(),
-        index: 0,
-    };
-    let expected = super::resolved_params(op, &parameter);
-    let expected_names: &[&str] = match op {
-        VecOp::WithCapacity => &["capacity"],
-        VecOp::Push => &["values", "value"],
-        VecOp::Len | VecOp::Capacity => &["values"],
-        VecOp::Get => &["values", "index"],
-        VecOp::ReserveExact => &["values", "additional"],
-        VecOp::Set => &["values", "index", "value"],
-        VecOp::Clear | VecOp::Sort => &["values"],
-        VecOp::CloneAt
-        | VecOp::Replace
-        | VecOp::ReserveOwned
-        | VecOp::SortOwned
-        | VecOp::SortBy
-        | VecOp::StrAt
-        | VecOp::UniqueBy
-        | VecOp::UpdateField => return None,
-    };
-    if template.params.len() != expected.len()
-        || template
-            .params
-            .iter()
-            .zip(expected.iter().zip(expected_names))
-            .any(|(actual, (expected, name))| {
-                actual.name != *name
-                    || actual.ownership != expected.ownership
-                    || actual.ty != expected.ty
-            })
-        || template.return_type != op.resolved_return_type(&parameter)
-    {
+    let names = parameter_names(op)?;
+    if template.params.len() != names.len() {
         return None;
     }
-    exact_hir_body(&template.body, op, &template.params, &parameter).then_some(op)
+    // Borrow T only after authenticating the intrinsic call and its owner.
+    let parameter = wrapper_parameter(template, op)?;
+    for (index, (actual, name)) in template.params.iter().zip(names).enumerate() {
+        if actual.name != *name
+            || actual.ownership != op.param_ownership(index)
+            || !op.accepts_resolved(index, &actual.ty, parameter)
+        {
+            return None;
+        }
+    }
+    let result = &template.return_type;
+    let valid = if op.returns_owner() {
+        resolved_vec_matches(result, parameter)
+    } else if matches!(op, VecOp::Len | VecOp::Capacity) {
+        *result == ResolvedType::Usize
+    } else {
+        result == parameter
+    };
+    valid.then_some(op)
 }
 
 pub(crate) fn hir_wrapper_in_program(
@@ -394,17 +345,12 @@ pub(crate) fn hir_arguments_are_admitted(
         && matches!(arguments, [argument] if super::resolved_element_is_admitted(argument))
 }
 
-fn exact_hir_body(
-    body: &ResolvedExpr,
-    op: VecOp,
-    params: &[crate::hir::ResolvedParam],
-    parameter: &ResolvedType,
-) -> bool {
-    let ResolvedExprKind::Block { statements, tail } = &body.kind else {
-        return false;
+fn wrapper_parameter(template: &ResolvedFunctionTemplate, op: VecOp) -> Option<&ResolvedType> {
+    let ResolvedExprKind::Block { statements, tail } = &template.body.kind else {
+        return None;
     };
     if !statements.is_empty() {
-        return false;
+        return None;
     }
     let ResolvedExprKind::Call {
         callee,
@@ -413,16 +359,24 @@ fn exact_hir_body(
         args,
     } = &tail.kind
     else {
-        return false;
+        return None;
     };
-    callee.as_str() == op.id()
-        && type_arguments == std::slice::from_ref(parameter)
+    let [parameter @ ResolvedType::TypeParameter { owner, index: 0 }] = type_arguments.as_slice()
+    else {
+        return None;
+    };
+    (owner == &template.id
+        && callee.as_str() == op.id()
         && instance.is_none()
-        && args.len() == params.len()
-        && args.iter().zip(params).all(|(argument, parameter)| {
-            matches!(&argument.kind, ResolvedExprKind::Place(place)
+        && args.len() == template.params.len()
+        && args
+            .iter()
+            .zip(&template.params)
+            .all(|(argument, parameter)| {
+                matches!(&argument.kind, ResolvedExprKind::Place(place)
                 if place.root == parameter.id && place.projections.is_empty())
-        })
+            }))
+    .then_some(parameter)
 }
 
 pub(crate) fn resolved_parameter_is_admitted(
@@ -441,17 +395,9 @@ pub(crate) fn template_type_is_admitted(
     template: &ResolvedFunctionTemplate,
     ty: &ResolvedType,
 ) -> bool {
-    let Some(op) = hir_wrapper(template) else {
-        return false;
-    };
-    let parameter = ResolvedType::TypeParameter {
-        owner: template.id.clone(),
-        index: 0,
-    };
-    op.resolved_return_type(&parameter) == *ty
-        || super::resolved_params(op, &parameter)
-            .iter()
-            .any(|candidate| candidate.ty == *ty)
+    hir_wrapper(template).is_some()
+        && (template.return_type == *ty
+            || template.params.iter().any(|candidate| candidate.ty == *ty))
 }
 
 pub(crate) fn template_ownership(
@@ -459,10 +405,9 @@ pub(crate) fn template_ownership(
     ty: &ResolvedType,
 ) -> Option<OwnershipMode> {
     let op = hir_wrapper(template)?;
-    (ty == &resolved_vec(ResolvedType::TypeParameter {
-        owner: template.id.clone(),
-        index: 0,
-    }))
+    matches!(ty, ResolvedType::Nominal {declaration, arguments}
+        if declaration.as_str() == crate::prelude::VEC_ID
+            && matches!(arguments.as_slice(), [ResolvedType::TypeParameter {owner, index: 0}] if owner == &template.id))
         .then_some(match op {
             VecOp::WithCapacity
             | VecOp::Push

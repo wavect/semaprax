@@ -124,3 +124,48 @@ fn pure_wrapper_observation_is_not_funding_authority_and_does_not_clear_sticky_r
     assert_eq!(actual.allocated, 0);
     // Pure truth does not clear or grant a receipt for the selected refusal.
 }
+
+#[test]
+fn resolved_wrappers_borrow_the_authenticated_parameter_and_reject_foreign_owners() {
+    let source = concat!(
+        include_str!("../../../std/collections/src/collections.spx"),
+        "\n@id(\"app.main\") fn main()->i64 { 0 }\n"
+    );
+    let parsed = crate::check(source, "collections.spx").unwrap();
+    let resolved = crate::hir::resolve(&parsed).unwrap();
+    let mut checked = 0;
+    for template in &resolved.function_templates {
+        let Some(op) = wrapper_by_id(template.id.as_str()) else {
+            continue;
+        };
+        let (actual, metrics) = measure(|| hir_wrapper(template));
+        assert_eq!(actual, Some(op));
+        assert!(!metrics.invalid && metrics.allocated == 0);
+        checked += 1;
+
+        let mut foreign = template.clone();
+        let ResolvedExprKind::Block { tail, .. } = &mut foreign.body.kind else {
+            panic!("wrapper block");
+        };
+        let ResolvedExprKind::Call { type_arguments, .. } = &mut tail.kind else {
+            panic!("intrinsic call");
+        };
+        type_arguments[0] = ResolvedType::TypeParameter {
+            owner: crate::hir::DeclarationId::new("other.template"),
+            index: 0,
+        };
+        assert_eq!(hir_wrapper(&foreign), None);
+        assert!(!template_type_is_admitted(&foreign, &template.return_type));
+        assert_eq!(template_ownership(&foreign, &template.params[0].ty), None);
+
+        for index in 0..template.params.len() {
+            let mut changed = template.clone();
+            changed.params[index].ty = ResolvedType::Bool;
+            assert_eq!(hir_wrapper(&changed), None);
+            let mut changed = template.clone();
+            changed.params[index].ownership = OwnershipMode::Shared;
+            assert_eq!(hir_wrapper(&changed), None);
+        }
+    }
+    assert_eq!(checked, 9);
+}

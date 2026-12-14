@@ -15,12 +15,42 @@
 //! fixture path and interfere — intermittently, and only when both run, which is
 //! the worst way to find out.
 //!
-//! The merges rely on every prefix in a harness being distinct. This checks it,
-//! so a module added later cannot quietly reintroduce the collision.
+//! The prefix check guards legacy modules. Shared reservations handle collisions
+//! at creation time, including stale entries from an earlier process.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+#[path = "support/reserve_dir.rs"]
+mod reserve_dir;
+
+#[test]
+fn restarted_fixture_counter_preserves_existing_directories_and_files() {
+    use std::sync::atomic::AtomicU64;
+
+    let parent = reserve_dir::reserve_in(&std::env::temp_dir(), "isolation");
+    let previous = AtomicU64::new(0);
+    let reserve = |counter| reserve_dir::reserve_with_counter(&parent, "same label", counter);
+    let occupied = reserve(&previous);
+    fs::write(occupied.join("marker"), b"keep").unwrap();
+    let file = reserve(&previous);
+    fs::remove_dir(&file).unwrap();
+    fs::write(&file, b"preserve").unwrap();
+
+    // Restart at the same process ID, as after a PID is recycled.
+    let restarted = AtomicU64::new(0);
+    let fresh = reserve(&restarted);
+    let second = reserve(&restarted);
+    assert_ne!(fresh, second);
+    for path in [fresh, second] {
+        assert_eq!(path.parent(), Some(parent.as_path()));
+        fs::remove_dir(path).unwrap(); // Requires an empty directory.
+    }
+    assert_eq!(fs::read(occupied.join("marker")).unwrap(), b"keep");
+    assert_eq!(fs::read(file).unwrap(), b"preserve");
+    fs::remove_dir_all(parent).unwrap();
+}
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()

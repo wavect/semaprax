@@ -732,12 +732,7 @@ fn validate_submitted(bytes: &[u8], limit: usize, schema: &'static str) -> Resul
 }
 
 fn require_digest(value: &str) -> Result<()> {
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(value) {
         return Err(invalid(
             "semantic transaction composition selector is not a canonical SHA-256 digest",
         ));

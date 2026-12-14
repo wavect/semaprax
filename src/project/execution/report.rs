@@ -709,11 +709,7 @@ fn valid_module(value: &str) -> bool {
 }
 
 fn is_sha256_digest(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    crate::digest_hex::is_sha256_wire_form(value)
 }
 
 fn require_usize(

@@ -1176,11 +1176,7 @@ pub(super) fn valid_stable_id(value: &str) -> bool {
 }
 
 pub(super) fn valid_sha256_fact(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+    crate::digest_hex::is_sha256_wire_form(value)
 }
 
 fn api_error(message: impl Into<String>) -> Diagnostic {

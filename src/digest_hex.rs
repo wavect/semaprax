@@ -180,6 +180,36 @@ mod tests {
     use super::LowerHex;
 
     #[test]
+    fn sha256_wire_form_requires_exact_prefix_width_and_lowercase_ascii() {
+        let wire = format!("sha256:{}", "0123456789abcdef".repeat(4));
+        assert!(super::is_sha256_wire_form(&wire));
+        assert!(!super::is_sha256_wire_form(&wire[7..]));
+        assert!(!super::is_sha256_wire_form(&wire[..70]));
+        assert!(!super::is_sha256_wire_form(&format!("{wire}0")));
+        for index in 0..wire.len() {
+            for byte in 0..=127u8 {
+                let mut candidate = wire.clone().into_bytes();
+                candidate[index] = byte;
+                let expected = if index < 7 {
+                    byte == wire.as_bytes()[index]
+                } else {
+                    b"0123456789abcdef".contains(&byte)
+                };
+                assert_eq!(
+                    super::is_sha256_wire_form(std::str::from_utf8(&candidate).unwrap()),
+                    expected,
+                    "offset {index}, byte {byte}"
+                );
+            }
+        }
+        for index in 0..wire.len() - 1 {
+            let mut candidate = wire.clone();
+            candidate.replace_range(index..index + 2, "é");
+            assert!(!super::is_sha256_wire_form(&candidate));
+        }
+    }
+
+    #[test]
     fn domain_and_payload_digests_preserve_distinct_wire_formats() {
         use sha2::{Digest, Sha256};
 

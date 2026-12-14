@@ -514,11 +514,7 @@ fn render_descriptor(artifact: &ScalarWitInterfaceArtifactV1) -> String {
 }
 
 fn is_sha256_fact(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+    crate::digest_hex::is_sha256_wire_form(value)
 }
 
 fn domain_digest(bytes: &[u8]) -> String {

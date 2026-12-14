@@ -215,12 +215,7 @@ pub(super) fn digest<'a>(
     key: &str,
 ) -> Result<&'a str, Diagnostic> {
     let value = text(object, key)?;
-    if value.len() != 71
-        || !value.starts_with("sha256:")
-        || !value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-    {
+    if !crate::digest_hex::is_sha256_wire_form(value) {
         return Err(verification_error(&format!(
             "{key} is not a canonical digest"
         )));

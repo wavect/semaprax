@@ -615,7 +615,15 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
     }
     // The private infallible workspace collector retains closure spellings.
     // The ordinary projection borrows declared owners and never calls retained().
-    assert_eq!(unfunded, ["hir/inspection.rs", "project/agent_lowering.rs"]);
+    // Candidate source bindings have an infallible, work-only resolver.
+    assert_eq!(
+        unfunded,
+        [
+            "hir/inspection.rs",
+            "project/agent_lowering.rs",
+            "project/candidate/source_type.rs",
+        ]
+    );
     let ids = std::fs::read_to_string(root.join("hir/ids.rs")).unwrap();
     let legacy = ids
         .split("pub fn new(value: impl Into<String>)")

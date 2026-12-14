@@ -127,27 +127,31 @@ pub(super) enum Binding<'a> {
 
 impl Binding<'_> {
     pub(super) fn into_id(self) -> DeclarationId {
-        let id = match self {
-            Self::Source(id) => return DeclarationId::new(id),
-            Self::Prelude(id) => id,
+        let text = match self {
+            Self::Source(id) => id,
+            Self::Prelude(id) => {
+                let tags = [
+                    Id::Option,
+                    Id::Result,
+                    Id::Vec,
+                    Id::Box,
+                    Id::Iter,
+                    Id::IterStep,
+                    Id::List,
+                    Id::ListStep,
+                    Id::StdinReader,
+                    Id::Map,
+                    Id::Set,
+                ];
+                if let Some(tag) = tags.into_iter().find(|tag| tag.text() == id) {
+                    return DeclarationId::compiler(tag);
+                }
+                id
+            }
         };
-        // Preserve resolution for future prelude types without a closed tag.
-        let tags = [
-            Id::Option,
-            Id::Result,
-            Id::Vec,
-            Id::Box,
-            Id::Iter,
-            Id::IterStep,
-            Id::List,
-            Id::ListStep,
-            Id::StdinReader,
-            Id::Map,
-            Id::Set,
-        ];
-        tags.into_iter()
-            .find(|tag| tag.text() == id)
-            .map_or_else(|| DeclarationId::new(id), DeclarationId::compiler)
+        // This infallible reconstruction counts work, not backing bytes.
+        // Authored IDs stay dynamic even when they spell a prelude identity.
+        DeclarationId::new_unfunded_borrowed(text)
     }
 }
 
@@ -199,5 +203,41 @@ mod tests {
         assert!(nominal(&program, "Option", Prelude::Interface).is_none());
         program.module_uses.remove(0);
         assert!(nominal(&program, "Option", Prelude::OptionResult).is_none());
+    }
+
+    #[test]
+    fn dynamic_bindings_allocate_only_the_shared_text_and_release_it_once() {
+        use crate::bounded_output::with_limit_usage;
+        use crate::test_allocation_observer::measure;
+
+        for binding in [
+            Binding::Source(""),
+            Binding::Source("app.record"),
+            Binding::Source("λ.函数.main"),
+            Binding::Source("id\0suffix"),
+            Binding::Source(crate::prelude::OPTION_ID),
+            Binding::Prelude("future.prelude"),
+        ] {
+            let text = match &binding {
+                Binding::Source(id) | Binding::Prelude(id) => *id,
+            };
+            let expected = DeclarationId::new(text);
+            let backing = DeclarationId::shared_backing_bytes(text.len()).unwrap();
+            let (((), observed), overflow, used) = with_limit_usage(0, || {
+                measure(|| {
+                    let id = binding.into_id();
+                    assert_eq!(id, expected);
+                    assert!(!id.is_compiler_static());
+                    let retained = id.clone();
+                    drop(id);
+                    assert_eq!(retained.as_str(), text);
+                })
+            });
+            assert!(!overflow && !observed.invalid);
+            assert_eq!(used, 0);
+            assert_eq!((observed.allocations, observed.reallocations), (1, 0));
+            assert_eq!((observed.allocated, observed.highwater), (backing, backing));
+            assert_eq!((observed.freed, observed.live), (backing, 0));
+        }
     }
 }

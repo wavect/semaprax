@@ -1,6 +1,7 @@
 //! Complete ordinary inventory validation with bounded retained directories.
 //! This compatibility collector has no physical payer. Paid adoption is separate;
 //! it must not be confused with the selected primitive constructor boundary.
+use super::inventory_builder::OrdinaryShape;
 use super::*;
 mod generic_record;
 mod support;
@@ -140,6 +141,32 @@ struct InventoryBuilder<'a> {
     live_owned_parameters: Discard<CleanupStorageId>,
     conditional_owned_parameters: Discard<ConditionalVariantEntry>,
 }
+impl<'a> OrdinaryShape<'a> for InventoryBuilder<'a> {
+    fn context(&self) -> &'a dyn ReplayContext {
+        self.program
+    }
+    fn charge_frame(&self) -> Result<(), Diagnostic> {
+        self.charge(1)
+    }
+    fn shape_needs_drop(&self, ty: &ResolvedType) -> Result<bool, Diagnostic> {
+        self.needs_drop(ty)
+    }
+    fn generic_shape(
+        &mut self,
+        ty: &ResolvedType,
+        storage: CleanupStorageId,
+        projections: &[DeclarationId],
+    ) -> Result<FieldLivenessShape, Diagnostic> {
+        self.shape_for_concrete_generic_record(ty, storage, projections)
+    }
+    fn flag_count(&self) -> usize {
+        self.flags.len()
+    }
+    fn push_flag(&mut self, flag: CleanupFlag) {
+        self.flags.push(flag);
+    }
+}
+
 impl InventoryBuilder<'_> {
     fn charge(&self, _units: usize) -> Result<(), Diagnostic> {
         Ok(())
@@ -158,7 +185,7 @@ impl InventoryBuilder<'_> {
         let index = u32::try_from(self.slots.len())
             .map_err(|_| cleanup_error("too many cleanup storage candidates"))?;
         let storage = CleanupStorageId(index);
-        let shape = self.shape_for_type(&ty, storage)?;
+        let shape = self.ordinary_shape(&ty, storage)?;
         support::reserve(&mut self.slots, 1)?;
         self.slots.push(CleanupStorageSlot {
             id: storage,
@@ -198,305 +225,6 @@ impl InventoryBuilder<'_> {
             variant: declaration.clone(),
             cases: conditional_cases,
         }))
-    }
-
-    fn shape_for_type(
-        &mut self,
-        ty: &ResolvedType,
-        storage: CleanupStorageId,
-    ) -> Result<FieldLivenessShape, Diagnostic> {
-        enum Frame<'a> {
-            Enter(&'a ResolvedType),
-            Children(
-                &'a DeclarationId,
-                &'a [crate::hir::ResolvedFieldDeclaration],
-                usize,
-            ),
-            FinishField(&'a crate::hir::ResolvedFieldDeclaration),
-            FinishRecord(&'a DeclarationId, usize),
-        }
-
-        const { assert!(std::mem::size_of::<Frame<'static>>() == 40) };
-
-        let mut frames = vec![Frame::Enter(ty)];
-        let mut projections = Vec::<DeclarationId>::new();
-        let mut shapes = Vec::new();
-        while let Some(frame) = frames.pop() {
-            self.charge(1)?;
-
-            match frame {
-                Frame::Enter(ty) => {
-                    if !self.needs_drop(ty)? {
-                        shapes.push(FieldLivenessShape::NoDrop);
-                        continue;
-                    }
-                    if let Some(id) = primitive_leaf_lifecycle(ty) {
-                        let flag_index = u32::try_from(self.flags.len())
-                            .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                        let flag = LivenessFlagId(flag_index);
-                        let lifecycle = DeclarationId::new(id);
-                        self.flags.push(CleanupFlag {
-                            id: flag,
-                            place: CleanupPlace {
-                                storage,
-                                projections: projections.clone(),
-                            },
-                            lifecycle: lifecycle.clone(),
-                        });
-                        shapes.push(FieldLivenessShape::Leaf { flag, lifecycle });
-                        continue;
-                    }
-                    if is_owned_bounded_vec_type(ty)
-                        || crate::hir::owned_record_collection::is_owned_record_vec_type(
-                            self.program.declarations(),
-                            ty,
-                        )
-                        || crate::hir::owned_leaf_collection::is_copy_or_leaf_vec(
-                            self.program.declarations(),
-                            ty,
-                        )
-                        || crate::iterator_ops::is_iter(ty)
-                    {
-                        let flag_index = u32::try_from(self.flags.len())
-                            .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                        let flag = LivenessFlagId(flag_index);
-                        let lifecycle = DeclarationId::new(if crate::iterator_ops::is_iter(ty) {
-                            ITER_DROP_LIFECYCLE_ID
-                        } else {
-                            VEC_DROP_LIFECYCLE_ID
-                        });
-                        self.flags.push(CleanupFlag {
-                            id: flag,
-                            place: CleanupPlace {
-                                storage,
-                                projections: projections.clone(),
-                            },
-                            lifecycle: lifecycle.clone(),
-                        });
-                        shapes.push(FieldLivenessShape::Leaf { flag, lifecycle });
-                        continue;
-                    }
-                    if is_owned_bounded_box_type(ty) {
-                        let flag_index = u32::try_from(self.flags.len())
-                            .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                        let flag = LivenessFlagId(flag_index);
-                        let lifecycle =
-                            DeclarationId::compiler(crate::hir::CompilerDeclaration::BoxDrop);
-                        self.flags.push(CleanupFlag {
-                            id: flag,
-                            place: CleanupPlace {
-                                storage,
-                                projections: projections.clone(),
-                            },
-                            lifecycle: lifecycle.clone(),
-                        });
-                        shapes.push(FieldLivenessShape::Leaf { flag, lifecycle });
-                        continue;
-                    }
-                    let ResolvedType::Nominal {
-                        declaration,
-                        arguments,
-                    } = ty
-                    else {
-                        return Err(cleanup_error(format!(
-                            "droppable type `{}` is not nominal",
-                            ty.identity_key()
-                        )));
-                    };
-                    let declaration_item = self
-                        .program
-                        .types()
-                        .iter()
-                        .find(|item| item.id == *declaration)
-                        .ok_or_else(|| {
-                            cleanup_error(format!("unknown cleanup type `{declaration}`"))
-                        })?;
-                    match &declaration_item.kind {
-                        ResolvedTypeDeclarationKind::Resource { drop } => {
-                            if !arguments.is_empty() {
-                                return Err(cleanup_error(format!(
-                                    "droppable type `{}` has unsupported generic arguments",
-                                    ty.identity_key()
-                                )));
-                            }
-                            let flag_index = u32::try_from(self.flags.len())
-                                .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                            let flag = LivenessFlagId(flag_index);
-                            self.flags.push(CleanupFlag {
-                                id: flag,
-                                place: CleanupPlace {
-                                    storage,
-                                    projections: projections.clone(),
-                                },
-                                lifecycle: drop.id.clone(),
-                            });
-                            shapes.push(FieldLivenessShape::Leaf {
-                                flag,
-                                lifecycle: drop.id.clone(),
-                            });
-                        }
-                        ResolvedTypeDeclarationKind::Record { fields }
-                        | ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                            if !arguments.is_empty() {
-                                if !matches!(
-                                    &declaration_item.kind,
-                                    ResolvedTypeDeclarationKind::Record { .. }
-                                ) {
-                                    return Err(cleanup_error(format!(
-                                        "droppable type `{}` has unsupported generic arguments",
-                                        ty.identity_key()
-                                    )));
-                                }
-                                shapes.push(self.shape_for_concrete_generic_record(
-                                    ty,
-                                    storage,
-                                    &projections,
-                                )?);
-                                continue;
-                            }
-                            frames.try_reserve(2).map_err(|_| {
-                                cleanup_error("cleanup shape capacity exceeds address space")
-                            })?;
-                            frames.push(Frame::FinishRecord(declaration, fields.len()));
-                            frames.push(Frame::Children(declaration, fields, 0));
-                        }
-                        ResolvedTypeDeclarationKind::Variant { cases } => {
-                            let mut case_shapes = Vec::with_capacity(cases.len());
-                            for case in cases {
-                                let mut fields = Vec::with_capacity(case.fields.len());
-                                for field in &case.fields {
-                                    let field_ty = crate::hir::substitute_type(
-                                        &field.ty,
-                                        declaration,
-                                        arguments,
-                                    )?;
-                                    let shape = if variant_record_field(
-                                        self.program,
-                                        ty,
-                                        &case.id,
-                                        &field.id,
-                                        &field_ty,
-                                    ) {
-                                        let mut nested = projections.clone();
-                                        nested.push(case.id.clone());
-                                        nested.push(field.id.clone());
-                                        self.shape_for_concrete_generic_record(
-                                            &field_ty, storage, &nested,
-                                        )?
-                                    } else if self.needs_drop(&field_ty)? {
-                                        let leaf_lifecycle = variant_leaf_lifecycle(self.program, ty, &case.id, &field.id, &field_ty)
-                                            .ok_or_else(|| cleanup_error("droppable variant field is outside its admitted cleanup profile"))?;
-                                        let flag_index =
-                                            u32::try_from(self.flags.len()).map_err(|_| {
-                                                cleanup_error("too many cleanup liveness flags")
-                                            })?;
-                                        let flag = LivenessFlagId(flag_index);
-                                        let lifecycle = DeclarationId::new(leaf_lifecycle);
-                                        let mut leaf_projections = projections.clone();
-                                        leaf_projections.push(case.id.clone());
-                                        leaf_projections.push(field.id.clone());
-                                        self.flags.push(CleanupFlag {
-                                            id: flag,
-                                            place: CleanupPlace {
-                                                storage,
-                                                projections: leaf_projections,
-                                            },
-                                            lifecycle: lifecycle.clone(),
-                                        });
-                                        FieldLivenessShape::Leaf { flag, lifecycle }
-                                    } else {
-                                        FieldLivenessShape::NoDrop
-                                    };
-                                    fields.push(FieldLiveness {
-                                        field: field.id.clone(),
-                                        field_index: field.index,
-                                        shape,
-                                    });
-                                }
-                                case_shapes.push(VariantCaseLiveness {
-                                    case: case.id.clone(),
-                                    case_index: case.index,
-                                    fields,
-                                });
-                            }
-                            shapes.push(FieldLivenessShape::Variant {
-                                declaration: declaration.clone(),
-                                cases: case_shapes,
-                            });
-                        }
-                    }
-                }
-                Frame::Children(declaration, fields, index) => {
-                    let Some(field) = fields.get(index) else {
-                        continue;
-                    };
-                    frames.try_reserve(3).map_err(|_| {
-                        cleanup_error("cleanup shape capacity exceeds address space")
-                    })?;
-                    frames.push(Frame::Children(declaration, fields, index + 1));
-                    frames.push(Frame::FinishField(field));
-                    projections.push(field.id.clone());
-                    frames.push(Frame::Enter(&field.ty));
-                }
-                Frame::FinishField(field) => {
-                    let shape = shapes
-                        .pop()
-                        .ok_or_else(|| cleanup_error("cleanup field shape is absent"))?;
-                    if projections.pop().as_ref() != Some(&field.id) {
-                        return Err(cleanup_error("cleanup projection stack is inconsistent"));
-                    }
-                    shapes.push(FieldLivenessShape::Record {
-                        declaration: field.id.clone(),
-                        fields: vec![FieldLiveness {
-                            field: field.id.clone(),
-                            field_index: field.index,
-                            shape,
-                        }],
-                    });
-                }
-                Frame::FinishRecord(declaration, field_count) => {
-                    let split = shapes
-                        .len()
-                        .checked_sub(field_count)
-                        .ok_or_else(|| cleanup_error("cleanup record shapes are incomplete"))?;
-                    let mut fields = Vec::with_capacity(field_count);
-                    if fields.capacity() != field_count {
-                        return Err(cleanup_error("cleanup record field capacity is not exact"));
-                    }
-                    for shape in shapes.drain(split..) {
-                        let field = match shape {
-                            FieldLivenessShape::Record {
-                                declaration: field,
-                                mut fields,
-                            } if fields.len() == 1 && fields[0].field == field => fields.remove(0),
-                            _ => unreachable!("field wrapper is internal to shape construction"),
-                        };
-                        if fields.len() == fields.capacity() {
-                            return Err(cleanup_error(
-                                "cleanup record field capacity was exhausted",
-                            ));
-                        }
-                        fields.push(field);
-                    }
-                    if fields.len() != field_count || fields.capacity() != field_count {
-                        return Err(cleanup_error(
-                            "cleanup record field capacity disagrees with its shape",
-                        ));
-                    }
-
-                    shapes.push(FieldLivenessShape::Record {
-                        declaration: declaration.clone(),
-                        fields,
-                    });
-                }
-            }
-        }
-        if shapes.len() != 1 || !projections.is_empty() {
-            return Err(cleanup_error("cleanup shape traversal did not settle"));
-        }
-        let shape = shapes.pop().expect("shape count checked above");
-        cleanup_shape_profile(&shape)?;
-        Ok(shape)
     }
 
     fn collect_expression(&mut self, expression: &ResolvedExpr) -> Result<(), Diagnostic> {

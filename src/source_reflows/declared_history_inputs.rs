@@ -66,8 +66,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-5.json"
         )),
-        16347,
-        "54bc5f2bb97f3d3811e173c9c84f2c089bfe9440f254287bccefa66f366042db",
+        31480,
+        "39ffd4c6affae3b9b8474eb64ce799330fb11fee81eb3c0c18d5b3a1357cbe43",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-6.json",
@@ -75,8 +75,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-6.json"
         )),
-        321432,
-        "14390ad9b0bbc51a4fade7b9456f9f1b82e6b1be3d3b176fe3118249817c3a38",
+        336565,
+        "abacab626bba6d544bc6fa3321e2afe790edc4e9d46139fa217596a609c747b6",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-7.json",
@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         134767,
-        "b23c2113fea1606b8566c2f78980b94ecd21aab5eb764cbcf0c35c19057531f5",
+        "3bfc35dfd586ddf1f3a9c382964f815108ed2d6f459d875714d52ad57a18f194",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",

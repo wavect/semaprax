@@ -351,6 +351,65 @@ impl InventoryBuilder<'_> {
         if self.physical.is_some() {
             return self.selected_shape(ty, storage);
         }
+        self.ordinary_shape(ty, storage)
+    }
+}
+
+/// Ordinary inventories and compact summaries visit exactly the same fields.
+/// Selected physical constructors keep their own admission and reservation path.
+pub(super) trait OrdinaryShape<'program> {
+    fn context(&self) -> &'program dyn ReplayContext;
+    fn charge_frame(&self) -> Result<(), Diagnostic>;
+    fn shape_needs_drop(&self, ty: &ResolvedType) -> Result<bool, Diagnostic>;
+    fn generic_shape(
+        &mut self,
+        ty: &ResolvedType,
+        storage: CleanupStorageId,
+        projections: &[DeclarationId],
+    ) -> Result<FieldLivenessShape, Diagnostic>;
+    fn flag_count(&self) -> usize;
+    fn push_flag(&mut self, flag: CleanupFlag);
+    #[cfg(test)]
+    const TRACK_CAPACITY: bool = false;
+    #[cfg(test)]
+    fn retained_shape_capacity(&self) -> Option<usize> {
+        None
+    }
+
+    fn leaf(
+        &mut self,
+        storage: CleanupStorageId,
+        projections: &[DeclarationId],
+        variant: Option<(&DeclarationId, &DeclarationId)>,
+        lifecycle: DeclarationId,
+    ) -> Result<FieldLivenessShape, Diagnostic> {
+        let index = u32::try_from(self.flag_count())
+            .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
+        let flag = LivenessFlagId(index);
+        let mut path =
+            Vec::with_capacity(projections.len() + if variant.is_some() { 2 } else { 0 });
+        path.extend_from_slice(projections);
+        if let Some((case, field)) = variant {
+            path.push(case.clone());
+            path.push(field.clone());
+        }
+        self.push_flag(CleanupFlag {
+            id: flag,
+            place: CleanupPlace {
+                storage,
+                projections: path,
+            },
+            lifecycle: lifecycle.clone(),
+        });
+        Ok(FieldLivenessShape::Leaf { flag, lifecycle })
+    }
+
+    fn ordinary_shape(
+        &mut self,
+        ty: &ResolvedType,
+        storage: CleanupStorageId,
+    ) -> Result<FieldLivenessShape, Diagnostic> {
+        let program = self.context();
         enum Frame<'a> {
             Enter(&'a ResolvedType),
             Children(
@@ -368,9 +427,9 @@ impl InventoryBuilder<'_> {
         let mut projections = Vec::<DeclarationId>::new();
         let mut shapes = Vec::new();
         while let Some(frame) = frames.pop() {
-            self.charge(1)?;
+            self.charge_frame()?;
             #[cfg(test)]
-            if self.physical.is_none() {
+            if let Some(retained) = self.retained_shape_capacity() {
                 note_capacity_high_water(
                     frames.capacity() * std::mem::size_of::<Frame<'_>>()
                         + projections.capacity() * std::mem::size_of::<DeclarationId>()
@@ -379,82 +438,23 @@ impl InventoryBuilder<'_> {
                             .map(|id| id.as_str().len())
                             .sum::<usize>()
                         + shapes.capacity() * std::mem::size_of::<FieldLivenessShape>()
-                        + self.slots.capacity() * std::mem::size_of::<CleanupStorageSlot>()
-                        + self.flags.capacity() * std::mem::size_of::<CleanupFlag>()
-                        + self.live_owned_parameters.capacity()
-                            * std::mem::size_of::<CleanupStorageId>()
-                        + self.slots.iter().map(slot_owned_capacity).sum::<usize>()
-                        + self.flags.iter().map(flag_owned_capacity).sum::<usize>()
+                        + retained
                         + shapes.iter().map(shape_owned_capacity).sum::<usize>(),
                 );
             }
             match frame {
                 Frame::Enter(ty) => {
-                    if !self.needs_drop(ty)? {
+                    if !self.shape_needs_drop(ty)? {
                         shapes.push(FieldLivenessShape::NoDrop);
                         continue;
                     }
-                    if let Some(id) = primitive_leaf_lifecycle(ty) {
-                        let flag_index = u32::try_from(self.flags.len())
-                            .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                        let flag = LivenessFlagId(flag_index);
-                        let lifecycle = DeclarationId::new(id);
-                        self.flags.push(CleanupFlag {
-                            id: flag,
-                            place: CleanupPlace {
-                                storage,
-                                projections: projections.clone(),
-                            },
-                            lifecycle: lifecycle.clone(),
-                        });
-                        shapes.push(FieldLivenessShape::Leaf { flag, lifecycle });
-                        continue;
-                    }
-                    if is_owned_bounded_vec_type(ty)
-                        || crate::hir::owned_record_collection::is_owned_record_vec_type(
-                            self.program.declarations(),
-                            ty,
-                        )
-                        || crate::hir::owned_leaf_collection::is_copy_or_leaf_vec(
-                            self.program.declarations(),
-                            ty,
-                        )
-                        || crate::iterator_ops::is_iter(ty)
-                    {
-                        let flag_index = u32::try_from(self.flags.len())
-                            .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                        let flag = LivenessFlagId(flag_index);
-                        let lifecycle = DeclarationId::new(if crate::iterator_ops::is_iter(ty) {
-                            ITER_DROP_LIFECYCLE_ID
-                        } else {
-                            VEC_DROP_LIFECYCLE_ID
-                        });
-                        self.flags.push(CleanupFlag {
-                            id: flag,
-                            place: CleanupPlace {
-                                storage,
-                                projections: projections.clone(),
-                            },
-                            lifecycle: lifecycle.clone(),
-                        });
-                        shapes.push(FieldLivenessShape::Leaf { flag, lifecycle });
-                        continue;
-                    }
-                    if is_owned_bounded_box_type(ty) {
-                        let flag_index = u32::try_from(self.flags.len())
-                            .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                        let flag = LivenessFlagId(flag_index);
-                        let lifecycle =
-                            DeclarationId::compiler(crate::hir::CompilerDeclaration::BoxDrop);
-                        self.flags.push(CleanupFlag {
-                            id: flag,
-                            place: CleanupPlace {
-                                storage,
-                                projections: projections.clone(),
-                            },
-                            lifecycle: lifecycle.clone(),
-                        });
-                        shapes.push(FieldLivenessShape::Leaf { flag, lifecycle });
+                    if let Some(tag) = inventory_leaf(program, ty) {
+                        shapes.push(self.leaf(
+                            storage,
+                            &projections,
+                            None,
+                            DeclarationId::compiler(tag),
+                        )?);
                         continue;
                     }
                     let ResolvedType::Nominal {
@@ -467,8 +467,7 @@ impl InventoryBuilder<'_> {
                             ty.identity_key()
                         )));
                     };
-                    let declaration_item = self
-                        .program
+                    let declaration_item = program
                         .types()
                         .iter()
                         .find(|item| item.id == *declaration)
@@ -483,21 +482,7 @@ impl InventoryBuilder<'_> {
                                     ty.identity_key()
                                 )));
                             }
-                            let flag_index = u32::try_from(self.flags.len())
-                                .map_err(|_| cleanup_error("too many cleanup liveness flags"))?;
-                            let flag = LivenessFlagId(flag_index);
-                            self.flags.push(CleanupFlag {
-                                id: flag,
-                                place: CleanupPlace {
-                                    storage,
-                                    projections: projections.clone(),
-                                },
-                                lifecycle: drop.id.clone(),
-                            });
-                            shapes.push(FieldLivenessShape::Leaf {
-                                flag,
-                                lifecycle: drop.id.clone(),
-                            });
+                            shapes.push(self.leaf(storage, &projections, None, drop.id.clone())?);
                         }
                         ResolvedTypeDeclarationKind::Record { fields }
                         | ResolvedTypeDeclarationKind::Class { fields, .. } => {
@@ -511,11 +496,7 @@ impl InventoryBuilder<'_> {
                                         ty.identity_key()
                                     )));
                                 }
-                                shapes.push(self.shape_for_concrete_generic_record(
-                                    ty,
-                                    storage,
-                                    &projections,
-                                )?);
+                                shapes.push(self.generic_shape(ty, storage, &projections)?);
                                 continue;
                             }
                             frames.try_reserve(2).map_err(|_| {
@@ -535,39 +516,21 @@ impl InventoryBuilder<'_> {
                                         arguments,
                                     )?;
                                     let shape = if variant_record_field(
-                                        self.program,
-                                        ty,
-                                        &case.id,
-                                        &field.id,
-                                        &field_ty,
+                                        program, ty, &case.id, &field.id, &field_ty,
                                     ) {
                                         let mut nested = projections.clone();
                                         nested.push(case.id.clone());
                                         nested.push(field.id.clone());
-                                        self.shape_for_concrete_generic_record(
-                                            &field_ty, storage, &nested,
-                                        )?
-                                    } else if self.needs_drop(&field_ty)? {
-                                        let leaf_lifecycle = variant_leaf_lifecycle(self.program, ty, &case.id, &field.id, &field_ty)
+                                        self.generic_shape(&field_ty, storage, &nested)?
+                                    } else if self.shape_needs_drop(&field_ty)? {
+                                        let lifecycle = variant_leaf_identity(program, ty, &case.id, &field.id, &field_ty)
                                             .ok_or_else(|| cleanup_error("droppable variant field is outside its admitted cleanup profile"))?;
-                                        let flag_index =
-                                            u32::try_from(self.flags.len()).map_err(|_| {
-                                                cleanup_error("too many cleanup liveness flags")
-                                            })?;
-                                        let flag = LivenessFlagId(flag_index);
-                                        let lifecycle = DeclarationId::new(leaf_lifecycle);
-                                        let mut leaf_projections = projections.clone();
-                                        leaf_projections.push(case.id.clone());
-                                        leaf_projections.push(field.id.clone());
-                                        self.flags.push(CleanupFlag {
-                                            id: flag,
-                                            place: CleanupPlace {
-                                                storage,
-                                                projections: leaf_projections,
-                                            },
-                                            lifecycle: lifecycle.clone(),
-                                        });
-                                        FieldLivenessShape::Leaf { flag, lifecycle }
+                                        self.leaf(
+                                            storage,
+                                            &projections,
+                                            Some((&case.id, &field.id)),
+                                            lifecycle.into_id(),
+                                        )?
                                     } else {
                                         FieldLivenessShape::NoDrop
                                     };
@@ -648,24 +611,27 @@ impl InventoryBuilder<'_> {
                         ));
                     }
                     #[cfg(test)]
-                    note_capacity_high_water(
-                        frames.capacity() * std::mem::size_of::<Frame<'_>>()
-                            + projections.capacity() * std::mem::size_of::<DeclarationId>()
-                            + projections
-                                .iter()
-                                .map(|id| id.as_str().len())
-                                .sum::<usize>()
-                            + shapes.capacity() * std::mem::size_of::<FieldLivenessShape>()
-                            + shapes.iter().map(shape_owned_capacity).sum::<usize>()
-                            + fields.capacity() * std::mem::size_of::<FieldLiveness>()
-                            + fields
-                                .iter()
-                                .map(|field| {
-                                    field.field.as_str().len() + shape_owned_capacity(&field.shape)
-                                })
-                                .sum::<usize>()
-                            + declaration.as_str().len(),
-                    );
+                    if Self::TRACK_CAPACITY {
+                        note_capacity_high_water(
+                            frames.capacity() * std::mem::size_of::<Frame<'_>>()
+                                + projections.capacity() * std::mem::size_of::<DeclarationId>()
+                                + projections
+                                    .iter()
+                                    .map(|id| id.as_str().len())
+                                    .sum::<usize>()
+                                + shapes.capacity() * std::mem::size_of::<FieldLivenessShape>()
+                                + shapes.iter().map(shape_owned_capacity).sum::<usize>()
+                                + fields.capacity() * std::mem::size_of::<FieldLiveness>()
+                                + fields
+                                    .iter()
+                                    .map(|field| {
+                                        field.field.as_str().len()
+                                            + shape_owned_capacity(&field.shape)
+                                    })
+                                    .sum::<usize>()
+                                + declaration.as_str().len(),
+                        );
+                    }
                     shapes.push(FieldLivenessShape::Record {
                         declaration: declaration.clone(),
                         fields,
@@ -680,7 +646,70 @@ impl InventoryBuilder<'_> {
         cleanup_shape_profile(&shape)?;
         Ok(shape)
     }
+}
 
+fn inventory_leaf(
+    program: &dyn ReplayContext,
+    ty: &ResolvedType,
+) -> Option<crate::hir::CompilerDeclaration> {
+    use crate::hir::CompilerDeclaration as Id;
+    if let Some(tag) = primitive_leaf_lifecycle_identity(ty) {
+        return Some(tag);
+    }
+    let declarations = program.declarations();
+    if is_owned_bounded_vec_type(ty)
+        || crate::hir::owned_record_collection::is_owned_record_vec_type(declarations, ty)
+        || crate::hir::owned_leaf_collection::is_copy_or_leaf_vec(declarations, ty)
+    {
+        Some(Id::VecDrop)
+    } else if crate::iterator_ops::is_iter(ty) {
+        Some(Id::IterDrop)
+    } else if is_owned_bounded_box_type(ty) {
+        Some(Id::BoxDrop)
+    } else {
+        None
+    }
+}
+
+impl<'a> OrdinaryShape<'a> for InventoryBuilder<'a> {
+    fn context(&self) -> &'a dyn ReplayContext {
+        self.program
+    }
+    fn charge_frame(&self) -> Result<(), Diagnostic> {
+        self.charge(1)
+    }
+    fn shape_needs_drop(&self, ty: &ResolvedType) -> Result<bool, Diagnostic> {
+        self.needs_drop(ty)
+    }
+    fn generic_shape(
+        &mut self,
+        ty: &ResolvedType,
+        storage: CleanupStorageId,
+        projections: &[DeclarationId],
+    ) -> Result<FieldLivenessShape, Diagnostic> {
+        self.shape_for_concrete_generic_record(ty, storage, projections)
+    }
+    fn flag_count(&self) -> usize {
+        self.flags.len()
+    }
+    fn push_flag(&mut self, flag: CleanupFlag) {
+        self.flags.push(flag);
+    }
+    #[cfg(test)]
+    const TRACK_CAPACITY: bool = true;
+    #[cfg(test)]
+    fn retained_shape_capacity(&self) -> Option<usize> {
+        Some(
+            self.slots.capacity() * std::mem::size_of::<CleanupStorageSlot>()
+                + self.flags.capacity() * std::mem::size_of::<CleanupFlag>()
+                + self.live_owned_parameters.capacity() * std::mem::size_of::<CleanupStorageId>()
+                + self.slots.iter().map(slot_owned_capacity).sum::<usize>()
+                + self.flags.iter().map(flag_owned_capacity).sum::<usize>(),
+        )
+    }
+}
+
+impl InventoryBuilder<'_> {
     fn collect_expression(&mut self, expression: &ResolvedExpr) -> Result<(), Diagnostic> {
         enum Frame<'a> {
             Enter(&'a ResolvedExpr),

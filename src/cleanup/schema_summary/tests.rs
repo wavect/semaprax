@@ -48,6 +48,26 @@ fn complete_ordinary_summary_matches_full_receiver_and_receiving_drop() {
     }
 }
 #[test]
+fn ordinary_byte_leaves_use_compiler_ids_in_discovery_order() {
+    let program = program();
+    let function = program
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "summary.main")
+        .unwrap();
+    let inventory = build_inventory(&program, function).unwrap();
+    let summary = collect(&program, function).unwrap();
+    assert!(!inventory.flags.is_empty());
+    assert_eq!(summary.flag_count, inventory.flags.len());
+    for (index, flag) in inventory.flags.iter().enumerate() {
+        assert_eq!(flag.id, LivenessFlagId(index as u32));
+        assert_eq!(flag.lifecycle.as_str(), BYTES_DROP_LIFECYCLE_ID);
+        assert_eq!(flag.lifecycle.owned_allocation_bytes(), 0);
+        assert!(flag.place.projections.is_empty());
+    }
+}
+
+#[test]
 fn late_missing_type_preserves_full_first_diagnostic_after_earlier_owners() {
     let program = program();
     let mut function = program

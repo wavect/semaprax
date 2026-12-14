@@ -201,6 +201,7 @@ def check_invocations(output):
         (exact - 1, 0, False, short_used), (exact, 1, False, short_used), (0, 0, False, 0),
     ]:
         raise ValueError("unexpected ordinary invocation boundaries")
+    return exact
 
 
 def status_results(output):

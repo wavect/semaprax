@@ -281,6 +281,20 @@ the full difference in totals. Untraced charges are equal across layouts
 within each fixture. The trace cannot establish allocation counts or peak
 memory. Those figures come from the separate runs above.
 
+The verifier also compares the order of reservations common to both runs.
+The saved local traces matched for 1,478 events in Small, 78,531 in Status
+and 1,237,325 in Alternating. It hashes the phase and byte count as events
+arrive. For arrays it compares element counts so the layout can change.
+For the four receiving and release charges affected by arena width, it
+compares phase order and leaves the amounts in the invoice comparison.
+Sparse-only events contribute to the invoice but have no baseline position.
+This checks the traced reservations on successful replay. It cannot prove
+destructor order or where a shorter budget would fail.
+
+Run `python3 -B docs/evidence/expression-fact-arena/opt946/test_attribution.py`
+for synthetic controls covering reordered operations, equal-total changes,
+invalid array sites and an unexplained invoice difference.
+
 To generate a fresh TSV in a scratch directory, run
 `python3 -B docs/evidence/expression-fact-arena/opt946/attribution.py "$OPT946_SCRATCH"`.
 Raw events use temporary files on that disk. Only changed phase totals

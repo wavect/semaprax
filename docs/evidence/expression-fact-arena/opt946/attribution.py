@@ -1,6 +1,7 @@
 """Attribute #946 ordinary invoice deltas in separate, instrumented private builds."""
 import argparse
 from collections import Counter
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -52,30 +53,91 @@ fn original_probe() {""")
 FIXTURES = {"small": "", "status": "-status", "alternating": "-alternating"}
 
 
+# Only these charges are added by the private sparse patch. Original operations
+# still have to appear in the same order, even when their physical widths differ.
+SPARSE_ONLY = {
+    "owner and initial reset", "payload storage", "SPARSE_NODE_BYTES",
+    "SPARSE_PAYLOAD_BYTES", "SPARSE_GROWTH_BYTES", "SPARSE_RESET_BYTES",
+    "DEBIT expression-fact sparse entry lookup controls",
+    "DEBIT expression-fact sparse payload lookup",
+    "SLOT expression-fact sparse payload lookup",
+}
+RESIZED_BANKS = {
+    "DEBIT invocation fact backing acquisition and returned receiver",
+    "DEBIT invocation fact complete receiving and release banks",
+    "DEBIT invocation status complete receiving and return banks",
+    "DEBIT ordinary structure scratch release transport",
+}
+
+
+class Replay:
+    """Stream the shared event sequence without keeping millions of rows in RAM."""
+
+    def __init__(self, variant):
+        self.variant = variant
+        self.counts = Counter()
+        self.charges = Counter()
+        self.order = sha256()
+        self.shared = 0
+
+    def record(self, label, amount, *, elements=None):
+        if amount <= 0 or not label.isprintable():
+            raise ValueError(f"invalid reservation {label!r}: {amount}")
+        self.counts[label] += 1
+        self.charges[label] += amount
+        if label in SPARSE_ONLY:
+            if self.variant != "candidate":
+                raise ValueError(f"sparse reservation on baseline: {label}")
+            return
+        # Compare growth targets, not the size of the arena or node type.
+        units = elements if elements is not None else amount
+        if label in RESIZED_BANKS:
+            units = "resized"
+        self.order.update(f"{label}\t{units}\n".encode())
+        self.shared += 1
+
+    def finish(self, name, total):
+        saved = (HERE / f"scope-{self.variant}{FIXTURES[name]}.txt").read_text()
+        if total != check_invocations(saved) or sum(self.charges.values()) > total:
+            raise ValueError(f"{self.variant} {name}: ledger mismatch")
+        if not self.shared or not self.counts["node storage"] or not self.counts["arena headers"]:
+            raise ValueError(f"{self.variant} {name}: missing arena reservations")
+        self.total = total
+        return self
+
+
 def array_label(sources, file, number, ty):
     """Use the caller expression in this exact build, never a saved line number."""
-    source = sources[Path(file).name][int(number) - 1]
-    if "arena_reserve_array" not in source:
+    lines = sources.get(Path(file))
+    if not lines or not 1 <= int(number) <= len(lines):
+        raise ValueError(f"invalid reservation location {file}:{number}")
+    source = lines[int(number) - 1]
+    site = re.search(r"arena_reserve_array::<(.+?)>\(", source)
+    if not site:
         raise ValueError(f"unrecognized reservation site {file}:{number}")
-    if ty == "u8":
+    generic = site[1].replace("<'hir>", "")
+    actual = ty.replace("<'_>", "")
+    if generic == ty == "u8":
         label = re.search(r"SPARSE_\w+", source)
         if "SPARSE_OWNER_BYTES" in source:
             return "owner and initial reset"
         return label[0] if label else "other byte arrays"
-    if "::arena::Node" in ty:
+    if generic == "Node" and actual.endswith("::arena::Node"):
         return "node storage"
-    if "::arena::Arena" in ty:
+    if generic in ("Self", "Arena") and actual.endswith("::arena::Arena"):
         return "arena headers"
-    if "::CallFact" in ty:
+    if generic == "Option<CallFact>" and actual.endswith("::CallFact>"):
         return "payload storage"
     raise ValueError(f"unrecognized array type {ty}")
 
 
 def summarize(root, variant, stream):
     facts = root / "src/cleanup_plan/replay/expression_facts"
-    sources = {p.name: p.read_text().splitlines()
-               for p in (facts / "arena.rs", facts / "arena/invocation.rs")}
+    sources = {}
+    for path in (facts / "arena.rs", facts / "arena/invocation.rs"):
+        sources[path.relative_to(root)] = sources[path.resolve()] = path.read_text().splitlines()
     result = {}
+    widths = {}
     active = None
     for raw in stream:
         line = raw.rstrip("\n")
@@ -83,32 +145,30 @@ def summarize(root, variant, stream):
             name = line[6:]
             if active or name not in FIXTURES or name in result:
                 raise ValueError(f"unexpected fixture {name}")
-            active, counts, charges = name, Counter(), Counter()
+            if name != tuple(FIXTURES)[len(result)]:
+                raise ValueError(f"unexpected fixture order: {name}")
+            active, replay = name, Replay(variant)
         elif active is None:
             if result or not line.startswith(("ARRAY ", "DEBIT ", "SLOT ")):
                 raise ValueError(f"unexpected event outside replay: {line}")
             continue  # Fixture compilation precedes the measured replay.
         elif line.startswith("END "):
-            total = int(line[4:])
-            saved = (HERE / f"scope-{variant}{FIXTURES[active]}.txt").read_text()
-            check_invocations(saved)
-            ample = re.search(r"^invocation limit=.*? used=(\d+) ", saved, re.MULTILINE)
-            if total != int(ample[1]) or sum(charges.values()) > total:
-                raise ValueError(f"{variant} {active}: ledger mismatch")
-            result[active] = total, counts, charges
+            result[active] = replay.finish(active, int(line[4:]))
             active = None
+        elif line.startswith("ARRAY "):
+            _, file, number, count, width, ty = line.split(" ", 5)
+            label = array_label(sources, file, number, ty)
+            count, width = int(count), int(width)
+            if count <= 0 or width <= 0 or (ty == "u8" and width != 1):
+                raise ValueError(f"invalid array dimensions: {line}")
+            if widths.setdefault(ty, width) != width:
+                raise ValueError(f"inconsistent array width: {ty}")
+            replay.record(label, count * width, elements=count)
         else:
-            if line.startswith("ARRAY "):
-                _, file, number, count, width, ty = line.split(" ", 5)
-                label = array_label(sources, file, number, ty)
-                amount = int(count) * int(width)
-            else:
-                route, size, phase = line.split(" ", 2)
-                if route not in ("DEBIT", "SLOT"):
-                    raise ValueError(f"unexpected trace event: {line}")
-                label, amount = f"{route} {phase}", int(size)
-            counts[label] += 1
-            charges[label] += amount
+            route, size, phase = line.split(" ", 2)
+            if route not in ("DEBIT", "SLOT") or not phase.strip():
+                raise ValueError(f"unexpected trace event: {line}")
+            replay.record(f"{route} {phase}", int(size))
     if active or result.keys() != FIXTURES.keys():
         raise ValueError("incomplete replay trace")
     return result
@@ -117,9 +177,12 @@ def summarize(root, variant, stream):
 def compare(baseline, candidate):
     rows = ["fixture\tphase\told_count\tnew_count\told_bytes\tnew_bytes\tdelta"]
     for name in FIXTURES:
-        old, before, left = baseline[name]
-        new, after, right = candidate[name]
-        if new - old != sum(right.values()) - sum(left.values()):
+        old, new = baseline[name], candidate[name]
+        if old.shared != new.shared or old.order.digest() != new.order.digest():
+            raise ValueError(f"{name}: shared reservation sequence changed")
+        before, left = old.counts, old.charges
+        after, right = new.counts, new.charges
+        if new.total - old.total != sum(right.values()) - sum(left.values()):
             raise ValueError(f"{name}: unexplained ledger delta")
         for label in sorted(left.keys() | right.keys()):
             if (left[label], before[label]) != (right[label], after[label]):

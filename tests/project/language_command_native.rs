@@ -5,7 +5,7 @@
 //! the direct native lane. This is product wiring evidence, not a second
 //! language-command implementation.
 
-use crate::command_fixture::{build, cli, fixture, run, LANGUAGE};
+use crate::command_fixture::{build, fixture, run, LANGUAGE};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -149,7 +149,7 @@ fn project_v6_native_publication_is_no_clobber_and_stable_id_selected() {
 #[test]
 fn project_run_names_the_entry_and_the_command_adapters() {
     let project = fixture(LANGUAGE);
-    let result = cli(&project, &["run", "semaprax.toml"]);
+    let result = project.cli(&["run", "semaprax.toml"]);
     assert!(result.status.success());
     assert_eq!(result.stdout, b"0\n");
     assert_eq!(
@@ -157,7 +157,7 @@ fn project_run_names_the_entry_and_the_command_adapters() {
         b"note: project run executes entry `main`; command function `spxgrep-language.run` is exercised by built native and web/npm adapters\n"
     );
 
-    let json = cli(&project, &["run", "semaprax.toml", "--json"]);
+    let json = project.cli(&["run", "semaprax.toml", "--json"]);
     assert!(json.status.success());
     assert!(json.stderr.is_empty());
     let envelope: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();

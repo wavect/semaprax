@@ -1,8 +1,15 @@
 //! Isolated inputs for commands that operate on a project directory.
+use crate::image_project::ProjectFixture;
 pub(super) use crate::standalone_cli::cli;
 use crate::temp_dir::TempDir;
 use std::fs;
 use std::path::Path;
+
+impl ProjectFixture {
+    pub(super) fn cli(&self, arguments: &[&str]) -> std::process::Output {
+        cli(self.path(), arguments)
+    }
+}
 
 pub(super) struct Fixture {
     pub(super) root: TempDir,
@@ -49,4 +56,14 @@ pub(super) fn example_fixture(label: &str, example: &str, manifest: Option<&str>
         }
     }
     Fixture { root }
+}
+
+#[track_caller]
+pub(super) fn replace_exactly_once(source: &str, needle: &str, replacement: &str) -> String {
+    assert_eq!(
+        source.matches(needle).count(),
+        1,
+        "fixture mutation needle must match exactly once: {needle}"
+    );
+    source.replacen(needle, replacement, 1)
 }

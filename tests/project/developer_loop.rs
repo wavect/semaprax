@@ -1,17 +1,8 @@
-use crate::cli_fixture::{calculator as fixture, cli};
+use crate::cli_fixture::{calculator as fixture, cli, replace_exactly_once};
 use crate::image_project::inventory;
 use crate::standalone_cli::{stderr, stdout};
 
 use sha2::{Digest, Sha256};
-
-fn replace_exactly_once(source: &str, needle: &str, replacement: &str) -> String {
-    assert_eq!(
-        source.matches(needle).count(),
-        1,
-        "fixture mutation needle must match exactly once: {needle}"
-    );
-    source.replacen(needle, replacement, 1)
-}
 
 fn replay_payload_digest(envelope: &str) -> String {
     let marker = ",\"payload_digest\":";

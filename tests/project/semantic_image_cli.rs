@@ -1,30 +1,12 @@
 //! CLI boundary regressions; image bytes never grant source authority.
 
+use crate::cli_fixture::replace_exactly_once;
 use crate::image_project::ProjectFixture;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use semaprax::project::{self, ProjectSemanticImage, MAX_SEMANTIC_IMAGE_BYTES};
 
-struct Fixture(ProjectFixture);
-
-impl Fixture {
-    fn new() -> Self {
-        let project = ProjectFixture::from_example(
-            "image-cli",
-            "calculator-project",
-            &crate::image_project::CALCULATOR_FILES,
-        );
-        Self(project)
-    }
-
-    fn cli(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_semaprax"))
-            .current_dir(self.0.path())
-            .args(arguments)
-            .output()
-            .unwrap()
-    }
-
+impl ProjectFixture {
     fn image(&self) -> Vec<u8> {
         let output = self.cli(&["project-image", "semaprax.toml"]);
         assert!(output.status.success(), "{:?}", output);
@@ -44,7 +26,7 @@ fn assert_domain_failure(output: Output, code: &str) {
 
 #[test]
 fn image_commands_require_exact_positional_operands_before_loading_inputs() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator_named("image-cli");
     for (command, required) in [
         ("project-image", 1),
         ("project-image-verify", 2),
@@ -68,19 +50,19 @@ fn image_commands_require_exact_positional_operands_before_loading_inputs() {
 
 #[test]
 fn image_stdout_is_exact_rebuildable_api_bytes_and_creates_no_cache() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator_named("image-cli");
     let first = fixture.image();
     assert_eq!(first, fixture.image());
     assert!(first.ends_with(b"\n"));
     assert!(!first.ends_with(b"\n\n"));
-    let expected = project::with_authenticated_project(&fixture.0.manifest(), |snapshot| {
+    let expected = project::with_authenticated_project(&fixture.manifest(), |snapshot| {
         let image =
             ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
         Ok(image.to_json().as_bytes().to_vec())
     })
     .unwrap();
     assert_eq!(first, expected);
-    let mut files = std::fs::read_dir(fixture.0.path())
+    let mut files = std::fs::read_dir(fixture.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect::<Vec<_>>();
@@ -90,10 +72,10 @@ fn image_stdout_is_exact_rebuildable_api_bytes_and_creates_no_cache() {
 
 #[test]
 fn exact_replay_receipt_and_symbol_use_the_current_authenticated_revision() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator_named("image-cli");
     let image = fixture.image();
     let image_json: serde_json::Value = serde_json::from_slice(&image).unwrap();
-    std::fs::write(fixture.0.path().join("image.json"), &image).unwrap();
+    std::fs::write(fixture.path().join("image.json"), &image).unwrap();
     let output = fixture.cli(&["project-image-verify", "semaprax.toml", "image.json"]);
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty());
@@ -102,7 +84,7 @@ fn exact_replay_receipt_and_symbol_use_the_current_authenticated_revision() {
         receipt["schema"],
         "semaprax.semantic-workspace-image-receipt.v1"
     );
-    let expected_digest = project::with_authenticated_project(&fixture.0.manifest(), |snapshot| {
+    let expected_digest = project::with_authenticated_project(&fixture.manifest(), |snapshot| {
         let image =
             ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
         Ok(image.image_digest().to_owned())
@@ -115,7 +97,7 @@ fn exact_replay_receipt_and_symbol_use_the_current_authenticated_revision() {
 
     let output = fixture.cli(&["project-symbol", "semaprax.toml", "calculator.add"]);
     assert!(output.status.success(), "{output:?}");
-    let expected = project::with_authenticated_project(&fixture.0.manifest(), |snapshot| {
+    let expected = project::with_authenticated_project(&fixture.manifest(), |snapshot| {
         let image =
             ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
         Ok(format!(
@@ -133,11 +115,11 @@ fn exact_replay_receipt_and_symbol_use_the_current_authenticated_revision() {
 
 #[test]
 fn replay_rejects_old_source_revision_without_emitting_a_receipt() {
-    let fixture = Fixture::new();
-    std::fs::write(fixture.0.path().join("image.json"), fixture.image()).unwrap();
-    let path = fixture.0.path().join("src/core.spx");
+    let fixture = ProjectFixture::calculator_named("image-cli");
+    std::fs::write(fixture.path().join("image.json"), fixture.image()).unwrap();
+    let path = fixture.path().join("src/core.spx");
     let original = std::fs::read_to_string(&path).unwrap();
-    let changed = original.replace("left + right", "left - right");
+    let changed = replace_exactly_once(&original, "left + right", "left - right");
     assert_ne!(original, changed);
     std::fs::write(&path, &changed).unwrap();
     assert_domain_failure(
@@ -149,7 +131,7 @@ fn replay_rejects_old_source_revision_without_emitting_a_receipt() {
 
 #[test]
 fn replay_rejects_noncanonical_or_corrupted_image_bytes() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator_named("image-cli");
     let image = fixture.image();
     let mut extra_lf = image.clone();
     extra_lf.push(b'\n');
@@ -158,7 +140,7 @@ fn replay_rejects_noncanonical_or_corrupted_image_bytes() {
         image[..image.len() - 1].to_vec(),
         b"{}\n".to_vec(),
     ] {
-        std::fs::write(fixture.0.path().join("image.json"), &bytes).unwrap();
+        std::fs::write(fixture.path().join("image.json"), &bytes).unwrap();
         assert_domain_failure(
             fixture.cli(&["project-image-verify", "semaprax.toml", "image.json"]),
             "SPX-G221",
@@ -168,7 +150,7 @@ fn replay_rejects_noncanonical_or_corrupted_image_bytes() {
 
 #[test]
 fn replay_inputs_are_bounded_regular_files() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator_named("image-cli");
     assert_domain_failure(
         fixture.cli(&["project-image-verify", "semaprax.toml", "src"]),
         "SPX-G219",
@@ -177,7 +159,7 @@ fn replay_inputs_are_bounded_regular_files() {
         fixture.cli(&["project-image-verify", "semaprax.toml", "missing.json"]),
         "SPX-G219",
     );
-    let oversized = std::fs::File::create(fixture.0.path().join("oversized.json")).unwrap();
+    let oversized = std::fs::File::create(fixture.path().join("oversized.json")).unwrap();
     oversized
         .set_len(MAX_SEMANTIC_IMAGE_BYTES as u64 + 1)
         .unwrap();
@@ -191,9 +173,9 @@ fn replay_inputs_are_bounded_regular_files() {
 #[cfg(unix)]
 #[test]
 fn replay_rejects_symlink_inputs() {
-    let fixture = Fixture::new();
-    std::fs::write(fixture.0.path().join("image.json"), fixture.image()).unwrap();
-    std::os::unix::fs::symlink("image.json", fixture.0.path().join("image-link.json")).unwrap();
+    let fixture = ProjectFixture::calculator_named("image-cli");
+    std::fs::write(fixture.path().join("image.json"), fixture.image()).unwrap();
+    std::os::unix::fs::symlink("image.json", fixture.path().join("image-link.json")).unwrap();
     assert_domain_failure(
         fixture.cli(&["project-image-verify", "semaprax.toml", "image-link.json"]),
         "SPX-G219",
@@ -205,10 +187,10 @@ fn replay_rejects_symlink_inputs() {
 #[test]
 fn replay_rejects_fifo_inputs_without_waiting_for_a_writer() {
     use rustix::fs::{mkfifoat, Mode, CWD};
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator_named("image-cli");
     mkfifoat(
         CWD,
-        fixture.0.path().join("image-pipe.json"),
+        fixture.path().join("image-pipe.json"),
         Mode::RUSR | Mode::WUSR,
     )
     .unwrap();

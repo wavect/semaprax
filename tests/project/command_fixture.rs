@@ -24,26 +24,15 @@ pub(super) fn fixture(example: &str) -> ProjectFixture {
     ProjectFixture::from_example(example, example, files)
 }
 
-pub(super) fn cli(project: &ProjectFixture, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(arguments)
-        .current_dir(project.path())
-        .output()
-        .unwrap()
-}
-
 pub(super) fn build(project: &ProjectFixture, target: &str, output: &Path) -> Output {
-    cli(
-        project,
-        &[
-            "build",
-            "semaprax.toml",
-            "--target",
-            target,
-            "-o",
-            output.to_str().unwrap(),
-        ],
-    )
+    project.cli(&[
+        "build",
+        "semaprax.toml",
+        "--target",
+        target,
+        "-o",
+        output.to_str().unwrap(),
+    ])
 }
 
 pub(super) fn run(path: &Path, arguments: &[&str], stdin: &[u8]) -> Output {

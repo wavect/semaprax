@@ -25,6 +25,8 @@ mod calculator_project;
 mod concrete_generic_record_product;
 #[path = "support/image_project.rs"]
 mod image_project;
+#[path = "support/report_digest.rs"]
+mod report_digest;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

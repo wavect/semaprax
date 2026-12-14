@@ -1,23 +1,13 @@
 //! Closed source reviews, digest binding and checkout drift.
 use crate::image_project::ProjectFixture;
+use crate::report_digest::domain_digest as digest;
 use semaprax::project::{
-    ProjectCandidate, SemanticChange,
-    MAX_PROJECT_CANDIDATE_SOURCE_REVIEW_BYTES, PROJECT_CANDIDATE_SOURCE_REVIEW_SCHEMA,
+    ProjectCandidate, SemanticChange, MAX_PROJECT_CANDIDATE_SOURCE_REVIEW_BYTES,
+    PROJECT_CANDIDATE_SOURCE_REVIEW_SCHEMA,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
-fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hash.finalize())
-    )
-}
 fn review(candidate: &ProjectCandidate) -> Value {
     let text = candidate
         .source_review(candidate.candidate_digest())
@@ -180,7 +170,11 @@ fn sibling_reviews_and_live_checkout_bytes_do_not_replace_retained_source_identi
         left.source_review(right.candidate_digest()).unwrap_err()[0].code,
         "SPX-G224"
     );
-    std::fs::write(fixture.path().join("src/core.spx"), b"manual checkout drift\n").unwrap();
+    std::fs::write(
+        fixture.path().join("src/core.spx"),
+        b"manual checkout drift\n",
+    )
+    .unwrap();
     // The pure library reviews its retained revision, never an arbitrary path.
     // Live-source authentication belongs to the separate transport/host owner.
     assert_eq!(review(&left), left_report);

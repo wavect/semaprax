@@ -15,6 +15,8 @@
 mod image_project;
 #[path = "image_protocol/project_fixture.rs"]
 mod project_fixture;
+#[path = "support/report_digest.rs"]
+mod report_digest;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::temp_dir::TempDir;
+use crate::report_digest::domain_digest as bound_digest;
 
 const PATHS: [&str; 5] = [
     "semaprax.toml",
@@ -94,21 +95,6 @@ fn sha256(bytes: &[u8]) -> String {
     format!(
         "sha256:{}",
         Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    )
-}
-fn bound_digest(domain: &[u8], bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{}",
-        digest
-            .finalize()
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()

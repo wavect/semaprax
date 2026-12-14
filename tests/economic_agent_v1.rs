@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -22,18 +21,13 @@ use semaprax::economic_agent::{
     PaymentApprover, PaymentJournal, SolanaPaymentAdapter, WalletCustody, X402InvoiceAdapter,
 };
 use serde_json::json;
-use sha2::{Digest, Sha256};
+#[path = "support/sha256.rs"]
+mod sha256;
 
 const EVIDENCE_DOMAIN: &[u8] = b"semaprax.economic-agent.evidence-digest.v1\0";
 
 fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    )
+    sha256::sha256_text(sha256::hash_parts(&[domain, bytes]))
 }
 
 fn nonclaims() -> &'static str {

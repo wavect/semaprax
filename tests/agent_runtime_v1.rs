@@ -13,26 +13,18 @@ use semaprax::agent_runtime::{
     AgentProviderDisposition, AgentProviderSink, AgentProviderUsage, AgentRunStatus,
     AgentToolResultSink,
 };
-use sha2::{Digest, Sha256};
+#[path = "support/sha256.rs"]
+mod sha256;
 
 const TRACE_DOMAIN: &[u8] = b"semaprax.agent-runtime.trace-digest.v1\0";
 const EVIDENCE_DOMAIN: &[u8] = b"semaprax.agent-runtime.evidence-digest.v1\0";
 
 fn digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(digest.finalize())
-    )
+    sha256::sha256_text(sha256::hash_parts(&[domain, bytes]))
 }
 
 fn raw_sha(source: &str) -> String {
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
-    )
+    digest(b"", source.as_bytes())
 }
 
 fn nonclaims() -> &'static str {

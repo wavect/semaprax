@@ -8,6 +8,32 @@ use semaprax::project::{
 };
 use sha2::{Digest, Sha256};
 
+fn materialize_template(template: &str) -> crate::temp_dir::TempDir {
+    let layout = if matches!(
+        template,
+        "service"
+            | "stdin-stream-text"
+            | "stdin-stream-data"
+            | "stdin-stream-collection-record"
+            | "source-command-file-text"
+    ) {
+        ScaffoldLayout::Tables
+    } else {
+        ScaffoldLayout::Frozen
+    };
+    let derived = derive_project_scaffold_v1_with_layout(NAME, template, layout)
+        .unwrap_or_else(|error| panic!("`{template}` derives: {error:?}"));
+
+    let root = crate::temp_dir::TempDir::new(&format!("scaffold-{template}"));
+    for file in derived.files() {
+        let path = root.join(file.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, file.utf8()).unwrap();
+    }
+
+    root
+}
+
 /// Issue #271: `semaprax new --template service` produced a project whose own
 /// `project-assurance-manifest` was refused at the default budget —
 /// `DEFAULT_MAX_BYTES` was 262,144 and that template's manifest is 317,698
@@ -42,39 +68,7 @@ use sha2::{Digest, Sha256};
 #[test]
 fn every_shipped_template_walks_the_documented_quickstart_journey() {
     for template in PROJECT_SCAFFOLD_TEMPLATES {
-        let layout = if matches!(
-            template,
-            "service"
-                | "stdin-stream-text"
-                | "stdin-stream-data"
-                | "stdin-stream-collection-record"
-                | "source-command-file-text"
-        ) {
-            ScaffoldLayout::Tables
-        } else {
-            ScaffoldLayout::Frozen
-        };
-        let derived = derive_project_scaffold_v1_with_layout(NAME, template, layout)
-            .unwrap_or_else(|error| panic!("`{template}` derives: {error:?}"));
-
-        // Canonicalized: `std::env::temp_dir()` is `/var/...` on macOS, a
-        // symlink, and the Project route refuses a non-real ancestor.
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-template-quickstart-{template}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-        for file in derived.files() {
-            let path = root.join(file.path());
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, file.utf8()).unwrap();
-        }
-
+        let root = materialize_template(template);
         let walked = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
             snapshot.check()?;
             let options = semaprax::project::ProjectExecutionOptions::default();
@@ -107,7 +101,7 @@ fn every_shipped_template_walks_the_documented_quickstart_journey() {
                 ))
             }
         });
-        std::fs::remove_dir_all(&root).ok();
+        root.close().unwrap();
 
         let (tested, ran, graph_bytes) = walked
             .unwrap_or_else(|error| panic!("`{template}` fails the documented journey: {error:?}"));
@@ -133,45 +127,12 @@ fn every_shipped_template_walks_the_documented_quickstart_journey() {
 #[test]
 fn every_shipped_template_fits_the_default_assurance_budget() {
     for template in PROJECT_SCAFFOLD_TEMPLATES {
-        let layout = if matches!(
-            template,
-            "service"
-                | "stdin-stream-text"
-                | "stdin-stream-data"
-                | "stdin-stream-collection-record"
-                | "source-command-file-text"
-        ) {
-            ScaffoldLayout::Tables
-        } else {
-            ScaffoldLayout::Frozen
-        };
-        let derived = derive_project_scaffold_v1_with_layout(NAME, template, layout)
-            .unwrap_or_else(|error| panic!("`{template}` derives: {error:?}"));
-
-        // Canonicalize: on macOS `std::env::temp_dir()` is `/var/...`, a
-        // symlink, and the Project route refuses a non-real ancestor with
-        // `SPX-J102`.
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-template-assurance-{template}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-        for file in derived.files() {
-            let path = root.join(file.path());
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, file.utf8()).unwrap();
-        }
-
+        let root = materialize_template(template);
         let manifest = root.join("semaprax.toml");
         let generated = with_authenticated_project(&manifest, |snapshot| {
             generate_from_snapshot(snapshot, &ProjectAssuranceOptions::default())
         });
-        std::fs::remove_dir_all(&root).ok();
+        root.close().unwrap();
 
         let document = generated.unwrap_or_else(|error| {
             panic!(

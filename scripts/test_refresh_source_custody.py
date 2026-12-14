@@ -203,6 +203,50 @@ class AuthorityCheckTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before, 'a check must not rewrite any file')
         return result, output.getvalue()
 
+    def test_shared_source_reads_are_scoped_to_one_phase_and_one_run(self):
+        repo = CUSTODY.Repo(self.root, True)
+        with patch.object(CUSTODY, 'DOMAIN_BASE', self.base), patch.object(repo, 'raw', wraps=repo.raw) as read:
+            CUSTODY.refresh_partitions(repo, True)
+            self.assertEqual(repo.written, [])
+            self.assertEqual(sum(call.args == (self.source,) for call in read.call_args_list), 2)
+            self.put(self.source, b'pub fn updated() {}\r')
+            CUSTODY.refresh_partitions(repo, True)
+        self.assertIn(CUSTODY.DOMAINS, repo.written)
+        self.assertEqual(sum(call.args == (self.source,) for call in read.call_args_list), 4)
+
+    def test_same_length_drift_between_phases_cannot_publish_partial_manifests(self):
+        repo = CUSTODY.Repo(self.root, False)
+        self.put(self.source, b'pub fn first() {}\r\n')
+        before = self.snapshot()
+        refresh = CUSTODY.refresh_authority
+
+        def concurrent_edit(repo, fast):
+            manifests = refresh(repo, fast)
+            self.put(self.source, b'pub fn other() {}\r\n')
+            return manifests
+
+        with patch.object(CUSTODY, 'DOMAIN_BASE', self.base), \
+                patch.object(CUSTODY, 'refresh_authority', side_effect=concurrent_edit), \
+                self.assertRaisesRegex(SystemExit, 'changed before domain hashing'):
+            CUSTODY.refresh_partitions(repo, True)
+        before[self.source] = b'pub fn other() {}\r\n'
+        self.assertEqual(repo.written, [])
+        self.assertEqual(self.snapshot(), before)
+        with patch.object(CUSTODY, 'DOMAIN_BASE', self.base):
+            CUSTODY.refresh_partitions(repo, True)
+        self.assertEqual(self.check()[0], 0)
+
+    def test_shared_bytes_are_checked_against_both_manifest_pins(self):
+        repo = CUSTODY.Repo(self.root, True)
+        manifests = CUSTODY.refresh_authority(repo, True)
+        projection = json.loads(manifests['projection'])
+        projection['sources'][self.source]['length'] += 1
+        manifests['projection'] = canonical(projection)
+        with patch.object(CUSTODY, 'DOMAIN_BASE', self.base), \
+                self.assertRaisesRegex(SystemExit, 'projection authority source changed'):
+            CUSTODY.refresh_domains(repo, manifests)
+        self.assertEqual(repo.written, [])
+
     def test_current_authority_and_domains_are_clean_without_writes(self):
         result, output = self.check()
         self.assertEqual(result, 0)

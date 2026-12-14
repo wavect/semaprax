@@ -1062,13 +1062,12 @@ def registration_edges(classes):
             yield from chain['edges']
 
 
-def relocate(repo, classes):
-    cache = {}
+def relocate(repo, classes, read_source=None):
+    if read_source is None:
+        read_source = cache(repo.raw)
     for edge in registration_edges(classes):
         parent = edge['parent']
-        if parent not in cache:
-            cache[parent] = repo.raw(parent)
-        text = cache[parent]
+        text = read_source(parent)
         needle = edge['text'].encode()
         if text[edge['start']:edge['start'] + len(needle)] == needle:
             continue
@@ -1081,6 +1080,8 @@ def relocate(repo, classes):
 def refresh_authority(repo, fast):
     out = repo.root / 'target/refresh-source-custody/authority'
     manifests = {}
+    # Use the same physical bytes for both manifests and their registration edges.
+    read_source = cache(repo.raw)
     if not fast:
         out.mkdir(parents=True, exist_ok=True)
         subprocess.run([sys.executable, '-X', 'utf8', str(repo.root / AUTHORITY_GENERATOR), '--repo', str(repo.root),
@@ -1092,7 +1093,7 @@ def refresh_authority(repo, fast):
         assert (json.dumps(manifest, separators=(',', ':')) + '\n').encode() == raw
         if fast:
             for p, pin in manifest['sources'].items():
-                data = (repo.root / p).read_bytes()
+                data = read_source(p)
                 pin['length'], pin['sha256'] = len(data), sha(data)
         else:
             generated = json.loads((out / f'{name}.json').read_bytes())
@@ -1109,7 +1110,7 @@ def refresh_authority(repo, fast):
             manifest = dict(schema=manifest['schema'], parser_sha256=manifest['parser_sha256'],
                             sources=generated['sources'], classes=classes,
                             chunks=generated['chunks'], closure_only=generated['closure_only'])
-        relocate(repo, manifest['classes'])
+        relocate(repo, manifest['classes'], read_source)
         current = (json.dumps(manifest, separators=(',', ':')) + '\n').encode()
         manifests[name] = current
         repo.write(path, current)
@@ -1141,6 +1142,14 @@ def compiled_edge(text):
 
 
 def refresh_domains(repo, manifests=None):
+    # Read again after the authority phase. Hash physical bytes before
+    # applying the domain format's UTF-8 universal-newline normalization.
+    @cache
+    def source(path):
+        data = repo.raw(path)
+        normalized = data.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+        return len(data), sha(data), normalized.encode('utf-8')
+
     raw = repo.raw(DOMAINS)
     domains = json.loads(raw)
     is_compiled = cache(compiled_edge)
@@ -1163,8 +1172,12 @@ def refresh_domains(repo, manifests=None):
                 if child not in members:
                     members.add(child)
                     pending.append(child)
-        # Preserve text-mode newline normalization before hashing UTF-8 bytes.
-        sources = {p: (repo.root / p).read_text(encoding='utf-8').encode() for p in full['sources']}
+        sources = {}
+        for path, pin in full['sources'].items():
+            length, digest, data = source(path)
+            if (length, digest) != (pin['length'], pin['sha256']):
+                raise SystemExit(f'{name} authority source changed before domain hashing: {path}')
+            sources[path] = data
         raw_digest = hashlib.sha256()
         production_digest = hashlib.sha256()
         for chunk in full['chunks']:
@@ -1190,6 +1203,12 @@ def refresh_domains(repo, manifests=None):
         scope['full_raw_sha256'] = raw_digest.hexdigest()
         scope['full_authenticated_production_sha256'] = production_digest.hexdigest()
     repo.write(DOMAINS, json.dumps(domains, indent=2) + '\n')
+
+
+def refresh_partitions(repo, fast):
+    """Validate both domains before publishing either authority manifest."""
+    with repo.stage_writes():
+        refresh_domains(repo, refresh_authority(repo, fast))
 
 
 def main():
@@ -1264,16 +1283,10 @@ def main():
     incoming_064 = refresh_incoming_064(repo)
     if incoming_064:
         print('incoming 064 rows refreshed:', *incoming_064, sep='\n  ')
+    refresh_partitions(repo, args.check or args.fast)
     if args.check:
-        # Check the physical source pins too: an unchanged overlay does not
-        # imply that the authority manifests still bind the current sources.
-        # Pass the computed manifests directly to domain derivation so this
-        # remains read-only and checks the same values a refresh would write.
-        refresh_domains(repo, refresh_authority(repo, True))
         print('check only; overlay files that would change:', *repo.written, sep='\n  ')
         return int(bool(repo.written))
-    refresh_authority(repo, args.fast)
-    refresh_domains(repo)
     print('written:', *repo.written, sep='\n  ')
 
 

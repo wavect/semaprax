@@ -1,3 +1,5 @@
+use crate::backend_tools::command_available;
+use crate::temp_dir::TempDir;
 use std::path::Path;
 use std::process::Command;
 
@@ -28,22 +30,22 @@ fn emits_a_valid_browser_webassembly_package() {
     let module = wasm::emit_module(&program).unwrap();
     assert_eq!(&module[..8], b"\0asm\x01\0\0\0");
 
-    let output = std::env::temp_dir().join(format!("semaprax-web-{}", std::process::id()));
+    let fixture = TempDir::new("web");
+    let output = fixture.join("package");
     wasm::build_web(&program, &output).unwrap();
     assert!(output.join("app.wasm").is_file());
     assert!(output.join("semaprax.js").is_file());
     assert!(output.join("index.html").is_file());
     assert!(output.join("package.json").is_file());
     assert!(output.join("semaprax.manifest.json").is_file());
-    let manifest = std::fs::read_to_string(output.join("semaprax.manifest.json")).unwrap();
-    assert!(manifest.contains("\"schema\":\"semaprax.web.v3\""));
-    assert!(manifest.contains("\"schema\":\"semaprax.wasm-owned.v1\""));
-    assert!(manifest.contains(&format!(
-        "\"graph_revision\":{}",
-        semaprax::diagnostic::quote_json(&graph::revision(&program))
-    )));
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(output.join("semaprax.manifest.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["schema"], "semaprax.web.v3");
+    assert_eq!(manifest["owned_abi"]["schema"], "semaprax.wasm-owned.v1");
+    assert_eq!(manifest["graph_revision"], graph::revision(&program));
 
-    if Command::new("node").arg("--version").output().is_ok() {
+    if command_available("node") {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
         let result = Command::new("node")
             .arg(script)
@@ -92,13 +94,11 @@ console.log("scalar-runtime-tags-ok");
             "scalar-runtime-tags-ok"
         );
     }
-
-    let _ = std::fs::remove_dir_all(output);
 }
 
 #[test]
 fn byte_range_failures_keep_their_semantic_domain_in_web_packages() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !command_available("node") {
         return;
     }
     for (ordinal, start, end, code) in [(1, 3, 1, 1), (2, 0, 5, 2)] {
@@ -116,17 +116,9 @@ fn main() -> i64 {{
         );
         let program = parse(&source, Path::new("web-byte-range.spx")).unwrap();
         assert!(verify::verify(&program).is_empty());
-        let output = std::env::temp_dir().join(format!(
-            "semaprax-web-byte-range-{}-{ordinal}",
-            std::process::id()
-        ));
-        wasm::build_web(&program, &output).unwrap();
-        Validator::new()
-            .validate_all(&std::fs::read(output.join("app.wasm")).unwrap())
-            .unwrap();
-        let script = output.join("verify-status.mjs");
-        std::fs::write(
-            &script,
+        verify_status(
+            &program,
+            ordinal,
             format!(
                 r#"import assert from "node:assert/strict";
 import {{ readFile }} from "node:fs/promises";
@@ -140,26 +132,13 @@ try {{ instance.exports.semaprax_main(); }} catch (error) {{ observed = runtime.
 assert.deepEqual(observed, Object.freeze({{schema:"semaprax.status.v1",domain_id:"semaprax.byte-range.v1",code:{code}}}));
 "#
             ),
-        )
-        .unwrap();
-        let result = Command::new("node")
-            .arg(&script)
-            .arg(&output)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "stdout={} stderr={}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
         );
-        let _ = std::fs::remove_dir_all(output);
     }
 }
 
 #[test]
 fn inline_narrow_arithmetic_failures_keep_their_semantic_status() {
-    if Command::new("node").arg("--version").output().is_err() {
+    if !command_available("node") {
         return;
     }
     for (ordinal, body) in [
@@ -178,17 +157,9 @@ fn inline_narrow_arithmetic_failures_keep_their_semantic_status() {
         );
         let program = parse(&source, Path::new("web-narrow-status.spx")).unwrap();
         assert!(verify::verify(&program).is_empty());
-        let output = std::env::temp_dir().join(format!(
-            "semaprax-web-narrow-status-{}-{ordinal}",
-            std::process::id()
-        ));
-        wasm::build_web(&program, &output).unwrap();
-        Validator::new()
-            .validate_all(&std::fs::read(output.join("app.wasm")).unwrap())
-            .unwrap();
-        let script = output.join("verify-status.mjs");
-        std::fs::write(
-            &script,
+        verify_status(
+            &program,
+            ordinal,
             r#"import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -210,19 +181,28 @@ assert.throws(
   error => error instanceof RangeError && error.message.includes("SEMAPRAX checked arithmetic failure: addition overflow")
 );
 "#,
-        )
-        .unwrap();
-        let result = Command::new("node")
-            .arg(&script)
-            .arg(&output)
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "ordinal={ordinal} stdout={} stderr={}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
         );
-        let _ = std::fs::remove_dir_all(output);
     }
+}
+
+fn verify_status(program: &semaprax::ast::Program, ordinal: usize, contents: impl AsRef<[u8]>) {
+    let fixture = TempDir::new("web-status");
+    let output = fixture.join("package");
+    wasm::build_web(program, &output).unwrap();
+    Validator::new()
+        .validate_all(&std::fs::read(output.join("app.wasm")).unwrap())
+        .unwrap();
+    let script = output.join("verify-status.mjs");
+    std::fs::write(&script, contents).unwrap();
+    let result = Command::new("node")
+        .arg(script)
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "ordinal={ordinal} stdout={} stderr={}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
 }

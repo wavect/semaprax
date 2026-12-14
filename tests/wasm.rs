@@ -12,6 +12,15 @@
 //! its file explicitly, and a relocated body reaches shared fixtures through
 //! `../`.
 
+#[path = "support/backend_tools.rs"]
+mod backend_tools;
+#[path = "wasm/core_probe.rs"]
+mod core_probe;
+#[path = "wasm/legacy_web.rs"]
+mod legacy_web;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
 #[path = "wasm/internal_strings_v1.rs"]
 mod internal_strings_v1;
 #[path = "wasm/internal_strings_web_v1.rs"]

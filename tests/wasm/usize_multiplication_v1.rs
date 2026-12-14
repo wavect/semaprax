@@ -1,16 +1,12 @@
 //! Ordinary Core-Wasm arithmetic, separately from the aggregate status lane.
 //! These authored fixtures require Node; they do not run a native compiler.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
+use crate::core_probe::{run_assertions, write_new};
+use std::fs;
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{format, graph, hir, parse, verify, wasm};
 use wasmparser::{Parser, Payload, Validator};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module test.usize_multiplication;
@@ -102,20 +98,9 @@ fn ordinary_usize_multiplication_zero_maximum_and_overflow() {
             ),
         ),
     ];
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-ordinary-usize-mul-{}-{id}",
-        std::process::id()
-    ));
-    fs::create_dir(&directory).unwrap();
+    let directory = crate::temp_dir::reserve_in(&std::env::temp_dir(), "ordinary-usize-mul");
     for (name, bytes) in &artifacts {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(directory.join(name))
-            .unwrap()
-            .write_all(bytes)
-            .unwrap();
+        write_new(&directory.join(name), bytes);
     }
     let script = r#"
 import assert from 'node:assert/strict';
@@ -139,19 +124,7 @@ for (const [file, succeeds] of [
   }
 }
 "#;
-    let result = Command::new("node")
-        .args(["--input-type=module", "--eval", script])
-        .arg(&directory)
-        .output()
-        .expect("Node is required for the ordinary Wasm multiplication gate");
-    assert!(
-        result.status.success(),
-        "stdout={} stderr={}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
-    assert!(result.stdout.is_empty());
-    assert!(result.stderr.is_empty());
+    run_assertions(script, &directory);
 
     // Retain evidence on failure; preflight the complete fixed inventory
     // before any successful-fixture cleanup, without recursive deletion.

@@ -1,10 +1,11 @@
 //! Legacy Web publication must not succeed with imports its loader lacks.
 //! The import-inventory rule is recorded in the scalar export specification.
 
+use crate::legacy_web::assert_missing;
+use crate::legacy_web::{assert_cli_rejected, assert_inventory, assert_rejected, temporary};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::wasm;
 
@@ -14,35 +15,6 @@ const VEC_EXAMPLES: [(&str, &str); 2] = [
     ("iterator-operations.spx", ITERATOR_OPERATIONS),
     ("lazy-iterator-adapters.spx", LAZY_ITERATOR_ADAPTERS),
 ];
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-fn temporary() -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-legacy-web-vec-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&path).unwrap();
-    path.canonicalize().unwrap()
-}
-
-fn assert_inventory(directory: &Path, names: &[&str]) {
-    let mut observed = fs::read_dir(directory)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect::<Vec<_>>();
-    observed.sort();
-    let mut expected = names.to_vec();
-    expected.sort();
-    assert_eq!(observed, expected);
-}
-
-fn assert_missing(path: &Path) {
-    assert_eq!(
-        fs::symlink_metadata(path).unwrap_err().kind(),
-        std::io::ErrorKind::NotFound
-    );
-}
 
 fn imports(bytes: &[u8]) -> Vec<(String, String, bool)> {
     let mut found = Vec::new();
@@ -73,62 +45,16 @@ fn vec_imports_reject_before_legacy_web_output_effects() {
         );
 
         let root = temporary();
-        let missing = root.join("missing");
-        let error = wasm::build_web(&program, &missing).unwrap_err();
-        assert_eq!(error.code, "SPX-W131", "{name}");
-        assert!(
-            error
-                .message
-                .contains("env.spx_vec_with_capacity (function)"),
-            "{}",
-            error.message
-        );
-        assert_missing(&missing);
-        assert_inventory(&root, &[]);
-
         let existing = root.join("existing");
-        fs::create_dir(&existing).unwrap();
-        fs::write(existing.join("sentinel"), b"foreign bytes").unwrap();
-        let error = wasm::build_web(&program, &existing).unwrap_err();
-        assert_eq!(error.code, "SPX-W131", "{name}");
-        assert_inventory(&existing, &["sentinel"]);
-        assert_eq!(
-            fs::read(existing.join("sentinel")).unwrap(),
-            b"foreign bytes"
+        let message = assert_rejected(&program, &root, "SPX-W131");
+        assert!(
+            message.contains("env.spx_vec_with_capacity (function)"),
+            "{name}: {message}"
         );
-
         let input = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("examples")
             .join(name);
-        for target in ["web", "wasm"] {
-            let result = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-                .arg("build")
-                .arg(&input)
-                .args(["--target", target, "-o"])
-                .arg(&missing)
-                .output()
-                .unwrap();
-            assert!(!result.status.success());
-            let stderr = String::from_utf8(result.stderr).unwrap();
-            assert!(stderr.contains("SPX-W131"), "{stderr}");
-            assert!(stderr.contains("spx_vec_with_capacity"), "{stderr}");
-            assert_missing(&missing);
-
-            let result = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-                .arg("build")
-                .arg(&input)
-                .args(["--target", target, "--json", "-o"])
-                .arg(&missing)
-                .output()
-                .unwrap();
-            assert!(!result.status.success());
-            let stdout = String::from_utf8(result.stdout).unwrap();
-            let stderr = String::from_utf8(result.stderr).unwrap();
-            assert!(!stdout.contains("\"status\":\"built\""), "{stdout}");
-            // --json diagnostics are JSON lines on stdout (docs/DEVELOPMENT.md).
-            assert!(stdout.contains("\"code\":\"SPX-W131\""), "{stdout}{stderr}");
-            assert_missing(&missing);
-        }
+        assert_cli_rejected(&input, &root, "SPX-W131", &["spx_vec_with_capacity"]);
         assert_inventory(&root, &["existing"]);
         fs::remove_file(existing.join("sentinel")).unwrap();
         fs::remove_dir(&existing).unwrap();
@@ -183,7 +109,7 @@ fn scalar_calculator_still_builds_a_loadable_legacy_web_package() {
     assert!(observed
         .iter()
         .all(|(module, _, function)| module == "env" && *function));
-    if Command::new("node").arg("--version").output().is_ok() {
+    if crate::backend_tools::command_available("node") {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
         let result = Command::new("node")
             .arg(script)

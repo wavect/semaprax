@@ -1,7 +1,8 @@
 pub(super) use crate::fixture::{coordinate, report_from_source, subject};
+pub(super) use crate::report_support::payload;
+pub(super) use crate::wire::assert_ordered;
 pub(super) use semaprax::package_build::{self, OfflinePackageBuild, OfflinePackageBuildOptions};
 pub(super) use semaprax::package_resolver::{self, ResolutionInput, ResolutionOptions};
-use sha2::{Digest as _, Sha256};
 
 pub(super) const BUILD_SCHEMA: &str = "semaprax.offline-effect-free-wasm-package-build.v1";
 pub(super) const EVIDENCE_SCHEMA: &str =
@@ -127,21 +128,8 @@ pub(super) fn verify_error(build: &OfflinePackageBuild, fixture: &Fixture) -> St
     .to_owned()
 }
 
-pub(super) fn payload(envelope: &str) -> &str {
-    let start = envelope.find("\"payload\":").expect("payload marker") + "\"payload\":".len();
-    &envelope[start..envelope.len() - 1]
-}
-
 pub(super) fn remint_evidence(payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(EVIDENCE_DOMAIN);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "{{\"schema\":\"{EVIDENCE_SCHEMA}\",\"digest\":\"sha256:{:x}\",\"bytes\":{},\"payload\":{payload}}}",
-        semaprax::digest_hex::LowerHex(hasher.finalize()),
-        payload.len()
-    )
+    crate::wire::remint(EVIDENCE_SCHEMA, EVIDENCE_DOMAIN, payload)
 }
 
 pub(super) fn mutate_decimal_member(wire: &str, member: &str) -> String {
@@ -161,16 +149,6 @@ pub(super) fn mutate_decimal_member(wire: &str, member: &str) -> String {
         String::from_utf8(bytes).expect("ASCII decimal")
     };
     format!("{}{}{}", &wire[..start], replacement, &wire[end..])
-}
-
-pub(super) fn assert_ordered(haystack: &str, fragments: &[&str]) {
-    let mut offset = 0;
-    for fragment in fragments {
-        let found = haystack[offset..]
-            .find(fragment)
-            .unwrap_or_else(|| panic!("missing ordered fragment {fragment}"));
-        offset += found + fragment.len();
-    }
 }
 
 pub(super) fn raw_scalar_symbol(stable_id: &str) -> String {

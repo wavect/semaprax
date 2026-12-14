@@ -66,3 +66,6 @@ mod standalone;
 mod temp_dir;
 #[path = "support/temp_source.rs"]
 mod temp_source;
+
+#[path = "offline_package/wire.rs"]
+mod wire;

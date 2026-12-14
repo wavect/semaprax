@@ -1,12 +1,12 @@
 use crate::fixture::report_from_source as report;
-use std::collections::BTreeMap;
+use crate::report_support::payload as evidence_payload;
 
 use semaprax::package_build_v2::{
     self, LinkedOfflinePackageBuild, LinkedOfflinePackageBuildOptions, MAX_ARTIFACT_BYTES,
     MAX_EVIDENCE_BYTES,
 };
-use semaprax::package_lock_v2::{self, Coordinate};
-use semaprax::package_resolver::{self, Requirement, ResolutionInput, ResolutionOptions};
+use semaprax::package_lock_v2::Coordinate;
+use semaprax::package_resolver::{self, ResolutionInput, ResolutionOptions};
 use semaprax::package_source_capsule::{self, PackageSource, SourceCapsuleOptions};
 use sha2::{Digest as _, Sha256};
 
@@ -58,63 +58,58 @@ fn fixture(provider_value: i64) -> Fixture {
     root_interface_source.push_str("@id(\"app.main.run\")\nfn run() -> i64\n{\n    0\n}\n");
     exports.push("app.main.run".to_owned());
 
-    let provider_report = report(PROVIDER, &provider_interface_source);
-    let root_report = report(ROOT, &root_interface_source);
-    let provider_coordinate = coordinate(PROVIDER);
-    let provider_subject =
-        package_lock_v2::create_subject(&provider_coordinate, &provider_report, &[], &[])
-            .expect("provider Subject v2");
-    let root_subject = package_lock_v2::create_subject(
-        &coordinate(ROOT),
-        &root_report,
-        std::slice::from_ref(&provider_coordinate),
-        &[],
+    linked_fixture(
+        source(ROOT, &root_interface_source, root_source),
+        source(PROVIDER, &provider_interface_source, provider_source),
+        exports,
     )
-    .expect("root Subject v2");
-    let input = ResolutionInput {
-        requirements: vec![Requirement {
-            package: ROOT.to_owned(),
-            range: "=1.0.0".to_owned(),
-        }],
-        subjects: vec![root_subject, provider_subject],
-        target: "wasm32".to_owned(),
-        allowed_capabilities: Vec::new(),
-    };
+}
+
+fn source(package: &str, interface: &str, source: String) -> PackageSource {
+    PackageSource {
+        package: package.to_owned(),
+        report: report(package, interface),
+        source,
+    }
+}
+
+fn linked_fixture(root: PackageSource, provider: PackageSource, exports: Vec<String>) -> Fixture {
+    let root_package = root.package.clone();
+    let provider_subject =
+        crate::fixture::subject(&provider.report, &provider.package, "1.0.0", &[], &[]);
+    let root_subject = crate::fixture::subject(
+        &root.report,
+        &root_package,
+        "1.0.0",
+        &[coordinate(&provider.package)],
+        &[],
+    );
+    let input = crate::fixture::input(
+        &[(&root_package, "=1.0.0")],
+        vec![root_subject, provider_subject],
+        "wasm32",
+        &[],
+    );
     let resolution_options = ResolutionOptions::default();
     let resolution = package_resolver::generate(&input, &resolution_options)
         .expect("two-package resolver evidence");
     let selected = package_resolver::verify(&resolution, &input, &resolution_options)
         .expect("two-package resolver replay");
-    let by_package = BTreeMap::from([
-        (
-            ROOT.to_owned(),
-            PackageSource {
-                package: ROOT.to_owned(),
-                report: root_report,
-                source: root_source,
-            },
-        ),
-        (
-            PROVIDER.to_owned(),
-            PackageSource {
-                package: PROVIDER.to_owned(),
-                report: provider_report,
-                source: provider_source,
-            },
-        ),
-    ]);
+    let mut available = vec![root, provider];
     let sources = selected
         .packages
         .iter()
         .map(|coordinate| {
-            by_package
-                .get(&coordinate.package)
-                .expect("selected package source")
-                .clone()
+            let index = available
+                .iter()
+                .position(|source| source.package == coordinate.package)
+                .expect("selected package source");
+            available.swap_remove(index)
         })
         .collect::<Vec<_>>();
+    assert!(available.is_empty(), "resolution omitted a package");
     let capsule_options = SourceCapsuleOptions {
-        root_package: ROOT.to_owned(),
+        root_package: root_package.clone(),
         max_bytes: package_source_capsule::MAX_OUTPUT_BYTES,
     };
     let capsule = package_source_capsule::generate(
@@ -126,7 +121,7 @@ fn fixture(provider_value: i64) -> Fixture {
     )
     .expect("two-package source capsule");
     let build_options = LinkedOfflinePackageBuildOptions {
-        root_package: ROOT.to_owned(),
+        root_package,
         exports,
         max_artifact_bytes: MAX_ARTIFACT_BYTES,
         max_evidence_bytes: MAX_EVIDENCE_BYTES,
@@ -335,94 +330,16 @@ fn linked_lane_admits_the_widened_copy_scalar_surface() {
         "module {ROOT_PACKAGE};\n\n@id(\"widen.linked.char\")\nfn pick_char(value: char) -> char\n{{\n    value\n}}\n\n@id(\"widen.linked.mixed\")\nfn mixed(flag: bool, small: u8, medium: i32) -> f32\n{{\n    0.5f32\n}}\n\n@id(\"widen.linked.scaled\")\nfn scaled(value: i32) -> i64\n{{\n    0\n}}\n\n@id(\"widen.linked.main\")\nfn main() -> i64\n{{\n    0\n}}\n"
     );
 
-    let provider_report = report(PROV, &provider_interface_source);
-    let root_report = report(ROOT_PACKAGE, &root_interface_source);
-    let provider_coordinate = coordinate(PROV);
-    let provider_subject =
-        package_lock_v2::create_subject(&provider_coordinate, &provider_report, &[], &[])
-            .expect("widened provider Subject v2");
-    let root_subject = package_lock_v2::create_subject(
-        &coordinate(ROOT_PACKAGE),
-        &root_report,
-        std::slice::from_ref(&provider_coordinate),
-        &[],
-    )
-    .expect("widened root Subject v2");
-    let input = ResolutionInput {
-        requirements: vec![Requirement {
-            package: ROOT_PACKAGE.to_owned(),
-            range: "=1.0.0".to_owned(),
-        }],
-        subjects: vec![root_subject, provider_subject],
-        target: "wasm32".to_owned(),
-        allowed_capabilities: Vec::new(),
-    };
-    let resolution_options = ResolutionOptions::default();
-    let resolution =
-        package_resolver::generate(&input, &resolution_options).expect("widened resolver evidence");
-    let selected = package_resolver::verify(&resolution, &input, &resolution_options)
-        .expect("widened resolver replay");
-    let by_package = BTreeMap::from([
-        (
-            ROOT_PACKAGE.to_owned(),
-            PackageSource {
-                package: ROOT_PACKAGE.to_owned(),
-                report: root_report,
-                source: root_source,
-            },
-        ),
-        (
-            PROV.to_owned(),
-            PackageSource {
-                package: PROV.to_owned(),
-                report: provider_report,
-                source: provider_source,
-            },
-        ),
-    ]);
-    let sources = selected
-        .packages
-        .iter()
-        .map(|coordinate| {
-            by_package
-                .get(&coordinate.package)
-                .expect("selected widened package source")
-                .clone()
-        })
-        .collect::<Vec<_>>();
-    let capsule_options = SourceCapsuleOptions {
-        root_package: ROOT_PACKAGE.to_owned(),
-        max_bytes: package_source_capsule::MAX_OUTPUT_BYTES,
-    };
-    let capsule = package_source_capsule::generate(
-        &sources,
-        &resolution,
-        &input,
-        &resolution_options,
-        &capsule_options,
-    )
-    .expect("widened capsule authenticates the Copy-scalar interface");
-    let build_options = LinkedOfflinePackageBuildOptions {
-        root_package: ROOT_PACKAGE.to_owned(),
-        exports: vec![
+    let fixture = linked_fixture(
+        source(ROOT_PACKAGE, &root_interface_source, root_source),
+        source(PROV, &provider_interface_source, provider_source),
+        vec![
             "widen.linked.char".to_owned(),
             "widen.linked.mixed".to_owned(),
             "widen.linked.scaled".to_owned(),
         ],
-        max_artifact_bytes: MAX_ARTIFACT_BYTES,
-        max_evidence_bytes: MAX_EVIDENCE_BYTES,
-    };
-    let build = package_build_v2::generate(
-        &capsule,
-        &sources,
-        &resolution,
-        &input,
-        &resolution_options,
-        &capsule_options,
-        &build_options,
-    )
-    .expect("widened linked package build");
-
+    );
+    let build = &fixture.build;
     assert!(build
         .manifest_json
         .contains("\"parameters\":[\"char\"],\"result\":\"char\""));
@@ -433,24 +350,11 @@ fn linked_lane_admits_the_widened_copy_scalar_surface() {
         .manifest_json
         .contains("\"parameters\":[\"i32\"],\"result\":\"i64\""));
 
-    package_build_v2::verify(
-        &build,
-        &capsule,
-        &sources,
-        &resolution,
-        &input,
-        &resolution_options,
-        &capsule_options,
-        &build_options,
-    )
-    .expect("widened linked build replays exactly");
+    verify(build, &fixture).expect("widened linked build replays exactly");
 }
 
 fn coordinate(package: &str) -> Coordinate {
-    Coordinate {
-        package: package.to_owned(),
-        version: "1.0.0".to_owned(),
-    }
+    crate::fixture::coordinate(package, "1.0.0")
 }
 
 fn copied_build(build: &LinkedOfflinePackageBuild) -> LinkedOfflinePackageBuild {
@@ -463,12 +367,6 @@ fn copied_build(build: &LinkedOfflinePackageBuild) -> LinkedOfflinePackageBuild 
 
 fn artifact_bytes(build: &LinkedOfflinePackageBuild) -> usize {
     build.module_wasm.len() + build.manifest_json.len() + build.evidence_json.len()
-}
-
-fn evidence_payload(evidence: &str) -> &str {
-    let marker = "\"payload\":";
-    let start = evidence.find(marker).expect("evidence payload") + marker.len();
-    &evidence[start..evidence.len() - 1]
 }
 
 fn mutate_decimal_member(wire: &str, member: &str) -> String {

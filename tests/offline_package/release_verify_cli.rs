@@ -14,7 +14,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use sha2::{Digest as _, Sha256};
+use crate::report_support::sha256_hex as sha256;
 
 use semaprax::release_provenance::{
     ARCHIVE_PLATFORMS, DSSE_IN_TOTO_PAYLOAD_TYPE, IN_TOTO_STATEMENT_TYPE,
@@ -26,13 +26,6 @@ const TAG: &str = "v9.9.9";
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_COMMIT: &str = "89abcdef0123456789abcdef0123456789abcdef";
 const FAKE_DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
-}
 
 fn archive_name(platform: &str) -> String {
     let extension = if platform.contains("windows") {

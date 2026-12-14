@@ -31,15 +31,27 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 /// Preserve the payload verbatim, including hostile JSON such as duplicate
 /// keys. Recompute the outer fields so verification reaches the inner checks.
 pub(crate) fn remint_digest(domain: &[u8], tampered_envelope: &str) -> String {
-    let payload_key = "\"payload\":";
-    let payload_offset = tampered_envelope
-        .find(payload_key)
-        .expect("tampered envelope keeps its payload member")
-        + payload_key.len();
-    let payload = &tampered_envelope[payload_offset..tampered_envelope.len() - 1];
+    let payload = payload(tampered_envelope);
     let (prefix, _) = tampered_envelope
         .split_once("\"digest\":")
         .expect("digest member");
+    remint_after_prefix(prefix, domain, payload)
+}
+
+pub(crate) fn payload(envelope: &str) -> &str {
+    envelope
+        .split_once(r#""payload":"#)
+        .expect("payload member")
+        .1
+        .strip_suffix('}')
+        .expect("envelope closing brace")
+}
+
+pub(crate) fn remint_after_prefix(
+    prefix: impl std::fmt::Display,
+    domain: &[u8],
+    payload: &str,
+) -> String {
     format!(
         "{prefix}\"digest\":{},\"bytes\":{},\"payload\":{}}}",
         semaprax::diagnostic::quote_json(&domain_digest(domain, payload.as_bytes())),

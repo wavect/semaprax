@@ -1,4 +1,6 @@
 pub(super) use crate::fixture::{coordinate, input, report, report_from_source, subject};
+pub(super) use crate::report_support::{domain_digest, payload, sha256_hex as sha256};
+pub(super) use crate::wire::{assert_ordered, remint};
 pub(super) use semaprax::package_compatibility::{self, CompatibilityInput, CompatibilityOptions};
 pub(super) use semaprax::package_lock_v2::{self, LockOptions};
 pub(super) use semaprax::package_report::{self, PackageReportOptions};
@@ -44,43 +46,6 @@ pub(super) fn error_code(input: &ResolutionInput) -> String {
         .to_owned()
 }
 
-pub(super) fn remint(schema: &str, domain: &[u8], payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "{{\"schema\":\"{schema}\",\"digest\":\"sha256:{:x}\",\"bytes\":{},\"payload\":{payload}}}",
-        semaprax::digest_hex::LowerHex(hasher.finalize()),
-        payload.len()
-    )
-}
-
-pub(super) fn payload(envelope: &str) -> &str {
-    let start = envelope.find("\"payload\":").expect("payload marker") + "\"payload\":".len();
-    &envelope[start..envelope.len() - 1]
-}
-
-pub(super) fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
-pub(super) fn sha256(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
-
 pub(super) fn catalog_digest(subjects: &[&str]) -> String {
     const DOMAIN: &[u8] = b"semaprax.offline-package-resolution-catalog.v1\0";
     let mut hasher = Sha256::new();
@@ -94,16 +59,6 @@ pub(super) fn catalog_digest(subjects: &[&str]) -> String {
         "sha256:{:x}",
         semaprax::digest_hex::LowerHex(hasher.finalize())
     )
-}
-
-pub(super) fn assert_ordered(haystack: &str, needles: &[&str]) {
-    let mut offset = 0;
-    for needle in needles {
-        let found = haystack[offset..]
-            .find(needle)
-            .unwrap_or_else(|| panic!("missing ordered fragment {needle}"));
-        offset += found + needle.len();
-    }
 }
 
 pub(super) fn between<'a>(wire: &'a str, start: &str, end: &str) -> &'a str {

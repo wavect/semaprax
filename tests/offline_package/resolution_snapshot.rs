@@ -1,29 +1,13 @@
 use crate::fixture::{coordinate, input, report, report_from_source, subject};
+use crate::report_support::payload;
+use crate::wire::remint;
 use semaprax::package_resolution_snapshot::{self, ResolutionSnapshot};
 use semaprax::package_resolver::{self, ResolutionInput, ResolutionOptions};
-use sha2::{Digest as _, Sha256};
 
 const INPUT_DOMAIN: &[u8] = b"semaprax.offline-package-resolution-input.v1\0";
 
 fn generate(input: &ResolutionInput) -> String {
     package_resolver::generate(input, &ResolutionOptions::default()).unwrap()
-}
-
-fn payload(envelope: &str) -> &str {
-    let start = envelope.find("\"payload\":").unwrap() + "\"payload\":".len();
-    &envelope[start..envelope.len() - 1]
-}
-
-fn remint(schema: &str, domain: &[u8], payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(domain);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    format!(
-        "{{\"schema\":\"{schema}\",\"digest\":\"sha256:{:x}\",\"bytes\":{},\"payload\":{payload}}}",
-        semaprax::digest_hex::LowerHex(hasher.finalize()),
-        payload.len()
-    )
 }
 
 fn fixture(value: i64) -> (semaprax::package_resolver::ResolutionInput, String) {

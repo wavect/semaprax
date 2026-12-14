@@ -451,14 +451,14 @@ fn selected_payer_is_the_only_authority_consulted() {
 fn constructor_sites(
     root: &std::path::Path,
     dir: &std::path::Path,
-    needle: &str,
-    found: &mut Vec<(String, String, String)>,
+    paid: &mut Vec<(String, String, String)>,
+    unfunded: &mut Vec<String>,
 ) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             if path.file_name().is_some_and(|name| name != "tests") {
-                constructor_sites(root, &path, needle, found);
+                constructor_sites(root, &path, paid, unfunded);
             }
             continue;
         }
@@ -474,8 +474,11 @@ fn constructor_sites(
         let source = std::fs::read_to_string(&path).unwrap();
         let mut previous = "";
         for line in source.lines() {
-            if line.contains(needle) {
-                found.push((relative.clone(), previous.to_owned(), line.to_owned()));
+            for _ in line.matches("DeclarationId::paid_borrowed(") {
+                paid.push((relative.clone(), previous.to_owned(), line.to_owned()));
+            }
+            for _ in line.matches("DeclarationId::new_unfunded_borrowed(") {
+                unfunded.push(relative.clone());
             }
             previous = line;
         }
@@ -488,7 +491,9 @@ fn constructor_sites(
 fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut sites = Vec::new();
-    constructor_sites(&root, &root, "DeclarationId::paid_borrowed(", &mut sites);
+    let mut unfunded = Vec::new();
+    constructor_sites(&root, &root, &mut sites, &mut unfunded);
+    unfunded.sort();
     // Exact constructor census includes the later nominal/agent/prelude and
     // lifecycle payers, plus their complete independent historical twins.
     // Filesystem enumeration order grants no semantic meaning.
@@ -578,6 +583,8 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
             "hir/identity_resolution/nominal.rs",
             "hir/ordinary_identity.rs",
             "hir/prelude_bundle/paid.rs",
+            // Detached descriptor owners pay for backing on the active builder.
+            "workspace_graph/expected_projection/sort_keys.rs",
         ]
     );
     for path in [
@@ -606,12 +613,9 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
             "legacy allocation remains in qualified {path}"
         );
     }
-    let mut unfunded = Vec::new();
-    constructor_sites(&root, &root, "DeclarationId::new_unfunded_borrowed(", &mut unfunded);
-    assert_eq!(
-        unfunded.iter().map(|(path, ..)| path.as_str()).collect::<Vec<_>>(),
-        ["project/agent_lowering.rs"],
-    );
+    // The private infallible workspace collector retains closure spellings.
+    // The ordinary projection borrows declared owners and never calls retained().
+    assert_eq!(unfunded, ["hir/inspection.rs", "project/agent_lowering.rs"]);
     let ids = std::fs::read_to_string(root.join("hir/ids.rs")).unwrap();
     let legacy = ids
         .split("pub fn new(value: impl Into<String>)")

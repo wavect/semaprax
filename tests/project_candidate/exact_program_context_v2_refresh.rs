@@ -10,30 +10,27 @@ use semaprax::project::{
     SemanticWorkspaceRevision, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 
-struct Fixture(crate::temp_dir::TempDir);
+struct Fixture(crate::image_project::ProjectFixture);
 
 impl Fixture {
     fn new(label: &str, operator: &str) -> Self {
-        let root = crate::calculator_project::calculator(&format!("candidate-exact-v3-{label}"));
-        if operator != "+" {
-            let path = root.join("src/core.spx");
-            let source = std::fs::read_to_string(&path).unwrap();
-            let source = source.replacen("left + right", &format!("left {operator} right"), 1);
-            let parsed = semaprax::parse(&source, &path).unwrap();
-            std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root)
+        let label = format!("candidate-exact-v3-{label}");
+        Self(if operator == "+" {
+            crate::image_project::ProjectFixture::calculator_named(&label)
+        } else {
+            crate::candidate_helpers::calculator_with_add(
+                &label,
+                &format!("    left {operator} right"),
+            )
+        })
     }
 
     fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
+        self.0.revision()
     }
 
     fn exact_context(&self) -> Arc<ExactProgramContextV2> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&self.0.manifest(), |snapshot| {
             let revision = snapshot.retain_revision();
             let default_workspace = snapshot.canonical_workspace_revision()?;
             let base_root = default_workspace.program_root()?;

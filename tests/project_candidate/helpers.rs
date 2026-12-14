@@ -7,8 +7,12 @@ use std::sync::Arc;
 
 #[track_caller]
 pub(crate) fn source_at<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
+    revision_source(candidate.revision(), path)
+}
+
+#[track_caller]
+fn revision_source<'a>(revision: &'a ProjectRevision, path: &str) -> &'a str {
+    revision
         .sources()
         .iter()
         .find(|source| source.path() == path)
@@ -162,4 +166,41 @@ fn body_edit_uses_exact_id_with_duplicate_expressions_and_noncanonical_spacing()
     let mut source = format!("{prefix}{{left+right}}{suffix}");
     set_function_body(&mut source, "calculator.add", "{ right }");
     assert_eq!(source, format!("{prefix}{{ right }}{suffix}"));
+}
+
+#[track_caller]
+pub(crate) fn expression_catalog<'a>(
+    revision: &'a Arc<ProjectRevision>,
+    target: &str,
+) -> (Value, &'a str) {
+    let candidate = open(revision);
+    let catalog: Value =
+        serde_json::from_str(&candidate.expression_catalog(target).unwrap()).unwrap();
+    let source = revision_source(revision, catalog["source"]["path"].as_str().unwrap());
+    (catalog, source)
+}
+
+/// Match the first exact snippet in catalog order, including rows that callers
+/// may deliberately select to test rejection.
+#[track_caller]
+pub(crate) fn selection(
+    revision: &Arc<ProjectRevision>,
+    target: &str,
+    snippet: &str,
+) -> (String, String) {
+    let (catalog, source) = expression_catalog(revision, target);
+    let row = catalog["expressions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            let start = row["source_span"]["start"].as_u64().unwrap() as usize;
+            let end = row["source_span"]["end"].as_u64().unwrap() as usize;
+            source.get(start..end) == Some(snippet)
+        })
+        .unwrap_or_else(|| panic!("missing expression {snippet:?} in {target}"));
+    (
+        row["expression_id"].as_str().unwrap().to_owned(),
+        snippet.to_owned(),
+    )
 }

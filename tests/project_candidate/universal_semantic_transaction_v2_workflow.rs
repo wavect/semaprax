@@ -1,9 +1,10 @@
+use crate::candidate_helpers::selection;
 use crate::image_project::ProjectFixture;
 use std::sync::Arc;
 
 use crate::diagnostic::assert_code;
 use semaprax::project::{
-    ProjectCandidate, ProjectRevision, SemanticTransactionReplaceExpression, SemanticTransactionV2,
+    ProjectRevision, SemanticTransactionReplaceExpression, SemanticTransactionV2,
     SemanticTransactionV2Workflow, MAX_SEMANTIC_TRANSACTION_V2_WORKFLOW_STEPS,
     SEMANTIC_TRANSACTION_V2_WORKFLOW_SCHEMA,
 };
@@ -11,35 +12,6 @@ use serde_json::{json, Value};
 
 fn calculator_fixture() -> ProjectFixture {
     ProjectFixture::calculator_named("universal-semantic-transaction-v2-workflow")
-}
-
-/// Exact snippet match, mirroring `universal_semantic_transaction_v2.rs`'s
-/// helper: returns the replaceable body expression's identity from the
-/// revision's own catalog, never a caller-transcribed guess.
-fn selection(revision: &Arc<ProjectRevision>, target: &str, snippet: &str) -> (String, String) {
-    let root = ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap();
-    let catalog: Value = serde_json::from_str(&root.expression_catalog(target).unwrap()).unwrap();
-    let path = catalog["source"]["path"].as_str().unwrap();
-    let source = revision
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source();
-    let row = catalog["expressions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| {
-            let start = row["source_span"]["start"].as_u64().unwrap() as usize;
-            let end = row["source_span"]["end"].as_u64().unwrap() as usize;
-            source.get(start..end) == Some(snippet)
-        })
-        .unwrap_or_else(|| panic!("missing expression {snippet:?} in {target}"));
-    (
-        row["expression_id"].as_str().unwrap().to_owned(),
-        snippet.to_owned(),
-    )
 }
 
 fn transaction(

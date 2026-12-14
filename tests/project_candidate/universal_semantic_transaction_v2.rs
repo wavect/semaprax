@@ -1,3 +1,4 @@
+use crate::candidate_helpers::selection;
 use crate::image_project::inventory;
 use crate::image_project::ProjectFixture;
 use std::path::Path;
@@ -14,64 +15,18 @@ use semaprax::project::{
 };
 use serde_json::{json, Value};
 
-struct Fixture(crate::temp_dir::TempDir);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = crate::calculator_project::calculator("universal-semantic-transaction-v2");
-        let core_path = root.join("src/core.spx");
-        let source = std::fs::read_to_string(&core_path).unwrap();
-        let source = source.replacen(
-            "{\n    left + right\n}",
-            "{\n    let subtotal = left + right;\n    let bonus = 1;\n    subtotal + bonus - 1\n}",
-            1,
-        );
-        let parsed = semaprax::parse(&source, &core_path).unwrap();
-        std::fs::write(&core_path, semaprax::format::canonical(&parsed)).unwrap();
-        Self(root)
-    }
-
-    fn revision(&self) -> Arc<ProjectRevision> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap()
-    }
-
-    /// A fixture whose `src/core.spx` is exactly `core_source`, verbatim, not
-    /// reformatted. Used to author comment-bearing or non-canonical-spacing
-    /// sources without the constructor silently canonicalizing them away.
-    fn with_core_source(core_source: &str) -> Self {
-        let root =
-            crate::calculator_project::calculator("universal-semantic-transaction-v2-comments");
-        std::fs::write(root.join("src/core.spx"), core_source).unwrap();
-        Self(root)
-    }
+fn calculator_fixture() -> ProjectFixture {
+    crate::candidate_helpers::calculator_with_add(
+        "universal-semantic-transaction-v2",
+        "    let subtotal = left + right;\n    let bonus = 1;\n    subtotal + bonus - 1",
+    )
 }
 
-fn selection(revision: &Arc<ProjectRevision>, target: &str, snippet: &str) -> (String, String) {
-    let root = ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap();
-    let catalog: Value = serde_json::from_str(&root.expression_catalog(target).unwrap()).unwrap();
-    let source = revision
-        .sources()
-        .iter()
-        .find(|source| source.path() == catalog["source"]["path"].as_str().unwrap())
-        .unwrap()
-        .source();
-    let row = catalog["expressions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| {
-            let start = row["source_span"]["start"].as_u64().unwrap() as usize;
-            let end = row["source_span"]["end"].as_u64().unwrap() as usize;
-            source.get(start..end) == Some(snippet)
-        })
-        .unwrap_or_else(|| panic!("missing expression {snippet:?}"));
-    (
-        row["expression_id"].as_str().unwrap().to_owned(),
-        snippet.to_owned(),
-    )
+/// Preserve comments, spacing and line endings exactly as supplied.
+fn with_core_source(core_source: &str) -> ProjectFixture {
+    let fixture = ProjectFixture::calculator_named("universal-semantic-transaction-v2-comments");
+    std::fs::write(fixture.path().join("src/core.spx"), core_source).unwrap();
+    fixture
 }
 
 /// Like [`selection`], but the exact old-source snippet is not known in
@@ -84,14 +39,7 @@ fn selection_where(
     target: &str,
     predicate: impl Fn(&str) -> bool,
 ) -> (String, String) {
-    let root = ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap();
-    let catalog: Value = serde_json::from_str(&root.expression_catalog(target).unwrap()).unwrap();
-    let source = revision
-        .sources()
-        .iter()
-        .find(|source| source.path() == catalog["source"]["path"].as_str().unwrap())
-        .unwrap()
-        .source();
+    let (catalog, source) = crate::candidate_helpers::expression_catalog(revision, target);
     let row = catalog["expressions"]
         .as_array()
         .unwrap()
@@ -123,8 +71,8 @@ fn replacement() -> Value {
 
 #[test]
 fn nested_expression_is_deterministic_candidate_equivalent_read_only_and_replayable() {
-    let fixture = Fixture::new();
-    let disk_before = inventory(&fixture.0);
+    let fixture = calculator_fixture();
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let (expression_id, old) = selection(&revision, "calculator.add", "subtotal + bonus");
@@ -200,12 +148,12 @@ fn nested_expression_is_deterministic_candidate_equivalent_read_only_and_replaya
         .result(),
         artifacts.result()
     );
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn stale_contract_type_and_wire_mutations_fail_closed() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let (expression_id, old) = selection(&revision, "calculator.add", "subtotal + bonus");
@@ -283,7 +231,7 @@ fn stale_contract_type_and_wire_mutations_fail_closed() {
 
 #[test]
 fn main_is_admitted_and_v1_wire_remains_closed_and_byte_stable() {
-    let fixture = Fixture::new();
+    let fixture = calculator_fixture();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let (expression_id, old) = selection(&revision, "calculator.app.main", "6");
@@ -462,8 +410,8 @@ fn commented_core_source_fixture_actually_has_comments() {
 #[test]
 fn commented_target_source_is_preserved_outside_the_edited_span() {
     let core_source = commented_core_source();
-    let fixture = Fixture::with_core_source(&core_source);
-    let disk_before = inventory(&fixture.0);
+    let fixture = with_core_source(&core_source);
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let (expression_id, old) = selection(&revision, "calculator.add", "subtotal + bonus");
@@ -525,7 +473,7 @@ fn commented_target_source_is_preserved_outside_the_edited_span() {
 
     // Every source other than the edited one, and the edited source's own
     // disk bytes, are untouched: validation never writes.
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 
     // Re-validating the same transaction against the same base is exactly
     // reproducible: evidence, result, and the preserved projection agree.
@@ -549,8 +497,8 @@ fn comment_embedded_in_the_edited_expression_span_is_refused() {
         "    // audit: keep this note with the bonus binding\n    let bonus = 1;\n",
         1,
     );
-    let fixture = Fixture::with_core_source(&core_source);
-    let disk_before = inventory(&fixture.0);
+    let fixture = with_core_source(&core_source);
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
     let (expression_id, old) = selection_where(&revision, "calculator.add", |snippet| {
@@ -593,7 +541,7 @@ fn comment_embedded_in_the_edited_expression_span_is_refused() {
         "{errors:?}"
     );
     // A failed transaction leaves authoritative source unchanged.
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
@@ -614,9 +562,9 @@ fn non_canonical_target_spacing_is_refused_not_silently_reformatted() {
         "    let subtotal = left + right;\n\n\n    subtotal\n",
         1,
     );
-    let fixture = Fixture::with_core_source(&core_source);
-    let disk_before = inventory(&fixture.0);
-    let errors = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let fixture = with_core_source(&core_source);
+    let disk_before = fixture.inventory();
+    let errors = with_authenticated_project(&fixture.path().join("semaprax.toml"), |snapshot| {
         Ok(snapshot.retain_revision())
     })
     .map(|_: Arc<ProjectRevision>| ())
@@ -625,7 +573,7 @@ fn non_canonical_target_spacing_is_refused_not_silently_reformatted() {
         errors.iter().any(|error| error.code == "SPX-G170"),
         "{errors:?}"
     );
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 /// Issue #277, porting #274's v1 fix to `ReplaceExpression` v2: a comment in
@@ -643,12 +591,12 @@ fn non_canonical_target_spacing_is_refused_not_silently_reformatted() {
 /// replacement inside `add` changes `src/core.spx` only.
 #[test]
 fn a_comment_outside_the_rewritten_source_is_admitted_and_preserved_verbatim() {
-    let fixture = Fixture::new();
-    let app_path = fixture.0.join("src/app.spx");
+    let fixture = calculator_fixture();
+    let app_path = fixture.path().join("src/app.spx");
     let app_source = std::fs::read_to_string(&app_path).unwrap();
     let commented_app = format!("// entry point\n{app_source}");
     std::fs::write(&app_path, &commented_app).unwrap();
-    let disk_before = inventory(&fixture.0);
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let base_app = revision
         .sources()
@@ -705,7 +653,7 @@ fn a_comment_outside_the_rewritten_source_is_admitted_and_preserved_verbatim() {
         "the rewritten source must still carry the replacement"
     );
     // A successful preview never writes.
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 /// A standalone `owned-data-api.v1` project (distinct from the
@@ -883,8 +831,8 @@ fn crlf_as_a_line_terminator_is_refused_before_the_splice_ever_runs() {
     // comment-preserving splice, because `canonical_with_comments` always
     // emits `\n`.
     let crlf_source = examples_core_source().replace('\n', "\r\n");
-    let fixture = Fixture::with_core_source(&crlf_source);
-    let errors = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let fixture = with_core_source(&crlf_source);
+    let errors = with_authenticated_project(&fixture.path().join("semaprax.toml"), |snapshot| {
         Ok(snapshot.retain_revision())
     })
     .map(|_: Arc<ProjectRevision>| ())
@@ -991,12 +939,11 @@ fn examples_core_source() -> String {
 /// DV-26 fixture: `calculator.add` with repeated literals and repeated place
 /// expressions, under an unrelated canonical top-of-file comment.
 fn repeated_expression_core_source() -> String {
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-    let source = std::fs::read_to_string(example.join("src/core.spx")).unwrap();
-    let source = source.replacen(
-        "{\n    left + right\n}",
+    let mut source = examples_core_source();
+    crate::candidate_helpers::set_function_body(
+        &mut source,
+        "calculator.add",
         "{\n    let a = 1;\n    let b = 2;\n    left + right + a + a + b\n}",
-        1,
     );
     let (program, _) = semaprax::parse_with_comments(&source, "src/core.spx").unwrap();
     let canonical = semaprax::format::canonical(&program);
@@ -1010,14 +957,7 @@ fn selections_in_order(
     target: &str,
     snippet: &str,
 ) -> Vec<(String, usize)> {
-    let root = ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap();
-    let catalog: Value = serde_json::from_str(&root.expression_catalog(target).unwrap()).unwrap();
-    let source = revision
-        .sources()
-        .iter()
-        .find(|source| source.path() == catalog["source"]["path"].as_str().unwrap())
-        .unwrap()
-        .source();
+    let (catalog, source) = crate::candidate_helpers::expression_catalog(revision, target);
     let mut rows = catalog["expressions"]
         .as_array()
         .unwrap()
@@ -1070,8 +1010,8 @@ fn replaced_expression_position(
 #[test]
 fn commented_replacement_of_duplicate_literal_reselects_by_position() {
     let core_source = repeated_expression_core_source();
-    let fixture = Fixture::with_core_source(&core_source);
-    let disk_before = inventory(&fixture.0);
+    let fixture = with_core_source(&core_source);
+    let disk_before = fixture.inventory();
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
 
@@ -1095,13 +1035,13 @@ fn commented_replacement_of_duplicate_literal_reselects_by_position() {
     assert_eq!(artifacts.preserved_target_source(), Some(expected.as_str()));
     let (_, _, marked) = replaced_expression_position(&artifacts);
     assert!(marked.ends_with("let b = |1"), "{marked}");
-    assert_eq!(inventory(&fixture.0), disk_before);
+    assert_eq!(fixture.inventory(), disk_before);
 }
 
 #[test]
 fn commented_replacement_of_duplicate_place_reselects_the_edited_position() {
     let core_source = repeated_expression_core_source();
-    let fixture = Fixture::with_core_source(&core_source);
+    let fixture = with_core_source(&core_source);
     let revision = fixture.revision();
     let workspace = revision.canonical_workspace_revision().unwrap();
 

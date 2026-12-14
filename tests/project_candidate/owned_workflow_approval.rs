@@ -1,6 +1,7 @@
 //! #128 (SPX-AI-029): conservative owned-data staleness and separately
 //! approved publication for Universal Semantic Transaction v2 workflows.
 //! See `docs/OWNED-WORKFLOW-APPROVAL-V1.md`.
+use crate::candidate_helpers::selection;
 use crate::image_project::inventory;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,34 +44,6 @@ impl Fixture {
             .workspace_revision()
             .to_owned()
     }
-}
-
-/// Exact snippet match, mirroring
-/// `universal_semantic_transaction_v2_workflow.rs`'s helper.
-fn selection(revision: &Arc<ProjectRevision>, target: &str, snippet: &str) -> (String, String) {
-    let root = ProjectCandidate::open(Arc::clone(revision), revision.project_revision()).unwrap();
-    let catalog: Value = serde_json::from_str(&root.expression_catalog(target).unwrap()).unwrap();
-    let path = catalog["source"]["path"].as_str().unwrap();
-    let source = revision
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source();
-    let row = catalog["expressions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| {
-            let start = row["source_span"]["start"].as_u64().unwrap() as usize;
-            let end = row["source_span"]["end"].as_u64().unwrap() as usize;
-            source.get(start..end) == Some(snippet)
-        })
-        .unwrap_or_else(|| panic!("missing expression {snippet:?} in {target}"));
-    (
-        row["expression_id"].as_str().unwrap().to_owned(),
-        snippet.to_owned(),
-    )
 }
 
 fn transaction(

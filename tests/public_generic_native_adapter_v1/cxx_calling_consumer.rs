@@ -31,37 +31,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
 use semaprax::public_generic_consumer::cxx_calling::generate_cxx_calling_consumer;
-use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 
-use crate::public_generic_admitted_subject;
-
-fn fixture_descriptor_bytes() -> Vec<u8> {
-    public_generic_admitted_subject::native_admitted_subject(2)
-        .descriptor_bytes()
-        .to_vec()
-}
-
-fn fixture_binding() -> NativeProviderBindingV1 {
-    public_generic_admitted_subject::native_admitted_subject(2)
-        .binding()
-        .clone()
-}
-
-fn shapes() -> (RecordShape, RecordShape) {
-    let subject = public_generic_admitted_subject::native_admitted_subject(2);
-    let input = RecordShape::new(
-        subject
-            .leaf_identities()
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let output = input.clone();
-    (input, output)
-}
+use crate::public_generic_admitted_subject::native_admitted_subject;
 
 fn build_and_run(sanitized: bool) {
     let clang = if sanitized {
@@ -85,11 +57,15 @@ fn build_and_run(sanitized: bool) {
         tool("CLANGXX", "clang++")
     };
 
-    let (input, output) = shapes();
-    let binding = fixture_binding();
-    let consumer =
-        generate_cxx_calling_consumer(&fixture_descriptor_bytes(), &binding, &input, &output)
-            .expect("a well-formed shape must generate");
+    let subject = native_admitted_subject(2);
+    let shape = subject.shape();
+    let consumer = generate_cxx_calling_consumer(
+        subject.descriptor_bytes(),
+        subject.binding(),
+        &shape,
+        &shape,
+    )
+    .expect("a well-formed shape must generate");
 
     let workspace = TempDir::new(if sanitized { "sanitized" } else { "plain" });
     eprintln!(
@@ -99,8 +75,8 @@ fn build_and_run(sanitized: bool) {
     write_generated_package(workspace.path(), consumer.files());
     let provider_object = compile_provider_object(
         workspace.path(),
-        &fixture_descriptor_bytes(),
-        &binding,
+        subject.descriptor_bytes(),
+        subject.binding(),
         &clang,
     );
 
@@ -251,12 +227,13 @@ fn provisioned_cxx_calling_consumer_asan_ubsan() {
 #[test]
 fn wrapper_header_compiles_standalone_as_cxx17_and_tolerates_double_inclusion() {
     let clangxx = tool("CLANGXX", "clang++");
-    let (input, output) = shapes();
+    let subject = native_admitted_subject(2);
+    let shape = subject.shape();
     let consumer = generate_cxx_calling_consumer(
-        &fixture_descriptor_bytes(),
-        &fixture_binding(),
-        &input,
-        &output,
+        subject.descriptor_bytes(),
+        subject.binding(),
+        &shape,
+        &shape,
     )
     .expect("a well-formed shape must generate");
 

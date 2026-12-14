@@ -9,12 +9,9 @@
 //! accepts only the verifier's exact canonical bytes before constructing the
 //! physical binding.
 
-// This support file is included independently by several harness modules;
-// each consumer intentionally uses only the facts its own route can observe.
-#![allow(dead_code)]
-
+use crate::temp_dir::TempDir;
+use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::hir;
 use semaprax::parse;
@@ -29,7 +26,6 @@ use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
 const EXPORT_ID: &str = "admitted.subject.transform";
 const SOURCE_REVISION: &str = "public-generic-admitted-subject-v1";
 const MAX_OWNED_LEAVES: usize = 256;
-static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
 
 /// Trusted test inputs for one native reference-provider rendering.
 ///
@@ -53,6 +49,16 @@ impl NativeAdmittedSubject {
 
     pub(crate) fn binding(&self) -> &NativeProviderBindingV1 {
         &self.binding
+    }
+
+    pub(crate) fn shape(&self) -> RecordShape {
+        RecordShape::new(
+            self.leaf_identities
+                .iter()
+                .cloned()
+                .map(OwnedByteField::new)
+                .collect(),
+        )
     }
 
     pub(crate) fn leaf_identities(&self) -> &[String] {
@@ -108,32 +114,6 @@ fn source(owned_leaf_count: usize) -> String {
     text
 }
 
-fn store_root() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-public-generic-admitted-subject-{}-{}",
-        std::process::id(),
-        NEXT_STORE.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-struct TemporaryStore(std::path::PathBuf);
-
-impl TemporaryStore {
-    fn new() -> Self {
-        Self(store_root())
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TemporaryStore {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// Derive and independently verify a real generic owned-record descriptor.
 ///
 /// The temporary retained store is an input to verification only. Its drop
@@ -148,7 +128,7 @@ pub(crate) fn native_admitted_subject(owned_leaf_count: usize) -> NativeAdmitted
     let generated = generate_public_generic_descriptor(&program, SOURCE_REVISION, EXPORT_ID)
         .expect("the admitted generic export must generate a descriptor");
 
-    let root = TemporaryStore::new();
+    let root = TempDir::new("public-generic-admitted-subject");
     let store = RetainedProgramStore::open(root.path()).expect("open retained-subject store");
     let expected_root = store
         .publish_current(&source, SOURCE_REVISION)

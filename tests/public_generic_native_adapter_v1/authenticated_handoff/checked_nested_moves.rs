@@ -8,7 +8,8 @@
 //! module's own [`flat_moves_v1_refuses_the_nested_body_nested_moves_admits_it`]
 //! is the regression that a silent widening of `moves-v1`'s own contract
 //! would break.
-use std::{fmt::Write as _, fs, path::Path, process::Command};
+use crate::public_generic_package::{field_name, write_generated_package};
+use std::{fs, path::Path, process::Command};
 
 use semaprax::public_generic_abi::carrier::frame::{
     parse_bounded, CarrierFrameBinding, CarrierLeaf, LeafKind,
@@ -93,15 +94,6 @@ fn flat_moves_v1_refuses_the_nested_body_nested_moves_admits_it() {
     assert_eq!(descriptor.input_facts().owned_leaves.len(), 2);
 }
 
-fn field_macro(path: &str) -> String {
-    let mut name = String::with_capacity(6 + path.len() * 2);
-    name.push_str("field_");
-    for byte in path.bytes() {
-        write!(name, "{byte:02x}").unwrap();
-    }
-    name
-}
-
 /// The four generated field macro names, in `INPUT0, INPUT1, OUTPUT0,
 /// OUTPUT1` order. Bundled into one array (rather than four parameters) so
 /// [`compile_and_run`] stays under the ordinary argument-count bound.
@@ -117,9 +109,7 @@ fn compile_and_run(
     let [input0, input1, output0, output1] = fields;
     let directory = root.join(label);
     fs::create_dir(&directory).unwrap();
-    for (name, contents) in consumer_files {
-        fs::write(directory.join(name), contents).unwrap();
-    }
+    write_generated_package(&directory, consumer_files);
     fs::write(directory.join("provider.c"), provider_source).unwrap();
     let driver = format!(
         "#define INPUT0 {input0}\n#define INPUT1 {input1}\n#define OUTPUT0 {output0}\n#define OUTPUT1 {output1}\n{}",
@@ -189,10 +179,10 @@ fn generated_c_executes_the_checked_nested_movement_body() {
         assert_eq!(input.len(), 2);
         assert_eq!(result.len(), 2);
         let fields: FieldMacros = [
-            field_macro(&input[0]),
-            field_macro(&input[1]),
-            field_macro(&result[0]),
-            field_macro(&result[1]),
+            field_name(&input[0]),
+            field_name(&input[1]),
+            field_name(&result[0]),
+            field_name(&result[1]),
         ];
 
         let (ok, stdout) = compile_and_run(

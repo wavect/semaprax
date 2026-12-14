@@ -1,7 +1,7 @@
 //! #162 generated-consumer settlement. These Unix harnesses require their
 //! toolchains and never count a missing compiler as a pass. Windows/MSVC
 //! execution and Rust heap-allocation instrumentation are separate nonclaims.
-use crate::public_generic_package::write_generated_package;
+use crate::public_generic_package::{field_name, write_generated_package};
 use crate::temp_dir::TempDir;
 use std::env;
 use std::fs;
@@ -10,9 +10,7 @@ use std::process::Command;
 
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::cxx_calling::generate_cxx_calling_consumer;
-use semaprax::public_generic_consumer::rust_calling::{
-    generate_rust_calling_consumer, OwnedByteField, RecordShape,
-};
+use semaprax::public_generic_consumer::rust_calling::generate_rust_calling_consumer;
 
 use crate::public_generic_admitted_subject;
 
@@ -48,22 +46,12 @@ fn write_verified_subject(
     )
     .unwrap();
 }
-fn shape(leaf_identities: &[String]) -> RecordShape {
-    RecordShape::new(
-        leaf_identities
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    )
-}
-
 #[test]
 fn generated_c_and_cpp_match_fixture_bytes_and_execute_the_settlement_matrix() {
     let workspace = TempDir::new("consumer-settlement");
     for count in [1, 2, 3, 256] {
         let subject = public_generic_admitted_subject::native_admitted_subject(count);
-        let shape = shape(subject.leaf_identities());
+        let shape = subject.shape();
         let generated = generate_cxx_calling_consumer(
             subject.descriptor_bytes(),
             subject.binding(),
@@ -92,7 +80,7 @@ fn generated_c_and_cpp_match_fixture_bytes_and_execute_the_settlement_matrix() {
 fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
     let workspace = TempDir::new("consumer-settlement");
     let subject = public_generic_admitted_subject::native_admitted_subject(2);
-    let shape = shape(subject.leaf_identities());
+    let shape = subject.shape();
     let generated = generate_rust_calling_consumer(
         subject.descriptor_bytes(),
         subject.binding(),
@@ -101,11 +89,7 @@ fn generated_rust_explicit_settlement_executes_against_the_physical_provider() {
     )
     .unwrap();
     write_generated_package(workspace.path(), generated.files());
-    let field = |index: usize| {
-        let identity = &subject.leaf_identities()[index];
-        let suffix: String = identity.bytes().map(|byte| format!("{byte:02x}")).collect();
-        format!("field_{suffix}")
-    };
+    let field = |index: usize| field_name(&subject.leaf_identities()[index]);
     let driver = include_str!("consumer_settlement/rust_driver.rs.txt")
         .replace("@FIELD0@", &field(0))
         .replace("@FIELD1@", &field(1));

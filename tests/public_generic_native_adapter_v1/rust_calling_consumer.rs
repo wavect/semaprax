@@ -37,36 +37,10 @@ use std::process::Command;
 use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_consumer::rust_calling::{
-    generate_rust_calling_consumer, OwnedByteField, RecordShape, RUST_VERSION,
+    generate_rust_calling_consumer, RUST_VERSION,
 };
 
-use crate::public_generic_admitted_subject;
-
-fn fixture_descriptor_bytes() -> Vec<u8> {
-    public_generic_admitted_subject::native_admitted_subject(2)
-        .descriptor_bytes()
-        .to_vec()
-}
-
-fn fixture_binding() -> NativeProviderBindingV1 {
-    public_generic_admitted_subject::native_admitted_subject(2)
-        .binding()
-        .clone()
-}
-
-fn shapes() -> (RecordShape, RecordShape) {
-    let subject = public_generic_admitted_subject::native_admitted_subject(2);
-    let input = RecordShape::new(
-        subject
-            .leaf_identities()
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let output = input.clone();
-    (input, output)
-}
+use crate::public_generic_admitted_subject::native_admitted_subject;
 
 fn compile_provider_static_lib(
     root: &Path,
@@ -215,19 +189,26 @@ fn parse_test_result_line(stdout: &str) -> Option<TestSummary> {
 /// source.
 #[test]
 fn generated_rust_calling_consumer_executes_against_the_real_native_provider() {
-    let (input, output) = shapes();
-    let binding = fixture_binding();
-    let consumer =
-        generate_rust_calling_consumer(&fixture_descriptor_bytes(), &binding, &input, &output)
-            .expect("a well-formed shape must generate");
+    let subject = native_admitted_subject(2);
+    let shape = subject.shape();
+    let consumer = generate_rust_calling_consumer(
+        subject.descriptor_bytes(),
+        subject.binding(),
+        &shape,
+        &shape,
+    )
+    .expect("a well-formed shape must generate");
 
     let workspace = TempDir::new("execute");
     eprintln!(
         "generated Rust calling consumer workspace: {}",
         workspace.display()
     );
-    let lib_dir =
-        compile_provider_static_lib(workspace.path(), &fixture_descriptor_bytes(), &binding);
+    let lib_dir = compile_provider_static_lib(
+        workspace.path(),
+        subject.descriptor_bytes(),
+        subject.binding(),
+    );
     let crate_root = workspace.join("generated-rust-consumer");
     write_generated_package(&crate_root, consumer.files());
     let target_dir = workspace.join("cargo-target");
@@ -304,11 +285,15 @@ fn generated_rust_calling_consumer_executes_against_the_real_native_provider() {
 /// checkout's own workspace never sees.
 #[test]
 fn generated_crate_declares_no_workspace_or_external_dependency() {
-    let (input, output) = shapes();
-    let binding = fixture_binding();
-    let consumer =
-        generate_rust_calling_consumer(&fixture_descriptor_bytes(), &binding, &input, &output)
-            .expect("a well-formed shape must generate");
+    let subject = native_admitted_subject(2);
+    let shape = subject.shape();
+    let consumer = generate_rust_calling_consumer(
+        subject.descriptor_bytes(),
+        subject.binding(),
+        &shape,
+        &shape,
+    )
+    .expect("a well-formed shape must generate");
     let (_, cargo_toml) = consumer
         .files()
         .iter()
@@ -399,19 +384,26 @@ fn resolve_msrv_toolchain(toolchain: &str) -> MsrvToolchain {
 fn generated_rust_calling_consumer_builds_and_runs_on_the_declared_msrv_toolchain() {
     let msrv_tools = resolve_msrv_toolchain(RUST_VERSION);
 
-    let (input, output) = shapes();
-    let binding = fixture_binding();
-    let consumer =
-        generate_rust_calling_consumer(&fixture_descriptor_bytes(), &binding, &input, &output)
-            .expect("a well-formed shape must generate");
+    let subject = native_admitted_subject(2);
+    let shape = subject.shape();
+    let consumer = generate_rust_calling_consumer(
+        subject.descriptor_bytes(),
+        subject.binding(),
+        &shape,
+        &shape,
+    )
+    .expect("a well-formed shape must generate");
 
     let workspace = TempDir::new("msrv");
     eprintln!(
         "generated Rust calling consumer MSRV workspace: {}",
         workspace.display()
     );
-    let lib_dir =
-        compile_provider_static_lib(workspace.path(), &fixture_descriptor_bytes(), &binding);
+    let lib_dir = compile_provider_static_lib(
+        workspace.path(),
+        subject.descriptor_bytes(),
+        subject.binding(),
+    );
     let crate_root = workspace.join("generated-rust-consumer");
     write_generated_package(&crate_root, consumer.files());
     let target_dir = workspace.join("cargo-target");

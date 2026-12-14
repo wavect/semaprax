@@ -45,12 +45,9 @@ fn observe_cxx(root: &Path, descriptor: &VerifiedPublicGenericDescriptor) {
         ("c_output", &descriptor.result_facts().owned_leaves),
     ] {
         for path in paths {
-            let field = path
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+            let field = crate::public_generic_package::field_name(path);
             observation.push_str(&format!(
-                "        assert(!{record}.field_{field}.data && !{record}.field_{field}.len);\n"
+                "        assert(!{record}.{field}.data && !{record}.{field}.len);\n"
             ));
         }
     }

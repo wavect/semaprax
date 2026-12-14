@@ -27,29 +27,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use semaprax::public_generic_consumer::c_calling::generate_c_calling_consumer;
-use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 
-use crate::public_generic_admitted_subject;
-
-fn admitted_subject(
-    owned_leaf_count: usize,
-) -> public_generic_admitted_subject::NativeAdmittedSubject {
-    public_generic_admitted_subject::native_admitted_subject(owned_leaf_count)
-}
-
-fn shapes() -> (RecordShape, RecordShape) {
-    let subject = admitted_subject(2);
-    let input = RecordShape::new(
-        subject
-            .leaf_identities()
-            .iter()
-            .cloned()
-            .map(OwnedByteField::new)
-            .collect(),
-    );
-    let output = input.clone();
-    (input, output)
-}
+use crate::public_generic_admitted_subject::native_admitted_subject;
 
 fn build_and_run(sanitized: bool) {
     let clang = if sanitized {
@@ -63,13 +42,13 @@ fn build_and_run(sanitized: bool) {
         tool("CLANG", "clang")
     };
 
-    let (input, output) = shapes();
-    let subject = admitted_subject(input.fields.len());
+    let subject = native_admitted_subject(2);
+    let shape = subject.shape();
     let consumer = generate_c_calling_consumer(
         subject.descriptor_bytes(),
         subject.binding(),
-        &input,
-        &output,
+        &shape,
+        &shape,
     )
     .expect("a well-formed shape must generate");
 
@@ -187,13 +166,13 @@ fn provisioned_c_calling_consumer_asan_ubsan() {
 #[test]
 fn consumer_header_compiles_standalone_as_c11() {
     let clang = tool("CLANG", "clang");
-    let (input, output) = shapes();
-    let subject = admitted_subject(input.fields.len());
+    let subject = native_admitted_subject(2);
+    let shape = subject.shape();
     let consumer = generate_c_calling_consumer(
         subject.descriptor_bytes(),
         subject.binding(),
-        &input,
-        &output,
+        &shape,
+        &shape,
     )
     .expect("a well-formed shape must generate");
 

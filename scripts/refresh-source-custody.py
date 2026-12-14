@@ -12,7 +12,9 @@ The script never edits the sources you changed.  It rebinds only the custody
 records that authenticate *current* bytes, in this order:
 
 Before each overlay pass, the merged projection reader authenticates its sealed
-join and rebinds live members with registered predecessors.
+join and rebinds live members with registered predecessors. For a first
+edit to a member, pass --projection-base HEAD before committing to archive
+the prior bytes. They must match the existing member pin and sealed join.
 
 1. finite overlay v2 page (`docs/evidence/finite-source-overlay-v2-20261018`):
    every composed MAIN_E177 row whose physical file no longer matches its
@@ -123,8 +125,8 @@ def replay_text_inverse(current, edits):
 MERGED_PROJECTION = 'src/source_reflows_merge/final_ready_inputs/merged_projection.rs'
 
 
-def refresh_merged_projection(repo):
-    """Update live pins only for members with a sealed predecessor in this join."""
+def refresh_merged_projection(repo, projection_base=None):
+    """Update live pins only after reconstructing the complete sealed join."""
     text = repo.raw(MERGED_PROJECTION).decode()
 
     def table(name):
@@ -140,6 +142,7 @@ def refresh_merged_projection(repo):
         assert (len(data), sha(data)) == (size, digest), source
         previous[source] = data
 
+    additions = {}
     current = table('CURRENT_PARTS')
     rows, changed = [], []
     live, sealed = hashlib.sha256(), hashlib.sha256()
@@ -154,12 +157,22 @@ def refresh_merged_projection(repo):
                       if source else '"\\n"')
         assert prefix == f'    ("{source}", {expression}', source
         assert len(data) <= 2_097_152
-        prior = previous.pop(source, data)
+        row = f'{prefix}, {len(data)}, "{sha(data)}"),'
+        if projection_base and source and source not in previous and row != line:
+            prior = subprocess.run(
+                ['git', '-C', str(repo.root), 'show', f'{projection_base}:{source}'],
+                check=True, capture_output=True).stdout
+            assert (len(prior), sha(prior)) == (int(size), json.loads(digest[:-2])), source
+            archive = f'e/{sha(prior)}'
+            if (repo.root / archive).exists():
+                assert repo.raw(archive) == prior, archive
+            additions[source] = (archive, prior)
+        else:
+            prior = previous.pop(source, data)
         live.update(data)
         sealed.update(prior)
         live_size += len(data)
         sealed_size += len(prior)
-        row = f'{prefix}, {len(data)}, "{sha(data)}"),'
         if row != line:
             changed.append(source)
         rows.append(row)
@@ -169,10 +182,17 @@ def refresh_merged_projection(repo):
     assert (sealed_size, sealed.hexdigest()) == (
         2368748, '3ba1791efe281653e478dffbb9f94226da071df6dfcbadec174218a2ecd00eab'
     ), f'merged projection needs an authenticated predecessor for {changed}'
+    if additions:
+        marker = 'const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[\n'
+        entries = ''.join(f'    ({json.dumps(path)}, {len(data)}, "{sha(data)}"),\n'
+                          for path, (_, data) in additions.items())
+        text = replace_once(text, marker, marker + entries, MERGED_PROJECTION)
     text = replace_once(text, current, '\n'.join(rows), MERGED_PROJECTION)
     for name, value in [('CURRENT_LENGTH', str(live_size)), ('CURRENT_SHA', json.dumps(live.hexdigest()))]:
         text, count = re.subn(rf'(?m)^(const {name}: [^=]+ = )[^;]+;', rf'\g<1>{value};', text)
         assert count == 1
+    for archive, prior in additions.values():
+        repo.write(archive, prior)
     repo.write(MERGED_PROJECTION, text)
     return changed
 
@@ -1181,6 +1201,8 @@ def main():
     a.add_argument('--fast', action='store_true',
                    help='skip the ~5 minute authority generator; valid only when no include!/mod/include_str! '
                         'registration or audit-inventory list changed')
+    a.add_argument('--projection-base', metavar='REV',
+                   help='archive first-edited merged projection members from this pinned Git revision')
     a.add_argument('--admit', action='append', default=[], metavar='PATH@REV',
                    help='admit an existing compiled file with no MAIN_E177 overlay row as an addition; '
                         'REV (a git revision) supplies the superseded bytes kept as view whole-before-<label>')
@@ -1188,6 +1210,12 @@ def main():
     repo = Repo(args.repo.resolve(), args.check)
     if args.admit and not args.check and not args.label:
         a.error('--label is required with --admit')
+    projection_base = None
+    if args.projection_base:
+        projection_base = subprocess.run(
+            ['git', '-C', str(repo.root), 'rev-parse', '--verify', '--end-of-options',
+             args.projection_base + '^{commit}'], check=True, capture_output=True,
+            text=True).stdout.strip()
     admit = []
     for spec in args.admit:
         path, rev = spec.rsplit('@', 1)
@@ -1200,7 +1228,7 @@ def main():
     # whole pass writes nothing.
     for attempt in range(6):
         before = len(repo.written)
-        projection = refresh_merged_projection(repo)
+        projection = refresh_merged_projection(repo, projection_base)
         if projection:
             print('merged projection members with drift:', *projection, sep='\n  ')
         ingress = refresh_ordinary_ingress(repo)

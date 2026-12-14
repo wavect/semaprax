@@ -36,6 +36,16 @@ class MergedProjectionTests(unittest.TestCase):
         self.changes = {}
         self.repo.raw = lambda path: self.changes[path] if path in self.changes else self.read(path)
 
+    def unarchived_member(self):
+        # Exercise a first edit even after other tests' former fixtures acquire
+        # historical versions of their own.
+        reader = self.read(CUSTODY.MERGED_PROJECTION).decode()
+        def paths(table):
+            body = reader.split('const ' + table + ':', 1)[1].split('= &[\n', 1)[1].split('\n];', 1)[0]
+            return {line.split('"')[1] for line in body.splitlines()}
+
+        return min(paths('CURRENT_PARTS') - paths('BEFORE_PROJECTION_REFRESH') - {''})
+
     def test_rebind_only_the_live_member_and_whole_join(self):
         source = 'src/workspace_graph/expected_projection/sort_keys.rs'
         self.changes[source] = self.read(source) + '// café\n'.encode()
@@ -49,9 +59,26 @@ class MergedProjectionTests(unittest.TestCase):
             self.assertEqual(CUSTODY.refresh_merged_projection(self.repo), [])
         self.assertEqual(self.repo.written, [reader])
 
+    def test_first_edit_requires_the_exact_pinned_git_blob(self):
+        source = self.unarchived_member()
+        prior = self.read(source)
+        self.changes[source] = prior + b'// another revision\n'
+        archive = 'e/' + digest(prior)
+        with patch.object(CUSTODY.subprocess, 'run') as git:
+            git.return_value.stdout = bytes([prior[0] ^ 1]) + prior[1:]
+            with self.assertRaises(AssertionError):
+                CUSTODY.refresh_merged_projection(self.repo, 'base')
+            self.assertEqual(self.repo.written, [])
+            git.return_value.stdout = prior
+            with self.repo.stage_writes():
+                self.assertEqual(CUSTODY.refresh_merged_projection(self.repo, 'base'), [source])
+                self.assertEqual(self.repo.raw(archive), prior)
+                self.assertEqual(CUSTODY.refresh_merged_projection(self.repo), [])
+            self.assertEqual(git.call_args.args[0][-1], 'base:' + source)
+
     def test_foreign_archive_or_missing_predecessor_cannot_repin_the_join(self):
         archive = 'e/9cea0d3c3425766255f7e0bc0b158e42d0613f480ab4a53b72654396de266649'
-        for path in [archive, 'tests/wasm/scalar_browser_ci_contract/current_profiles573.rs']:
+        for path in [archive, self.unarchived_member()]:
             with self.subTest(path=path):
                 data = self.read(path)
                 self.changes = {path: bytes([data[0] ^ 1]) + data[1:]}

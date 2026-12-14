@@ -58,6 +58,14 @@ fn independent_generic_signatures_preserve_owner_and_copied_string_modes() {
         };
         let (params, result) = op.resolved_signature(&types).unwrap();
         assert_eq!(params.len(), op.arity());
+        let owner = crate::hir::FunctionExecutionId::Monomorphic(DeclarationId::new(op.id()));
+        for (index, param) in params.iter().enumerate() {
+            assert_eq!(param.id, ValueId::parameter(&owner, index));
+        }
+        assert!(op.resolved_signature(&[]).is_none());
+        assert!(op
+            .resolved_signature(&[ResolvedType::I64, ResolvedType::I64, ResolvedType::I64])
+            .is_none());
         if !matches!(op, MapOp::New | MapOp::SetNew) {
             assert_eq!(
                 params[0].ownership,

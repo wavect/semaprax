@@ -141,7 +141,7 @@ impl MapOp {
         } else {
             arguments[1].clone()
         };
-        let mut params = Vec::new();
+        let mut params = Vec::with_capacity(self.arity());
         if matches!(self, Self::New | Self::SetNew) {
             params.push(param("capacity", Type::Usize, ParamMode::Value));
         } else {
@@ -209,19 +209,18 @@ impl MapOp {
         self,
         arguments: &[ResolvedType],
     ) -> Option<(Vec<ResolvedParam>, ResolvedType)> {
-        let ast = arguments
-            .iter()
-            .map(resolved_scalar_ast)
-            .collect::<Option<Vec<_>>>()?;
-        let (params, result) = self.ast_signature(&ast)?;
+        let (params, result) = match arguments {
+            [key] => self.ast_signature(&[resolved_scalar_ast(key)?])?,
+            [key, value] => {
+                self.ast_signature(&[resolved_scalar_ast(key)?, resolved_scalar_ast(value)?])?
+            }
+            _ => return None,
+        };
         let params = params
             .into_iter()
             .enumerate()
             .map(|(index, param)| ResolvedParam {
-                id: ValueId::parameter(
-                    &crate::hir::FunctionExecutionId::Monomorphic(DeclarationId::new(self.id())),
-                    index,
-                ),
+                id: ValueId::monomorphic_parameter(self.id(), index),
                 name: param.name,
                 ownership: match param.mode {
                     ParamMode::Own => OwnershipMode::Own,

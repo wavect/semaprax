@@ -709,20 +709,10 @@ impl CompiledTypedEffects {
 }
 
 fn scalar_bytes(value: &RetainedValue) -> Option<usize> {
-    Some(match value {
-        RetainedValue::Bool(value) => {
-            if *value {
-                4
-            } else {
-                5
-            }
-        }
-        RetainedValue::I32(value) => value.to_string().len(),
-        RetainedValue::I64(value) => value.to_string().len(),
-        RetainedValue::U8(value) => value.to_string().len(),
-        RetainedValue::Usize(value) => i64::try_from(*value).ok()?.to_string().len(),
-        _ => return None,
-    })
+    if let RetainedValue::Usize(v) = value {
+        i64::try_from(*v).ok()?;
+    }
+    crate::agent_lifecycle::scalar_text_bytes(value)
 }
 
 #[cfg(test)]
@@ -1657,6 +1647,43 @@ fn reduce(state: own State, budget: i64, urgent: bool, sequence: usize, outcome:
     }
 
     #[test]
+    fn scalar_limits_and_transport_count_their_own_exact_widths() {
+        let check = |value: RetainedValue, limit_bytes: Option<usize>| {
+            assert_eq!(scalar_bytes(&value), limit_bytes);
+            let fields = [("value".to_owned(), value)];
+            let exact = encode_fields(&fields).len();
+            for cap in [0, exact - 2, exact - 1, exact, exact + 1] {
+                assert_eq!(measured_fields(&fields, cap), exact.min(cap + 1));
+            }
+        };
+        check(RetainedValue::Bool(true), Some(4));
+        check(RetainedValue::Bool(false), Some(5));
+        for n in [i32::MIN, -1, 0, i32::MAX] {
+            check(RetainedValue::I32(n), Some(n.to_string().len()));
+        }
+        for n in 0..=u8::MAX {
+            check(RetainedValue::U8(n), Some(n.to_string().len()));
+        }
+        for exponent in 0..=19 {
+            let power = 10u64.pow(exponent);
+            for n in [power - 1, power, power + 1] {
+                let signed = i64::try_from(n).ok();
+                check(RetainedValue::Usize(n), signed.map(|v| v.to_string().len()));
+                if let Some(v) = signed {
+                    for i in [v, -v] {
+                        check(RetainedValue::I64(i), Some(i.to_string().len()));
+                    }
+                }
+            }
+        }
+        check(RetainedValue::I64(i64::MIN), Some(20));
+        check(RetainedValue::I64(i64::MAX), Some(19));
+        check(RetainedValue::Usize(i64::MAX as u64), Some(19));
+        check(RetainedValue::Usize(i64::MAX as u64 + 1), None);
+        check(RetainedValue::Usize(u64::MAX), None);
+    }
+
+    #[test]
     fn failed_and_oversized_host_encoding_is_measured_before_validation() {
         let small = vec![("wrong\nkey".into(), RetainedValue::Bytes(vec![1, 2, 3]))];
         assert_eq!(
@@ -1761,11 +1788,6 @@ fn measured_fields(fields: &[(String, RetainedValue)], cap: usize) -> usize {
                 return;
             }
             match value {
-                RetainedValue::Bool(value) => self.add(if *value { 4 } else { 5 }),
-                RetainedValue::I32(value) => self.add(value.to_string().len() + 2),
-                RetainedValue::I64(value) => self.add(value.to_string().len() + 2),
-                RetainedValue::U8(value) => self.add(value.to_string().len() + 2),
-                RetainedValue::Usize(value) => self.add(value.to_string().len() + 2),
                 RetainedValue::Bytes(bytes) => self.add(
                     "{\"bytes\":\"\"}"
                         .len()
@@ -1782,6 +1804,8 @@ fn measured_fields(fields: &[(String, RetainedValue)], cap: usize) -> usize {
                     self.string(variant.case.as_str());
                     self.record_fields(&variant.fields, depth + 1);
                 }
+                scalar => self
+                    .add(crate::agent_lifecycle::scalar_json_bytes(scalar).unwrap_or(self.cap + 1)),
             }
         }
     }

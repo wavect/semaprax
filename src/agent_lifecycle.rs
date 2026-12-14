@@ -565,6 +565,37 @@ pub fn canonical_retained_value_json(value: &RetainedValue) -> String {
     encode_value(value)
 }
 
+// Effect limits count scalar text. Lifecycle JSON additionally quotes
+// every integer, including the full unsigned range of retained usize.
+fn scalar_text_bytes(value: &RetainedValue) -> Option<usize> {
+    use crate::report_size::decimal_digits_u64 as digits;
+    Some(match value {
+        RetainedValue::Bool(v) => {
+            if *v {
+                4
+            } else {
+                5
+            }
+        }
+        RetainedValue::I32(v) => digits(u64::from(v.unsigned_abs())) + usize::from(*v < 0),
+        RetainedValue::I64(v) => digits(v.unsigned_abs()) + usize::from(*v < 0),
+        RetainedValue::U8(v) => digits(u64::from(*v)),
+        RetainedValue::Usize(v) => digits(*v),
+        RetainedValue::Bytes(_) | RetainedValue::Record(_) | RetainedValue::Variant(_) => {
+            return None
+        }
+    })
+}
+
+pub(crate) fn scalar_json_bytes(value: &RetainedValue) -> Option<usize> {
+    let bytes = scalar_text_bytes(value)?;
+    Some(if matches!(value, RetainedValue::Bool(_)) {
+        bytes
+    } else {
+        bytes + 2
+    })
+}
+
 pub(crate) fn encode_value(value: &RetainedValue) -> String {
     match value {
         RetainedValue::Bool(value) => (*value).to_string(),

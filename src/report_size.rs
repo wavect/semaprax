@@ -1,6 +1,10 @@
 //! Byte counts for canonical reports with a decimal `used_bytes` field.
 
 pub(crate) const fn decimal_digits(value: usize) -> usize {
+    decimal_digits_u64(value as u64)
+}
+
+pub(crate) const fn decimal_digits_u64(value: u64) -> usize {
     match value.checked_ilog10() {
         Some(exponent) => exponent as usize + 1,
         None => 1,

@@ -128,32 +128,8 @@ pub(super) fn decode(v: &Value) -> Result<RetainedValue, Diagnostic> {
     }
     Ok(value)
 }
-// The transport permits at most eight fields. Looking back over the
-// validated prefix takes at most 28 comparisons and needs no index.
-fn validate_effect_fields(values: &[(String, RetainedValue)]) -> Result<(), Diagnostic> {
-    if values.len() > MAX_EFFECT_FIELDS {
-        return Err(rejected("effect.fields"));
-    }
-    for (index, (id, value)) in values.iter().enumerate() {
-        if !identifier(id)
-            || values[..index].iter().any(|(other, _)| other == id)
-            || !matches!(
-                value,
-                RetainedValue::Bool(_)
-                    | RetainedValue::I32(_)
-                    | RetainedValue::I64(_)
-                    | RetainedValue::U8(_)
-                    | RetainedValue::Usize(_)
-            )
-        {
-            return Err(rejected("effect.field"));
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn fields(values: &[(String, RetainedValue)]) -> Result<Value, Diagnostic> {
-    validate_effect_fields(values)?;
+    transport_bytes(values)?;
     let mut result = Vec::with_capacity(values.len());
     for (id, value) in values {
         result.push(Value::from_iter([
@@ -180,17 +156,26 @@ pub(super) fn decode_fields(v: &Value) -> Result<Vec<(String, RetainedValue)>, D
         })
         .collect();
     let result = result?;
-    validate_effect_fields(&result)?;
+    transport_bytes(&result)?;
     Ok(result)
 }
 
-/// Exact bytes of the existing typed-effect transport, independently measured.
+/// Validate and count the typed-effect transport without rendering it.
+/// Eight fields allow at most 28 duplicate comparisons. Valid identifiers
+/// need no escaping, and each row adds two quotes, two brackets and a comma.
 pub(super) fn transport_bytes(values: &[(String, RetainedValue)]) -> Result<u64, Diagnostic> {
-    validate_effect_fields(values)?;
+    if values.len() > MAX_EFFECT_FIELDS {
+        return Err(rejected("effect.fields"));
+    }
     let mut bytes =
         b"{\"schema\":\"semaprax.agent-effect-fields.v1\",\"fields\":[]}\n".len() as u64;
     for (index, (id, value)) in values.iter().enumerate() {
-        bytes += id.len() as u64 + 5 + crate::agent_lifecycle::encode_value(value).len() as u64;
+        if !identifier(id) || values[..index].iter().any(|(other, _)| other == id) {
+            return Err(rejected("effect.field"));
+        }
+        let width = crate::agent_lifecycle::scalar_json_bytes(value)
+            .ok_or_else(|| rejected("effect.field"))?;
+        bytes += id.len() as u64 + 5 + width as u64;
         bytes += u64::from(index != 0);
     }
     Ok(bytes)

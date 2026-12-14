@@ -257,15 +257,28 @@ fn validate_retained_facts_inner(
     )
 }
 
-fn reconstruct_authenticated_call_edges(
+/// Reconstruct occurrences from authenticated source only. The compact and
+/// owning validators consume the same occurrences independently of emitted edges.
+struct AuthenticatedCall<'a> {
+    caller_path: &'a str,
+    caller: &'a str,
+    target_path: &'a str,
+    target: &'a str,
+    site: &'static str,
+    path: &'a str,
+    alias: &'a str,
+    ordinal: usize,
+}
+
+fn visit_authenticated_calls(
     programs: &[Program],
     modules: &[WorkspaceResolvedModule],
-) -> Result<Vec<WorkspaceEdge>, Vec<Diagnostic>> {
+    mut visit: impl FnMut(AuthenticatedCall<'_>) -> Result<(), Vec<Diagnostic>>,
+) -> Result<(), Vec<Diagnostic>> {
     let module_paths = modules
         .iter()
         .map(|module| (module.module.as_str(), module.path.as_str()))
         .collect::<BTreeMap<_, _>>();
-    let mut calls = Vec::new();
     for program in programs {
         let function_uses = program
             .module_uses
@@ -277,8 +290,8 @@ fn reconstruct_authenticated_call_edges(
             continue;
         }
         for function in &program.functions {
-            let owner =
-                hir::DeclarationId::new(crate::bounded_output::budgeted_clone(&function.stable_id));
+            // Keep the historical per-function debit even for an unused import.
+            let caller = crate::bounded_output::borrowed_clone_view(&function.stable_id);
             for (site, expressions) in [
                 ("requires", function.requires.as_slice()),
                 ("body", std::slice::from_ref(&function.body)),
@@ -312,28 +325,47 @@ fn reconstruct_authenticated_call_edges(
                                     "authenticated call target module has no retained path",
                                 )]
                             })?;
-                        push_edge(
-                            &mut calls,
-                            WorkspaceEdge {
-                                caller_path: crate::bounded_output::budgeted_clone(&program.path),
-                                caller: crate::bounded_output::budgeted_clone(&function.stable_id),
-                                target_path: crate::bounded_output::budgeted_clone(target_path),
-                                target: crate::bounded_output::budgeted_clone(
-                                    &module_use.persistent_id,
-                                ),
-                                kind: "call",
-                                site,
-                                expression: hir::workspace_expression_identity(&owner, path),
-                                ast_path: crate::bounded_output::budgeted_clone(path),
-                                alias: crate::bounded_output::budgeted_clone(&module_use.alias),
-                                ordinal: call_ordinal,
-                            },
-                        )
+                        visit(AuthenticatedCall {
+                            caller_path: &program.path,
+                            caller,
+                            target_path,
+                            target: &module_use.persistent_id,
+                            site,
+                            path,
+                            alias: &module_use.alias,
+                            ordinal: call_ordinal,
+                        })
                     })?;
                 }
             }
         }
     }
+    Ok(())
+}
+
+fn reconstruct_authenticated_call_edges(
+    programs: &[Program],
+    modules: &[WorkspaceResolvedModule],
+) -> Result<Vec<WorkspaceEdge>, Vec<Diagnostic>> {
+    use crate::bounded_output::budgeted_clone;
+    let mut calls = Vec::new();
+    visit_authenticated_calls(programs, modules, |call| {
+        push_edge(
+            &mut calls,
+            WorkspaceEdge {
+                caller_path: budgeted_clone(call.caller_path),
+                caller: budgeted_clone(call.caller),
+                target_path: budgeted_clone(call.target_path),
+                target: budgeted_clone(call.target),
+                kind: "call",
+                site: call.site,
+                expression: call.expression().into_boxed_str().into_string(),
+                ast_path: budgeted_clone(call.path),
+                alias: budgeted_clone(call.alias),
+                ordinal: call.ordinal,
+            },
+        )
+    })?;
     calls.sort();
     Ok(calls)
 }

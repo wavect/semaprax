@@ -171,12 +171,12 @@ fn typed_reopen_admitted(
         && (expected == 2 || args[2].ty == type_arguments[1])
 }
 
-pub(crate) fn is_same_owner_concat_hir_funded<E>(
-    value: &ResolvedExpr,
+/// Check the exact call shape and moving first place before either route
+/// inspects later operands for references to the consumed owner.
+pub(super) fn reopen_tail<'a>(
+    value: &'a ResolvedExpr,
     owner: &ValueId,
-    reserve: Reserve<'_, E>,
-) -> Result<bool, FundedError<E>> {
-    funded::charge(reserve, 0)?;
+) -> Option<&'a [ResolvedExpr]> {
     let ResolvedExprKind::Call {
         callee,
         type_arguments,
@@ -184,7 +184,7 @@ pub(crate) fn is_same_owner_concat_hir_funded<E>(
         args,
     } = &value.kind
     else {
-        return Ok(false);
+        return None;
     };
     let typed = crate::map_ops::by_id(callee.as_str())
         .is_some_and(|op| typed_reopen_admitted(op, type_arguments, args, &value.ty));
@@ -202,11 +202,23 @@ pub(crate) fn is_same_owner_concat_hir_funded<E>(
                 if &place.root == owner && place.projections.is_empty()
         )
     {
-        return Ok(false);
+        return None;
     }
-    if args.len() > 1 {
+    Some(&args[1..])
+}
+
+pub(crate) fn is_same_owner_concat_hir_funded<E>(
+    value: &ResolvedExpr,
+    owner: &ValueId,
+    reserve: Reserve<'_, E>,
+) -> Result<bool, FundedError<E>> {
+    funded::charge(reserve, 0)?;
+    let Some(tail) = reopen_tail(value, owner) else {
+        return Ok(false);
+    };
+    if !tail.is_empty() {
         let needle = needle(owner, reserve)?;
-        if args[1..].iter().any(|argument| mentions(argument, &needle)) {
+        if tail.iter().any(|argument| mentions(argument, &needle)) {
             return Ok(false);
         }
     }
@@ -563,7 +575,12 @@ mod tests {
                         "{op:?} {targs:?} {case_tys:?} -> {case_result:?}"
                     );
                     let mut payer = Payer::unlimited();
-                    let old = is_same_owner_concat_hir(&call, &owner);
+                    let old = original_same_owner_concat_hir(&call, &owner);
+                    assert_eq!(is_same_owner_concat_hir(&call, &owner), old);
+                    assert_eq!(
+                        is_same_owner_concat_hir(&call, &other),
+                        original_same_owner_concat_hir(&call, &other)
+                    );
                     let new = is_same_owner_concat_hir_funded(&call, &owner, &mut |b| payer.pay(b));
                     assert_eq!(new, Ok(old), "{op:?} {targs:?} {case_tys:?}");
                     assert_eq!(

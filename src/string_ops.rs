@@ -961,6 +961,22 @@ fn mentions_owner(expression: &crate::ast::Expr, name: &str) -> bool {
 /// Resolved-HIR twin of [`is_same_owner_concat_source`]. Hostile HIR that
 /// never passed through source text must re-derive the identical fact.
 pub(crate) fn is_same_owner_concat_hir(value: &crate::hir::ResolvedExpr, owner: &ValueId) -> bool {
+    let Some(tail) = concat_funded::reopen_tail(value, owner) else {
+        return false;
+    };
+    if tail.is_empty() {
+        return true;
+    }
+    let needle = format!("{owner:?}");
+    !tail
+        .iter()
+        .any(|argument| format!("{argument:?}").contains(&needle))
+}
+
+// Keep the original owning signature and owner checks independent of both
+// routes for the exhaustive malformed-call comparisons.
+#[cfg(test)]
+fn original_same_owner_concat_hir(value: &crate::hir::ResolvedExpr, owner: &ValueId) -> bool {
     matches!(
         &value.kind,
         crate::hir::ResolvedExprKind::Call { callee, type_arguments, instance: None, args }

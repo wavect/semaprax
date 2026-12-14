@@ -2,24 +2,16 @@ use super::*;
 use semaprax::{impact, review};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT_CASE: AtomicU64 = AtomicU64::new(0);
 
 struct SourceCase {
-    directory: PathBuf,
+    directory: temp_dir::TempDir,
     source: PathBuf,
     patch: PathBuf,
 }
 
 impl SourceCase {
     fn new(source: &str) -> Self {
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-rust-projections-{}-{}",
-            std::process::id(),
-            NEXT_CASE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&directory).unwrap();
+        let directory = temp_dir::TempDir::new("rust-projections");
         let source_path = directory.join("source.spx");
         let patch = directory.join("change.spatch");
         fs::write(&source_path, source).unwrap();
@@ -34,12 +26,6 @@ impl SourceCase {
             source: source_path,
             patch,
         }
-    }
-}
-
-impl Drop for SourceCase {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 
@@ -79,5 +65,6 @@ fn native_rust_imports_remain_closed_in_generic_context_impact_and_review() {
         let review = review::preview(&case.source, &case.patch).unwrap_err();
         assert!(matches!(review[0].code, "SPX-G218" | "SPX-B147"));
         assert_eq!(fs::read(&case.source).unwrap(), before);
+        case.directory.close().unwrap();
     }
 }

@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::diagnostic::quote_json;
 use sha2::{Digest, Sha256};
@@ -19,7 +18,6 @@ pub(super) const INVENTORY: [&str; 8] = [
     "app.js",
 ];
 pub(super) type Files = BTreeMap<String, Vec<u8>>;
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn digest(bytes: &[u8]) -> String {
     format!(
@@ -111,12 +109,8 @@ pub(super) struct Fixture {
 }
 impl Fixture {
     pub fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-string-web-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
+        let root =
+            crate::temp_dir::reserve_in(&std::env::temp_dir(), &format!("string-web-{label}"));
         Self {
             root: root.canonicalize().unwrap(),
             files: Vec::new(),

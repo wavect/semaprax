@@ -12,6 +12,8 @@ use semaprax::{graph, parse, wasm};
 mod foreign_law;
 #[path = "native_rust_interop_v1/rust_import_projections.rs"]
 mod rust_import_projections;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 const SOURCE: &str = r#"module test.native_rust;
 

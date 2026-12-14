@@ -5,7 +5,7 @@ use crate::prelude;
 use sha2::{Digest, Sha256};
 
 pub(super) fn revision_from_source(source: &str) -> String {
-    let (prelude_schema, prelude_contract, _) = prelude::selected_for_source(source);
+    let (prelude_schema, prelude_contract) = prelude::select_source(source).contract();
     revision_with_prelude(source, prelude_schema, &prelude_contract)
 }
 
@@ -13,7 +13,7 @@ pub(crate) fn revision_from_canonical_program(
     source: &str,
     program: &crate::ast::Program,
 ) -> String {
-    let (schema, contract, _) = prelude::selected_for_program(program);
+    let (schema, contract) = crate::prelude::select(program).contract();
     revision_with_prelude(source, schema, &contract)
 }
 

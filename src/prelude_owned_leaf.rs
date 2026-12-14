@@ -1,19 +1,16 @@
 //! Additive v14 binding; older collection and iterator contracts stay frozen.
-use sha2::{Digest, Sha256};
 pub(crate) fn contract_bytes() -> Vec<u8> {
-    let old = crate::prelude::contract_bytes_v13();
-    let mut bytes = std::str::from_utf8(&old)
-        .expect("prelude is UTF-8")
-        .replacen(crate::prelude::SCHEMA_V13, crate::prelude::SCHEMA_V14, 1)
-        .into_bytes();
+    let mut bytes = super::advance_contract(
+        crate::prelude::contract_bytes_v13(),
+        super::SCHEMA_V13,
+        super::SCHEMA_V14,
+    )
+    .into_bytes();
     bytes.extend_from_slice(b"rule owned_leaf_vec String_or_explicit_flat_record fields:1..8 owned_String_Bytes:1..2 scalar_storage:8192 owned_carriers:131072 payload_caps_unchanged\noperation core.vec.clone-at vec_clone_at <T>(borrow:Vec<T>,value:usize)->own:T\noperation core.vec.replace vec_replace <T>(own:Vec<T>,value:usize,own:T)->own:Vec<T>\noperation core.vec.reserve-owned vec_reserve_owned <T>(own:Vec<T>,value:usize)->own:Vec<T>\noperation core.vec.sort-owned vec_sort_owned <T>(own:Vec<T>)->own:Vec<T>\nrule owned_leaf_clone fresh_leaves_declaration_order partial_cleanup sticky_failure no_borrow_escape\nrule owned_leaf_sort stable_declared_field_lexicographic unsigned_UTF8_Bytes scalar_total_order whole_carriers no_clones\nrule owned_leaf_replace_reserve preflight_then_group_commit same_owner_renewal legacy_refusals_unchanged\n");
     bytes
 }
 pub(crate) fn digest_text() -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes()))
-    )
+    super::contract_digest(&contract_bytes())
 }
 fn ast_new_element(
     program: &dyn crate::ast::program_source::ProgramSource,

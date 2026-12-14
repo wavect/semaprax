@@ -1,19 +1,16 @@
 //! Selective v15: old programs retain their exact prior prelude bytes.
-use sha2::{Digest, Sha256};
 pub(crate) fn contract_bytes() -> Vec<u8> {
-    let old = crate::prelude::owned_leaf::contract_bytes();
-    let mut bytes = std::str::from_utf8(&old)
-        .expect("prelude UTF-8")
-        .replacen(crate::prelude::SCHEMA_V14, crate::prelude::SCHEMA_V15, 1)
-        .into_bytes();
+    let mut bytes = super::advance_contract(
+        crate::prelude::owned_leaf::contract_bytes(),
+        super::SCHEMA_V14,
+        super::SCHEMA_V15,
+    )
+    .into_bytes();
     bytes.extend_from_slice(b"operation core.vec.sort-by.v1:<descriptor> vec_sort_by <T>(own:Vec<T>,literal:keys)->own:Vec<T>\nrule explicit_record_sort keys:1..8 selector_bytes:1024 descriptor_bytes:16384 monomorphic_explicit_nominal complete_layout field_ids unique asc_desc stable reverse_operands same_owner_one_generation no_payload_copies no_replacement_array\nrule explicit_record_sort_metadata literal_is_not_runtime_String canonical_length_delimited_v1 independently_replayed_before_use\n");
     bytes
 }
 pub(crate) fn digest_text() -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes()))
-    )
+    super::contract_digest(&contract_bytes())
 }
 pub(crate) fn selection(
     program: &dyn crate::ast::program_source::ProgramSource,

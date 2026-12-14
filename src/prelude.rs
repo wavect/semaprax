@@ -401,37 +401,54 @@ pub(crate) fn contract_bytes_v4() -> Vec<u8> {
     output.extend_from_slice(contract.as_bytes());
     output
 }
+/// The schema is the complete first line. Keep the existing allocation
+/// when extending a predecessor, including the wider v9 to v10 header.
+pub(crate) fn advance_contract(bytes: Vec<u8>, previous: &str, next: &str) -> String {
+    let mut contract = String::from_utf8(bytes).expect("compiler prelude is UTF-8");
+    assert_eq!(
+        contract.split_once('\n').map(|(header, _)| header),
+        Some(previous)
+    );
+    contract.replace_range(..previous.len(), next);
+    contract
+}
+
+fn digest_text(digest: [u8; 32]) -> String {
+    let mut output = String::with_capacity("sha256:".len() + digest.len() * 2);
+    write!(output, "sha256:{:x}", crate::digest_hex::LowerHex(digest))
+        .expect("writing to String cannot fail");
+    output
+}
+
+pub(crate) fn contract_digest(contract: &[u8]) -> String {
+    digest_text(Sha256::digest(contract).into())
+}
+
 pub(crate) fn contract_bytes_v5() -> Vec<u8> {
-    let mut output = contract_bytes_v4();
-    let legacy = String::from_utf8(output.clone()).expect("prelude contract is UTF-8");
-    output = legacy.replacen(SCHEMA_V4, SCHEMA_V5, 1).into_bytes();
+    let mut output = advance_contract(contract_bytes_v4(), SCHEMA_V4, SCHEMA_V5).into_bytes();
     output.extend_from_slice(b"operation core.box.new box_new <Bytes>(own:Bytes)->own:Box<Bytes>\noperation core.box.into-inner box_into_inner <Bytes>(own:Box<Bytes>)->own:Bytes\nrule core.box.get <Bytes>=closed\nwasm_imports spx_box_new_v2,spx_box_get_v2,spx_box_into_inner_v2,spx_box_drop_v2\n");
     output
 }
 
 pub(crate) fn contract_bytes_v6() -> Vec<u8> {
-    let legacy = String::from_utf8(contract_bytes_v5()).expect("prelude contract is UTF-8");
-    let mut output = legacy.replacen(SCHEMA_V5, SCHEMA_V6, 1).into_bytes();
+    let mut output = advance_contract(contract_bytes_v5(), SCHEMA_V5, SCHEMA_V6).into_bytes();
     output.extend_from_slice(b"profile core.vec.owned-bytes.v1 element:Bytes carrier_charge:16 max_capacity:8192\noperation core.vec.with-capacity vec_with_capacity <Bytes>(value:usize)->own:Vec<Bytes>\noperation core.vec.push vec_push <Bytes>(own:Vec<Bytes>,own:Bytes)->own:Vec<Bytes>\noperation core.vec.len vec_len <Bytes>(borrow:Vec<Bytes>)->value:usize\noperation core.vec.capacity vec_capacity <Bytes>(borrow:Vec<Bytes>)->value:usize\noperation core.vec.reserve-exact vec_reserve_exact <Bytes>(own:Vec<Bytes>,value:usize)->own:Vec<Bytes>\noperation core.vec.set vec_set <Bytes>(own:Vec<Bytes>,value:usize,own:Bytes)->own:Vec<Bytes>\noperation core.vec.clear vec_clear <Bytes>(own:Vec<Bytes>)->own:Vec<Bytes>\nrule core.vec.get <Bytes>=closed\nrule owned_vec_push_set_reserve failure_before_owner_commit\nrule owned_vec_set drops_replaced_payload_once\nrule owned_vec_clear_drop drops_initialized_payloads_in_index_order\nwasm_imports spx_vec_with_capacity_v2,spx_vec_push_v2,spx_vec_len_v2,spx_vec_capacity_v2,spx_vec_get_v2,spx_vec_drop_v2,spx_vec_reserve_exact_v2,spx_vec_set_v2,spx_vec_clear_v2\n");
     output
 }
 
 pub(crate) fn contract_bytes_v7() -> Vec<u8> {
-    let legacy = String::from_utf8(contract_bytes_v6()).expect("prelude contract is UTF-8");
-    let mut output = legacy.replacen(SCHEMA_V6, SCHEMA_V7, 1).into_bytes();
+    let mut output = advance_contract(contract_bytes_v6(), SCHEMA_V6, SCHEMA_V7).into_bytes();
     output.extend_from_slice(b"record core.iter Iter<T>\nrepresentation core.iter opaque logical:Vec<T>,cursor:usize\nvariant core.iter-step IterStep<T>\n0 core.iter-step.done Done\n1 core.iter-step.yield Yield core.iter-step.yield.item:item:T core.iter-step.yield.rest:rest:Iter<T>\noperation core.vec.into-iter vec_into_iter <T>(own:Vec<T>)->own:Iter<T>\noperation core.iter.next iter_next <T>(own:Iter<T>)->own:IterStep<T>\nelements i64,i32,u8,usize,char,f32,f64,bool\nrule iter_next consumes_iterator_and_yield_rest_owns_successor\nrule iter_done_has_no_payload\ncleanup_plan semaprax.cleanup-plan.v10\n");
     output
 }
 
 pub(crate) fn contract_bytes_v8() -> Vec<u8> {
-    let legacy = String::from_utf8(contract_bytes_v7()).expect("prelude contract is UTF-8");
-    let mut output = legacy.replacen(SCHEMA_V7, SCHEMA_V8, 1).into_bytes();
+    let mut output = advance_contract(contract_bytes_v7(), SCHEMA_V7, SCHEMA_V8).into_bytes();
     output.extend_from_slice(b"profile core.iter.owned-bytes.v2 element:Bytes\noperation core.vec.into-iter vec_into_iter <Bytes>(own:Vec<Bytes>)->own:Iter<Bytes>\noperation core.iter.next iter_next <Bytes>(own:Iter<Bytes>)->own:IterStep<Bytes>\nrule owned_iter distinct_authority initialized_window:[cursor,length) detached_prefix:[0,cursor)\nrule owned_iter_next validation_before_commit atomic_item_and_remainder_transfer\nrule owned_iter_drop suffix_index_order_then_backing\nrule owned_iter_yield owners:item,rest\ncleanup_plan semaprax.cleanup-plan.v13\nwasm_import env.spx_iter_bytes_into_v2 (i64,i32)->i32\nwasm_import env.spx_iter_bytes_next_v2 (i64,i64,i32)->i32\nwasm_import env.spx_iter_bytes_drop_v2 (i64,i64)->void\n");
     output
 }
 pub(crate) fn contract_bytes_v9() -> Vec<u8> {
-    let legacy = String::from_utf8(contract_bytes_v8()).expect("prelude contract is UTF-8");
-    let mut output = legacy.replacen(SCHEMA_V8, SCHEMA_V9, 1).into_bytes();
+    let mut output = advance_contract(contract_bytes_v8(), SCHEMA_V8, SCHEMA_V9).into_bytes();
     output.extend_from_slice(b"record core.list List<i64>\nrepresentation core.list immutable Nil|Cons(head:i64,tail:List<i64>)\nvariant core.list-step ListStep<i64>\n0 core.list-step.nil Nil\n1 core.list-step.cons Cons core.list-step.cons.head:head:i64 core.list-step.cons.tail:tail:List<i64>\noperation core.list.nil list_nil ()->List<i64>\noperation core.list.cons list_cons (head:i64,tail:List<i64>)->List<i64>\noperation core.list.uncons list_uncons (list:List<i64>)->ListStep<i64>\nlimit max_length:8192\nrule constructor_failure_leaves_input_unchanged\nrule uncons_shares_immutable_tail\n");
     output
 }
@@ -439,45 +456,26 @@ pub(crate) fn contract_bytes_v10() -> Vec<u8> {
     crate::stdin_stream_ops::contract_bytes()
 }
 pub(crate) fn contract_bytes_v11() -> Vec<u8> {
-    let legacy = String::from_utf8(contract_bytes_v10()).expect("prelude contract is UTF-8");
-    let mut output = legacy.replacen(SCHEMA_V10, SCHEMA_V11, 1).into_bytes();
+    let mut output = advance_contract(contract_bytes_v10(), SCHEMA_V10, SCHEMA_V11).into_bytes();
     output.extend_from_slice(b"profile core.iter.owned-record.v3 element:explicit-record(two:Bytes,one:CopyScalar)\noperation core.vec.into-iter vec_into_iter <Record>(own:Vec<Record>)->own:Iter<Record>\noperation core.iter.next iter_next <Record>(own:Iter<Record>)->own:IterStep<Record>\nrule owned_record_iter nominal_and_field_id_authentication\nrule owned_record_iter_next atomic_whole_record_and_remainder_transfer\nrule owned_record_iter_drop suffix_leaf_order_then_backing\nwasm_import env.spx_iter_record_into_v3 (i64,i32)->i32\nwasm_import env.spx_iter_record_next_v3 (i64,i64,i32,i32,i32,i32,i32)->i32\nwasm_import env.spx_iter_record_drop_v3 (i64,i64)->void\n");
     output
 }
 pub(crate) fn digest_text_v11() -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes_v11()))
-    )
-}
-pub(crate) fn digest_text_v10() -> String {
-    crate::stdin_stream_ops::digest_text()
+    contract_digest(&contract_bytes_v11())
 }
 pub(crate) fn digest_text_v9() -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes_v9()))
-    )
+    contract_digest(&contract_bytes_v9())
 }
 pub(crate) fn digest_text_v8() -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes_v8()))
-    )
+    contract_digest(&contract_bytes_v8())
 }
 
 pub(crate) fn digest_text_v6() -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes_v6()))
-    )
+    contract_digest(&contract_bytes_v6())
 }
 
 pub(crate) fn digest_text_v7() -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes_v7()))
-    )
+    contract_digest(&contract_bytes_v7())
 }
 
 fn write_vec_contract(output: &mut Vec<u8>) {
@@ -584,51 +582,21 @@ pub(crate) fn digest_v5() -> [u8; 32] {
 }
 
 pub(crate) fn digest_text_v1() -> String {
-    let digest = digest_v1();
-    let mut output = String::with_capacity("sha256:".len() + digest.len() * 2);
-    output.push_str("sha256:");
-    for byte in digest {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
+    digest_text(digest_v1())
 }
 
 pub(crate) fn digest_text_v2() -> String {
-    let digest = digest_v2();
-    let mut output = String::with_capacity("sha256:".len() + digest.len() * 2);
-    output.push_str("sha256:");
-    for byte in digest {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
+    digest_text(digest_v2())
 }
 
 pub(crate) fn digest_text_v3() -> String {
-    let digest = digest_v3();
-    let mut output = String::with_capacity("sha256:".len() + digest.len() * 2);
-    output.push_str("sha256:");
-    for byte in digest {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
+    digest_text(digest_v3())
 }
 pub(crate) fn digest_text_v4() -> String {
-    let digest = digest_v4();
-    let mut output = String::with_capacity("sha256:".len() + digest.len() * 2);
-    output.push_str("sha256:");
-    for byte in digest {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
+    digest_text(digest_v4())
 }
 pub(crate) fn digest_text_v5() -> String {
-    let digest = digest_v5();
-    let mut output = String::with_capacity("sha256:".len() + digest.len() * 2);
-    output.push_str("sha256:");
-    for byte in digest {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
+    digest_text(digest_v5())
 }
 
 pub(crate) fn program_uses_box(program: &dyn ProgramSource) -> bool {
@@ -754,77 +722,84 @@ pub(crate) fn source_uses_vec(source: &str) -> bool {
     program_uses_vec(&program)
 }
 
-pub(crate) fn selected_for_source(source: &str) -> (&'static str, Vec<u8>, String) {
-    let Ok(program) = crate::parse(source, "<prelude-selection>") else {
-        return (SCHEMA_V1, contract_bytes_v1(), digest_text_v1());
-    };
-    selected_for_program(&program)
+/// Select the contract before doing any work to materialize or hash it.
+pub(crate) struct Selection {
+    pub(crate) schema: &'static str,
+    build: fn() -> Vec<u8>,
 }
 
+impl Selection {
+    fn new(schema: &'static str, build: fn() -> Vec<u8>) -> Self {
+        Self { schema, build }
+    }
+
+    pub(crate) fn contract(self) -> (&'static str, Vec<u8>) {
+        (self.schema, (self.build)())
+    }
+
+    fn with_digest(self) -> (&'static str, Vec<u8>, String) {
+        let (schema, bytes) = self.contract();
+        let digest = contract_digest(&bytes);
+        (schema, bytes, digest)
+    }
+}
+
+pub(crate) fn select_source(source: &str) -> Selection {
+    match crate::parse(source, "<prelude-selection>") {
+        Ok(program) => select(&program),
+        Err(_) => Selection::new(SCHEMA_V1, contract_bytes_v1),
+    }
+}
+
+pub(crate) fn selected_for_source(source: &str) -> (&'static str, Vec<u8>, String) {
+    select_source(source).with_digest()
+}
+
+#[cfg(test)]
 pub(crate) fn selected_for_program(program: &dyn ProgramSource) -> (&'static str, Vec<u8>, String) {
+    select(program).with_digest()
+}
+
+pub(crate) fn select(program: &dyn ProgramSource) -> Selection {
     let (sort_keys, static_text, string_slots) = sort_keys::selection(program);
     if crate::vec_ops::field_update::source_uses(program) {
-        (
-            SCHEMA_V19,
-            self::field_update::contract_bytes(),
-            self::field_update::digest_text(),
-        )
+        Selection::new(SCHEMA_V19, self::field_update::contract_bytes)
     } else if crate::vec_ops::field_unique::source_uses(program) {
-        (
-            SCHEMA_V18,
-            self::field_unique::contract_bytes(),
-            self::field_unique::digest_text(),
-        )
+        Selection::new(SCHEMA_V18, self::field_unique::contract_bytes)
     } else if string_slots {
-        (
-            SCHEMA_V17,
-            self::string_slots::contract_bytes(),
-            self::string_slots::digest_text(),
-        )
+        Selection::new(SCHEMA_V17, self::string_slots::contract_bytes)
     } else if static_text {
-        (
-            SCHEMA_V16,
-            self::static_text::contract_bytes(),
-            self::static_text::digest_text(),
-        )
+        Selection::new(SCHEMA_V16, self::static_text::contract_bytes)
     } else if sort_keys {
-        (
-            SCHEMA_V15,
-            sort_keys::contract_bytes(),
-            sort_keys::digest_text(),
-        )
+        Selection::new(SCHEMA_V15, sort_keys::contract_bytes)
     } else if owned_leaf::program_uses(program) {
-        (
-            SCHEMA_V14,
-            owned_leaf::contract_bytes(),
-            owned_leaf::digest_text(),
-        )
+        Selection::new(SCHEMA_V14, owned_leaf::contract_bytes)
     } else if crate::map_ops::program_uses(program) {
-        (SCHEMA_V13, contract_bytes_v13(), digest_text_v13())
+        Selection::new(SCHEMA_V13, contract_bytes_v13)
     } else if crate::vec_ops::program_uses_sort(program) {
-        (SCHEMA_V12, contract_bytes_v12(), digest_text_v12())
+        Selection::new(SCHEMA_V12, contract_bytes_v12)
     } else if crate::source_verify::program_uses_record_iterator(program) {
-        (SCHEMA_V11, contract_bytes_v11(), digest_text_v11())
+        Selection::new(SCHEMA_V11, contract_bytes_v11)
     } else if crate::stdin_stream_ops::program_uses(program) {
-        (SCHEMA_V10, contract_bytes_v10(), digest_text_v10())
+        Selection::new(SCHEMA_V10, contract_bytes_v10)
     } else if crate::list_ops::program_uses_list(program) {
-        (SCHEMA_V9, contract_bytes_v9(), digest_text_v9())
+        Selection::new(SCHEMA_V9, contract_bytes_v9)
     } else if crate::iterator_ops::program_uses_owned_iterator(program) {
-        (SCHEMA_V8, contract_bytes_v8(), digest_text_v8())
+        Selection::new(SCHEMA_V8, contract_bytes_v8)
     } else if crate::iterator_ops::program_uses_iterator(program) {
-        (SCHEMA_V7, contract_bytes_v7(), digest_text_v7())
+        Selection::new(SCHEMA_V7, contract_bytes_v7)
     } else if crate::vec_ops::program_uses_owned_payload(program) {
-        (SCHEMA_V6, contract_bytes_v6(), digest_text_v6())
+        Selection::new(SCHEMA_V6, contract_bytes_v6)
     } else if crate::box_ops::program_uses_owned_payload(program) {
-        (SCHEMA_V5, contract_bytes_v5(), digest_text_v5())
+        Selection::new(SCHEMA_V5, contract_bytes_v5)
     } else if program_uses_box(program) {
-        (SCHEMA_V4, contract_bytes_v4(), digest_text_v4())
+        Selection::new(SCHEMA_V4, contract_bytes_v4)
     } else if program_uses_vec_v3(program) {
-        (SCHEMA_V3, contract_bytes_v3(), digest_text_v3())
+        Selection::new(SCHEMA_V3, contract_bytes_v3)
     } else if program_uses_vec(program) {
-        (SCHEMA_V2, contract_bytes_v2(), digest_text_v2())
+        Selection::new(SCHEMA_V2, contract_bytes_v2)
     } else {
-        (SCHEMA_V1, contract_bytes_v1(), digest_text_v1())
+        Selection::new(SCHEMA_V1, contract_bytes_v1)
     }
 }
 
@@ -997,6 +972,41 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn selection_builds_once_and_hashes_the_returned_bytes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static BUILDS: AtomicUsize = AtomicUsize::new(0);
+        let selection = Selection::new(SCHEMA_V19, || {
+            BUILDS.fetch_add(1, Ordering::Relaxed);
+            field_update::contract_bytes()
+        });
+        assert_eq!(selection.schema, SCHEMA_V19);
+        assert_eq!(BUILDS.load(Ordering::Relaxed), 0);
+        let (_, bytes, digest) = selection.with_digest();
+        assert_eq!(BUILDS.load(Ordering::Relaxed), 1);
+        let mut expected = String::from("sha256:");
+        for byte in Sha256::digest(&bytes) {
+            write!(expected, "{byte:02x}").unwrap();
+        }
+        assert_eq!(digest, expected);
+        assert_eq!(
+            digest,
+            "sha256:3b07a9f6e0b96f25af92a2b9a076e424c5acf430dd4ec98f12217744b7bd1a05"
+        );
+    }
+
+    #[test]
+    fn contract_upgrade_changes_only_the_exact_header_across_decimal_widths() {
+        let bytes = format!("{SCHEMA_V9}\nbody {SCHEMA_V9} λ\n").into_bytes();
+        assert_eq!(
+            advance_contract(bytes.clone(), SCHEMA_V9, SCHEMA_V10),
+            format!("{SCHEMA_V10}\nbody {SCHEMA_V9} λ\n")
+        );
+        assert!(
+            std::panic::catch_unwind(|| advance_contract(bytes, SCHEMA_V8, SCHEMA_V10)).is_err()
+        );
+    }
 
     #[test]
     fn adding_vec_changes_the_bound_digest_without_reinterpreting_the_legacy_contract() {

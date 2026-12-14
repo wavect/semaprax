@@ -444,9 +444,11 @@ pub(crate) fn resolved_program_uses(program: &crate::hir::ResolvedProgram) -> bo
 
 pub(crate) fn contract_bytes() -> Vec<u8> {
     use std::fmt::Write as _;
-    let legacy =
-        String::from_utf8(crate::prelude::contract_bytes_v9()).expect("compiler prelude is UTF-8");
-    let mut contract = legacy.replacen(crate::prelude::SCHEMA_V9, crate::prelude::SCHEMA_V10, 1);
+    let mut contract = crate::prelude::advance_contract(
+        crate::prelude::contract_bytes_v9(),
+        crate::prelude::SCHEMA_V9,
+        crate::prelude::SCHEMA_V10,
+    );
     writeln!(contract, "opaque {READER_ID} StdinReader copy:false contains_resource:false needs_drop:true lifecycle:{DROP_ID}").unwrap();
     writeln!(
         contract,
@@ -474,11 +476,7 @@ pub(crate) fn contract_bytes() -> Vec<u8> {
 }
 
 pub(crate) fn digest_text() -> String {
-    use sha2::{Digest, Sha256};
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(contract_bytes()))
-    )
+    crate::prelude::contract_digest(&contract_bytes())
 }
 
 #[cfg(test)]

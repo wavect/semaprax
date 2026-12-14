@@ -30,7 +30,7 @@ pub(super) fn revision(program: &Program) -> String {
     // avoids reparsing the projection solely to recover prelude usage that
     // is already present in the AST. No digest or spelling is cached across
     // invocations: an edited AST is traversed afresh on every call.
-    let (schema, contract, _) = crate::prelude::selected_for_program(program);
+    let (schema, contract) = crate::prelude::select(program).contract();
     super::prelude_binding::finish_revision(hasher, schema, &contract)
 }
 

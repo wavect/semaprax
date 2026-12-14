@@ -2,7 +2,6 @@
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "release_archive_product_v1/admission.rs"]
 mod admission;
@@ -17,7 +16,8 @@ mod owned_frame;
 
 use admission::Release;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+#[path = "support/reserve_dir.rs"]
+mod reserve_dir;
 
 struct Fixture {
     root: PathBuf,
@@ -44,12 +44,7 @@ impl Fixture {
             !parent.starts_with(&checkout),
             "fixture parent must be outside checkout"
         );
-        let root = parent.join(format!(
-            "semaprax-archive-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = reserve_dir::reserve_in(&parent, &format!("archive-{label}"));
         eprintln!("retained archive-product fixture: {}", root.display());
         Self { root }
     }

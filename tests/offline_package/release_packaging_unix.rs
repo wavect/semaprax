@@ -6,12 +6,10 @@ use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const TARGET: &str = "x86_64-unknown-linux-gnu";
 const COMMIT: &str = "64aec43b52277a53cb0f18d19fce9a37ca2dccaf";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     root: PathBuf,
@@ -29,13 +27,7 @@ impl Fixture {
     }
 
     fn with_output(create_output: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax release mechanics {} {}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = crate::temp_dir::reserve_in(&std::env::temp_dir(), "release mechanics");
         eprintln!("retained release mechanics fixture: {}", root.display());
         let output = root.join("output with spaces");
         if create_output {

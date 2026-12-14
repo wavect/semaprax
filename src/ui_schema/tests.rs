@@ -1,17 +1,9 @@
 use super::*;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+use crate::test_source::TempSource;
 
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-ui-schema-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
+fn write_temp(source: &str) -> TempSource {
+    TempSource::write(source, "ui-schema")
 }
 
 #[test]
@@ -106,11 +98,7 @@ fn main() -> i64 { 0 }
     // Mixed scalar padding: two i64 plus one bool pad to the record align.
     assert_eq!(shape.size_bytes, 24);
     assert_eq!(shape.align_bytes, 8);
-    cleanup(&path);
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
+    drop(path);
 }
 
 /// Widened-scalar state-shape facts must equal the checked Native64
@@ -199,5 +187,5 @@ fn main() -> i64 { 0 }
             (36, 1, 1)
         ]
     );
-    cleanup(&path);
+    drop(path);
 }

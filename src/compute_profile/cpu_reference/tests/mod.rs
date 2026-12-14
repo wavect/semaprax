@@ -8,8 +8,7 @@
 //!   loss, stale artifacts, sticky failure, and exactly-once cleanup order;
 //! - [`admission`] covers every refusal reached from checked source.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::test_source::TempSource;
 
 use crate::hir::ResolvedProgram;
 
@@ -116,34 +115,8 @@ fn i64s(values: &[i64]) -> Vec<Scalar> {
     values.iter().copied().map(Scalar::I64).collect()
 }
 
-/// A fresh private source file for the file-based reference interpreter,
-/// removed when the guard drops so a failing assertion cannot leak it into
-/// the shared temp dir.
-struct TempSource {
-    path: PathBuf,
-}
-
-impl TempSource {
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempSource {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
 fn write_source(source: &str) -> TempSource {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-cpu-reference-{}-{}.spx",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&path, source).expect("temporary kernel source is writable");
-    TempSource { path }
+    TempSource::write(source, "cpu-reference")
 }
 
 #[test]

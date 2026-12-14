@@ -1,4 +1,5 @@
-use std::path::{Path, PathBuf};
+use crate::test_source::TempSource;
+use std::path::Path;
 
 use crate::agent_interaction_schema::{
     compile_agent_interaction_schema, CompiledInteractionSchema,
@@ -160,19 +161,6 @@ record WithText {
 fn main() -> i64 { 0 }
 "#;
 
-fn write_temp(source: &str, label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-agent-lifecycle-typed-carrier-{label}-{}-{}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
 fn resolved(source: &str, path: &Path) -> ResolvedProgram {
     let program = crate::check(source, path).expect("fixture checks");
     let resolved = hir::resolve(&program).expect("fixture resolves");
@@ -262,11 +250,11 @@ struct OuterFixture {
     program: ResolvedProgram,
     graph: InteractionTypeGraph,
     schema: CompiledInteractionSchema,
-    path: PathBuf,
+    _source: TempSource,
 }
 
 fn outer_fixture(source: &str, label: &str) -> OuterFixture {
-    let path = write_temp(source, label);
+    let path = TempSource::write(source, label);
     let program = resolved(source, &path);
     let graph = graph(&program, "outer.type");
     let schema = compiled_schema(&path, "outer.type");
@@ -274,13 +262,7 @@ fn outer_fixture(source: &str, label: &str) -> OuterFixture {
         program,
         graph,
         schema,
-        path,
-    }
-}
-
-impl Drop for OuterFixture {
-    fn drop(&mut self) {
-        std::fs::remove_file(&self.path).ok();
+        _source: path,
     }
 }
 
@@ -485,10 +467,10 @@ fn detached_declaration_index_preserves_the_interpreters_missing_inventory_refus
 
 #[test]
 fn wrong_nominal_type_is_refused_before_admission() {
-    let path = write_temp(OUTER_FIXTURE, "wrong-nominal");
+    let path = TempSource::write(OUTER_FIXTURE, "wrong-nominal");
     let outer_schema = compiled_schema(&path, "outer.type");
     let inner_schema = compiled_schema(&path, "inner.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let binding = StageBinding::new(LifecycleStageRole::Observe, &outer_schema);
     let mismatched = inner_document(inner_schema.schema().digest(), 1, &[1]);
@@ -502,9 +484,9 @@ fn wrong_nominal_type_is_refused_before_admission() {
 
 #[test]
 fn wrong_variant_is_refused_before_unauthorized_dispatch() {
-    let path = write_temp(CHOICE_FIXTURE, "wrong-variant");
+    let path = TempSource::write(CHOICE_FIXTURE, "wrong-variant");
     let schema = compiled_schema(&path, "choice.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let binding = StageBinding::new(LifecycleStageRole::Authorize, &schema).expect_case("choice.a");
     let document = choice_document(schema.schema().digest(), "choice.b", "{}");
@@ -525,17 +507,17 @@ fn wrong_variant_is_refused_before_unauthorized_dispatch() {
 
 #[test]
 fn stale_structural_schema_is_refused_but_display_rename_is_not() {
-    let outer_path = write_temp(OUTER_FIXTURE, "stale-base");
-    let renamed_path = write_temp(RENAMED_FIXTURE, "stale-renamed");
-    let structural_path = write_temp(STRUCTURAL_FIXTURE, "stale-structural");
+    let outer_path = TempSource::write(OUTER_FIXTURE, "stale-base");
+    let renamed_path = TempSource::write(RENAMED_FIXTURE, "stale-renamed");
+    let structural_path = TempSource::write(STRUCTURAL_FIXTURE, "stale-structural");
 
     let base_schema = compiled_schema(&outer_path, "outer.type");
     let renamed_schema = compiled_schema(&renamed_path, "outer.type");
     let structural_schema = compiled_schema(&structural_path, "outer.type");
 
-    std::fs::remove_file(&outer_path).ok();
-    std::fs::remove_file(&renamed_path).ok();
-    std::fs::remove_file(&structural_path).ok();
+    drop(outer_path);
+    drop(renamed_path);
+    drop(structural_path);
 
     // A display-only rename leaves the schema revision unchanged...
     assert_eq!(
@@ -581,9 +563,9 @@ fn stale_structural_schema_is_refused_but_display_rename_is_not() {
 
 #[test]
 fn field_order_mutation_is_refused_upstream_before_admission_ever_runs() {
-    let path = write_temp(OUTER_FIXTURE, "field-order");
+    let path = TempSource::write(OUTER_FIXTURE, "field-order");
     let schema = compiled_schema(&path, "outer.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let (canonical, _) = outer_document(schema.schema().digest(), true, 1, 2, 3, 4, &[5]);
     assert!(schema.decode(canonical.as_bytes()).is_ok());
@@ -605,11 +587,11 @@ fn field_order_mutation_is_refused_upstream_before_admission_ever_runs() {
 
 #[test]
 fn projection_refuses_a_string_leaf_explicitly_never_silently_degrades_it() {
-    let path = write_temp(TEXT_FIXTURE, "string-refused");
+    let path = TempSource::write(TEXT_FIXTURE, "string-refused");
     let schema = compiled_schema(&path, "text.type");
     let program = resolved(TEXT_FIXTURE, &path);
     let graph = graph(&program, "text.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let digest = quote_json(schema.schema().digest());
     let document =
@@ -771,9 +753,9 @@ fn a_well_formed_result_is_admitted_after_the_handler_call() {
 
 #[test]
 fn checkpoint_encoding_is_deterministic_and_independently_reconstructible() {
-    let path = write_temp(OUTER_FIXTURE, "checkpoint-golden");
+    let path = TempSource::write(OUTER_FIXTURE, "checkpoint-golden");
     let schema = compiled_schema(&path, "outer.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let (document, value_json) =
         outer_document(schema.schema().digest(), true, 7, 3, 10, 5, &[1, 2, 3]);
@@ -798,9 +780,9 @@ fn checkpoint_encoding_is_deterministic_and_independently_reconstructible() {
 
 #[test]
 fn checkpoint_round_trip_recovers_the_same_admitted_value() {
-    let path = write_temp(OUTER_FIXTURE, "checkpoint-roundtrip");
+    let path = TempSource::write(OUTER_FIXTURE, "checkpoint-roundtrip");
     let schema = compiled_schema(&path, "outer.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let (document, _) = outer_document(schema.schema().digest(), false, 2, 4, 6, 8, &[9, 9]);
     let decoded = schema.decode(document.as_bytes()).expect("decodes");
@@ -812,9 +794,9 @@ fn checkpoint_round_trip_recovers_the_same_admitted_value() {
 
 #[test]
 fn checkpoint_rejects_an_unknown_type_version() {
-    let path = write_temp(OUTER_FIXTURE, "checkpoint-version");
+    let path = TempSource::write(OUTER_FIXTURE, "checkpoint-version");
     let schema = compiled_schema(&path, "outer.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let (document, _) = outer_document(schema.schema().digest(), true, 1, 1, 1, 1, &[]);
     let decoded = schema.decode(document.as_bytes()).expect("decodes");
@@ -828,9 +810,9 @@ fn checkpoint_rejects_an_unknown_type_version() {
 
 #[test]
 fn checkpoint_rejects_a_stale_schema_binding() {
-    let path = write_temp(OUTER_FIXTURE, "checkpoint-stale");
+    let path = TempSource::write(OUTER_FIXTURE, "checkpoint-stale");
     let schema = compiled_schema(&path, "outer.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let (document, _) = outer_document(schema.schema().digest(), true, 1, 1, 1, 1, &[]);
     let decoded = schema.decode(document.as_bytes()).expect("decodes");
@@ -847,9 +829,9 @@ fn checkpoint_rejects_a_stale_schema_binding() {
 
 #[test]
 fn checkpoint_rejects_an_oversized_payload_before_any_parsing() {
-    let path = write_temp(OUTER_FIXTURE, "checkpoint-oversized");
+    let path = TempSource::write(OUTER_FIXTURE, "checkpoint-oversized");
     let schema = compiled_schema(&path, "outer.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let oversized = vec![b'a'; checkpoint::MAX_CHECKPOINT_BYTES + 1];
     let error = checkpoint::decode(&schema, schema.schema().digest(), &oversized).unwrap_err();
@@ -858,9 +840,9 @@ fn checkpoint_rejects_an_oversized_payload_before_any_parsing() {
 
 #[test]
 fn checkpoint_rejects_a_malformed_value_payload() {
-    let path = write_temp(OUTER_FIXTURE, "checkpoint-malformed");
+    let path = TempSource::write(OUTER_FIXTURE, "checkpoint-malformed");
     let schema = compiled_schema(&path, "outer.type");
-    std::fs::remove_file(&path).ok();
+    drop(path);
 
     let (document, _) = outer_document(schema.schema().digest(), true, 1, 1, 1, 1, &[]);
     let decoded = schema.decode(document.as_bytes()).expect("decodes");

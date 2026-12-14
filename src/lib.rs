@@ -25,6 +25,8 @@ mod source_reflows_merge;
 
 #[cfg(test)]
 mod test_allocation_observer;
+#[cfg(test)]
+mod test_source;
 
 pub mod abi_report;
 pub mod agent_definition;

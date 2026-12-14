@@ -1,22 +1,9 @@
 use super::*;
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::test_source::TempSource;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-openapi-unit-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
+fn write_temp(source: &str) -> TempSource {
+    TempSource::write(source, "openapi-unit")
 }
 
 fn emit(path: &Path, selections: &[&str]) -> String {
@@ -91,7 +78,7 @@ fn the_envelope_depends_on_the_selected_set_and_not_on_selection_order() {
         canonical,
         "mixing plain names with stable ids must not move a byte"
     );
-    cleanup(&path);
+    drop(path);
 }
 
 /// The document orders its *keys* canonically (sorted, because the JSON object
@@ -142,7 +129,7 @@ alphabetical order of the property keys"
     );
     assert_eq!(properties.len(), 2);
 
-    cleanup(&path);
+    drop(path);
 }
 
 /// Component names are derived by mapping every character outside
@@ -185,7 +172,7 @@ fn main() -> i64 { 0 }
             1
         );
     }
-    cleanup(&path);
+    drop(path);
 }
 
 /// The document is an *export* surface: a declaration that was not selected
@@ -245,7 +232,7 @@ fn main() -> i64 { helper(published(1)) }
         "only the selected operation's components, plus the shared status \
 component it references, are published"
     );
-    cleanup(&path);
+    drop(path);
 }
 
 /// An identity is an arbitrary string, so it can carry characters that JSON
@@ -293,5 +280,5 @@ fn main() -> i64 { 0 }\n",
         document_digest(&value["document"]),
         "the payload digest authenticates the escaped document bytes"
     );
-    cleanup(&path);
+    drop(path);
 }

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use crate::test_source::TempSource;
 use std::process::Command;
 
 use crate::agent_runtime::AgentCancellation;
@@ -146,21 +146,8 @@ record Proposal {
 fn main() -> i64 { 0 }
 "#;
 
-fn write_temp(source: &str, label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-agent-lifecycle-rich-stage-{label}-{}-{}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
 fn bind(label: &str) -> RichProposalStages {
-    let path = write_temp(FIXTURE, label);
+    let path = TempSource::write(FIXTURE, label);
     bind_rich_proposal_stages(
         FIXTURE,
         &path,
@@ -626,7 +613,7 @@ fn cancellation_before_dispatch_refuses_before_any_decode() {
 
 #[test]
 fn a_display_only_rename_keeps_the_same_schema_digest_but_a_structural_edit_changes_it() {
-    let renamed_path = write_temp(RENAMED_FIXTURE, "renamed");
+    let renamed_path = TempSource::write(RENAMED_FIXTURE, "renamed");
     let renamed_schema = crate::agent_interaction_schema::compile_agent_interaction_schema(
         &renamed_path,
         "rich.type.proposal",
@@ -639,7 +626,7 @@ fn a_display_only_rename_keeps_the_same_schema_digest_but_a_structural_edit_chan
         "a display-only rename must not change the schema digest"
     );
 
-    let structural_path = write_temp(STRUCTURAL_FIXTURE, "structural");
+    let structural_path = TempSource::write(STRUCTURAL_FIXTURE, "structural");
     let structural_schema = crate::agent_interaction_schema::compile_agent_interaction_schema(
         &structural_path,
         "rich.type.proposal",

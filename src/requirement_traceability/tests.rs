@@ -1,13 +1,11 @@
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::test_source::TempSource;
+use std::path::Path;
 
 use super::*;
 use crate::assurance_manifest::{
     obligation_id, AssuranceManifestOptions, ExternalRecords, MethodRecord, Obligation,
     ObligationKind,
 };
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 /// One function with a `requires` clause, a parameter, and the standalone
 /// `main` a single-file `assurance_manifest::generate` call requires
@@ -21,18 +19,8 @@ const APP_SOURCE: &str = "module app.req;\n\
 {\n    left / right\n}\n\
 @id(\"app.req.main\") fn main() -> i64 { divide(4, 2) }\n";
 
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-requirement-traceability-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
+fn write_temp(source: &str) -> TempSource {
+    TempSource::write(source, "requirement-traceability")
 }
 
 fn generate(path: &Path) -> String {
@@ -127,7 +115,7 @@ fn evaluate_requirement_rejects_ambiguous_duplicate_evidence_paths() {
     ];
     let error = evaluate_requirement(&requirement, &evidence).unwrap_err();
     assert_eq!(error.code, "SPX-Z403");
-    cleanup(&path);
+    drop(path);
 }
 
 // --- positive path -------------------------------------------------------
@@ -158,7 +146,7 @@ fn a_criterion_met_by_current_evidence_is_satisfied() {
     assert_eq!(report["satisfaction"], "satisfied");
     assert_eq!(report["criteria"][0]["status"], "satisfied");
     assert_eq!(report["criteria"][0]["achieved_class"], "runtime_guarded");
-    cleanup(&path);
+    drop(path);
 }
 
 // --- unmet ---------------------------------------------------------------
@@ -190,7 +178,7 @@ fn a_criterion_below_its_required_minimum_is_unmet_and_the_requirement_fails() {
     assert_eq!(report["satisfaction"], "failed");
     assert_eq!(report["criteria"][0]["status"], "unmet");
     assert_eq!(report["criteria"][0]["achieved_class"], "runtime_guarded");
-    cleanup(&path);
+    drop(path);
 }
 
 // --- partial ---------------------------------------------------------------
@@ -236,7 +224,7 @@ fn one_satisfied_and_one_unmet_criterion_is_partial() {
         .collect();
     assert!(statuses.contains(&"satisfied"));
     assert!(statuses.contains(&"unmet"));
-    cleanup(&path);
+    drop(path);
 }
 
 // --- dangling --------------------------------------------------------------
@@ -267,7 +255,7 @@ fn a_reference_to_an_obligation_absent_from_current_evidence_is_dangling_and_fai
     assert_eq!(report["satisfaction"], "failed");
     assert_eq!(report["criteria"][0]["status"], "dangling");
     assert!(report["criteria"][0]["achieved_class"].is_null());
-    cleanup(&path);
+    drop(path);
 }
 
 // --- unevaluable -------------------------------------------------------------
@@ -320,7 +308,7 @@ fn a_criterion_met_only_through_an_explicit_assumption_is_reported_assumed_not_s
     assert_eq!(report["satisfaction"], "assumed");
     assert_eq!(report["criteria"][0]["status"], "assumed");
     assert_eq!(report["criteria"][0]["achieved_class"], "assumed");
-    cleanup(&path);
+    drop(path);
 }
 
 // --- stale / drift: the exact-subject binding this module exists for -------
@@ -388,7 +376,7 @@ fn source_drift_after_evidence_was_generated_is_reported_stale_not_satisfied() {
     let fresh: serde_json::Value = serde_json::from_str(&fresh).unwrap();
     assert_eq!(fresh["satisfaction"], "satisfied");
 
-    cleanup(&path);
+    drop(path);
 }
 
 /// A negative control proving the drift test fails at the digest/drift
@@ -402,7 +390,7 @@ fn drift_is_detected_by_the_documented_assurance_manifest_code() {
     std::fs::write(&path, format!("{APP_SOURCE}// a trailing comment\n")).unwrap();
     let error = assurance_manifest::verify_envelope_against_source(&envelope, &path).unwrap_err();
     assert_eq!(error.code, "SPX-Z104");
-    cleanup(&path);
+    drop(path);
 }
 
 // --- report determinism -----------------------------------------------------
@@ -439,7 +427,7 @@ fn evaluate_requirement_is_deterministic_across_repeated_calls() {
     let first = evaluate_requirement(&requirement, &evidence).unwrap();
     let second = evaluate_requirement(&requirement, &evidence).unwrap();
     assert_eq!(first, second);
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -475,5 +463,5 @@ fn a_non_drift_envelope_malformation_is_propagated_not_downgraded() {
     let error = evaluate_requirement(&requirement, &evidence).unwrap_err();
     assert_ne!(error.code, "SPX-Z104");
     assert!(error.code.starts_with("SPX-Z10"));
-    cleanup(&path);
+    drop(path);
 }

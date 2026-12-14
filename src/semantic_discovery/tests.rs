@@ -1,20 +1,12 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::test_source::TempSource;
 
 use serde_json::{json, Value};
 
 use super::*;
 use crate::graph::{AgentContextDirection, AgentContextFilter, AgentContextV2Options};
 
-fn write_temp(source: &str) -> PathBuf {
-    static COUNTER: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-semantic-discovery-unit-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
+fn write_temp(source: &str) -> TempSource {
+    TempSource::write(source, "semantic-discovery-unit")
 }
 
 fn forward_options(depth: usize) -> AgentContextV2Options {
@@ -123,7 +115,7 @@ fn discovery_manifest_is_compact_and_measures_well_under_its_default_budget() {
         .as_array()
         .expect("operations array");
     assert_eq!(operations.len(), SEMANTIC_DISCOVERY_OPERATIONS.len());
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -133,7 +125,7 @@ fn discovery_manifest_generation_is_byte_identical_on_repetition() {
     let first = generate_discovery_manifest(&path, &options).expect("generates");
     let second = generate_discovery_manifest(&path, &options).expect("generates");
     assert_eq!(first, second, "repeated generation must be byte-identical");
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -184,7 +176,7 @@ fn discovery_manifest_verifies_against_its_exact_source_and_fails_closed_on_drif
         outcome.is_err(),
         "a manifest bound to the old revision must not verify against drifted source"
     );
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 // ---------------------------------------------------------------------
@@ -208,7 +200,7 @@ fn unchanged_revision_yields_an_unchanged_outcome_with_no_diff() {
     assert_eq!(value["schema"], CONTEXT_DELTA_SCHEMA);
     assert_eq!(value["outcome"], "unchanged");
     assert_eq!(value["revision"], base_revision);
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -230,7 +222,7 @@ fn compute_context_delta_is_deterministic_for_the_same_revision_pair() {
         first, second,
         "the same revision pair must produce byte-identical delta output"
     );
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -264,7 +256,7 @@ fn a_display_rename_changes_only_the_renamed_facts_and_preserves_identity() {
         diff["unchanged_count"], 1,
         "app.main itself is unaffected by its callee's rename"
     );
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -301,7 +293,7 @@ fn an_effect_declaration_change_updates_only_the_relevant_context_facts() {
     assert_eq!(diff["added"].as_array().unwrap().len(), 0);
     assert_eq!(diff["removed"].as_array().unwrap().len(), 0);
     assert_eq!(diff["unchanged_count"], 0);
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -327,7 +319,7 @@ fn a_new_callee_is_reported_as_added_and_the_caller_as_changed() {
     assert_eq!(changed.len(), 1);
     assert_eq!(changed[0]["id"], "app.main");
     assert_eq!(diff["removed"].as_array().unwrap().len(), 0);
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -352,7 +344,7 @@ fn a_dropped_callee_is_reported_as_removed_and_the_caller_as_changed() {
     let changed = diff["changed"].as_array().unwrap();
     assert_eq!(changed.len(), 1);
     assert_eq!(changed[0]["id"], "app.main");
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 #[test]
@@ -369,7 +361,7 @@ fn an_unknown_symbol_is_a_hard_error_not_an_empty_delta() {
     };
     let outcome = compute_context_delta(&path, &request);
     assert!(outcome.is_err());
-    let _ = std::fs::remove_file(&path);
+    drop(path);
 }
 
 // ---------------------------------------------------------------------

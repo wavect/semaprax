@@ -1,21 +1,9 @@
 use super::*;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+use crate::test_source::TempSource;
 
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-cxx-shim-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
+fn write_temp(source: &str) -> TempSource {
+    TempSource::write(source, "cxx-shim")
 }
 
 const VALID_SOURCE: &str = r#"
@@ -105,7 +93,7 @@ fn golden_fragment_has_expected_shape_and_is_deterministic() {
             "static __attribute__((unused)) spx_status_token spx_decl_70726f62652e646f75626c65(struct spx_context *spx_ctx, int64_t, int64_t *spx_result_out);"
         ));
     assert!(first.ends_with("\n}\n\n#endif\n"));
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -114,7 +102,7 @@ fn envelope_round_trips_through_verify_envelope() {
     let envelope = generate(&path, &double_options()).expect("envelope");
     let fragment = verify_envelope(&envelope).expect("verified");
     assert_eq!(fragment, fragment_text(&path, &double_options()).unwrap());
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -126,7 +114,7 @@ fn verify_envelope_detects_tampering() {
     let truncated = envelope[..envelope.len() - 4].to_owned();
     assert!(verify_envelope(&truncated).is_err());
     assert!(verify_envelope("not json").is_err());
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -145,7 +133,7 @@ fn signature_matches_the_native_projection_line() {
             );
         }
     }
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -159,7 +147,7 @@ fn selection_errors_fail_closed() {
     )
     .unwrap();
     assert!(generate(&path, &duplicate_target).is_err());
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -219,7 +207,7 @@ resource Buffer {
     assert!(fragment.contains("#include <stdint.h>"));
     assert!(fragment.contains("extern \"C\" {"));
     assert!(!fragment.contains("static __attribute__((unused))"));
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -240,7 +228,7 @@ fn main() -> i64
     let options = CxxShimOptions::new(vec!["helper".to_owned()], DEFAULT_MAX_BYTES).unwrap();
     let envelope = generate(&path, &options).expect("envelope");
     assert!(envelope.contains("\"reason\":\"automatic_identity\""));
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -257,5 +245,5 @@ fn byte_budget_exhaustion_fails_closed_without_truncation() {
         errors.iter().any(|item| item.code == "SPX-X103"),
         "expected the byte-budget diagnostic"
     );
-    cleanup(&path);
+    drop(path);
 }

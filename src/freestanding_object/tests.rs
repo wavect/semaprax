@@ -1,21 +1,9 @@
 use super::*;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+use crate::test_source::TempSource;
 
-fn write_temp(source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-freestanding-{}-{}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
-
-fn cleanup(path: &Path) {
-    let _ = std::fs::remove_file(path);
+fn write_temp(source: &str) -> TempSource {
+    TempSource::write(source, "freestanding")
 }
 
 const VALID_SOURCE: &str = r#"
@@ -72,7 +60,7 @@ fn golden_unit_has_documented_shape_and_is_deterministic() {
     assert!(first.contains(
             "spx_status_token spx_decl_70726f62652e646f75626c65(struct spx_context *spx_ctx, int64_t, int64_t *spx_result_out);"
         ));
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -84,7 +72,7 @@ fn envelope_round_trips_through_verify_envelope() {
         verified.translation_unit,
         unit_text(&path, &FreestandingObjectOptions::default()).unwrap()
     );
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -96,7 +84,7 @@ fn verify_envelope_detects_tampering() {
     let truncated = envelope[..envelope.len() - 4].to_owned();
     assert!(verify_envelope(&truncated).is_err());
     assert!(verify_envelope("not json").is_err());
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -176,7 +164,7 @@ fn main() -> i64 { 0 }
                 .any(|item| item.code == "SPX-A102" && item.message.contains(needle)),
             "expected SPX-A102 mentioning {needle}: {errors:?}"
         );
-        cleanup(&path);
+        drop(path);
     }
 }
 
@@ -193,7 +181,7 @@ fn main() -> i64 { helper(0) }
     let path = write_temp(source);
     let errors = generate(&path, &FreestandingObjectOptions::default()).unwrap_err();
     assert!(errors[0].message.contains(REASON_AUTOMATIC_IDENTITY));
-    cleanup(&path);
+    drop(path);
 }
 
 #[test]
@@ -205,5 +193,5 @@ fn byte_budget_exhaustion_fails_closed_without_truncation() {
         errors.iter().any(|item| item.code == "SPX-A103"),
         "expected the byte-budget diagnostic"
     );
-    cleanup(&path);
+    drop(path);
 }

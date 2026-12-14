@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use crate::test_source::TempSource;
 
 use super::super::compile_agent_interaction_schema;
 use super::SourceInteractionProposalDecoder;
@@ -29,17 +29,8 @@ record Answer {
 fn main() -> i64 { 0 }
 "#;
 
-fn write_temp(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-agent-interaction-schema-live-bridge-{label}-{}-{}.spx",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::write(&path, FIXTURE).unwrap();
-    path
+fn write_temp(label: &str) -> TempSource {
+    TempSource::write(FIXTURE, label)
 }
 
 /// One canonical `semaprax.agent-interaction-value.v1` document for
@@ -59,7 +50,7 @@ fn a_response_encoded_against_the_bound_schema_is_admitted_with_its_canonical_by
     let path = write_temp("accept");
     let compiled =
         compile_agent_interaction_schema(&path, "answer.type").expect("derivation succeeds");
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let schema_digest = compiled.schema().digest().to_owned();
 
     let mut decoder = SourceInteractionProposalDecoder::new(compiled);
@@ -87,7 +78,7 @@ fn a_response_naming_a_different_schema_digest_is_refused_specifically_for_that_
     let path = write_temp("schema-drift");
     let compiled =
         compile_agent_interaction_schema(&path, "answer.type").expect("derivation succeeds");
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let real_digest = compiled.schema().digest().to_owned();
     let mut decoder = SourceInteractionProposalDecoder::new(compiled);
 
@@ -118,7 +109,7 @@ fn non_utf8_bytes_are_refused_for_a_distinct_reason_from_schema_drift() {
     let path = write_temp("non-utf8");
     let compiled =
         compile_agent_interaction_schema(&path, "answer.type").expect("derivation succeeds");
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let mut decoder = SourceInteractionProposalDecoder::new(compiled);
 
     match decoder.decode(0, &[0xFF, 0xFE, 0xFD]) {
@@ -164,7 +155,7 @@ fn the_real_grammar_completes_a_live_invocation_through_the_shared_kernel() {
     let path = write_temp("kernel-accept");
     let compiled =
         compile_agent_interaction_schema(&path, "answer.type").expect("derivation succeeds");
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let schema_digest = compiled.schema().digest().to_owned();
     let mut decoder = SourceInteractionProposalDecoder::new(compiled);
 
@@ -222,7 +213,7 @@ fn the_real_grammar_refuses_a_foreign_schema_digest_before_authorization_is_cons
     let path = write_temp("kernel-reject");
     let compiled =
         compile_agent_interaction_schema(&path, "answer.type").expect("derivation succeeds");
-    std::fs::remove_file(&path).ok();
+    drop(path);
     let schema_digest = compiled.schema().digest().to_owned();
     let mut decoder = SourceInteractionProposalDecoder::new(compiled);
 

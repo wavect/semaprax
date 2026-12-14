@@ -15,23 +15,26 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Mutex, MutexGuard,
-};
+use std::sync::{Mutex, MutexGuard};
 
 #[path = "support/piped_command.rs"]
 mod piped_command;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+#[path = "support/image_project.rs"]
+mod image_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use image_project::ProjectFixture;
+
 static FIXTURE_LIFETIME: Mutex<()> = Mutex::new(());
 struct Fixture {
-    _fixture_lifetime: MutexGuard<'static, ()>,
-    root: PathBuf,
+    project: ProjectFixture,
     store: PathBuf,
     compiler: PathBuf,
+    // Release the installation lock only after the project directory drops.
+    _fixture_lifetime: MutexGuard<'static, ()>,
 }
 impl Fixture {
     fn new() -> Self {
@@ -45,35 +48,13 @@ impl Fixture {
         let fixture_lifetime = FIXTURE_LIFETIME
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let root = std::env::temp_dir().join(format!(
-            "spx-hir-cache-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        std::fs::create_dir(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("examples")
-            .join(example_name);
         let paths = if example_name == "frame-payload-project" {
-            [
-                "semaprax.toml",
-                "src/app.spx",
-                "src/frame.spx",
-                "src/tests.spx",
-            ]
+            image_project::module_files("src/frame.spx")
         } else {
-            [
-                "semaprax.toml",
-                "src/app.spx",
-                "src/core.spx",
-                "src/tests.spx",
-            ]
+            image_project::APP_CORE_TEST_FILES
         };
-        for path in paths {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
+        let project = ProjectFixture::from_example("hir-cache-cli", example_name, &paths);
+        let root = project.path();
         let store = root.join(".semaprax-semantic-cache");
         std::fs::create_dir(&store).unwrap();
         std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -114,7 +95,7 @@ impl Fixture {
         );
         Self {
             _fixture_lifetime: fixture_lifetime,
-            root,
+            project,
             store,
             compiler,
         }
@@ -134,7 +115,7 @@ impl Fixture {
     fn persist_output(&self) -> Output {
         Command::new(&self.compiler)
             .arg("semantic-cache-persist")
-            .arg(self.root.join("semaprax.toml"))
+            .arg(self.project.manifest())
             .arg(&self.store)
             .output()
             .unwrap()
@@ -158,14 +139,14 @@ impl Fixture {
     fn cold_open(&self) -> Output {
         Command::new(&self.compiler)
             .arg("semantic-cache-cold-open")
-            .arg(self.root.join("semaprax.toml"))
+            .arg(self.project.manifest())
             .output()
             .unwrap()
     }
     fn warm_open(&self, digest: &str) -> Output {
         Command::new(&self.compiler)
             .arg("semantic-cache-warm-open")
-            .arg(self.root.join("semaprax.toml"))
+            .arg(self.project.manifest())
             .arg(&self.store)
             .arg(digest)
             .output()
@@ -174,7 +155,7 @@ impl Fixture {
     fn refresh(&self, digest: &str) -> Output {
         Command::new(&self.compiler)
             .arg("semantic-cache-refresh")
-            .arg(self.root.join("semaprax.toml"))
+            .arg(self.project.manifest())
             .arg(&self.store)
             .arg(digest)
             .output()
@@ -183,20 +164,20 @@ impl Fixture {
     fn lifecycle(&self) -> Output {
         Command::new(&self.compiler)
             .arg("semantic-cache-lifecycle")
-            .arg(self.root.join("semaprax.toml"))
+            .arg(self.project.manifest())
             .arg(&self.store)
             .output()
             .unwrap()
     }
     fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&self.project.manifest(), |snapshot| {
             let revision = snapshot.retain_revision();
             ProjectSemanticImage::derive(revision.clone(), revision.project_revision())
         })
         .unwrap()
     }
     fn semantic_cache_image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.root.join("semaprax.toml"), |snapshot| {
+        with_authenticated_project(&self.project.manifest(), |snapshot| {
             let authenticated = snapshot.retain_revision();
             let sources = authenticated
                 .sources()
@@ -213,21 +194,16 @@ impl Fixture {
         .unwrap()
     }
     fn session(&self, policy: &Value, input: &str) -> Output {
-        let policy_path = self.root.join("host.json");
+        let policy_path = self.project.path().join("host.json");
         std::fs::write(&policy_path, policy.to_string()).unwrap();
         let mut command = Command::new(&self.compiler);
         command
             .arg("serve-workspace")
-            .arg(self.root.join("semaprax.toml"))
+            .arg(self.project.manifest())
             .arg(policy_path);
         let (output, written) = piped_command::run(&mut command, input.as_bytes());
         written.unwrap();
         output
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 fn value(output: Output) -> Value {
@@ -296,7 +272,7 @@ fn task_service_project_persists_and_restarts_with_checked_hir_reuse() {
 #[test]
 fn persisted_nonempty_loan_plan_replays_with_exact_zero_resolution_warm_accounting() {
     let fixture = Fixture::from_example("frame-payload-project");
-    let frame_path = fixture.root.join("src/frame.spx");
+    let frame_path = fixture.project.path().join("src/frame.spx");
     let frame = std::fs::read_to_string(&frame_path).unwrap()
         + r#"
 @id("loan.consume-bytes")
@@ -315,7 +291,7 @@ fn projected() -> i64 {
     let frame_ast = semaprax::parse(&frame, "src/frame.spx").unwrap();
     std::fs::write(&frame_path, semaprax::format::canonical(&frame_ast)).unwrap();
 
-    let tests_path = fixture.root.join("src/tests.spx");
+    let tests_path = fixture.project.path().join("src/tests.spx");
     let tests = std::fs::read_to_string(&tests_path).unwrap();
     assert_eq!(tests.matches("if valid_ok && mismatch_ok").count(), 1);
     let tests = tests
@@ -385,7 +361,7 @@ fn separate_process_load_reuses_hir_and_live_startup_rechecks_edited_source() {
     let digest = receipt["entry_digest"].as_str().unwrap();
     let historical = value(fixture.load(digest));
     warm(&historical);
-    let path = fixture.root.join("src/app.spx");
+    let path = fixture.project.path().join("src/app.spx");
     let changed = std::fs::read_to_string(&path)
         .unwrap()
         .replace("multiply(6, 7)", "multiply(6, 8)");
@@ -436,7 +412,7 @@ fn exact_eviction_preserves_source_and_rebuilds_the_same_warm_entry() {
         "src/core.spx",
         "src/tests.spx",
     ];
-    let source_before = paths.map(|path| std::fs::read(fixture.root.join(path)).unwrap());
+    let source_before = paths.map(|path| std::fs::read(fixture.project.path().join(path)).unwrap());
     let first = fixture.persist();
     let digest = first["entry_digest"].as_str().unwrap();
     warm(&value(fixture.load(digest)));
@@ -458,7 +434,7 @@ fn exact_eviction_preserves_source_and_rebuilds_the_same_warm_entry() {
     assert!(String::from_utf8_lossy(&repeated.stderr).contains("SPX-G308"));
     assert_eq!(
         source_before,
-        paths.map(|path| std::fs::read(fixture.root.join(path)).unwrap())
+        paths.map(|path| std::fs::read(fixture.project.path().join(path)).unwrap())
     );
 
     let rebuilt = fixture.persist();
@@ -477,7 +453,7 @@ fn lifecycle_receipt_binds_cold_restore_refresh_evict_and_identical_rebuild() {
         "src/core.spx",
         "src/tests.spx",
     ];
-    let source_before = paths.map(|path| std::fs::read(fixture.root.join(path)).unwrap());
+    let source_before = paths.map(|path| std::fs::read(fixture.project.path().join(path)).unwrap());
     let report = value(fixture.lifecycle());
     assert_eq!(report["schema"], "semaprax.semantic-cache-lifecycle.v1");
     assert_eq!(report["source_authority"], false);
@@ -503,7 +479,7 @@ fn lifecycle_receipt_binds_cold_restore_refresh_evict_and_identical_rebuild() {
     assert_eq!(stages[0]["frontend_work"], stages[4]["frontend_work"]);
     assert_eq!(
         source_before,
-        paths.map(|path| std::fs::read(fixture.root.join(path)).unwrap())
+        paths.map(|path| std::fs::read(fixture.project.path().join(path)).unwrap())
     );
     assert_eq!(
         std::fs::read_dir(&fixture.store).unwrap().count(),
@@ -585,7 +561,7 @@ fn warm_open_after_local_body_edit_reuses_unaffected_modules() {
     let receipt = fixture.persist();
     let digest = receipt["entry_digest"].as_str().unwrap();
 
-    let path = fixture.root.join("src/app.spx");
+    let path = fixture.project.path().join("src/app.spx");
     let changed = std::fs::read_to_string(&path)
         .unwrap()
         .replace("multiply(6, 7)", "multiply(7, 6)");
@@ -641,7 +617,7 @@ fn warm_open_after_provider_edit_reuses_unaffected_consumers_ast() {
     let receipt = fixture.persist();
     let digest = receipt["entry_digest"].as_str().unwrap();
 
-    let path = fixture.root.join("src/core.spx");
+    let path = fixture.project.path().join("src/core.spx");
     let changed = std::fs::read_to_string(&path)
         .unwrap()
         .replace("left + right", "right + left");
@@ -694,7 +670,7 @@ fn refresh_persists_the_authenticated_changed_generation_for_the_next_restart() 
     let first = fixture.persist();
     let predecessor = first["entry_digest"].as_str().unwrap();
 
-    let path = fixture.root.join("src/app.spx");
+    let path = fixture.project.path().join("src/app.spx");
     let changed = std::fs::read_to_string(&path)
         .unwrap()
         .replace("multiply(6, 7)", "multiply(7, 6)");
@@ -838,7 +814,7 @@ fn compiler_hard_links_and_write_authority_reject_before_cache_publication() {
         assert_eq!(std::fs::read_dir(&fixture.store).unwrap().count(), 1);
         assert_eq!(std::fs::read(&key_path).unwrap(), key);
     };
-    let alias = fixture.root.join("compiler-hard-link");
+    let alias = fixture.project.path().join("compiler-hard-link");
     std::fs::hard_link(&fixture.compiler, &alias).unwrap();
     assert_eq!(std::fs::metadata(&fixture.compiler).unwrap().nlink(), 2);
     rejected();

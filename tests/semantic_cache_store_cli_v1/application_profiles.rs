@@ -32,7 +32,7 @@ std.data.json.write = "=0.1.0"
 fn write(fixture: &Fixture, path: &str, source: &str) {
     let parsed = semaprax::parse(source, path).unwrap();
     std::fs::write(
-        fixture.root.join(path),
+        fixture.project.path().join(path),
         semaprax::format::canonical(&parsed),
     )
     .unwrap();
@@ -96,7 +96,7 @@ fn changed(fixture: &Fixture, digest: &str, path: &str) {
     );
 }
 fn execute(fixture: &Fixture, expected: i64) {
-    project::with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
+    project::with_authenticated_project(&fixture.project.manifest(), |snapshot| {
         assert_eq!(
             snapshot
                 .execute_entry(&project::ProjectExecutionOptions::default())?
@@ -137,7 +137,7 @@ fn envelope_hostile(fixture: &Fixture, digest: &str) {
 #[test]
 fn request_views_collision_source_persisted_cache_replays_exact_source_and_rejects_drift() {
     let fixture = Fixture::new();
-    std::fs::write(fixture.root.join("semaprax.toml"), IDENTIFIER_MANIFEST).unwrap();
+    std::fs::write(fixture.project.manifest(), IDENTIFIER_MANIFEST).unwrap();
     write(&fixture, "src/schema.spx", identifier_fixture::SCHEMA);
     write(
         &fixture,
@@ -149,25 +149,24 @@ fn request_views_collision_source_persisted_cache_replays_exact_source_and_rejec
         "src/tests.spx",
         "module consumer.tests; @id(\"consumer.tests.main\") fn main()->i64 {0}",
     );
-    let generated =
-        project::with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
-            let revision = snapshot.retain_revision();
-            let generated = project::derive_json_codec_source_with_profile(
-                &revision,
-                "src/schema.spx",
-                "application.request",
-                project::JsonCodecProfile::RequestViews,
-            )?;
-            project::verify_json_codec_source_with_profile(
-                &revision,
-                "src/schema.spx",
-                "application.request",
-                &generated,
-                project::JsonCodecProfile::RequestViews,
-            )?;
-            Ok(generated)
-        })
-        .unwrap();
+    let generated = project::with_authenticated_project(&fixture.project.manifest(), |snapshot| {
+        let revision = snapshot.retain_revision();
+        let generated = project::derive_json_codec_source_with_profile(
+            &revision,
+            "src/schema.spx",
+            "application.request",
+            project::JsonCodecProfile::RequestViews,
+        )?;
+        project::verify_json_codec_source_with_profile(
+            &revision,
+            "src/schema.spx",
+            "application.request",
+            &generated,
+            project::JsonCodecProfile::RequestViews,
+        )?;
+        Ok(generated)
+    })
+    .unwrap();
     write(&fixture, "src/schema.spx", &generated);
     write(&fixture, "src/app.spx", &identifier_fixture::app());
     execute(&fixture, 728); // Exact existing collision/escaped/domain/priority oracle.
@@ -176,14 +175,14 @@ fn request_views_collision_source_persisted_cache_replays_exact_source_and_rejec
     let digest = receipt["entry_digest"].as_str().unwrap();
     unchanged(&fixture, digest);
     envelope_hostile(&fixture, digest);
-    let app = std::fs::read_to_string(fixture.root.join("src/app.spx")).unwrap();
+    let app = std::fs::read_to_string(fixture.project.path().join("src/app.spx")).unwrap();
     let revised = app.replace("728", "729");
     assert_ne!(revised, app);
     write(&fixture, "src/app.spx", &revised);
     changed(&fixture, digest, "src/app.spx");
     execute(&fixture, 729);
     write(&fixture, "src/app.spx", &app);
-    let provider = std::fs::read_to_string(fixture.root.join("src/schema.spx")).unwrap();
+    let provider = std::fs::read_to_string(fixture.project.path().join("src/schema.spx")).unwrap();
     let forged = provider.replace(
         "application.patient.json.identifier-fingerprint",
         "application.patient.json.identifier-fingerprint.foreign",
@@ -210,7 +209,7 @@ fn omitted_private_layout_source_persisted_cache_reconstructs_provider_layout_an
         .replace("consumer.app", "function_layout.app")
         .replace("consumer.tests", "function_layout.tests")
         .replace("src/schema.spx", "src/provider.spx");
-    std::fs::write(fixture.root.join("semaprax.toml"), manifest).unwrap();
+    std::fs::write(fixture.project.manifest(), manifest).unwrap();
     write(&fixture, "src/app.spx", CALLER);
     write(&fixture, "src/provider.spx", PROVIDER);
     write(
@@ -225,7 +224,8 @@ fn omitted_private_layout_source_persisted_cache_reconstructs_provider_layout_an
     let digest = receipt["entry_digest"].as_str().unwrap();
     unchanged(&fixture, digest);
     envelope_hostile(&fixture, digest);
-    let provider = std::fs::read_to_string(fixture.root.join("src/provider.spx")).unwrap();
+    let provider =
+        std::fs::read_to_string(fixture.project.path().join("src/provider.spx")).unwrap();
     let changed_layout = provider.replace("@id(\"config.text\")", "@id(\"config.text.revised\")");
     assert_ne!(changed_layout, provider);
     write(&fixture, "src/provider.spx", &changed_layout);
@@ -264,7 +264,7 @@ fn private_layout_cold_warm_image_wire_audit() {
         .replace("consumer.app", "function_layout.app")
         .replace("consumer.tests", "function_layout.tests")
         .replace("src/schema.spx", "src/provider.spx");
-    std::fs::write(fixture.root.join("semaprax.toml"), &manifest_text).unwrap();
+    std::fs::write(fixture.project.manifest(), &manifest_text).unwrap();
     write(
         &fixture,
         "src/app.spx",
@@ -291,7 +291,7 @@ fn private_layout_cold_warm_image_wire_audit() {
         .map(|path| {
             ProjectFrontendSource::new(
                 path,
-                &std::fs::read_to_string(fixture.root.join(path)).unwrap(),
+                &std::fs::read_to_string(fixture.project.path().join(path)).unwrap(),
             )
             .unwrap()
         })

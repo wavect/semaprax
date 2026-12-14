@@ -96,9 +96,9 @@ fn main() -> i64 ensures result == 42 { 42 }
     if Command::new("clang").arg("--version").output().is_err() {
         return;
     }
-    let stem = format!("semaprax-hir-escape-{}", std::process::id());
-    let source = std::env::temp_dir().join(format!("{stem}.c"));
-    let executable = std::env::temp_dir().join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+    let directory = crate::temp_dir::TempDir::new("hir-escape");
+    let source = directory.join("escape.c");
+    let executable = directory.join(format!("escape{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&source, output).unwrap();
     let compiled = Command::new("clang")
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
@@ -107,8 +107,6 @@ fn main() -> i64 ensures result == 42 { 42 }
         .arg(&executable)
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(&source);
-    let _ = std::fs::remove_file(&executable);
     assert!(
         compiled.status.success(),
         "generated C did not compile: {}",

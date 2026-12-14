@@ -4,12 +4,9 @@ use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticCh
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    mpsc::{self, Receiver},
-};
+use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -20,54 +17,28 @@ const MAX_STDIO_LINE_BYTES: usize = 8 * 1024 * 1024 + 1;
 const MAX_STDERR_BYTES: usize = 64 * 1024;
 const MAX_CATALOGUE_PAGES: usize = 64;
 const MAX_CATALOGUE_TOOLS: usize = 512;
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
+#[path = "support/image_project.rs"]
+mod image_project;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+use image_project::ProjectFixture;
+
+struct Fixture(ProjectFixture);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-mcp-cli-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
+        Self(ProjectFixture::calculator_named("mcp-cli"))
     }
     fn run(&self, command: &str, policy: &Value, input: &str) -> Output {
-        let policy_path = self.0.join("host.json");
+        let policy_path = self.0.path().join("host.json");
         std::fs::write(&policy_path, policy.to_string()).unwrap();
         let mut process = Command::new(env!("CARGO_BIN_EXE_semaprax"));
-        process
-            .arg(command)
-            .arg(self.0.join("semaprax.toml"))
-            .arg(policy_path);
+        process.arg(command).arg(self.0.manifest()).arg(policy_path);
         // A rejected startup policy may close stdin before reading any requests.
         let (output, _) = piped_command::run(&mut process, input.as_bytes());
         output
     }
     fn sources(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        self.0.file_bytes(&image_project::CALCULATOR_FILES)
     }
 }
 fn policy(version: usize, prepare: bool) -> Value {
@@ -171,11 +142,11 @@ struct LiveMcp {
 }
 impl LiveMcp {
     fn start(fixture: &Fixture, policy: &Value) -> Self {
-        let policy_path = fixture.0.join("host.json");
+        let policy_path = fixture.0.path().join("host.json");
         std::fs::write(&policy_path, policy.to_string()).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .arg("serve-workspace-mcp")
-            .arg(fixture.0.join("semaprax.toml"))
+            .arg(fixture.0.manifest())
             .arg(policy_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -326,12 +297,12 @@ fn help_pins_the_optional_mcp_command_without_replacing_v5() {
 fn real_stdio_catalogue_paging_and_notification_nonexecution_are_explicit() {
     let fixture = Fixture::new();
     let disk = fixture.sources();
-    let base = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let base = with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
     })
     .unwrap();
     let mut host = VNextSession::open(
-        &fixture.0.join("semaprax.toml"),
+        &fixture.0.manifest(),
         VNextPolicy {
             candidate_prepare: true,
             ..Default::default()
@@ -482,7 +453,7 @@ fn all_six_fixed_host_policies_preserve_readonly_grants_and_exact_v5_read_bytes(
 fn candidate_enabled_cli_replays_semantic_edits_without_source_or_execution_authority() {
     let fixture = Fixture::new();
     let disk = fixture.sources();
-    let base = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let base = with_authenticated_project(&fixture.0.manifest(), |snapshot| {
         ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
     })
     .unwrap();
@@ -493,7 +464,7 @@ fn candidate_enabled_cli_replays_semantic_edits_without_source_or_execution_auth
     .unwrap();
     let changed = base.apply(base.candidate_digest(), &change).unwrap();
     let mut host = VNextSession::open(
-        &fixture.0.join("semaprax.toml"),
+        &fixture.0.manifest(),
         VNextPolicy {
             candidate_prepare: true,
             ..Default::default()

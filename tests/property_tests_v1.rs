@@ -1,22 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use semaprax::properties::{self, PropertyTestOptions};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-fn write_source(name: &str, source: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-property-tests-v1-{}-{}-{name}.spx",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::write(&path, source).unwrap();
-    path
-}
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+#[path = "support/temp_source.rs"]
+mod temp_source;
 
 fn generate_value(source_path: &Path, options: &PropertyTestOptions) -> Value {
     let report = properties::generate(source_path, options).unwrap();
@@ -142,7 +134,7 @@ fn bad(x: i64) -> i64
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    let path = write_source("counterexample.spx", source);
+    let path = temp_source::write_temp(source);
     let report = generate_value(&path, &PropertyTestOptions::default());
     assert_eq!(report["summary"]["functions_with_counterexamples"], 1);
     let bad = function_entry(&report, "bad");
@@ -175,7 +167,7 @@ fn negate(value: i64) -> i64 { -value }
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    let path = write_source("runtime.spx", source);
+    let path = temp_source::write_temp(source);
     let report = generate_value(&path, &PropertyTestOptions::default());
     for name in ["divide", "remainder", "negate"] {
         let entry = function_entry(&report, name);
@@ -261,7 +253,7 @@ fn branching(value: i64, flag: bool) -> i64 {
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    let path = write_source("deferred.spx", source);
+    let path = temp_source::write_temp(source);
     let report = generate_value(&path, &PropertyTestOptions::default());
     let expected: &[(&str, &str)] = &[
         ("generic", "generic_function"),
@@ -302,7 +294,7 @@ fn third(value: i64) -> i64 { value }
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    let path = write_source("caps.spx", source);
+    let path = temp_source::write_temp(source);
     let options = PropertyTestOptions::new(4, 2, 64 * 1024, 7).unwrap();
     let report = generate_value(&path, &options);
     assert_eq!(options.max_cases, 4);
@@ -355,7 +347,7 @@ fn third(value: i64) -> i64
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    let path = write_source("bytes.spx", source);
+    let path = temp_source::write_temp(source);
     let options = PropertyTestOptions::new(8, 16, 2048, 11).unwrap();
     let report_text = properties::generate(&path, &options).unwrap();
     let report: Value = serde_json::from_str(&report_text)
@@ -385,7 +377,7 @@ fn positive(value: i64) -> i64
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
-    let path = write_source("seeds.spx", source);
+    let path = temp_source::write_temp(source);
     let baseline = properties::generate(
         &path,
         &PropertyTestOptions::new(64, 8, 64 * 1024, 1000).unwrap(),

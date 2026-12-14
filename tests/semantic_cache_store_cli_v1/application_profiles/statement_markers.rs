@@ -35,7 +35,7 @@ fn canonical(text: &str) -> String {
 }
 
 fn run(fixture: &Fixture, expected: i64) {
-    project::with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
+    project::with_authenticated_project(&fixture.project.manifest(), |snapshot| {
         let execution = snapshot.execute_entry(&project::ProjectExecutionOptions::default())?;
         assert_eq!(
             execution.outcome(),
@@ -87,7 +87,7 @@ fn refused(fixture: &Fixture, digest: &str, text: &str, code: &str) {
     assert!(errors.iter().any(|error| error.code == code), "{errors:?}");
     // Preserve the actual invalid authored bytes; canonical formatting cannot
     // authenticate a forged marker or turn a value boundary into a guard.
-    std::fs::write(fixture.root.join(PATH), text).unwrap();
+    std::fs::write(fixture.project.path().join(PATH), text).unwrap();
     for output in [
         fixture.cold_open(),
         fixture.warm_open(digest),

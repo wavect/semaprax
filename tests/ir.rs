@@ -15,6 +15,9 @@
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
 
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
 #[path = "ir/formatter_iterative.rs"]
 mod formatter_iterative;
 #[path = "ir/graph_generic_instances.rs"]

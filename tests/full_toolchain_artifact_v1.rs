@@ -6,9 +6,9 @@ mod artifact;
 use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 #[cfg(unix)]
 const EMITTED_DIR: &str = "emitted λ with spaces\t\n";
 #[cfg(not(unix))]
@@ -23,17 +23,9 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-artifact-selection-{}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = temp_dir::reserve_in(&std::env::temp_dir(), "artifact-selection")
+            .canonicalize()
+            .unwrap();
         for name in ["target", EMITTED_DIR] {
             fs::create_dir(root.join(name)).unwrap();
         }

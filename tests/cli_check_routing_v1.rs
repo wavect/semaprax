@@ -2,19 +2,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 const VALID: &str = "module route.valid; @id(\"route.main\") fn main() -> i64 { 42 }\n";
 const INVALID: &str = "not a module\n";
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn fixture() -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-check-routing-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&path).unwrap();
+    let path = temp_dir::reserve_in(&std::env::temp_dir(), "check-routing");
     eprintln!("retained CLI check fixture: {}", path.display());
     path
 }

@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 use semaprax::hir;
 use sha2::{Digest, Sha256};
@@ -12,18 +13,12 @@ mod native_rust_cargo;
 const CALCULATOR: &str = include_str!("../examples/calculator.spx");
 const CALLBACK: &str = include_str!("../examples/calculator-rust/callback.spx");
 const EXPECTED_42_LINE: &[u8] = b"42\n";
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture(PathBuf);
 
 impl Fixture {
     fn create() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-public-native-rust-sdk-{}-{}",
-            std::process::id(),
-            NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
+        let path = temp_dir::reserve_in(&std::env::temp_dir(), "public-native-rust-sdk");
         Self(fs::canonicalize(path).unwrap())
     }
 }

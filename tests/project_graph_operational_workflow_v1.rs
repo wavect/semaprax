@@ -1,6 +1,9 @@
 //! Integrated managed-generation scenario.
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "support/calculator_project.rs"]
+mod calculator_project;
+use std::path::Path;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 use std::sync::Arc;
 
 use semaprax::project::{
@@ -10,26 +13,10 @@ use semaprax::project::{
 use semaprax::{semantic_workspace, workspace_graph};
 use serde_json::{json, Value};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf, String);
+struct Fixture(temp_dir::TempDir, String);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-graph-workflow-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        let root = root.canonicalize().unwrap();
+        let root = calculator_project::calculator("graph-workflow").into_canonical();
         let paths = root.join("paths.json");
         std::fs::write(
             &paths,
@@ -42,11 +29,6 @@ impl Fixture {
         .unwrap();
         let workspace_revision = semantic_workspace::initialize(&root, &paths).unwrap();
         Self(root, workspace_revision)
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

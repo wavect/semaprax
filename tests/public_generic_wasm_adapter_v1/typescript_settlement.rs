@@ -4,11 +4,11 @@
 //! Wasm fixture with host-owned bookkeeping, not compiler/provider proof.
 #![cfg(unix)]
 
+use super::temp_dir::TempDir;
+use super::toolchain::write_generated_package;
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
 use semaprax::public_generic_consumer::typescript_calling::generate_typescript_calling_consumer;
@@ -16,24 +16,6 @@ use semaprax::public_generic_consumer::typescript_calling::generate_typescript_c
 use super::reference_wasm_module;
 use super::typescript_calling_consumer::{fixture_binding, fixture_descriptor_bytes};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Workspace(PathBuf);
-impl Workspace {
-    fn new() -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-ts-settlement-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        Self(root)
-    }
-}
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 fn run(command: &mut Command) {
     let output = command
         .output()
@@ -52,19 +34,11 @@ fn python() -> Command {
         .arg("scripts/public_generic_typescript_settlement.py");
     command
 }
-fn write_files(root: &Path, files: &[(String, String)]) {
-    for (name, contents) in files {
-        let path = root.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
-}
-
 #[test]
 fn actual_generated_typescript_matches_all_assets_and_executes_settlement() {
-    let workspace = Workspace::new();
-    let subjects = workspace.0.join("subjects");
-    let generated = workspace.0.join("generated");
+    let workspace = TempDir::new("ts-settlement");
+    let subjects = workspace.join("subjects");
+    let generated = workspace.join("generated");
     run(python()
         .arg("--write-subjects")
         .arg("--output")
@@ -102,14 +76,14 @@ fn actual_generated_typescript_matches_all_assets_and_executes_settlement() {
         .unwrap();
         // A distinct empty destination ensures missing generator output cannot
         // be silently supplied by the earlier template-assembly step.
-        write_files(&generated.join(label), consumer.files());
+        write_generated_package(&generated.join(label), consumer.files());
         fs::write(generated.join(label).join("reference.wasm"), module).unwrap();
     }
     run(python()
         .arg("--generated")
         .arg(generated)
         .arg("--output")
-        .arg(workspace.0.join("evidence")));
+        .arg(workspace.join("evidence")));
 }
 
 #[test]

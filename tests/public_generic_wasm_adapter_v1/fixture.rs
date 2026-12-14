@@ -16,18 +16,10 @@
 //! hosted Wasm test convention in `src/wasm/aggregate/tests/owned_buffer.rs`
 //! and `src/wasm/aggregate_range_tests.rs`). It is not hosted CI evidence.
 
+use super::temp_dir::TempDir;
+use super::toolchain::node_available;
 use std::fs;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn node_available() -> bool {
-    Command::new("node")
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
-}
 
 fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -40,32 +32,18 @@ fn hex_decode(hex: &str) -> Vec<u8> {
         .collect()
 }
 
-fn run_probe(leaves: &[&[u8]]) -> serde_json::Value {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-public-generic-wasm-adapter-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
-    // Do not canonicalize on Windows: `canonicalize()` returns a `\\?\`
-    // verbatim path that `node` (and some `fs` APIs) cannot handle, causing
-    // `InvalidFilename: The filename or extension is too long` (206) on
-    // `windows-latest` for `real_webassembly_memory_grows_across_a_page_boundary`
-    // (103534761111, 34686666474). The temp dir is already absolute and
-    // unique, so no canonicalization is needed for isolation.
-    eprintln!("retained Core Wasm adapter evidence: {}", root.display());
-
-    let script = root.join("reverse_probe.mjs");
+fn reverse_probe() -> TempDir {
+    let root = TempDir::new("wasm-reverse");
     fs::write(
-        &script,
+        root.join("reverse_probe.mjs"),
         semaprax::public_generic_abi::wasm::probe::REVERSE_PROBE_MJS,
     )
     .unwrap();
+    root
+}
 
+fn run_probe(leaves: &[&[u8]]) -> serde_json::Value {
+    let root = reverse_probe();
     // Use --file to avoid ARG_MAX on large leaves (70k bytes => 140k hex
     // chars exceeds Linux's 128k argv limit, surfacing as "Argument list
     // too long" on ubuntu-latest). Writing hexes to a JSON array file and
@@ -78,7 +56,9 @@ fn run_probe(leaves: &[&[u8]]) -> serde_json::Value {
         .collect::<Vec<_>>();
     fs::write(&leaves_file, serde_json::to_string(&hexes).unwrap()).unwrap();
     let mut command = Command::new("node");
-    command.arg(&script).arg("--file").arg(&leaves_file);
+    command
+        .current_dir(root.path())
+        .args(["reverse_probe.mjs", "--file", "leaves.json"]);
     let output = command.output().unwrap();
     assert!(
         output.status.success(),
@@ -131,18 +111,16 @@ fn probe_rejects_being_run_with_no_leaves() {
     if !node_available() {
         return;
     }
-    let script_dir = std::env::temp_dir().join(format!(
-        "semaprax-public-generic-wasm-adapter-empty-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&script_dir).unwrap();
-    let script = script_dir.join("reverse_probe.mjs");
-    fs::write(
-        &script,
-        semaprax::public_generic_abi::wasm::probe::REVERSE_PROBE_MJS,
-    )
-    .unwrap();
-    let output = Command::new("node").arg(&script).output().unwrap();
+    let root = reverse_probe();
+    let output = Command::new("node")
+        .current_dir(root.path())
+        .arg("reverse_probe.mjs")
+        .output()
+        .unwrap();
     assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("requires at least one hex-encoded leaf"),
+        "{stderr}"
+    );
 }

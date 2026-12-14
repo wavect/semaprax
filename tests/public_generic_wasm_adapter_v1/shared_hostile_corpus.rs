@@ -36,12 +36,14 @@
 //! the identical mutation RECIPE (flip the last byte) to each route's own
 //! valid binding rather than literally shared bytes.
 
-use std::env;
+use super::temp_dir::TempDir;
+use super::toolchain::{
+    locate_tsc, module_artifact_digest, node_available, run, write_generated_package,
+};
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+
+use std::process::Command;
 
 use semaprax::public_generic_abi::carrier::{CarrierBindingV1, TargetProfile};
 use semaprax::public_generic_abi::wasm::binding::WasmProviderBindingV1;
@@ -59,21 +61,6 @@ use public_generic_hostile_corpus::{
     parse_shared_corpus_lines, structured_descriptor_cases, valid_result_carrier_cases,
     MAX_BYTES_PER_LEAF,
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn module_artifact_digest(wasm_bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    const DOMAIN: &[u8] = b"semaprax.public-generic-typescript-wasm-consumer.v1.module-artifact\0";
-    let mut hasher = Sha256::new();
-    hasher.update(DOMAIN);
-    hasher.update((wasm_bytes.len() as u64).to_le_bytes());
-    hasher.update(wasm_bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
-}
 
 fn fixture_binding(wasm_bytes: &[u8]) -> WasmProviderBindingV1 {
     WasmProviderBindingV1::new(
@@ -150,24 +137,6 @@ fn shapes() -> (RecordShape, RecordShape) {
     (input, output)
 }
 
-struct Workspace(PathBuf);
-
-impl Workspace {
-    fn new(label: &str) -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-pg-wasm-shared-hostile-corpus-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
 /// Persistent executable negatives for exactly the #173 branches requested
 /// for mutation proof. Each source edit happens only in a fresh temporary
 /// generated package. A successful instantiation is the discriminating
@@ -197,8 +166,8 @@ fn each_requested_descriptor_envelope_mutation_is_detected_by_typescript_consume
             .expect(
                 "generation stores configured descriptor bytes without granting them authority",
             );
-        let workspace = Workspace::new(&format!("mutant-{name}"));
-        let root = workspace.path("generated-typescript-consumer");
+        let workspace = TempDir::new(&format!("mutant-{name}"));
+        let root = workspace.join("generated-typescript-consumer");
         write_generated_package(&root, consumer.files());
         let descriptor_path = root.join("src/descriptor.ts");
         let mut descriptor = fs::read_to_string(&descriptor_path).unwrap();
@@ -215,7 +184,7 @@ fn each_requested_descriptor_envelope_mutation_is_detected_by_typescript_consume
             "{name}: TypeScript descriptor-envelope mutant did not type-check:\n{}",
             String::from_utf8_lossy(&build.stderr)
         );
-        let wasm_path = workspace.path("reference.wasm");
+        let wasm_path = workspace.join("reference.wasm");
         fs::write(&wasm_path, &wasm_bytes).unwrap();
         fs::write(
             root.join("test/mutated-descriptor.mjs"),
@@ -288,8 +257,8 @@ fn result_carrier_capacity_reason_mutation_is_detected_by_typescript_consumer() 
         &output,
     )
     .expect("a well-formed shape must generate");
-    let workspace = Workspace::new("result-carrier-capacity-mutant");
-    let root = workspace.path("generated-typescript-consumer");
+    let workspace = TempDir::new("result-carrier-capacity-mutant");
+    let root = workspace.join("generated-typescript-consumer");
     write_generated_package(&root, consumer.files());
     let carrier_path = root.join("src/carrier.ts");
     let mut carrier = fs::read_to_string(&carrier_path).unwrap();
@@ -375,8 +344,8 @@ fn result_carrier_trailing_byte_guard_mutation_is_detected_by_typescript_consume
         &output,
     )
     .expect("a well-formed shape must generate");
-    let workspace = Workspace::new("result-carrier-trailing-mutant");
-    let root = workspace.path("generated-typescript-consumer");
+    let workspace = TempDir::new("result-carrier-trailing-mutant");
+    let root = workspace.join("generated-typescript-consumer");
     write_generated_package(&root, consumer.files());
     let carrier_path = root.join("src/carrier.ts");
     let mut carrier = fs::read_to_string(&carrier_path).unwrap();
@@ -433,60 +402,6 @@ console.log("MUTATED_RESULT_CARRIER_TRAILING_BRANCH_REACHED");
         .contains("MUTATED_RESULT_CARRIER_TRAILING_BRANCH_REACHED"));
 }
 
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn node_available() -> bool {
-    Command::new("node")
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
-}
-
-/// Mirrors `typescript_calling_consumer.rs::locate_tsc` exactly (kept
-/// independent rather than shared: that file is a sibling harness module
-/// this one must not otherwise depend on).
-fn locate_tsc() -> Option<PathBuf> {
-    let candidates: Vec<PathBuf> = {
-        let mut list = Vec::new();
-        if let Some(explicit) = env::var_os("SPX_PG_TSC") {
-            list.push(PathBuf::from(explicit));
-        }
-        list.push(PathBuf::from("tsc"));
-        if let Some(home) = env::var_os("HOME") {
-            let home = PathBuf::from(home);
-            list.push(home.join("Library/pnpm/tsc"));
-            list.push(home.join(".local/share/pnpm/tsc"));
-        }
-        list
-    };
-    for candidate in candidates {
-        let output = Command::new(&candidate).arg("--version").output();
-        if let Ok(output) = output {
-            if output.status.success() {
-                let version = String::from_utf8_lossy(&output.stdout);
-                if version.contains("5.8.3") {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
-}
-
-fn write_generated_package(root: &Path, files: &[(String, String)]) {
-    for (relative, contents) in files {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(&path, contents).unwrap();
-    }
-}
-
 fn replace_once(source: &mut String, old: &str, new: &str, label: &str) {
     assert_eq!(
         source.matches(old).count(),
@@ -540,12 +455,6 @@ fn weaken_typescript_descriptor_branch(source: &mut String, case: &str) {
         ),
         other => panic!("{other}: not an admitted #173 mutation control"),
     }
-}
-
-fn run(command: &mut Command, label: &str) -> Output {
-    command
-        .output()
-        .unwrap_or_else(|error| panic!("run {label}: {error}"))
 }
 
 /// Spliced into the generated `test/round-trip.mjs`'s `run()` function,
@@ -788,12 +697,12 @@ fn shared_hostile_corpus_agrees_with_the_native_manifest() {
     )
     .expect("a well-formed shape must generate");
 
-    let workspace = Workspace::new("execute");
+    let workspace = TempDir::new("execute");
     eprintln!(
         "shared hostile corpus TypeScript workspace: {}",
-        workspace.0.display()
+        workspace.display()
     );
-    let package_root = workspace.path("generated-typescript-consumer");
+    let package_root = workspace.join("generated-typescript-consumer");
     write_generated_package(&package_root, consumer.files());
 
     // Issue #173: the byte literals for `binding_wrong_target_profile` and
@@ -826,7 +735,7 @@ fn shared_hostile_corpus_agrees_with_the_native_manifest() {
     contents.insert_str(position, &ts_appendix);
     fs::write(&round_trip_path, &contents).unwrap();
 
-    let wasm_path = workspace.path("reference.wasm");
+    let wasm_path = workspace.join("reference.wasm");
     fs::write(&wasm_path, &wasm_bytes).unwrap();
 
     let build_dist = run(
@@ -907,8 +816,8 @@ fn malformed_trusted_descriptor_is_rejected_before_wasm_instantiation() {
             .expect(
                 "generation stores configured descriptor bytes without granting them authority",
             );
-        let workspace = Workspace::new(name);
-        let root = workspace.path("generated-typescript-consumer");
+        let workspace = TempDir::new(name);
+        let root = workspace.join("generated-typescript-consumer");
         write_generated_package(&root, consumer.files());
         let build = run(
             Command::new(&tsc)
@@ -921,7 +830,7 @@ fn malformed_trusted_descriptor_is_rejected_before_wasm_instantiation() {
             "type-check failed:\n{}",
             String::from_utf8_lossy(&build.stderr)
         );
-        let wasm_path = workspace.path("reference.wasm");
+        let wasm_path = workspace.join("reference.wasm");
         fs::write(&wasm_path, &wasm_bytes).unwrap();
         fs::write(
             root.join("test/malformed-trusted.mjs"),

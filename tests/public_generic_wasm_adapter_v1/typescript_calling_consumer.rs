@@ -9,14 +9,14 @@
 //! this repository's existing Node-hosted Wasm test convention
 //! (`fixture.rs` in this same directory).
 
-use std::env;
+use super::temp_dir::TempDir;
+use super::toolchain::{
+    locate_tsc, module_artifact_digest, node_available, run, write_generated_package,
+};
 use std::ffi::OsStr;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use sha2::{Digest, Sha256};
+use std::path::Path;
+use std::process::Command;
 
 use semaprax::public_generic_abi::boundary_profile::{
     MAX_BYTES_PER_LEAF, MAX_OWNED_LEAVES_PER_INSTANCE, MAX_TOTAL_PAYLOAD_BYTES,
@@ -26,35 +26,12 @@ use semaprax::public_generic_abi::descriptor::{DescriptorV1, InstanceBinding};
 use semaprax::public_generic_abi::wasm::binding::WasmProviderBindingV1;
 use semaprax::public_generic_abi::wasm::provider::FIXTURE_ENDPOINT_EXPORT_NAME;
 use semaprax::public_generic_consumer::rust_calling::{OwnedByteField, RecordShape};
-use semaprax::public_generic_consumer::typescript_calling::{
-    generate_typescript_calling_consumer, CallingConsumer,
-};
+use semaprax::public_generic_consumer::typescript_calling::generate_typescript_calling_consumer;
 
 use super::reference_wasm_module;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 pub(super) fn fixture_descriptor_bytes() -> Vec<u8> {
     DescriptorV1::new("sample.transform", "transform", "sha256:1111111111111111111111111111111111111111111111111111111111111111", "sha256:2222222222222222222222222222222222222222222222222222222222222222", "sha256:3333333333333333333333333333333333333333333333333333333333333333", InstanceBinding { term: "@11:sample.pair<bytes,bool>".to_owned(), instance_digest: "sha256:4444444444444444444444444444444444444444444444444444444444444444".to_owned() }, InstanceBinding { term: "@11:sample.pair<bytes,i64>".to_owned(), instance_digest: "sha256:5555555555555555555555555555555555555555555555555555555555555555".to_owned() }).encode()
-}
-
-/// This generator's own module-artifact-identity convention, restated in
-/// Rust exactly as `descriptor.ts`'s generated `computeModuleArtifactDigest`
-/// restates it in TypeScript: domain-separated SHA-256 over `len(bytes) as
-/// u64 little-endian || bytes`, rendered as `sha256:<hex>`. Deliberately
-/// independent of `public_generic_abi::digest` (`pub(crate)`, unreachable
-/// from this integration-test crate, and not the convention this generator
-/// uses -- see `typescript_calling.rs`'s own module documentation).
-fn module_artifact_digest(wasm_bytes: &[u8]) -> String {
-    const DOMAIN: &[u8] = b"semaprax.public-generic-typescript-wasm-consumer.v1.module-artifact\0";
-    let mut hasher = Sha256::new();
-    hasher.update(DOMAIN);
-    hasher.update((wasm_bytes.len() as u64).to_le_bytes());
-    hasher.update(wasm_bytes);
-    format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(hasher.finalize())
-    )
 }
 
 pub(super) fn fixture_binding(wasm_bytes: &[u8]) -> WasmProviderBindingV1 {
@@ -101,88 +78,6 @@ fn max_total_payload_shapes() -> (RecordShape, RecordShape) {
     );
     let output = input.clone();
     (input, output)
-}
-
-struct Workspace(PathBuf);
-
-impl Workspace {
-    fn new(label: &str) -> Self {
-        let root = env::temp_dir().join(format!(
-            "spx-pg-typescript-calling-consumer-{}-{}-{label}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn node_available() -> bool {
-    Command::new("node")
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
-}
-
-/// Locate a `tsc` matching this generator's own repository-pinned version
-/// (5.8.3, the same pin `package.json`/`package-lock.json` embed --
-/// matching `platform-tests/wasm-scalar-browser-v1/package.json`'s own
-/// convention). Checks, in order: `SPX_PG_TSC`, `tsc` on `PATH`, and the
-/// common pnpm-global install locations. Returns `None` (never panics) when
-/// no matching toolchain is found, so this harness can skip rather than
-/// fail on a host without it.
-fn locate_tsc() -> Option<PathBuf> {
-    let candidates: Vec<PathBuf> = {
-        let mut list = Vec::new();
-        if let Some(explicit) = env::var_os("SPX_PG_TSC") {
-            list.push(PathBuf::from(explicit));
-        }
-        list.push(PathBuf::from("tsc"));
-        if let Some(home) = env::var_os("HOME") {
-            let home = PathBuf::from(home);
-            list.push(home.join("Library/pnpm/tsc"));
-            list.push(home.join(".local/share/pnpm/tsc"));
-        }
-        list
-    };
-    for candidate in candidates {
-        let output = Command::new(&candidate).arg("--version").output();
-        if let Ok(output) = output {
-            if output.status.success() {
-                let version = String::from_utf8_lossy(&output.stdout);
-                if version.contains("5.8.3") {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
-}
-
-fn write_generated_package(root: &Path, consumer: &CallingConsumer) {
-    for (relative, contents) in consumer.files() {
-        let path = root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(&path, contents).unwrap();
-    }
-}
-
-fn run(command: &mut Command, label: &str) -> Output {
-    command
-        .output()
-        .unwrap_or_else(|error| panic!("run {label}: {error}"))
 }
 
 fn validate_wasm_script() -> &'static str {
@@ -291,17 +186,17 @@ fn exercise_max_total_payload_consumer(one_byte_short: bool) {
         &output,
     )
     .expect("the 256-leaf maximum shape is inside the generator's admitted bound");
-    let workspace = Workspace::new(if one_byte_short {
+    let workspace = TempDir::new(if one_byte_short {
         "max-total-payload-one-byte-short"
     } else {
         "max-total-payload"
     });
-    let package_root = workspace.path("generated-typescript-consumer");
-    write_generated_package(&package_root, &consumer);
+    let package_root = workspace.join("generated-typescript-consumer");
+    write_generated_package(&package_root, consumer.files());
     if one_byte_short {
         one_byte_smaller_total_payload_budget(&package_root);
     }
-    let wasm_path = workspace.path("reference.wasm");
+    let wasm_path = workspace.join("reference.wasm");
     fs::write(&wasm_path, wasm_bytes).expect("write reference Wasm fixture");
     let build = run(
         Command::new(&tsc)
@@ -376,22 +271,22 @@ fn generated_typescript_consumer_rejects_the_retired_host_owned_reference_module
     )
     .expect("a well-formed shape must generate");
 
-    let workspace = Workspace::new("execute");
+    let workspace = TempDir::new("execute");
     eprintln!(
         "generated TypeScript/Wasm calling consumer workspace: {}",
-        workspace.0.display()
+        workspace.display()
     );
-    let package_root = workspace.path("generated-typescript-consumer");
-    write_generated_package(&package_root, &consumer);
-    let wasm_path = workspace.path("reference.wasm");
+    let package_root = workspace.join("generated-typescript-consumer");
+    write_generated_package(&package_root, consumer.files());
+    let wasm_path = workspace.join("reference.wasm");
     fs::write(&wasm_path, &wasm_bytes).unwrap();
 
     // Sanity-check the compiler-owned provider artifact with Node's own
     // validator before trusting any generated-consumer result that follows.
-    let validate_script = workspace.path("validate.mjs");
+    let validate_script = workspace.join("validate.mjs");
     fs::write(&validate_script, validate_wasm_script()).unwrap();
     let validate = run(
-        &mut node_from(&workspace.0, "validate.mjs", None),
+        &mut node_from(workspace.path(), "validate.mjs", None),
         "node validate.mjs",
     );
     assert!(

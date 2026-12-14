@@ -20,6 +20,8 @@ mod reference_wasm_module;
 /// native harness's `shared_hostile_corpus` module uses.
 #[path = "public_generic_wasm_adapter_v1/shared_hostile_corpus.rs"]
 mod shared_hostile_corpus;
+#[path = "public_generic_wasm_adapter_v1/toolchain.rs"]
+mod toolchain;
 #[path = "public_generic_wasm_adapter_v1/typescript_calling_consumer.rs"]
 mod typescript_calling_consumer;
 

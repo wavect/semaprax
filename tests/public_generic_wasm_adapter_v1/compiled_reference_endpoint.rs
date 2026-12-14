@@ -64,12 +64,11 @@
 //! this repository's existing Node-hosted Wasm test convention (`fixture.rs`
 //! in this same directory).
 
+use super::temp_dir::TempDir;
+use super::toolchain::node_available;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const EXPORT_ID: &str = "pg.wasm.compiled-endpoint.reverse-packed-bytes-v1";
 
@@ -92,13 +91,6 @@ fn main() -> i64
 }
 "#;
 
-fn node_available() -> bool {
-    Command::new("node")
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
-}
-
 /// Pack four bytes into one `i64`, `a` least significant, matching
 /// `reverse_packed_bytes`'s own encoding.
 fn pack(a: u8, b: u8, c: u8, d: u8) -> i64 {
@@ -112,13 +104,10 @@ fn pack(a: u8, b: u8, c: u8, d: u8) -> i64 {
 /// generated JS glue -- exactly what `examples/calculator-web` ships and
 /// exactly what this repository already treats as genuinely compiled,
 /// non-hand-assembled evidence.
-fn build_package(label: &str) -> std::path::PathBuf {
+fn run_probe(label: &str, inputs: &[i64]) -> Vec<serde_json::Value> {
+    let workspace = TempDir::new(label);
+    let root = workspace.join("web");
     let program = semaprax::check(SOURCE, Path::new("compiled_reference_endpoint.spx")).unwrap();
-    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
-        "semaprax-pg-wasm-compiled-endpoint-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-    ));
     semaprax::wasm::build_web_with_scalar_exports(&program, &root, &[EXPORT_ID.to_owned()])
         .unwrap();
     fs::write(
@@ -126,10 +115,7 @@ fn build_package(label: &str) -> std::path::PathBuf {
         include_str!("compiled_reference_endpoint.mjs"),
     )
     .unwrap();
-    root
-}
 
-fn run_probe(root: &Path, inputs: &[i64]) -> Vec<serde_json::Value> {
     let mut command = Command::new("node");
     command
         .arg("compiled_reference_endpoint.mjs")
@@ -137,7 +123,7 @@ fn run_probe(root: &Path, inputs: &[i64]) -> Vec<serde_json::Value> {
     for input in inputs {
         command.arg(input.to_string());
     }
-    let output = command.current_dir(root).output().unwrap();
+    let output = command.current_dir(&root).output().unwrap();
     assert!(
         output.status.success(),
         "stdout={} stderr={}",
@@ -153,9 +139,8 @@ fn genuinely_compiled_wasm_export_reverses_four_packed_bytes() {
     if !node_available() {
         return;
     }
-    let root = build_package("full");
     let input = pack(1, 2, 3, 4);
-    let outputs = run_probe(&root, &[input]);
+    let outputs = run_probe("full", &[input]);
     assert_eq!(outputs[0]["ok"], serde_json::Value::Bool(true));
     let expected = pack(4, 3, 2, 1);
     assert_eq!(
@@ -176,10 +161,9 @@ fn tampering_one_input_byte_changes_exactly_the_corresponding_output_position() 
     if !node_available() {
         return;
     }
-    let root = build_package("tamper");
     let base = pack(1, 2, 3, 4);
     let tampered = pack(1, 99, 3, 4); // only the "b" byte changes.
-    let outputs = run_probe(&root, &[base, tampered]);
+    let outputs = run_probe("tamper", &[base, tampered]);
     let base_value = pack(4, 3, 2, 1);
     let tampered_value = pack(4, 3, 99, 1); // "b" lands at the 65536 place in the output.
     assert_eq!(
@@ -198,10 +182,9 @@ fn zero_and_all_bytes_set_round_trip_through_the_compiled_export() {
     if !node_available() {
         return;
     }
-    let root = build_package("edges");
     let zero = 0i64;
     let all_ff = pack(255, 255, 255, 255);
-    let outputs = run_probe(&root, &[zero, all_ff]);
+    let outputs = run_probe("edges", &[zero, all_ff]);
     assert_eq!(
         outputs[0]["value"],
         serde_json::Value::String("0".to_owned())

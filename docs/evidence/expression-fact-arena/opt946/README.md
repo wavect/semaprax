@@ -168,15 +168,41 @@ Allocations rose from 747 to 752 with 150 reallocations in both runs.
 Every case released all observed allocations. All 50 outcomes and the
 successful work counts matched between builds.
 
+### Alternating demand within a single invocation
+
+The [alternating probe](alternating.rs) builds a nine-function scalar program.
+The functions contain 0, 64, 0, 16, 0, 128, 0, 64 and 0 calls in source
+order. Balanced additions combine the calls. The complete sequence has 826
+expression identities, including the nine body blocks, and 272 call facts.
+Each lease matches the independent tree entry by entry. After each release,
+the probe checks cleared keys, payloads, roots and frames. It also checks
+that the node, payload and frame buffers keep their addresses and capacities
+when the next function fits the previous maximum.
+
+| Scope | Debit, baseline → sparse | Allocations | Reallocations | Requested bytes | Peak live bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nine leases | 1,121,721 → 1,413,657 | 16 → 24 | 0 → 0 | 124,753 → 77,641 | 93,189 → 53,253 |
+| Ordinary invocation | 269,900,923 → 270,484,373 | 32,657 → 32,665 | 8,995 → 8,995 | 4,636,221 → 4,589,109 | 773,165 → 749,613 |
+| Selected session | 122,529,742 → 123,394,406 | 36,749 → 36,776 | 5,381 → 5,381 | 6,805,874 → 6,704,786 | 690,953 → 667,401 |
+
+Each row is a separate measurement. The resolved program, comparison trees
+and Selected context were prepared outside the corresponding observations.
+All observed allocations were released. Lease work matched at 221,751
+units and Selected work matched at 3,644,858 units. Both builds passed the
+six ordinary and ten Selected boundary cases. The [baseline](scope-baseline-alternating.txt)
+and [candidate](scope-candidate-alternating.txt) transcripts give the exact
+refusal prefixes. Reusing the buffers reduced peak bytes while cumulative
+charges still rose in all three scopes.
+
 ### Reproduce the scope checks
 
 The local measurements used Homebrew Rust 1.98.0 on Darwin arm64 and
 the original dev dependencies with workflow profiling. Direct rustc
 builds used the pinned Rust tree and private harness attachments. Both
-runs replayed byte for byte. All 5,884 files under `src` in each build
+runs replayed byte for byte. All 5,885 files under `src` in each build
 matched the corresponding prepared probe tree. The following Cargo
 runner recreates the source trees in fresh directories on the build disk.
-It prints the scratch path and retains both transcripts for inspection.
+It prints the scratch path and retains all four transcripts for inspection.
 
 ```sh
 python3 -B docs/evidence/expression-fact-arena/opt946/scope.py \
@@ -184,7 +210,7 @@ python3 -B docs/evidence/expression-fact-arena/opt946/scope.py \
 ```
 
 These fixtures still show higher ledger charges. A favorable complete
-invoice, larger alternating workloads, broader hostile inputs and
+invoice, broader hostile inputs and
 application qualification remain open. No production cap or implementation
 changed.
 

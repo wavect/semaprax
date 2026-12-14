@@ -1,0 +1,18 @@
+leases work=221751 charged=1121721 Metrics { allocations: 16, reallocations: 0, allocated: 124753, freed: 124753, live: 0, highwater: 93189, invalid: false }
+invocation Metrics { allocations: 32657, reallocations: 8995, allocated: 4636221, freed: 4636221, live: 0, highwater: 773165, invalid: false }
+invocation limit=18446744073709551615 floor=0 ok=true failed=false used=269900923 first=None
+invocation limit=269900923 floor=0 ok=true failed=false used=269900923 first=None
+invocation limit=269900924 floor=1 ok=true failed=false used=269900923 first=None
+invocation limit=269900922 floor=0 ok=false failed=true used=269900407 first=Some((516, 515, 0))
+invocation limit=269900923 floor=1 ok=false failed=true used=269900407 first=Some((516, 516, 1))
+invocation limit=0 floor=0 ok=false failed=true used=0 first=Some((72, 0, 0))
+session alternating ample ok work=3644858 local=122529742 debit=122529742 failed=false Metrics { allocations: 36749, reallocations: 5381, allocated: 6805874, freed: 6805874, live: 0, highwater: 690953, invalid: false }
+session alternating exact ok work=3644858 local=122529742 debit=122529742 failed=false Metrics { allocations: 36749, reallocations: 5381, allocated: 6805874, freed: 6805874, live: 0, highwater: 690953, invalid: false }
+session alternating floor ok work=3644858 local=122529742 debit=122529742 failed=false Metrics { allocations: 36749, reallocations: 5381, allocated: 6805874, freed: 6805874, live: 0, highwater: 690953, invalid: false }
+session alternating short paid work=0 local=0 debit=122529444 failed=true Metrics { allocations: 36749, reallocations: 5381, allocated: 6805874, freed: 6805874, live: 0, highwater: 690953, invalid: false }
+session alternating reserved paid work=0 local=0 debit=122529444 failed=true Metrics { allocations: 36749, reallocations: 5381, allocated: 6805874, freed: 6805874, live: 0, highwater: 690953, invalid: false }
+session alternating zero unpaid work=0 local=0 debit=0 failed=true Metrics { allocations: 0, reallocations: 0, allocated: 0, freed: 0, live: 0, highwater: 0, invalid: false }
+session alternating local-short paid work=0 local=0 debit=122529444 failed=false Metrics { allocations: 36749, reallocations: 5381, allocated: 6805874, freed: 6805874, live: 0, highwater: 690953, invalid: false }
+session alternating local-zero unpaid work=0 local=0 debit=0 failed=false Metrics { allocations: 0, reallocations: 0, allocated: 0, freed: 0, live: 0, highwater: 0, invalid: false }
+session alternating work-short paid work=0 local=0 debit=122528814 failed=false Metrics { allocations: 36749, reallocations: 5381, allocated: 6805874, freed: 6805874, live: 0, highwater: 690953, invalid: false }
+session alternating work-zero paid work=0 local=0 debit=9509 failed=false Metrics { allocations: 5, reallocations: 0, allocated: 793, freed: 793, live: 0, highwater: 793, invalid: false }

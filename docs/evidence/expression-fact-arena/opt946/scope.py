@@ -28,6 +28,7 @@ def attach(root, comparison, variant):
                 out.write('\n#[path = "scope.rs"] mod scope;\n')
             out.write(f"\npub(crate) use {child}::scope_probe;\n")
     shutil.copyfile(HERE / "scope.rs", parent.parent / "scope.rs")
+    shutil.copyfile(HERE / "alternating.rs", parent.parent / "alternating.rs")
     replay = src / "cleanup_plan" / "replay"
     with replay.with_suffix(".rs").open("a") as out:
         out.write("\n#[cfg(not(test))] mod primitive_fixture;\n")
@@ -60,17 +61,35 @@ def run(directory, comparison, variant):
     if variant == "candidate":
         command.extend(["--cfg", "sparse_candidate"])
     subprocess.run(command, cwd=root, env=env, check=True)
-    output = subprocess.check_output([root / "target/debug/semaprax"], cwd=root, env=env)
-    (directory / f"{variant}.txt").write_bytes(output)
-    print(variant, output.decode(), sep="\n", flush=True)
-    text = output.decode()
-    return work_by_producer(text), work_by_boundary(text), session_results(text)
+    def capture(suffix, *arguments):
+        output = subprocess.check_output([root / "target/debug/semaprax", *arguments],
+                                         cwd=root, env=env)
+        (directory / f"{variant}{suffix}.txt").write_bytes(output)
+        print(variant, output.decode(), sep="\n", flush=True)
+        return output.decode()
+
+    text = capture("")
+    alternating = capture("-alternating", "--alternating")
+    return (work_by_producer(text), work_by_boundary(text), session_results(text),
+            alternating_results(alternating))
 
 
 ROUTES = ("ordinary", "legacy", "selected")
 
 
-def session_results(output):
+def alternating_results(output):
+    """Match the reused owner and Selected work, without equating their prices."""
+    leases = re.findall(r"^leases work=([1-9]\d*) charged=[1-9]\d* Metrics .+$", output, re.MULTILINE)
+    if len(leases) != 1:
+        raise ValueError("expected one successful sequence of arena leases")
+    outcomes = re.findall(r"^invocation limit=\d+ floor=\d+ ok=(true|false) failed=(true|false) ",
+                          output, re.MULTILINE)
+    if outcomes != [("true", "false")] * 3 + [("false", "true")] * 3:
+        raise ValueError("unexpected ordinary invocation outcomes")
+    return int(leases[0]), session_results(output, ("alternating",))
+
+
+def session_results(output, subjects=("leaf", "nested", "tiny", "main", "combined")):
     """Check all whole-session outcomes before comparing work across layouts."""
     cases = {
         "ample": ("ok", "false"), "exact": ("ok", "false"), "floor": ("ok", "false"),
@@ -78,7 +97,7 @@ def session_results(output):
         "local-short": ("paid", "false"), "local-zero": ("unpaid", "false"),
         "work-short": ("paid", "false"), "work-zero": ("paid", "false"),
     }
-    expected = {(name, case) for name in ("leaf", "nested", "tiny", "main", "combined")
+    expected = {(name, case) for name in subjects
                 for case in cases}
     results = {}
     for line in output.splitlines():
@@ -151,6 +170,7 @@ if __name__ == "__main__":
     candidate = run(work, comparison, "candidate")
     if baseline != candidate:
         raise ValueError(f"work changed: {baseline} -> {candidate}")
-    producers, boundaries, sessions = baseline
-    print(f"Matched {len(producers)} producer results, {sum(producers.values())} short work limits "
-          f"{len(boundaries)} depth controls and {len(sessions)} session controls")
+    producers, boundaries, sessions, (leases, alternating) = baseline
+    print(f"Matched {len(producers)} producer results, {sum(producers.values())} short work limits, "
+          f"{len(boundaries)} depth controls and {len(sessions) + len(alternating)} session controls, "
+          f"including alternating sizes with {leases} lease work units")

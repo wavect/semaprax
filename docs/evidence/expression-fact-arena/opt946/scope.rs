@@ -49,8 +49,15 @@ fn warm<'a>(program: &'a ResolvedProgram, budget: &mut ReplayBudget) -> Backing<
     owner
 }
 
-fn retained(owner: &Backing<'_>) -> (usize, usize, usize, usize, usize, usize) {
-    assert_eq!(owner.next_function, 2);
+type Storage = (usize, usize, usize, usize, usize, usize);
+fn retained(owner: &Backing<'_>) -> Storage {
+    let state = empty_backing(owner, 2);
+    #[cfg(sparse_candidate)]
+    assert!(state.5 >= 3);
+    state
+}
+fn empty_backing(owner: &Backing<'_>, next: usize) -> Storage {
+    assert_eq!(owner.next_function, next);
     let (arena, frames) = owner.empty.as_ref().unwrap();
     assert!(frames.iter().all(Option::is_none));
     assert!(arena.nodes.is_empty() && arena.root == NIL && arena.first == NIL);
@@ -165,14 +172,24 @@ fn invoice(program: &ResolvedProgram, limit: usize, floor: usize) -> (bool, usiz
     (ok, used)
 }
 
+#[path = "alternating.rs"]
+mod alternating;
+
 pub(crate) fn scope_probe() {
+    if std::env::args().nth(1).as_deref() == Some("--alternating") {
+        return alternating::run();
+    }
     let program = fixture();
     crate::cleanup_plan::replay::selected_entry::selected_scope::run(&program);
     scopes(&program);
     duplicates();
     depth_boundaries(&program);
     producer_boundaries(&program);
-    let (ok, exact) = invoice(&program, usize::MAX, 0);
+    invocation_boundaries(&program);
+}
+
+fn invocation_boundaries(program: &ResolvedProgram) {
+    let (ok, exact) = invoice(program, usize::MAX, 0);
     assert!(ok && exact > 0);
     for (limit, floor, success) in [
         (exact, 0, true),
@@ -181,7 +198,7 @@ pub(crate) fn scope_probe() {
         (exact, 1, false),
         (0, 0, false),
     ] {
-        let (ok, used) = invoice(&program, limit, floor);
+        let (ok, used) = invoice(program, limit, floor);
         assert_eq!(ok, success);
         if ok {
             assert_eq!(used, exact);
@@ -190,7 +207,7 @@ pub(crate) fn scope_probe() {
 }
 #[cfg(sparse_candidate)]
 fn payload_state(arena: &Arena<'_>) -> (usize, usize) {
-    assert!(arena.payloads.is_empty() && arena.payloads.capacity() >= 3);
+    assert!(arena.payloads.is_empty());
     (arena.payloads.as_ptr() as usize, arena.payloads.capacity())
 }
 #[cfg(not(sparse_candidate))]

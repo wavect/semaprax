@@ -1,0 +1,38 @@
+scope expired overflow=false first=None
+scope nested overflow=true first=Some(0)
+scope budget overflow=false first=None
+scope program overflow=false first=None
+scope unwind overflow=false first=None
+duplicate nested SPX-H006
+duplicate tiny SPX-H006
+allocation leaf ordinary Metrics { allocations: 4, reallocations: 0, allocated: 940, freed: 940, live: 0, highwater: 940, invalid: false }
+producer leaf ordinary exact=3496 work=207
+allocation leaf legacy Metrics { allocations: 5, reallocations: 0, allocated: 988, freed: 988, live: 0, highwater: 988, invalid: false }
+producer leaf legacy exact=12020 work=207
+allocation leaf selected Metrics { allocations: 5, reallocations: 0, allocated: 988, freed: 988, live: 0, highwater: 988, invalid: false }
+producer leaf selected exact=12020 work=207
+allocation nested ordinary Metrics { allocations: 8, reallocations: 0, allocated: 2766, freed: 2766, live: 0, highwater: 2214, invalid: false }
+producer nested ordinary exact=8800 work=677
+allocation nested legacy Metrics { allocations: 9, reallocations: 0, allocated: 2814, freed: 2814, live: 0, highwater: 2262, invalid: false }
+producer nested legacy exact=17324 work=677
+allocation nested selected Metrics { allocations: 9, reallocations: 0, allocated: 2814, freed: 2814, live: 0, highwater: 2262, invalid: false }
+producer nested selected exact=17324 work=677
+allocation tiny ordinary Metrics { allocations: 4, reallocations: 0, allocated: 940, freed: 940, live: 0, highwater: 940, invalid: false }
+producer tiny ordinary exact=3496 work=207
+allocation tiny legacy Metrics { allocations: 5, reallocations: 0, allocated: 988, freed: 988, live: 0, highwater: 988, invalid: false }
+producer tiny legacy exact=12020 work=207
+allocation tiny selected Metrics { allocations: 5, reallocations: 0, allocated: 988, freed: 988, live: 0, highwater: 988, invalid: false }
+producer tiny selected exact=12020 work=207
+allocation main ordinary Metrics { allocations: 6, reallocations: 0, allocated: 1548, freed: 1548, live: 0, highwater: 1364, invalid: false }
+producer main ordinary exact=5296 work=339
+allocation main legacy Metrics { allocations: 7, reallocations: 0, allocated: 1596, freed: 1596, live: 0, highwater: 1412, invalid: false }
+producer main legacy exact=13820 work=339
+allocation main selected Metrics { allocations: 7, reallocations: 0, allocated: 1596, freed: 1596, live: 0, highwater: 1412, invalid: false }
+producer main selected exact=13820 work=339
+invocation Metrics { allocations: 495, reallocations: 100, allocated: 46814, freed: 46814, live: 0, highwater: 6734, invalid: false }
+invocation limit=18446744073709551615 floor=0 ok=true failed=false used=512778 first=None
+invocation limit=512778 floor=0 ok=true failed=false used=512778 first=None
+invocation limit=512779 floor=1 ok=true failed=false used=512778 first=None
+invocation limit=512777 floor=0 ok=false failed=true used=512657 first=Some((121, 120, 0))
+invocation limit=512778 floor=1 ok=false failed=true used=512657 first=Some((121, 121, 1))
+invocation limit=0 floor=0 ok=false failed=true used=0 first=Some((72, 0, 0))

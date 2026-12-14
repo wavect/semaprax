@@ -63,7 +63,73 @@ A local source-linked harness used the exact baseline and patched arena growth m
 
 Both the active builder payer and the Selected physical reservation admitted the exact debit and admitted one extra byte with a one-byte floor. One-short, zero, and exact with the reserved byte refused. A zero-byte reservation retry stayed refused. In the sparse two-call control, the second payload replacement requested 144 bytes with the first payload still present. The refused retry preserved that payload and the already acquired node capacity.
 
-Whole-producer logical budget, foreign and expired scopes, work and depth boundaries, and full Selected and historical producer qualification remain open.
+### Whole producers and invocation scope
+
+The [scope probe](scope.rs) exercises the historical baseline and the same
+six-file candidate. It uses four functions in source order. Two have
+one non-call expression each, one nests three calls around a literal, and
+the entry has two calls with no other expressions. For each function the
+probe runs ordinary builder-backed `with_budget`, physically reserved
+`with_budget` with legacy errors and physically reserved `paid_arena` with
+Selected errors. Every successful arena must match the independent tree
+producer entry by entry, including non-calls, callee and instance IDs,
+argument order and type arguments.
+
+| Function | Work units per route | Ordinary debit, baseline → sparse | Physical debit including setup, baseline → sparse |
+| --- | ---: | ---: | ---: |
+| leaf | 207 | 3,496 → 4,208 | 12,020 → 12,732 |
+| nested | 677 | 8,800 → 12,032 | 17,324 → 20,556 |
+| tiny | 207 | 3,496 → 4,208 | 12,020 → 12,732 |
+| main | 339 | 5,296 → 7,552 | 13,820 → 16,076 |
+
+The two physical routes had identical exact debits. On each build all
+4,290 smaller work limits refused without exhausting the enclosing byte
+budget. Exact bytes and exact plus a reserved byte passed. One short,
+exact with a one-byte floor, and zero refused. A refused enclosing ledger
+also refused the zero-byte retry. Each physical route separately exercised
+zero, one-short and exact local limits under an ample enclosing budget.
+
+The whole ordinary `validate_program_context` call reproduced those outer
+byte boundaries. The last request cost 121 bytes in both builds. A one-byte
+shortage left 120 available. The [baseline](scope-baseline.txt) and
+[candidate](scope-candidate.txt) include allocation observations through
+destruction. Input HIR, reference trees, the outer ledger and the allocator
+observer were prepared outside the measured operations.
+
+| Complete ordinary invocation | Baseline | Sparse |
+| --- | ---: | ---: |
+| Cumulative ledger debit | 512,778 | 526,354 |
+| Allocations | 495 | 498 |
+| Reallocations | 100 | 100 |
+| Cumulative requested bytes | 46,814 | 46,358 |
+| Peak live requested bytes | 6,734 | 6,510 |
+| Live bytes after drop | 0 | 0 |
+
+The invocation controls warm the backing on the first two functions.
+Foreign budgets, foreign programs, nested ledgers and expired ledgers
+must leave the empty backing and function ordinal intact. The nested
+ledger spends zero and poisons the original scope. Unwinding a lease
+returns empty storage and the next function succeeds. Repeating either
+a call ID or a non-call ID in a postcondition reproduces the tree error
+and returns no partially constructed backing.
+
+The local measurements used Homebrew Rust 1.98.0 on Darwin arm64 and
+the original dev dependencies with workflow profiling. Direct rustc
+builds used the pinned Rust tree and private harness attachments. Both
+runs replayed byte for byte. All 5,883 files under `src` in each build
+matched the corresponding prepared probe tree. The following Cargo
+runner recreates the source trees in fresh directories on the build disk.
+It prints the scratch path and retains both transcripts for inspection.
+
+```sh
+python3 -B docs/evidence/expression-fact-arena/opt946/scope.py \
+  "${OPT946_SCRATCH:?set to an existing scratch directory}"
+```
+
+These fixtures still show higher ledger charges. They cover the ordinary
+invocation and three fact producers, leaving the full Selected replay
+caller, depth boundaries, broader hostile inputs and a design with a
+favorable complete invoice open. No production cap or implementation changed.
 
 ### Reproduce the comparison
 

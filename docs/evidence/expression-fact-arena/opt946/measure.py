@@ -114,10 +114,24 @@ def link_probe(library, temporary, build_root=None, comparison=False):
     return binary
 
 
-def verify_sparse_patch(comparison, directory):
+def verify_sources(comparison, root, version):
+    for owner in comparison["prototype_sources"]:
+        path = root / owner["path"]
+        if sha256(path) != owner[f"{version}_sha256"]:
+            raise ValueError(f"{version} source SHA-256 differs: {owner['path']}")
+
+
+def apply_candidate(comparison, root):
     patch = HERE / "sparse-alt.patch"
     if sha256(patch) != comparison["patch_sha256"]:
         raise ValueError("sparse patch SHA-256 differs")
+    verify_sources(comparison, root, "baseline")
+    subprocess.run(["git", "apply", "--check", patch], cwd=root, check=True)
+    subprocess.run(["git", "apply", patch], cwd=root, check=True)
+    verify_sources(comparison, root, "candidate")
+
+
+def verify_sparse_patch(comparison, directory):
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         temporary = Path(tmp)
         for owner in comparison["prototype_sources"]:
@@ -129,19 +143,7 @@ def verify_sparse_patch(comparison, directory):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
 
-        def verify_sources(version):
-            for owner in comparison["prototype_sources"]:
-                path = temporary / owner["path"]
-                if sha256(path) != owner[f"{version}_sha256"]:
-                    raise ValueError(f"{version} source SHA-256 differs: {owner['path']}")
-
-        def apply(*options):
-            subprocess.run(["git", "apply", *options, patch], cwd=temporary, check=True)
-
-        verify_sources("baseline")
-        apply("--check")
-        apply()
-        verify_sources("candidate")
+        apply_candidate(comparison, temporary)
         arena = (temporary / "src/cleanup_plan/replay/expression_facts/arena.rs").read_text()
         lookup = arena[arena.index("    fn fact_at("):arena.index("    fn store_fact(")]
         clear = arena[arena.index("    fn clear_ordered("):arena.index("    pub(super) fn len(")]
@@ -153,8 +155,9 @@ def verify_sparse_patch(comparison, directory):
                         HERE / "drop_order.rs", "-o", order_probe], check=True,
                        env={**os.environ, "OPT946_ORDER_METHODS": str(methods), "TMPDIR": tmp})
         subprocess.run([order_probe], check=True)
-        apply("--reverse")
-        verify_sources("baseline")
+        subprocess.run(["git", "apply", "--reverse", HERE / "sparse-alt.patch"],
+                       cwd=temporary, check=True)
+        verify_sources(comparison, temporary, "baseline")
     print("Measured sparse patch and inverse verified against all six source hashes")
 
 

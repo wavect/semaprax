@@ -11,6 +11,7 @@
 #[path = "../../benches/support/project_fixture.rs"]
 mod project_fixture;
 
+use crate::temp_dir::TempDir;
 use semaprax::project::{
     self, PreparedProjectExecutionOptions, PreparedProjectInterpreterOptions,
     ProjectExecutionCancellation, ProjectExecutionOptions, ProjectFrontendCache,
@@ -18,22 +19,9 @@ use semaprax::project::{
 };
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-static SERIAL: AtomicUsize = AtomicUsize::new(0);
-
-fn scratch() -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "{}{}-{}",
-        "spx-benchmark-fixture-",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    // Project loading rejects a symlinked ancestor, and the platform temporary
-    // directory is one on macOS.
-    std::fs::canonicalize(&path).unwrap()
+fn scratch() -> TempDir {
+    TempDir::new_canonical("benchmark-fixture")
 }
 
 fn frontend_sources(sources: &[(String, String)]) -> Vec<ProjectFrontendSource> {
@@ -75,7 +63,7 @@ fn every_generated_scale_is_an_admissible_project() {
         })
         .unwrap();
         assert!(tests.command_succeeded(), "scale {scale} tests must pass");
-        std::fs::remove_dir_all(&directory).unwrap();
+        directory.close().unwrap();
     }
 }
 
@@ -137,7 +125,7 @@ fn the_scalar_loop_fixture_is_an_admissible_project_and_a_standalone_module() {
     std::fs::write(&standalone, project_fixture::scalar_loop_source(64)).unwrap();
     let options = semaprax::interpreter::InterpreterOptions::new(65_536, 1_000_000).unwrap();
     semaprax::interpreter::interpret(&standalone, "bench.scalar.main", &[], &options).unwrap();
-    std::fs::remove_dir_all(&directory).unwrap();
+    directory.close().unwrap();
 }
 
 /// Every committed example the cold end-to-end benchmark interprets must be one

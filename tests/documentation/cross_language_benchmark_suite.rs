@@ -17,13 +17,12 @@
 //! `python3`, `rustc`, `tsc`, and `node` are assumed present, exactly as
 //! `tests/documentation/performance_benchmark_suite.rs` assumes `python3`.
 
+use crate::temp_dir::TempDir;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SUITE: &str = "benchmarks/cross-language-v1";
-static SERIAL: AtomicUsize = AtomicUsize::new(0);
 
 #[path = "cross_language_benchmark_suite/booking_window_conflict.rs"]
 mod booking_window_conflict;
@@ -60,20 +59,8 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "spx-cross-language-benchmark-suite-{}-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::SeqCst),
-        name
-    ));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
-    // Project loading elsewhere in this repository rejects a symlinked
-    // ancestor, and the platform temporary directory is one on macOS; the
-    // harness itself does not load a project here, but canonicalizing keeps
-    // every path comparison in these cases exact.
-    std::fs::canonicalize(&directory).unwrap()
+fn scratch(name: &str) -> TempDir {
+    TempDir::new_canonical(&format!("cross-language-benchmark-suite-{name}"))
 }
 
 fn runner() -> Command {
@@ -214,7 +201,7 @@ fn deterministic_mock_adapters_produce_known_ok_failed_and_blocked_artifacts() {
     let output = directory.join("result.json");
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--adapters")
@@ -305,7 +292,7 @@ fn a_task_absent_from_the_baseline_is_reported_not_silently_dropped() {
     let baseline_output = directory.join("baseline.json");
     let baseline_run = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&baseline_tasks)
         .arg("--adapters")
@@ -322,7 +309,7 @@ fn a_task_absent_from_the_baseline_is_reported_not_silently_dropped() {
     let local_output = directory.join("local.json");
     let run = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&local_tasks)
         .arg("--adapters")
@@ -372,7 +359,7 @@ fn a_failing_pair_can_never_be_scored_as_an_improvement() {
     let baseline_output = directory.join("baseline.json");
     let baseline_run = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--adapters")
@@ -396,7 +383,7 @@ fn a_failing_pair_can_never_be_scored_as_an_improvement() {
     let local_output = directory.join("local.json");
     let local_run = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--adapters")
@@ -447,7 +434,7 @@ fn a_mismatched_expected_digest_fails_closed_without_running_anything() {
     let output = directory.join("result.json");
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--adapters")
@@ -504,7 +491,7 @@ fn a_hidden_only_file_is_absent_from_the_public_build_tree() {
     let output = directory.join("result.json");
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--adapters")
@@ -587,7 +574,8 @@ fn bounded_counter_repair_v1_passes_under_real_rust_and_typescript_toolchains_wi
     // (see the issue handoff), and is exercised the same way
     // `sequence-digest-v1::semaprax` is whenever `--semaprax <bin>` is
     // supplied on the command line.
-    let output = scratch("repair-real").join("result.json");
+    let output_directory = scratch("repair-real");
+    let output = output_directory.join("result.json");
     let result = runner()
         .arg("--only")
         .arg("bounded-counter-repair-v1")
@@ -715,7 +703,7 @@ mod hidden_tests {
     let output = directory.join("result.json");
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--only")
@@ -781,7 +769,7 @@ pub fn validate(kind: i64, version: i64, payload_len: i64) -> i64 {
         let output = directory.join("result.json");
         let result = runner()
             .arg("--root")
-            .arg(&directory)
+            .arg(directory.path())
             .arg("--tasks")
             .arg(&tasks_path)
             .arg("--adapters")
@@ -884,7 +872,7 @@ fn module_import_invoice_wrong_candidate_passes_public_but_fails_hidden_on_all_t
     let output = directory.join("result.json");
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--adapters")
@@ -944,8 +932,10 @@ fn copy_fixture_tree(source: &Path, destination: &Path) {
 
 #[test]
 fn python_entry_point_resolves_the_committed_suite_from_any_working_directory() {
-    for working_directory in [root(), scratch("cwd")] {
-        let output = scratch("plan-output").join("plan.json");
+    let elsewhere = scratch("cwd");
+    for working_directory in [root(), elsewhere.to_path_buf()] {
+        let output_directory = scratch("plan-output");
+        let output = output_directory.join("plan.json");
         let result = Command::new("python3")
             .arg(root().join(SUITE).join("run.py"))
             .arg("--dry-run")
@@ -1213,7 +1203,7 @@ fn the_result_schema_carries_no_timing_field() {
     let output = directory.join("result.json");
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks_path)
         .arg("--adapters")

@@ -2,6 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
+
 #[path = "documentation/archived_sources.rs"]
 mod archived_sources;
 #[path = "documentation/held_auth_sources.rs"]

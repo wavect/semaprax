@@ -11,13 +11,12 @@
 //! `python3` is assumed present, exactly as `tests/ci_msrv_sharding_contract.rs`
 //! assumes it for `scripts/ci-msrv.py`.
 
+use crate::temp_dir::TempDir;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SUITE: &str = "benchmarks/performance-v1";
-static SERIAL: AtomicUsize = AtomicUsize::new(0);
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -25,17 +24,8 @@ fn root() -> PathBuf {
 
 /// A fresh owned directory outside the repository, so a runner invocation with
 /// an unrelated working directory is actually unrelated.
-fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "{}{}-{}-{}",
-        "spx-performance-benchmark-suite-",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::SeqCst),
-        name
-    ));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
-    directory
+fn scratch(name: &str) -> TempDir {
+    TempDir::new_canonical(&format!("performance-benchmark-suite-{name}"))
 }
 
 fn plan(output: &Path) -> Value {
@@ -113,7 +103,8 @@ fn assert_committed_plan(document: &Value) {
 
 #[test]
 fn python_entry_point_resolves_the_committed_suite_from_any_working_directory() {
-    for working_directory in [root(), scratch("cwd")] {
+    let elsewhere = scratch("cwd");
+    for working_directory in [root(), elsewhere.to_path_buf()] {
         let output_directory = scratch("python-output");
         let output = output_directory.join("plan.json");
         let result = Command::new("python3")
@@ -136,7 +127,8 @@ fn python_entry_point_resolves_the_committed_suite_from_any_working_directory() 
 
 #[test]
 fn shell_wrapper_resolves_the_committed_suite_from_any_working_directory() {
-    for working_directory in [root(), scratch("wrapper-cwd")] {
+    let elsewhere = scratch("wrapper-cwd");
+    for working_directory in [root(), elsewhere.to_path_buf()] {
         // A caller-selected output path containing spaces must survive the
         // wrapper as one argument.
         let output_directory = scratch("wrapper output");
@@ -167,7 +159,8 @@ fn wrapper_forwards_a_compare_path_containing_spaces_as_one_argument() {
     // The plan records the caller-selected paths verbatim. A wrapper that split
     // either argument on whitespace fails the runner's own argument parsing or
     // records a truncated path here.
-    let output = scratch("compare output").join("plan.json");
+    let output_directory = scratch("compare output");
+    let output = output_directory.join("plan.json");
     let result = wrapper()
         .arg("--dry-run")
         .arg("--compare")
@@ -532,7 +525,7 @@ fn changing_an_included_project_source_changes_the_recorded_subject_identity() {
         let result = runner()
             .arg("--dry-run")
             .arg("--root")
-            .arg(&directory)
+            .arg(directory.path())
             .arg("--scenarios")
             .arg(&inventory_path)
             .arg("--output")
@@ -777,7 +770,7 @@ fn a_baseline_holding_no_measurement_cannot_be_compared_against() {
     std::fs::write(&inventory_path, serde_json::to_string(&inventory).unwrap()).unwrap();
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--scenarios")
         .arg(&inventory_path)
         .arg("--semaprax")

@@ -22,7 +22,7 @@ fn run_case(
     let output = directory.join("result.json");
     let result = runner()
         .arg("--root")
-        .arg(&directory)
+        .arg(directory.path())
         .arg("--tasks")
         .arg(&tasks)
         .arg("--adapters")

@@ -11,9 +11,8 @@
 //! count.
 
 use super::{
-    keys, required_str, scope_json, validate_scope, validate_scope_field, ArgumentValue,
+    keys, required_str, validate_scope, validate_scope_field, ArgumentValue, Envelope,
     ResolvedProgram, SourceCheckpointError, SourceCheckpointKey, SourceCheckpointScope,
-    MAX_CHECKPOINT_BYTES,
 };
 use crate::interpreter::resumable::checkpoint::{scalar_from_json, scalar_json};
 use crate::interpreter::resumable::control::{rebuild_control_continuation, ControlContinuation};
@@ -26,7 +25,6 @@ use serde_json::{json, Value};
 /// Schema of the owned-Bytes-carrying control-dependent continuation
 /// envelope.
 pub const SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V4: &str = "semaprax.source-resumable-checkpoint.v4";
-const AUTHENTICATION_DOMAIN_V4: &[u8] = b"semaprax.source-resumable-checkpoint-authentication.v4\0";
 
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -92,31 +90,6 @@ fn continuation_json(continuation: &ControlContinuation) -> Value {
     })
 }
 
-fn payload(
-    scope: &SourceCheckpointScope,
-    function_id: &str,
-    signature: Value,
-    continuation: Value,
-) -> Value {
-    json!({
-        "schema": SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V4,
-        "scope": scope_json(scope),
-        "function": function_id,
-        "signature": signature,
-        "continuation": continuation,
-    })
-}
-
-fn render(key: &SourceCheckpointKey, mut payload: Value) -> Result<Vec<u8>, SourceCheckpointError> {
-    let tag = key.authenticate(AUTHENTICATION_DOMAIN_V4, payload.to_string().as_bytes());
-    payload["authentication"] = Value::String(format!("hmac-sha256:{}", hex(&tag)));
-    let bytes = format!("{payload}\n").into_bytes();
-    if bytes.len() > MAX_CHECKPOINT_BYTES {
-        return Err(SourceCheckpointError::TooLarge);
-    }
-    Ok(bytes)
-}
-
 /// Authenticate an owned-Bytes-carrying control continuation under the
 /// caller's exact scope. The continuation is first rebuilt from the current
 /// program and arguments -- carried bytes included -- so a continuation of
@@ -134,9 +107,14 @@ pub fn encode_source_checkpoint_v4(
     let signature = control_owned_signature(program, function_id)?;
     let encoded = continuation_json(continuation);
     decode_continuation(program, function_id, arguments, &encoded)?;
-    render(
+    Envelope::V4.render(
         key,
-        payload(scope, function_id, signature_json(&signature), encoded),
+        Envelope::V4.payload(
+            scope,
+            function_id,
+            Some(signature_json(&signature)),
+            encoded,
+        ),
     )
 }
 
@@ -153,66 +131,7 @@ pub fn decode_source_checkpoint_v4(
 ) -> Result<ControlContinuation, SourceCheckpointError> {
     validate_scope(expected_scope)?;
     validate_scope_field(function_id)?;
-    if bytes.len() > MAX_CHECKPOINT_BYTES {
-        return Err(SourceCheckpointError::TooLarge);
-    }
-    let document: Value =
-        serde_json::from_slice(bytes).map_err(|_| SourceCheckpointError::Malformed)?;
-    if required_str(&document, "schema")? != SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V4 {
-        return Err(SourceCheckpointError::SchemaMismatch);
-    }
-    keys(
-        &document,
-        &[
-            "schema",
-            "scope",
-            "function",
-            "signature",
-            "continuation",
-            "authentication",
-        ],
-    )?;
-    let encoded_scope = &document["scope"];
-    keys(
-        encoded_scope,
-        &["program_root", "invocation_id", "policy_epoch"],
-    )?;
-    let observed_scope = SourceCheckpointScope::new(
-        required_str(encoded_scope, "program_root")?,
-        required_str(encoded_scope, "invocation_id")?,
-        encoded_scope["policy_epoch"]
-            .as_u64()
-            .ok_or(SourceCheckpointError::Malformed)?,
-    )?;
-    let encoded_function = required_str(&document, "function")?;
-    validate_scope_field(encoded_function)?;
-    let unsigned = payload(
-        &observed_scope,
-        encoded_function,
-        document["signature"].clone(),
-        document["continuation"].clone(),
-    );
-    let tag = required_str(&document, "authentication")?
-        .strip_prefix("hmac-sha256:")
-        .filter(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or(SourceCheckpointError::AuthenticationMismatch)?;
-    let tag = unhex(tag).map_err(|_| SourceCheckpointError::AuthenticationMismatch)?;
-    if !key.verify(
-        AUTHENTICATION_DOMAIN_V4,
-        unsigned.to_string().as_bytes(),
-        &tag,
-    ) {
-        return Err(SourceCheckpointError::AuthenticationMismatch);
-    }
-    if render(key, unsigned)?.as_slice() != bytes {
-        return Err(SourceCheckpointError::NonCanonical);
-    }
-    if observed_scope != *expected_scope {
-        return Err(SourceCheckpointError::ScopeMismatch);
-    }
-    if encoded_function != function_id {
-        return Err(SourceCheckpointError::FunctionMismatch);
-    }
+    let document = Envelope::V4.open(key, expected_scope, function_id, bytes)?;
     let expected_signature = control_owned_signature(program, function_id)?;
     if document["signature"] != signature_json(&expected_signature) {
         return Err(SourceCheckpointError::ProgramMismatch);

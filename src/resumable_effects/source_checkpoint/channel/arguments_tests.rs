@@ -191,7 +191,7 @@ fn v7_rejects_changed_arguments_scope_noncanonical_bytes_and_schema_substitution
         let mut document: Value = serde_json::from_slice(&bytes).unwrap();
         document.as_object_mut().unwrap().remove("authentication");
         document["continuation"]["schema"] = json!(schema);
-        let forged = render(&key, document, AUTHENTICATION_DOMAIN_V7).unwrap();
+        let forged = Envelope::V7.render(&key, document).unwrap();
         assert_eq!(
             decode(&arguments, &forged),
             SourceCheckpointError::SchemaMismatch
@@ -257,7 +257,7 @@ fn v7_checks_nominal_field_and_leaf_types_and_exact_argument_framing() {
         SourceCheckpointError::AuthenticationMismatch
     );
     document.as_object_mut().unwrap().remove("authentication");
-    let authenticated = render(&key, document, AUTHENTICATION_DOMAIN_V7).unwrap();
+    let authenticated = Envelope::V7.render(&key, document).unwrap();
     assert_eq!(
         decode_source_checkpoint_v7(
             &program,

@@ -25,6 +25,9 @@
 use crate::hir::ResolvedProgram;
 use crate::interpreter::resumable::{checkpoint, ResumableContinuation};
 use crate::interpreter::ArgumentValue;
+use crate::resumable_effects::source_signature::{
+    derive_source_effect_signature, SourceEffectSignature,
+};
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
@@ -33,6 +36,8 @@ use zeroize::Zeroize;
 mod channel;
 mod control;
 mod control_owned;
+mod envelope;
+use envelope::Envelope;
 mod migration;
 mod signature_bound;
 pub use channel::{
@@ -61,7 +66,6 @@ pub use signature_bound::{
 /// Breaking changes to the public envelope require a new schema identity.
 pub const SOURCE_RESUMABLE_CHECKPOINT_SCHEMA: &str = "semaprax.source-resumable-checkpoint.v1";
 
-const AUTHENTICATION_DOMAIN: &[u8] = b"semaprax.source-resumable-checkpoint-authentication.v1\0";
 const MAX_CHECKPOINT_BYTES: usize = 32 * 1024;
 const MAX_SCOPE_FIELD_BYTES: usize = 1024;
 
@@ -171,7 +175,10 @@ pub fn encode_source_checkpoint(
     let inner = checkpoint::encode(function_id, continuation).map_err(map_inner_error)?;
     let continuation: Value =
         serde_json::from_slice(&inner).map_err(|_| SourceCheckpointError::Malformed)?;
-    render(key, scope, function_id, continuation)
+    Envelope::V1.render(
+        key,
+        Envelope::V1.payload(scope, function_id, None, continuation),
+    )
 }
 
 /// Decode untrusted bytes only under independently supplied current facts and
@@ -188,95 +195,25 @@ pub fn decode_source_checkpoint(
 ) -> Result<ResumableContinuation, SourceCheckpointError> {
     validate_scope(expected_scope)?;
     validate_scope_field(function_id)?;
-    if bytes.len() > MAX_CHECKPOINT_BYTES {
-        return Err(SourceCheckpointError::TooLarge);
-    }
-    let document: Value =
-        serde_json::from_slice(bytes).map_err(|_| SourceCheckpointError::Malformed)?;
-    keys(
-        &document,
-        &[
-            "schema",
-            "scope",
-            "function",
-            "continuation",
-            "authentication",
-        ],
-    )?;
-    if required_str(&document, "schema")? != SOURCE_RESUMABLE_CHECKPOINT_SCHEMA {
-        return Err(SourceCheckpointError::SchemaMismatch);
-    }
-    let encoded_scope = &document["scope"];
-    keys(
-        encoded_scope,
-        &["program_root", "invocation_id", "policy_epoch"],
-    )?;
-    let observed_scope = SourceCheckpointScope::new(
-        required_str(encoded_scope, "program_root")?,
-        required_str(encoded_scope, "invocation_id")?,
-        encoded_scope["policy_epoch"]
-            .as_u64()
-            .ok_or(SourceCheckpointError::Malformed)?,
-    )?;
-    let encoded_function = required_str(&document, "function")?;
-    let continuation_value = document["continuation"].clone();
-    let payload = payload(
-        &observed_scope,
-        encoded_function,
-        continuation_value.clone(),
-    );
-    verify_authentication(key, &payload, required_str(&document, "authentication")?)?;
-    if render(
-        key,
-        &observed_scope,
-        encoded_function,
-        continuation_value.clone(),
-    )?
-    .as_slice()
-        != bytes
-    {
-        return Err(SourceCheckpointError::NonCanonical);
-    }
-    if observed_scope != *expected_scope {
-        return Err(SourceCheckpointError::ScopeMismatch);
-    }
-    if encoded_function != function_id {
-        return Err(SourceCheckpointError::FunctionMismatch);
-    }
-    let inner = format!("{continuation_value}\n").into_bytes();
+    let document = Envelope::V1.open(key, expected_scope, function_id, bytes)?;
+    let inner = format!("{}\n", document["continuation"]).into_bytes();
     checkpoint::decode(program, function_id, arguments, &inner).map_err(map_inner_error)
 }
 
-fn render(
-    key: &SourceCheckpointKey,
-    scope: &SourceCheckpointScope,
+fn derive_signature(
+    program: &ResolvedProgram,
     function_id: &str,
-    continuation: Value,
-) -> Result<Vec<u8>, SourceCheckpointError> {
-    let payload = payload(scope, function_id, continuation.clone());
-    let bytes = format!(
-        "{}\n",
-        json!({
-            "schema": SOURCE_RESUMABLE_CHECKPOINT_SCHEMA,
-            "scope": scope_json(scope),
-            "function": function_id,
-            "continuation": continuation,
-            "authentication": authentication(key, &payload),
-        })
-    )
-    .into_bytes();
-    if bytes.len() > MAX_CHECKPOINT_BYTES {
-        return Err(SourceCheckpointError::TooLarge);
-    }
-    Ok(bytes)
+) -> Result<SourceEffectSignature, SourceCheckpointError> {
+    derive_source_effect_signature(program, function_id)
+        .map_err(|_| SourceCheckpointError::ProgramMismatch)
 }
 
-fn payload(scope: &SourceCheckpointScope, function_id: &str, continuation: Value) -> Value {
+fn signature_json(signature: &SourceEffectSignature) -> Value {
     json!({
-        "schema": SOURCE_RESUMABLE_CHECKPOINT_SCHEMA,
-        "scope": scope_json(scope),
-        "function": function_id,
-        "continuation": continuation,
+        "request_shape": signature.request_shape(),
+        "answer_shape": signature.answer_shape(),
+        "plan_identity": format!("sha256:{:x}", crate::digest_hex::LowerHex(signature.plan_identity())),
+        "yield_count": signature.yield_count(),
     })
 }
 
@@ -286,39 +223,6 @@ fn scope_json(scope: &SourceCheckpointScope) -> Value {
         "invocation_id": scope.invocation_id,
         "policy_epoch": scope.policy_epoch,
     })
-}
-
-fn authentication(key: &SourceCheckpointKey, payload: &Value) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(&key.0).expect("HMAC accepts a 32-byte key");
-    mac.update(AUTHENTICATION_DOMAIN);
-    mac.update(payload.to_string().as_bytes());
-    format!(
-        "hmac-sha256:{:x}",
-        crate::digest_hex::LowerHex(mac.finalize().into_bytes())
-    )
-}
-
-fn verify_authentication(
-    key: &SourceCheckpointKey,
-    payload: &Value,
-    claimed: &str,
-) -> Result<(), SourceCheckpointError> {
-    let Some(hex) = claimed.strip_prefix("hmac-sha256:") else {
-        return Err(SourceCheckpointError::AuthenticationMismatch);
-    };
-    if hex.len() != 64 || !hex.as_bytes().iter().all(u8::is_ascii_hexdigit) {
-        return Err(SourceCheckpointError::AuthenticationMismatch);
-    }
-    let mut tag = [0_u8; 32];
-    for (index, byte) in tag.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
-            .map_err(|_| SourceCheckpointError::AuthenticationMismatch)?;
-    }
-    let mut mac = Hmac::<Sha256>::new_from_slice(&key.0).expect("HMAC accepts a 32-byte key");
-    mac.update(AUTHENTICATION_DOMAIN);
-    mac.update(payload.to_string().as_bytes());
-    mac.verify_slice(&tag)
-        .map_err(|_| SourceCheckpointError::AuthenticationMismatch)
 }
 
 fn validate_scope(scope: &SourceCheckpointScope) -> Result<(), SourceCheckpointError> {

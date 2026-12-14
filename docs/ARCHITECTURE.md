@@ -2145,6 +2145,11 @@ untrusted store from rebinding answer history across those scopes. Decode
 rechecks the tag and facts, re-lowers the current checked program and
 reconstructs an inert continuation; the zeroized key grants no effect or resume
 authority, and the codec performs no dispatch or persistence.
+The seven public checkpoint versions share framing and authentication in
+`src/resumable_effects/source_checkpoint/envelope.rs`. The caller selects the
+version. Its schema, authentication domain, byte limit and validation order
+travel together. Each decoder retains its own checked program, argument and
+continuation checks.
 The bounded request-channel extension lives in
 `src/interpreter/resumable/channel_bytes.rs` and the v6 branch of
 `src/resumable_effects/source_checkpoint/channel.rs`. It admits one direct

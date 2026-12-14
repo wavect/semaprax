@@ -627,7 +627,7 @@ fn native_field_mutation_executes_identically_at_o0_o2() {
     let generated = codegen::emit_c(&program).unwrap();
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -704,7 +704,7 @@ fn native_checked_field_overflow_selects_a_failure_status() {
     let program = parse(OVERFLOW_MAIN, Path::new("field-native-overflow.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
 
-    let main_fn = format!("spx_decl_{}", hex_identity("app.main"));
+    let main_fn = crate::native_names::declaration("app.main");
     let probe = format!(
         r#"
 int main(void) {{
@@ -723,13 +723,4 @@ int main(void) {{
         &probe,
         "native_checked_field_overflow_selects_a_failure_status",
     );
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

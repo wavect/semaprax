@@ -389,7 +389,7 @@ fn native_string_operations_execute_identically_at_o0_o2() {
     assert!(!plain_c.contains("spx_string_len("));
     assert!(!plain_c.contains("spx_string_concat"));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -501,13 +501,4 @@ console.log("string-ops-wasm-ok");
         String::from_utf8_lossy(&output.stdout).trim(),
         "string-ops-wasm-ok"
     );
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

@@ -59,14 +59,6 @@ fn required_or_available(command: &str, requirement: &str) -> bool {
     available
 }
 
-fn hex_identity(value: &str) -> String {
-    value
-        .as_bytes()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 fn checked() -> semaprax::ast::Program {
     let program = parse(SOURCE, Path::new("function-values-runtime.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
@@ -103,7 +95,7 @@ fn callback_runtime_matches_repeated_interpreter_native_o0_o2_and_wasm() {
     let generated = codegen::emit_c(&program).unwrap();
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
     if required_or_available("clang", "SPX_REQUIRE_CLANG") {
-        let symbol = format!("spx_decl_{}", hex_identity("app.main"));
+        let symbol = crate::native_names::declaration("app.main");
         let probe = format!(
             r#"
 int main(void) {{

@@ -2,19 +2,10 @@ use semaprax::hir::ResolvedType;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
-// Derive the ABI names independently of the emitter so the C probes check its output.
-fn named(prefix: &str, id: &str) -> String {
-    let mut name = String::with_capacity(prefix.len() + id.len() * 2);
-    name.push_str(prefix);
-    for byte in id.bytes() {
-        write!(name, "{byte:02x}").unwrap();
-    }
-    name
-}
-
-pub(crate) fn declaration(id: &str) -> String {
-    named("spx_decl_", id)
-}
+#[path = "native_names.rs"]
+mod names;
+pub(crate) use names::declaration;
+use names::named;
 
 pub(crate) fn variant(id: &str) -> String {
     named("spx_variant_", id)

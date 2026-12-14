@@ -480,7 +480,7 @@ fn native_breadth_v2_operations_execute_identically_at_o0_o2() {
     }
     assert_eq!(plain_c, codegen::emit_c(&plain).unwrap());
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -610,13 +610,4 @@ console.log("string-ops-v2-wasm-ok");
 
 fn wasm_bytes_text(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| *byte as char).collect()
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

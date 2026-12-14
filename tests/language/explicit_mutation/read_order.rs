@@ -5,14 +5,11 @@
 //! checked arithmetic failure (if any) the evaluated values select.
 
 use crate::backend_tools::command_available;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::interpreter::{self, InterpreterOptions};
 use semaprax::{codegen, format, parse, verify, wasm};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// The issue's first reproduction, verbatim: `11` on a correct backend.
 const ISSUE_BINARY_AND_CALL: &str = r#"
@@ -157,23 +154,6 @@ enum Expected {
     AdditionOverflow,
 }
 
-fn required_or_available(command: &str, requirement: &str) -> bool {
-    let available = command_available(command);
-    assert!(
-        available || std::env::var_os(requirement).is_none(),
-        "{requirement} requires {command} for read-order runtime evidence",
-    );
-    available
-}
-
-fn fixture_path(suffix: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "semaprax-mutation-read-order-{}-{id}.{suffix}",
-        std::process::id()
-    ))
-}
-
 fn checked(source: &str) -> semaprax::ast::Program {
     let program = parse(source, Path::new("mutation-read-order.spx")).unwrap();
     let diagnostics = verify::verify(&program);
@@ -188,18 +168,15 @@ fn checked(source: &str) -> semaprax::ast::Program {
 }
 
 fn interpreter_lane(program: &semaprax::ast::Program, entry: &str, expected: &Expected) {
-    let path = fixture_path("spx");
-    std::fs::write(&path, format::canonical(program)).unwrap();
+    let (_dir, path) = crate::probes::write_corpus(&format::canonical(program));
     let result = interpreter::interpret(&path, entry, &[], &InterpreterOptions::default()).unwrap();
-    let _ = std::fs::remove_file(&path);
     let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &envelope["payload"]["outcome"];
     match expected {
-        Expected::Value(value) => assert!(
-            result.envelope.contains(&format!("\"value\":\"{value}\"")),
-            "interpreter: {}",
-            result.envelope
-        ),
+        Expected::Value(value) => {
+            assert_eq!(outcome["kind"], "returned", "{}", result.envelope);
+            assert_eq!(outcome["value"], value.to_string(), "{}", result.envelope);
+        }
         Expected::AdditionOverflow => {
             assert_eq!(outcome["kind"], "failed", "{}", result.envelope);
             assert_eq!(outcome["status"]["domain_id"], "semaprax.arithmetic.v1");
@@ -211,16 +188,10 @@ fn interpreter_lane(program: &semaprax::ast::Program, entry: &str, expected: &Ex
 fn native_lane(program: &semaprax::ast::Program, entry: &str, expected: &Expected) {
     let generated = codegen::emit_c(program).unwrap();
     assert_eq!(generated, codegen::emit_c(program).unwrap());
-    if !required_or_available("clang", "SPX_REQUIRE_CLANG") {
+    if !command_available("clang") {
         return;
     }
-    let symbol = format!(
-        "spx_decl_{}",
-        entry
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    );
+    let symbol = crate::native_names::declaration(entry);
     let check = match expected {
         Expected::Value(value) => format!(
             "if (status != SPX_STATUS_SUCCESS) return 2;\n    if (value != INT64_C({value})) {{ printf(\"%lld\\n\", (long long)value); return 3; }}"
@@ -245,58 +216,18 @@ int main(void) {{
 }}
 "#
     );
-    for optimization in ["-O0", "-O2"] {
-        let source = fixture_path("c");
-        let executable = fixture_path("native");
-        std::fs::write(&source, format!("{generated}\n{probe}")).unwrap();
-        let compiled = Command::new("clang")
-            .args([
-                "-std=c11",
-                optimization,
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-DSPX_NO_ENTRY_WRAPPER",
-            ])
-            .arg(&source)
-            .arg("-o")
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{optimization}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let executed = Command::new(&executable).output().unwrap();
-        let _ = std::fs::remove_file(&source);
-        let _ = std::fs::remove_file(&executable);
-        assert!(
-            executed.status.success(),
-            "native {optimization} diverged from the interpreter: {:?} stdout={}",
-            executed.status.code(),
-            String::from_utf8_lossy(&executed.stdout)
-        );
-    }
+    crate::native_probe::run_native_probe(&generated, &probe, entry);
 }
 
 fn wasm_lane(program: &semaprax::ast::Program, expected: &Expected) {
     let bytes = wasm::emit_module(program).unwrap();
     assert_eq!(bytes, wasm::emit_module(program).unwrap());
-    if !required_or_available("node", "SPX_REQUIRE_NODE") {
+    if !command_available("node") {
         return;
     }
-    let root = fixture_path("web");
-    wasm::build_web(program, &root).unwrap();
     let output = match expected {
         Expected::Value(value) => {
-            let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/verify-web.mjs");
-            let output = Command::new("node")
-                .arg(script)
-                .arg(&root)
-                .arg(value.to_string())
-                .output()
-                .unwrap();
+            let output = crate::probes::verify_web(program, &[&value.to_string()]);
             assert_eq!(
                 String::from_utf8_lossy(&output.stdout).trim(),
                 value.to_string()
@@ -304,6 +235,9 @@ fn wasm_lane(program: &semaprax::ast::Program, expected: &Expected) {
             output
         }
         Expected::AdditionOverflow => {
+            let dir = crate::temp_dir::TempDir::new("read-order");
+            let root = dir.join("web");
+            wasm::build_web(program, &root).unwrap();
             std::fs::write(root.join("package.json"), "{\"type\":\"module\"}\n").unwrap();
             std::fs::write(
                 root.join("probe.mjs"),
@@ -328,7 +262,6 @@ if(!failed)throw Error('missing expected addition overflow');
                 .unwrap()
         }
     };
-    let _ = std::fs::remove_dir_all(&root);
     assert!(
         output.status.success(),
         "{}",

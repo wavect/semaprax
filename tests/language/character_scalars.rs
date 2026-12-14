@@ -414,7 +414,7 @@ fn native_char_scalars_execute_identically_at_o0_o2() {
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
     assert!(generated.contains("uint32_t spx_result"));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -450,9 +450,9 @@ fn native_char_records_keep_four_byte_symbols() {
     let program = parse(RECORDS, Path::new("char-records-native.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
 
-    let glyph = format!("spx_record_{}", hex_identity("glyph.type"));
-    let symbol_field = format!("spx_field_{}", hex_identity("glyph.symbol"));
-    let weight_field = format!("spx_field_{}", hex_identity("glyph.weight"));
+    let glyph = crate::native_names::named("spx_record_", "glyph.type");
+    let symbol_field = crate::native_names::named("spx_field_", "glyph.symbol");
+    let weight_field = crate::native_names::named("spx_field_", "glyph.weight");
 
     // Native64 layout: symbol char (uint32_t) @0..4, weight @8, size 16.
     assert!(generated.contains(&format!(
@@ -462,7 +462,7 @@ fn native_char_records_keep_four_byte_symbols() {
         "_Static_assert(offsetof(struct {glyph}, {symbol_field}) == UINT32_C(0)"
     )));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 #include <string.h>
@@ -544,13 +544,4 @@ console.log("char-wasm-ok");
             "char-wasm-ok"
         );
     }
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

@@ -439,9 +439,9 @@ fn private_ascii_pattern_header_source_backend_parity_and_settlement() {
     let program = semaprax::check(&source, "ascii-header.spx").unwrap();
     let mut fixture = Fixture::new(&source);
     let generated = semaprax::codegen::emit_c(&program).unwrap();
-    let probe = format!("{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\n#undef FIXTURE_TRACK_CALLOC\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE(spx_decl_{}(&context,&value)==0); REQUIRE(value==1); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nreturn 0; }}\n",
+    let probe = format!("{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\n#undef FIXTURE_TRACK_CALLOC\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==1); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nreturn 0; }}\n",
         include_str!("../../support/native_fixture_stdio.c"),
-        include_str!("../../native_owned_utf8_settlement_v1/allocations.c"), super::hex_identity("experiment.pattern.witness.main"));
+        include_str!("../../native_owned_utf8_settlement_v1/allocations.c"), crate::native_names::declaration("experiment.pattern.witness.main"));
     for optimization in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, optimization), "");
     }
@@ -537,10 +537,10 @@ fn standard_library_ascii_pattern_header_source_backend_parity_and_settlement() 
     let mut fixture = Fixture::new(&source);
     let generated = semaprax::codegen::emit_c(&program).unwrap();
     let probe = format!(
-        "{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\n#undef FIXTURE_TRACK_CALLOC\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE(spx_decl_{}(&context,&value)==0); REQUIRE(value==1); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nreturn 0; }}\n",
+        "{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\n#undef FIXTURE_TRACK_CALLOC\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==1); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nreturn 0; }}\n",
         include_str!("../../support/native_fixture_stdio.c"),
         include_str!("../../native_owned_utf8_settlement_v1/allocations.c"),
-        super::hex_identity("std.pattern.witness.main")
+        crate::native_names::declaration("std.pattern.witness.main")
     );
     for optimization in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, optimization), "");

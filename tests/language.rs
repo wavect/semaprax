@@ -18,6 +18,8 @@
 
 #[path = "support/backend_tools.rs"]
 mod backend_tools;
+#[path = "support/native_names.rs"]
+mod native_names;
 #[path = "support/native_probe.rs"]
 mod native_probe;
 #[path = "support/node_probe.rs"]

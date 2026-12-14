@@ -433,7 +433,7 @@ fn native_u8_scalars_execute_identically_at_o0_o2() {
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
     assert!(generated.contains("uint8_t spx_result"));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -477,7 +477,7 @@ fn main() -> i64 { if 0u8 - 1u8 == 255u8 { 1 } else { 2 } }
 "#;
     let program = parse(underflow_source, Path::new("u8-underflow.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
-    let main_symbol = format!("spx_decl_{}", hex_identity("app.main"));
+    let main_symbol = crate::native_names::declaration("app.main");
     let probe = format!(
         r#"
 int main(void) {{
@@ -524,9 +524,9 @@ fn native_u8_records_keep_one_byte_tags_before_padding() {
     let program = parse(RECORDS, Path::new("u8-records-native.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
 
-    let sample = format!("spx_record_{}", hex_identity("tag.type"));
-    let tag_field = format!("spx_field_{}", hex_identity("tag.value"));
-    let weight_field = format!("spx_field_{}", hex_identity("tag.weight"));
+    let sample = crate::native_names::named("spx_record_", "tag.type");
+    let tag_field = crate::native_names::named("spx_field_", "tag.value");
+    let weight_field = crate::native_names::named("spx_field_", "tag.weight");
 
     // Native64 layout: tag u8 @0 size 1, pad to 8, weight @8, total 16.
     assert!(generated.contains(&format!(
@@ -539,7 +539,7 @@ fn native_u8_records_keep_one_byte_tags_before_padding() {
         "_Static_assert(offsetof(struct {sample}, {weight_field}) == UINT32_C(8)"
     )));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 #include <string.h>
@@ -717,13 +717,4 @@ fn main() -> i64 { 0 }
     // otherwise scalar body is now evaluated instead of deferred.
     assert_eq!(entry["outcome"], "analyzed");
     assert!(entry["discharged_cases"].as_u64().unwrap() > 0);
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

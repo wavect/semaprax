@@ -682,11 +682,11 @@ fn native_float_records_have_frozen_layout_and_execute_at_o0_o2() {
     let generated = codegen::emit_c(&program).unwrap();
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
 
-    let mix = format!("spx_record_{}", hex_identity("mix.type"));
-    let ratio = format!("spx_field_{}", hex_identity("mix.ratio"));
-    let point = format!("spx_field_{}", hex_identity("mix.point"));
-    let flag = format!("spx_field_{}", hex_identity("mix.flag"));
-    let x_field = format!("spx_field_{}", hex_identity("vec.x"));
+    let mix = crate::native_names::named("spx_record_", "mix.type");
+    let ratio = crate::native_names::named("spx_field_", "mix.ratio");
+    let point = crate::native_names::named("spx_field_", "mix.point");
+    let flag = crate::native_names::named("spx_field_", "mix.flag");
+    let x_field = crate::native_names::named("spx_field_", "vec.x");
 
     // Native64 layout: ratio f32 @0, point (align 8) @8..24, flag @24, total
     // rounds to alignment 8 => 32 bytes.
@@ -703,7 +703,7 @@ fn native_float_records_have_frozen_layout_and_execute_at_o0_o2() {
         "_Static_assert(offsetof(struct {mix}, {flag}) == UINT32_C(24)"
     )));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 #include <string.h>
@@ -788,7 +788,7 @@ fn native_float_scalars_execute_identically_at_o0_o2() {
 }
 
 fn symbol_name(id: &str) -> String {
-    format!("spx_decl_{}", hex_identity(id))
+    crate::native_names::declaration(id)
 }
 
 #[test]
@@ -842,13 +842,4 @@ console.log("float-wasm-ok");
             "float-wasm-ok"
         );
     }
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

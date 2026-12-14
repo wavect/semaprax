@@ -216,15 +216,6 @@ fn stable() -> i64 {
 fn main() -> i64 { 0 }
 "#;
 
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
-}
-
 fn verify_diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("refutable-diag.spx")).unwrap();
     verify::verify(&program)
@@ -569,7 +560,7 @@ fn native_refutable_matches_execute_identically_at_o0_o2() {
     let generated = codegen::emit_c(&program).unwrap();
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -826,7 +817,7 @@ fn usize_refutable_matches_agree_across_interpreter_native_and_wasm() {
     if command_available("clang") {
         let generated = codegen::emit_c(&program).unwrap();
         assert_eq!(generated, codegen::emit_c(&program).unwrap());
-        let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+        let symbol = crate::native_names::declaration;
         let probe = format!(
             r#"
 int main(void) {{

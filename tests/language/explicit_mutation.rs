@@ -56,15 +56,6 @@ fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     verify::verify(&program)
 }
 
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
-}
-
 #[test]
 fn mutation_programs_round_trip_canonically_and_hash_stably() {
     let program = parse(MUTATION, Path::new("mutation.spx")).unwrap();
@@ -439,7 +430,7 @@ fn native_mutation_executes_identically_at_o0_o2() {
     let generated = codegen::emit_c(&program).unwrap();
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -583,7 +574,7 @@ fn main() -> i64 { 0 }
     let program = parse(source, Path::new("mutation-native-overflow.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
 
-    let assign_add = format!("spx_decl_{}", hex_identity("o.assign_add"));
+    let assign_add = crate::native_names::declaration("o.assign_add");
     let probe = format!(
         r#"
 int main(void) {{

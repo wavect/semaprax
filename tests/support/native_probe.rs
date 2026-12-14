@@ -7,8 +7,9 @@ pub(crate) fn run_native_probe(generated: impl std::fmt::Display, probe: &str, l
         let executed = Command::new(executable).output().unwrap();
         assert!(
             executed.status.success(),
-            "{label} failed at {optimization}: {} {}",
+            "{label} failed at {optimization}: {} stdout={} stderr={}",
             executed.status,
+            String::from_utf8_lossy(&executed.stdout),
             String::from_utf8_lossy(&executed.stderr)
         );
     });

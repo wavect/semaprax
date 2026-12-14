@@ -125,15 +125,6 @@ fn stable() -> i64 {
 fn main() -> i64 { 0 }
 "#;
 
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
-}
-
 fn verify_diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
     let program = parse(source, Path::new("while-diag.spx")).unwrap();
     verify::verify(&program)
@@ -642,7 +633,7 @@ fn native_loops_execute_identically_at_o0_o2() {
     let generated = codegen::emit_c(&program).unwrap();
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -721,7 +712,7 @@ fn native_condition_dependent_division_by_zero_selects_exact_status_at_o0_o2() {
     // both optimization levels.
     let probe = NATIVE_FAILURE_PROBE.replace(
         "PROBE_SYMBOL",
-        &format!("spx_decl_{}", hex_identity("while.div_fails_on_iteration")),
+        &crate::native_names::declaration("while.div_fails_on_iteration"),
     );
     crate::native_probe::with_native_probe(
         &generated,
@@ -1038,9 +1029,9 @@ fn record_owner_renewal_named_views_execute_and_settle_on_three_backends() {
     let document: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     assert_eq!(document["payload"]["outcome"]["value"], "15");
     let generated = codegen::emit_c(&program).unwrap();
-    let probe = format!("{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\n#undef FIXTURE_TRACK_CALLOC\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<8;++i) {{ int64_t value=INT64_MIN; REQUIRE(spx_decl_{}(&context,&value)==0); REQUIRE(value==15); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nreturn 0; }}\n",
+    let probe = format!("{}\n#define FIXTURE_TRACK_CALLOC\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\n#undef FIXTURE_TRACK_CALLOC\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<8;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==15); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nreturn 0; }}\n",
         include_str!("../support/native_fixture_stdio.c"),
-        include_str!("../native_owned_utf8_settlement_v1/allocations.c"), hex_identity("app.main"));
+        include_str!("../native_owned_utf8_settlement_v1/allocations.c"), crate::native_names::declaration("app.main"));
     for optimization in ["-O0", "-O2"] {
         assert_eq!(fixture.native(&probe, optimization), "");
     }

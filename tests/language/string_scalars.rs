@@ -213,7 +213,7 @@ fn native_string_programs_execute_identically_at_o0_o2() {
     assert!(generated.contains("memcpy"));
     assert!(generated.contains("free("));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -265,7 +265,7 @@ fn main() -> i64 {
     )
     .unwrap();
     let generated = codegen::emit_c(&program).unwrap();
-    let main_fn = format!("spx_decl_{}", hex_identity("app.main"));
+    let main_fn = crate::native_names::declaration("app.main");
     let probe = format!(
         r#"
 int main(void) {{
@@ -345,13 +345,4 @@ console.log("string-wasm-ok");
         String::from_utf8_lossy(&output.stdout).trim(),
         "string-wasm-ok"
     );
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

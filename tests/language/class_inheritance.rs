@@ -146,8 +146,8 @@ fn parent_prefix_layouts_match_the_standalone_parent_on_both_targets() {
     }
     let program = parse_ok(CORPUS);
     let generated = semaprax::codegen::emit_c(&program).unwrap();
-    let symbol = |id: &str| format!("spx_record_{}", hex_identity(id));
-    let field = |id: &str| format!("spx_field_{}", hex_identity(id));
+    let symbol = |id: &str| crate::native_names::named("spx_record_", id);
+    let field = |id: &str| crate::native_names::named("spx_field_", id);
 
     let animal = symbol("t1.animal");
     let dog = symbol("t1.dog");
@@ -791,17 +791,8 @@ fn inherited_methods_upcast_drop_free_suffixes_through_calls() {
     hir::resolve(&program).expect("drop-free inherited call resolves");
 }
 
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").unwrap();
-    }
-    output
-}
-
 fn assert_native_main_exit_at_o0_o2(generated: &str, label: &str, expected: i32) {
-    let main_symbol = format!("spx_decl_{}", hex_identity("app.main"));
+    let main_symbol = crate::native_names::declaration("app.main");
     let probe = format!(
         r#"
 int main(void) {{

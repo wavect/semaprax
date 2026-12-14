@@ -447,7 +447,7 @@ fn native_i32_scalars_execute_identically_at_o0_o2() {
     assert_eq!(generated, codegen::emit_c(&program).unwrap());
     assert!(generated.contains("int32_t spx_result"));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 int main(void) {{
@@ -475,7 +475,7 @@ int main(void) {{
 }
 
 fn hex_symbol(id: &str) -> String {
-    format!("spx_decl_{}", hex_identity(id))
+    crate::native_names::declaration(id)
 }
 
 #[test]
@@ -538,9 +538,9 @@ fn native_i32_records_keep_four_byte_fields() {
     let program = parse(RECORDS, Path::new("i32-records-native.spx")).unwrap();
     let generated = codegen::emit_c(&program).unwrap();
 
-    let point = format!("spx_record_{}", hex_identity("point.type"));
-    let x_field = format!("spx_field_{}", hex_identity("point.x"));
-    let y_field = format!("spx_field_{}", hex_identity("point.y"));
+    let point = crate::native_names::named("spx_record_", "point.type");
+    let x_field = crate::native_names::named("spx_field_", "point.x");
+    let y_field = crate::native_names::named("spx_field_", "point.y");
 
     // Native64 layout: x (int32_t) @0..4, y @8, size 16.
     assert!(generated.contains(&format!(
@@ -550,7 +550,7 @@ fn native_i32_records_keep_four_byte_fields() {
         "_Static_assert(offsetof(struct {point}, {x_field}) == UINT32_C(0)"
     )));
 
-    let symbol = |id: &str| format!("spx_decl_{}", hex_identity(id));
+    let symbol = crate::native_names::declaration;
     let probe = format!(
         r#"
 #include <string.h>
@@ -692,13 +692,4 @@ console.log("i32-wasm-trap-ok");
         String::from_utf8_lossy(&output.stdout).trim(),
         "i32-wasm-trap-ok"
     );
-}
-
-fn hex_identity(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::with_capacity(value.len() * 2);
-    for byte in value.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }

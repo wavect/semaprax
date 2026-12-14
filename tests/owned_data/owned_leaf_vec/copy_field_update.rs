@@ -2,34 +2,11 @@
 #[path = "../../support/record_copy_field_update.rs"]
 mod corpus;
 use semaprax::{codegen, wasm};
-use std::process::Command;
-use std::sync::atomic::Ordering;
 fn run(source: &str, status: u32, expected: i64, mode: &str) {
     let ast = semaprax::check(source, "field-update-wasm.spx").unwrap();
     let bytes = wasm::emit_module(&ast).unwrap();
     wasmparser::Validator::new().validate_all(&bytes).unwrap();
-    let root = std::env::temp_dir().join(format!(
-        "field-update-wasm-{}-{}",
-        std::process::id(),
-        super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("case.wasm");
-    std::fs::write(&path, bytes).unwrap();
-    let output = Command::new("node")
-        .arg(super::HOST)
-        .arg(&path)
-        .arg(status.to_string())
-        .arg(expected.to_string())
-        .arg(mode)
-        .output()
-        .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
-    assert!(
-        output.status.success(),
-        "{mode}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::run_host(&bytes, status, expected, mode, None);
 }
 #[test]
 fn wasm_copy_field_updates_keep_all_scalar_lanes_and_owned_identities_without_store_clones_or_drops(
@@ -159,11 +136,8 @@ fn wasm_exact_float_payload_matrix_preserves_every_unrelated_copy_word_and_compl
 #[test]
 fn same_source_interpreter_matches_every_scalar_multi_copy_legacy_and_failure_control() {
     fn interpret(source: &str, expected: Option<(&str, u32)>) {
-        let path = std::env::temp_dir().join(format!(
-            "field-update-interpreter-{}-{}.spx",
-            std::process::id(),
-            super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
+        let fixture = crate::temp_dir::TempDir::new("field-update-interpreter");
+        let path = fixture.join("case.spx");
         std::fs::write(&path, source).unwrap();
         let actual = semaprax::interpreter::interpret(
             &path,
@@ -172,7 +146,6 @@ fn same_source_interpreter_matches_every_scalar_multi_copy_legacy_and_failure_co
             &semaprax::interpreter::InterpreterOptions::default(),
         )
         .unwrap();
-        std::fs::remove_file(path).unwrap();
         semaprax::interpreter::verify_envelope(&actual.envelope).unwrap();
         let wire: serde_json::Value = serde_json::from_str(&actual.envelope).unwrap();
         match expected {

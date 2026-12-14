@@ -1,6 +1,5 @@
 //! Authored borrowed-row loops exercise existing read carriers on all engines.
-use super::{run_wasm, DECLARATION, SEQUENCE};
-use std::sync::atomic::Ordering;
+use super::{run_wasm, DECLARATION};
 #[path = "record_traversal/row_loan_boundaries.rs"]
 mod row_loan_boundaries;
 #[path = "selected_record_traversal.rs"]
@@ -8,15 +7,11 @@ mod selected_record_traversal;
 
 fn run(body: &str, expected: i64) {
     let source = format!("{DECLARATION}{body}");
-    let path = std::env::temp_dir().join(format!(
-        "record-traversal-{}-{}.spx",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("record-traversal");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, &source).unwrap();
     let result =
         semaprax::interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
     assert!(
         result
             .envelope
@@ -111,11 +106,8 @@ fn row_loan_contract_failure_is_canonical_and_settles_the_frozen_owner() {
     assert_ne!(failing, ROW_LOAN);
     let source = format!("{DECLARATION}{failing}");
     let interpret_failure = |source: &str| {
-        let path = std::env::temp_dir().join(format!(
-            "record-row-loan-failure-{}-{}.spx",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
+        let fixture = crate::temp_dir::TempDir::new("record-row-loan-failure");
+        let path = fixture.join("case.spx");
         std::fs::write(&path, source).unwrap();
         for _ in 0..3 {
             let result =
@@ -129,7 +121,6 @@ fn row_loan_contract_failure_is_canonical_and_settles_the_frozen_owner() {
             assert_eq!(outcome["status"]["code"], 1);
             assert!(outcome.get("value").is_none());
         }
-        std::fs::remove_file(path).unwrap();
     };
     interpret_failure(&source);
     // requires-false is semaprax.contract.v1 code 1. Native selects exactly that
@@ -399,15 +390,11 @@ fn ordinary_lookup_failure_inside_traversal_keeps_sticky_status_and_cleanup() {
  0
 }"#;
     let source = format!("{DECLARATION}{body}");
-    let path = std::env::temp_dir().join(format!(
-        "field-origin-failure-{}-{}.spx",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("field-origin-failure");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, &source).unwrap();
     let result =
         semaprax::interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
     semaprax::interpreter::verify_envelope(&result.envelope).unwrap();
     assert!(!result.returned);
     let wire: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();

@@ -1,16 +1,9 @@
 //! Same source, actual slot providers, no payload copies, and caller loan expiry.
 use semaprax::{codegen, interpreter, wasm};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 const SOURCE: &str = include_str!("../../fixtures/string-slot-views.spx");
-static NEXT: AtomicU64 = AtomicU64::new(0);
 fn run(source: &str, failure: bool, mode: &str, allocations: Option<u64>) {
-    let root = std::env::temp_dir().join(format!(
-        "string-slots-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("string-slots");
     let path = root.join("app.spx");
     std::fs::write(&path, source).unwrap();
     let ast = semaprax::check(source, &path).expect("checked String-slot source");
@@ -77,7 +70,6 @@ fn run(source: &str, failure: bool, mode: &str, allocations: Option<u64>) {
         "{mode}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn borrowed_and_owned_slot_views_share_nul_utf8_storage_and_expire_before_owned_calls() {

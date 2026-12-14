@@ -1,6 +1,5 @@
 //! Borrowed-row views expire at each selected break/continue before reentry.
-use super::{run_wasm, DECLARATION, SEQUENCE};
-use std::sync::atomic::Ordering;
+use super::{run_wasm, DECLARATION};
 #[test]
 fn row_views_expire_before_continue_latch_and_break_owner_reentry() {
     let body = r#"@id("app.main") fn main()->i64 ensures result==29 {
@@ -19,11 +18,8 @@ fn row_views_expire_before_continue_latch_and_break_owner_reentry() {
   return 0;
  }"#;
     let source = format!("{DECLARATION}{body}");
-    let path = std::env::temp_dir().join(format!(
-        "lexical-row-{}-{}.spx",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("lexical-row");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, &source).unwrap();
     let observed =
         semaprax::interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
@@ -32,5 +28,4 @@ fn row_views_expire_before_continue_latch_and_break_owner_reentry() {
     assert_eq!(envelope["payload"]["outcome"]["value"], "29");
     run_wasm(body, 0, 29, "none");
     run_wasm(body, 0, 29, "none");
-    std::fs::remove_file(path).unwrap();
 }

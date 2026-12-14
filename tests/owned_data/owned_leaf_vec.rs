@@ -23,9 +23,7 @@ mod string_slots;
 mod vec_constructor;
 
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const HOST: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/owned_data/owned_leaf_vec/host.js"
@@ -48,11 +46,12 @@ fn run_wasm_status(body: &str, status: u32, value: i64, refusal: &str, domain: O
         .expect("source and HIR must admit the owned-leaf profile");
     let bytes =
         semaprax::wasm::emit_module(&program).expect("Core Wasm must lower the owned-leaf profile");
-    let path = std::env::temp_dir().join(format!(
-        "owned-leaf-vec-{}-{}.wasm",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed),
-    ));
+    run_host(&bytes, status, value, refusal, domain);
+}
+
+fn run_host(bytes: &[u8], status: u32, value: i64, refusal: &str, domain: Option<&str>) {
+    let fixture = crate::temp_dir::TempDir::new("owned-leaf-vec");
+    let path = fixture.join("case.wasm");
     std::fs::write(&path, bytes).unwrap();
     let mut command = Command::new("node");
     command
@@ -67,7 +66,6 @@ fn run_wasm_status(body: &str, status: u32, value: i64, refusal: &str, domain: O
     let output = command
         .output()
         .expect("Node must execute the private host");
-    std::fs::remove_file(path).unwrap();
     assert!(
         output.status.success(),
         "{refusal}: {}",
@@ -453,22 +451,7 @@ fn legacy_record_new_ops_preserve_old_physical_carrier() {
     let source = format!("{legacy}{body}");
     let program = semaprax::check(&source, "owned-leaf-legacy-wasm.spx").unwrap();
     let bytes = semaprax::wasm::emit_module(&program).unwrap();
-    let path = std::env::temp_dir().join(format!("owned-leaf-legacy-{}.wasm", std::process::id()));
-    std::fs::write(&path, bytes).unwrap();
-    let output = Command::new("node")
-        .arg(HOST)
-        .arg(&path)
-        .arg("0")
-        .arg("29")
-        .arg("none")
-        .output()
-        .unwrap();
-    std::fs::remove_file(path).unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    run_host(&bytes, 0, 29, "none", None);
 }
 
 #[path = "owned_leaf_vec/lexical_exits.rs"]

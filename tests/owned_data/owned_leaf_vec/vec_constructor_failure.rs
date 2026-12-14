@@ -1,6 +1,6 @@
 //! #758: independent ordinary-call control and actual checked allocator refusal observations.
-use super::{wasm, DECLARATION, SEQUENCE};
-use std::{path::Path, process::Command, sync::atomic::Ordering};
+use super::{wasm, DECLARATION};
+use std::{path::Path, process::Command};
 
 fn source(constructor: bool) -> String {
     let construction = if constructor {
@@ -203,12 +203,7 @@ fn native(generated: String, root: &Path, label: &str) -> Vec<Vec<u8>> {
 
 #[test]
 fn constructor_matches_explicit_chain_at_every_actual_native_allocation_and_wasm_commit() {
-    let root = std::env::temp_dir().join(format!(
-        "vec-constructor-fault-{}-{}",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("vec-constructor-fault");
     let mut observations = Vec::new();
     for (label, constructor) in [("constructor", true), ("explicit", false)] {
         let source = source(constructor);
@@ -239,5 +234,4 @@ fn constructor_matches_explicit_chain_at_every_actual_native_allocation_and_wasm
         observations[0][0], observations[0][1],
         "O0/O2 physical refusal observations"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }

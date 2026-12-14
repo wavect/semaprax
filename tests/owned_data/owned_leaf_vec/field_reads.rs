@@ -1,6 +1,6 @@
 //! Same-source scoped reads through the interpreter, native and strict Wasm.
-use super::{run_wasm, DECLARATION, SEQUENCE};
-use std::{fs, process::Command, sync::atomic::Ordering};
+use super::{run_wasm, DECLARATION};
+use std::{fs, process::Command};
 
 const REPEATED: &str = r#"@id("app.main") fn main()->i64 {
  let bytes=[7u8,0u8,255u8];
@@ -64,12 +64,7 @@ fn repeated_scalar_string_and_bytes_reads_retain_payload_and_vector_identity() {
 #[test]
 fn repeated_borrowed_reads_allocate_nothing_and_settle_before_reentry() {
     run_wasm(BORROWED_SCAN, 0, 29, "field-no-allocation");
-    let root = std::env::temp_dir().join(format!(
-        "scoped-field-reads-{}-{}",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("scoped-field-reads");
     let path = root.join("reads.spx");
     let source = format!("{DECLARATION}{BORROWED_SCAN}");
     fs::write(&path, &source).unwrap();
@@ -82,7 +77,6 @@ fn repeated_borrowed_reads_allocate_nothing_and_settle_before_reentry() {
     let ast = semaprax::check(&source, &path).unwrap();
     let c = semaprax::codegen::emit_c(&ast).unwrap();
     run_native_reads(&root, &c);
-    fs::remove_dir_all(root).unwrap();
 }
 
 fn run_native_reads(root: &std::path::Path, generated: &str) {

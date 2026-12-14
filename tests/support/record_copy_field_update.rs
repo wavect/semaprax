@@ -426,6 +426,14 @@ fn source_input(domain: &str, source: &str, current: &str) -> String {
 // existing static-identity and #836 fixture tables.
 fn static_identity_predecessor(source: &str, current: &str) -> String {
     let (declared_before, static_before) = match source {
+        "tests/owned_data/owned_leaf_vec/copy_field_update.rs" => (
+            Some("3e87c8e02332e62b7f2ba3798540f0cae16105a2e6a0bf3d05fa7382ead747b3"),
+            None,
+        ),
+        "tests/owned_data/owned_leaf_vec.rs" => (
+            Some("2610797bf43ba8be7811d968706684b1ecc85f0dca02e7eac9e6526a571cbe3a"),
+            None,
+        ),
         "src/wasm/aggregate.rs" => (
             Some("6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47"),
             None,
@@ -537,6 +545,14 @@ fn restore_whole_predecessor(
 #[test]
 fn static_identity_history_keeps_complete_predecessors_and_refuses_stale_or_mutated_inputs() {
     for (source, current) in [
+        (
+            "tests/owned_data/owned_leaf_vec/copy_field_update.rs",
+            include_str!("../../tests/owned_data/owned_leaf_vec/copy_field_update.rs"),
+        ),
+        (
+            "tests/owned_data/owned_leaf_vec.rs",
+            include_str!("../../tests/owned_data/owned_leaf_vec.rs"),
+        ),
         (
             "src/codegen/native_vec.rs",
             include_str!("../../src/codegen/native_vec.rs"),

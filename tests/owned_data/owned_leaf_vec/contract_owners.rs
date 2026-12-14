@@ -1,5 +1,4 @@
 //! Same admitted source on interpreter and the strict existing Core-Wasm host.
-use std::sync::atomic::Ordering;
 const SOURCE: &str = r#"@id("contract.inspect") fn inspect(text:string)->bool {string_len(text)==2}
 @id("contract.run") fn run(fail_pre:bool,fail_post:bool)->i64
  requires {let required=bytes_zeroed(2usize);let moved=required;byte_len(bytes_as_slice(moved))==2usize && !fail_pre}
@@ -13,11 +12,8 @@ const SOURCE: &str = r#"@id("contract.inspect") fn inspect(text:string)->bool {s
 @id("app.main") fn main()->i64 {run(false,false)}
 "#;
 fn interpret(source: &str, value: i64, code: Option<u32>) {
-    let path = std::env::temp_dir().join(format!(
-        "contract-owners-{}-{}.spx",
-        std::process::id(),
-        super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("contract-owners");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, format!("{}{}", super::DECLARATION, source)).unwrap();
     // The helper's owned String signature selects the documented explicit
     // internal-strings route; ordinary Interpreter v1 must remain closed.
@@ -51,7 +47,6 @@ fn interpret(source: &str, value: i64, code: Option<u32>) {
             assert_eq!(outcome["value"], value.to_string());
         }
     }
-    std::fs::remove_file(path).unwrap();
 }
 #[test]
 fn fresh_contract_aliases_consume_locals_settle_on_refusal_and_reenter_without_owners() {

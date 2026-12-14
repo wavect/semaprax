@@ -7,11 +7,8 @@ fn explicit_owned_rankings_keep_stable_utf8_prefix_nul_ties_and_carriers() {
         .unwrap()
         .replace("owned.leaf.main", "app.main");
     run_wasm(&body, 0, 29, "none");
-    let path = std::env::temp_dir().join(format!(
-        "owned-ranking-{}-{}.spx",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("owned-ranking");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, source).unwrap();
     let actual = semaprax::interpreter::interpret(
         &path,
@@ -20,7 +17,6 @@ fn explicit_owned_rankings_keep_stable_utf8_prefix_nul_ties_and_carriers() {
         &semaprax::interpreter::InterpreterOptions::default(),
     )
     .unwrap();
-    std::fs::remove_file(path).unwrap();
     semaprax::interpreter::verify_envelope(&actual.envelope).unwrap();
     let envelope: serde_json::Value = serde_json::from_str(&actual.envelope).unwrap();
     assert!(actual.returned);

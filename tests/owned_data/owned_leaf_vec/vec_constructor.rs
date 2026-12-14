@@ -1,6 +1,5 @@
 //! Same ordinary calls, one owning result, and canonical settlement on reentry.
-use super::{DECLARATION, HOST, SEQUENCE};
-use std::sync::atomic::Ordering;
+use super::{DECLARATION, HOST};
 
 fn body(count: usize) -> String {
     let items = (0..count)
@@ -42,12 +41,7 @@ fn wasm(source: &semaprax::ast::Program, root: &std::path::Path, status: u32, mo
 #[test]
 fn constructors_execute_zero_one_eight_and_byte_event_boundary_rows_on_all_engines() {
     for count in [0, 1, 8, 32] {
-        let root = std::env::temp_dir().join(format!(
-            "vec-constructor-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::temp_dir::TempDir::new("vec-constructor");
         let path = root.join("app.spx");
         let source = format!("{DECLARATION}{}", body(count));
         std::fs::write(&path, &source).unwrap();
@@ -128,7 +122,6 @@ fn constructors_execute_zero_one_eight_and_byte_event_boundary_rows_on_all_engin
             );
             wasm(&partial, &root, 1, "none");
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 

@@ -2,7 +2,6 @@
 //! Keep its original row count, UTF-8/NUL oracle, read boundary and reentry.
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::Ordering;
 
 const ACCOUNT: usize = 16 * 1024 * 1024;
 const ALLOCATOR: &str = r#"#include <stdbool.h>
@@ -45,12 +44,7 @@ pub(super) fn run(source: &str, expected: i64) {
         let value: serde_json::Value = serde_json::from_str(report.envelope()).unwrap();
         assert_eq!(value["result"], expected.to_string());
     }
-    let directory = std::env::temp_dir().join(format!(
-        "maximum-selected-{}-{}",
-        std::process::id(),
-        super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&directory).unwrap();
+    let directory = crate::temp_dir::TempDir::new("maximum-selected");
     let generated =
         semaprax::fused_source::emit_native(source, Path::new("maximum-selected.spx"), account)
             .unwrap();
@@ -147,5 +141,4 @@ for(let index=0;index<4;++index){
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::remove_dir_all(directory).unwrap();
 }

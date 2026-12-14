@@ -1,6 +1,5 @@
 //! Canonical branch-to-If-to-binding ownership, without a shallow Vec copy.
 use semaprax::{cleanup_plan, codegen, hir, interpreter};
-use std::sync::atomic::Ordering;
 const BODY: &str = r#"@id("app.main") fn main()->i64 {
  let empty=vec_with_capacity<Row>(2usize);
  let selected=if true {vec_push<Row>(empty,Row{priority:7,title:"é\u{0}",payload:bytes_zeroed(2usize)})}else{empty};
@@ -14,12 +13,7 @@ const BODY: &str = r#"@id("app.main") fn main()->i64 {
 "#;
 #[test]
 fn owning_vec_if_hands_off_each_reached_branch_before_binding_and_call_staging() {
-    let root = std::env::temp_dir().join(format!(
-        "owned-vec-if-handoff-{}-{}",
-        std::process::id(),
-        super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("owned-vec-if-handoff");
     let path = root.join("app.spx");
     for (body, failure) in [
         (BODY.to_owned(), None),
@@ -86,5 +80,4 @@ fn owning_vec_if_hands_off_each_reached_branch_before_binding_and_call_staging()
     ).unwrap();
     block.transitions.remove(index);
     assert_eq!(codegen::emit_hir_c(&forged).unwrap_err().code, "SPX-H006");
-    std::fs::remove_dir_all(root).unwrap();
 }

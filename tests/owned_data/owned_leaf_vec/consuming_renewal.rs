@@ -1,5 +1,4 @@
 //! Independently observed same-cell consuming row transfer; original fixture is retained.
-use std::sync::atomic::Ordering;
 const BODY: &str = r#"@id("app.main") fn main()->i64 {
  let mut words=vec_with_capacity<Row>(2usize);
  let later=vec_with_capacity<Row>(1usize);
@@ -10,11 +9,8 @@ const BODY: &str = r#"@id("app.main") fn main()->i64 {
 }
 "#;
 fn interpret(body: &str, value: i64, code: Option<u32>) {
-    let path = std::env::temp_dir().join(format!(
-        "consuming-row-renewal-{}-{}.spx",
-        std::process::id(),
-        super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("consuming-row-renewal");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, format!("{}{}", super::DECLARATION, body)).unwrap();
     let execution =
         semaprax::interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
@@ -29,7 +25,6 @@ fn interpret(body: &str, value: i64, code: Option<u32>) {
         assert!(execution.returned);
         assert_eq!(outcome["value"], value.to_string());
     }
-    std::fs::remove_file(path).unwrap();
 }
 #[test]
 fn consuming_rows_keep_later_cell_and_settle_partial_push_failure_on_reentry() {

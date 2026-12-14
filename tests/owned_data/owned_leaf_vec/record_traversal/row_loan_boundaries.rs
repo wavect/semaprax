@@ -1,6 +1,5 @@
 //! Row Loan v1 capacity, cleanup and ordinary call boundaries.
 use std::process::Command;
-use std::sync::atomic::Ordering;
 
 const DECLARATION: &str = r#"module app.loan_boundary;
 @id("boundary.Row") record LoanRow {
@@ -12,15 +11,11 @@ const DECLARATION: &str = r#"module app.loan_boundary;
 
 fn run_boundary(body: &str, code: u32, expected: i64) {
     let source = format!("{DECLARATION}{body}");
-    let path = std::env::temp_dir().join(format!(
-        "row-loan-boundary-{}-{}.spx",
-        std::process::id(),
-        super::super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
+    let fixture = crate::temp_dir::TempDir::new("row-loan-boundary");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, &source).unwrap();
     let report =
         semaprax::interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
-    std::fs::remove_file(path).unwrap();
     semaprax::interpreter::verify_envelope(&report.envelope).unwrap();
     let wire: serde_json::Value = serde_json::from_str(&report.envelope).unwrap();
     let outcome = &wire["payload"]["outcome"];
@@ -123,11 +118,8 @@ fn maximum_string_record_row_loans_preserve_order_and_nonallocating_reentry() {
     );
     let expected: i64 = (0..8192).sum();
     assert_eq!(expected, 33_550_336);
-    let path = std::env::temp_dir().join(format!(
-        "row-loan-maximum-{}-{}.spx",
-        std::process::id(),
-        super::super::SEQUENCE.fetch_add(1, Ordering::Relaxed),
-    ));
+    let fixture = crate::temp_dir::TempDir::new("row-loan-maximum");
+    let path = fixture.join("case.spx");
     std::fs::write(&path, &source).unwrap();
     for _ in 0..4 {
         let report =
@@ -137,7 +129,6 @@ fn maximum_string_record_row_loans_preserve_order_and_nonallocating_reentry() {
         let wire: serde_json::Value = serde_json::from_str(&report.envelope).unwrap();
         assert_eq!(wire["payload"]["outcome"]["value"], expected.to_string());
     }
-    std::fs::remove_file(path).unwrap();
     super::super::super::scoped_vec_field_native::run(&source, 0, expected);
     // The existing strict private host checks zero copies during every read,
     // exact values and complete owner settlement; it adds no public admission.
@@ -227,11 +218,8 @@ int main(void){
 }
 "#;
     for optimization in ["-O0", "-O2"] {
-        let base = std::env::temp_dir().join(format!(
-            "row-loan-fault-{}-{}",
-            std::process::id(),
-            super::super::SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
+        let fixture = crate::temp_dir::TempDir::new("row-loan-fault");
+        let base = fixture.join("case");
         let c = base.with_extension("c");
         let binary = base.with_extension(std::env::consts::EXE_EXTENSION);
         std::fs::write(&c, format!("{allocator}\n{tracked}\n{probe}")).unwrap();
@@ -255,8 +243,6 @@ int main(void){
             String::from_utf8_lossy(&built.stderr)
         );
         let ran = Command::new(&binary).status().unwrap();
-        let _ = std::fs::remove_file(c);
-        let _ = std::fs::remove_file(binary);
         assert!(ran.success(), "{optimization}: {ran}");
     }
 }

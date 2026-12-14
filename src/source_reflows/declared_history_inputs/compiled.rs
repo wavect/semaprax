@@ -1,6 +1,8 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "tests/owned_data/owned_leaf_vec/copy_field_update.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/owned_data/owned_leaf_vec/copy_field_update.rs")),
+        "tests/owned_data/owned_leaf_vec.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/owned_data/owned_leaf_vec.rs")),
         "src/hir/byte_capacity.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/byte_capacity.rs")),
         "src/hir/validation/closure.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/validation/closure.rs")),
         "src/workspace_graph/validation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/validation.rs")),
@@ -669,6 +671,8 @@ _ => panic!("unknown declared current source"), }
 #[rustfmt::skip]
 pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)> {
     match (source, expected) {
+        ("tests/owned_data/owned_leaf_vec/copy_field_update.rs", "3e87c8e02332e62b7f2ba3798540f0cae16105a2e6a0bf3d05fa7382ead747b3") => Some((45, 260)),
+        ("tests/owned_data/owned_leaf_vec.rs", "2610797bf43ba8be7811d968706684b1ecc85f0dca02e7eac9e6526a571cbe3a") => Some((45, 259)),
         ("src/hir/byte_capacity.rs", "f978a9a5147ec13657454fee35c0bd7b09f0945393cc97cf704ce12fb5cb0763") => Some((20, 2)),
         ("src/hir/validation/closure.rs", "86c36fea18d68a7fa33b2b4c33c4260d6b270bc17c00469bfebccbf828968b02") => Some((20, 1)),
         ("src/project/build.rs", "b8059724421fb616cd19256fc3e99f6994ba066a59ef03564ca81eae72eddc35") => Some((45, 252)),

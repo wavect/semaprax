@@ -1,10 +1,9 @@
 //! Borrowed Record-Field Uniqueness v1 (#786): one source through the
 //! interpreter, native C11 O0/O2 and the strict private Core-Wasm host. The
 //! saved clone/sort helper is an independent oracle, not a producer.
-use super::{DECLARATION, HOST, SEQUENCE};
+use super::{DECLARATION, HOST};
 use semaprax::{codegen, interpreter, wasm};
 use std::process::Command;
-use std::sync::atomic::Ordering;
 
 /// The prior ShiftSim helper shape, adapted to `Row.title`: cloned owned keys,
 /// consuming `vec_sort_owned` and a neighbor scan.
@@ -155,16 +154,6 @@ process.once('beforeExit', () => {
     throw Error(`unexpected uniqueness scratch accounting: ${requests} requests, ${allocations} allocations`);
 });
 "#;
-
-fn root() -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "field-unique-{}-{}",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    root
-}
 
 fn interpret(root: &std::path::Path, source: &str) {
     let path = root.join("app.spx");
@@ -389,7 +378,7 @@ fn original_full_bytes_loop_fixture_retains_complete_stable_diagnostics() {
 fn same_source_uniqueness_matches_clone_sort_oracle_and_preserves_owner_on_every_engine() {
     let source = admitted_source();
     let ast = semaprax::check(&source, "field-unique.spx").expect("checked uniqueness source");
-    let root = root();
+    let root = crate::temp_dir::TempDir::new("field-unique");
     interpret(&root, &source);
     // Requested scratch per call, independently computed as 4 * len for every
     // call with at least two rows, in authored evaluation order. Empty and
@@ -398,28 +387,26 @@ fn same_source_uniqueness_matches_clone_sort_oracle_and_preserves_owner_on_every
     scratch.extend([4 * 4096; 4]);
     native(&root, &ast, u64::MAX, &scratch);
     host(&root, &ast, "0", "42", "none", None);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn copy_record_integer_char_and_bool_keys_use_exact_values() {
     let source = format!("{DECLARATION}{COPY_MAIN}");
     let ast = semaprax::check(&source, "copy-unique.spx").expect("checked Copy uniqueness");
-    let root = root();
+    let root = crate::temp_dir::TempDir::new("field-unique");
     interpret(&root, &source);
     native(&root, &ast, u64::MAX, &[4 * 3; 4]);
     // Copy rows cross the exact legacy scalar Vec boundary; the strict codec
     // mode supplies it, refuses any owned-leaf import, proves the capacity
     // import is required and adds Copy-carrier uniqueness refusal controls.
     host(&root, &ast, "0", "42", "copy-record-codec", None);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn exact_and_one_short_scratch_settle_owners_on_native_and_wasm() {
     let source = format!("{DECLARATION}{ONE_CALL}");
     let ast = semaprax::check(&source, "unique-refusal.spx").unwrap();
-    let root = root();
+    let root = crate::temp_dir::TempDir::new("field-unique");
     native(&root, &ast, 8, &[8]);
     native(&root, &ast, 7, &[8]);
     host(&root, &ast, "0", "42", "none", Some(8));
@@ -427,14 +414,13 @@ fn exact_and_one_short_scratch_settle_owners_on_native_and_wasm() {
     // Core-Wasm STATUS_VEC_ALLOCATION_FAILURE; the strict host proves no
     // scratch was observed allocated and every owner settled.
     host(&root, &ast, "15", "0", "unique-scratch", None);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn strict_host_refuses_forged_results_shapes_positions_and_stale_authority() {
     let source = format!("{DECLARATION}{ONE_CALL}");
     let ast = semaprax::check(&source, "unique-hostile.spx").unwrap();
-    let root = root();
+    let root = crate::temp_dir::TempDir::new("field-unique");
     for mode in [
         "unique-bad-result",
         "unique-forged-shape",
@@ -445,7 +431,6 @@ fn strict_host_refuses_forged_results_shapes_positions_and_stale_authority() {
         // controls mode runs the ordinary corpus first, then exact host checks.
         host(&root, &ast, "0", "42", mode, None);
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

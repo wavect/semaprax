@@ -16,6 +16,8 @@ mod native_rust_cargo;
 mod native_symbols;
 #[path = "support/owned_npm_publication.rs"]
 mod owned_npm_publication;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 #[path = "owned_data/borrowed_str.rs"]
 mod borrowed_str;

@@ -1,45 +1,19 @@
-//! Owning variant-case addition evidence; authored without running local gates.
+//! Adding cases to owned variants.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
+use semaprax::diagnostic::Diagnostic;
+use semaprax::project::{ProjectCandidate, SemanticChange};
+use serde_json::{json, Value};
 use std::sync::Arc;
 
-use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
-use serde_json::{json, Value};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new(with_pattern: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-variant-case-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
-name = "variant-case"
-version = "1.0.0"
-profile = "owned-data-api.v1"
-entry = "variant.app"
-sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
-web_exports = ["variant.public"]
-tests = ["variant.tests"]
-"#,
-        )
-        .unwrap();
-        let body = if with_pattern {
-            "let value = Choice::Empty {}; match value { Choice::Empty {} => 7, Choice::Number { value: _ } => 8, }"
-        } else {
-            "let value = Choice::Empty {}; 7"
-        };
-        let core_source = format!(
-            r#"module variant.core;
+fn new_fixture(with_pattern: bool) -> ProjectFixture {
+    let body = if with_pattern {
+        "let value = Choice::Empty {}; match value { Choice::Empty {} => 7, Choice::Number { value: _ } => 8, }"
+    } else {
+        "let value = Choice::Empty {}; 7"
+    };
+    let core_source = format!(
+        r#"module variant.core;
 @id("variant.choice") variant Choice {{
     @id("variant.choice.empty") Empty,
     @id("variant.choice.number") Number {{
@@ -49,9 +23,20 @@ tests = ["variant.tests"]
 @id("variant.unrelated") fn unrelated() -> i64 {{ 1 }}
 @id("variant.public") fn public_value() -> i64 {{ {body} }}
 "#
-        );
-        let fixture = Self(root.canonicalize().unwrap());
-        for (path, text) in [
+    );
+
+    ProjectFixture::from_sources(
+        "variant-case",
+        r#"schema = "semaprax.project.v8"
+name = "variant-case"
+version = "1.0.0"
+profile = "owned-data-api.v1"
+entry = "variant.app"
+sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
+web_exports = ["variant.public"]
+tests = ["variant.tests"]
+"#,
+        &[
             ("src/core.spx", core_source.as_str()),
             (
                 "src/app.spx",
@@ -67,37 +52,8 @@ use function @id("variant.public") from variant.core as public_value;
 @id("variant.test") fn main() -> i64 { if public_value() == 7 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(text, Path::new(path)).unwrap();
-            std::fs::write(fixture.0.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        fixture
-    }
-
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-
-    fn bytes(&self) -> BTreeMap<String, Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .into_iter()
-        .map(|path| (path.to_owned(), std::fs::read(self.0.join(path)).unwrap()))
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+        ],
+    )
 }
 
 fn request(case_id: &str, case_name: &str) -> Value {
@@ -141,9 +97,9 @@ fn diagnostic<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 
 #[test]
 fn appends_one_owned_bytes_case_without_rewriting_existing_constructors() {
-    let fixture = Fixture::new(false);
-    let disk = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = new_fixture(false);
+    let disk = fixture.named_file_bytes(&APP_CORE_TEST_FILES);
+    let root = fixture.open_candidate();
     let change = SemanticChange::new(
         root.revision().project_revision(),
         &request("variant.choice.data", "Data"),
@@ -189,21 +145,21 @@ fn appends_one_owned_bytes_case_without_rewriting_existing_constructors() {
         .unwrap();
     semaprax::codegen::emit_hir_c(candidate.revision().entry_program()).unwrap();
     semaprax::wasm::emit_resolved_module(candidate.revision().entry_program()).unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.named_file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn rejects_patterns_string_payloads_and_identity_collisions_atomically() {
-    let patterned = Fixture::new(true);
-    let patterned_root = patterned.candidate();
+    let patterned = new_fixture(true);
+    let patterned_root = patterned.open_candidate();
     diagnostic(
         apply(&patterned_root, &request("variant.choice.data", "Data")),
         "SPX-G516",
     );
 
-    let fixture = Fixture::new(false);
-    let disk = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = new_fixture(false);
+    let disk = fixture.named_file_bytes(&APP_CORE_TEST_FILES);
+    let root = fixture.open_candidate();
     let mut string = request("variant.choice.data", "Data");
     string["case"]["field"]["type"] = json!("string");
     diagnostic(apply(&root, &string), "SPX-G516");
@@ -211,13 +167,13 @@ fn rejects_patterns_string_payloads_and_identity_collisions_atomically() {
         apply(&root, &request("variant.choice.empty", "Different")),
         "SPX-G516",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.named_file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn merge_replays_after_unrelated_change_and_rejects_competing_case_additions() {
-    let fixture = Fixture::new(false);
-    let root = fixture.candidate();
+    let fixture = new_fixture(false);
+    let root = fixture.open_candidate();
     let left = apply(&root, &request("variant.choice.data", "Data")).unwrap();
     let right = apply(
         &root,

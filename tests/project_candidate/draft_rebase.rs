@@ -1,29 +1,16 @@
-//! Typed draft rebase evidence, authored and intentionally unrun.
+//! Typed draft rebasing.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
-    ProjectCandidateDraftArchive, SemanticChange,
+    ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-rebase-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "draft-rebase",
+        r#"schema = "semaprax.project.v8"
 name = "draft-rebase"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -32,9 +19,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["draft.public"]
 tests = ["draft_rebase.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, text) in [
+        &[
             (
                 "src/core.spx",
                 r#"module draft_rebase.core;
@@ -61,36 +46,10 @@ use function @id("draft.checked") from draft_rebase.core as checked;
 @id("draft.test") fn main()->i64 {if checked(4,2) == 6 {0}else{1}}
 "#,
             ),
-        ] {
-            let parsed = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
     let change = SemanticChange::new(candidate.revision().project_revision(), &intent).unwrap();
     candidate
@@ -183,9 +142,9 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn mixed_partial_history_rebases_across_display_renames_and_disjoint_regions_then_completes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let before = archive(&draft);
     let old_body = context(&draft, "a.body");
@@ -321,14 +280,14 @@ fn mixed_partial_history_rebases_across_display_renames_and_disjoint_regions_the
     let recovery: Value = serde_json::from_str(&complete.recovery_capsule().unwrap()).unwrap();
     assert_eq!(recovery["changes"].as_array().unwrap().len(), 4);
     assert_eq!(archive(&draft).to_json(), before.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn pending_owner_region_signature_and_contract_callee_conflicts_preserve_exact_draft() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let saved = archive(&draft);
     for intent in [
@@ -362,13 +321,13 @@ fn pending_owner_region_signature_and_contract_callee_conflicts_preserve_exact_d
         "SPX-G235",
     );
     assert_eq!(archive(&draft).to_json(), saved.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn stale_selectors_and_removed_origin_do_not_prevent_exact_selected_new_base_recovery() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let saved = archive(&draft);
     let next = apply(&base, body("draft.checked", 6));
@@ -384,7 +343,7 @@ fn stale_selectors_and_removed_origin_do_not_prevent_exact_selected_new_base_rec
     assert!(draft
         .rebase(draft.draft_digest(), Arc::clone(next.revision()), &wrong)
         .is_err());
-    std::fs::remove_dir_all(&fixture.0).unwrap();
+    std::fs::remove_dir_all(&fixture.path()).unwrap();
     let restored = ProjectCandidateDraftArchive::restore(
         saved.to_json().as_bytes(),
         saved.archive_digest(),
@@ -403,13 +362,13 @@ fn stale_selectors_and_removed_origin_do_not_prevent_exact_selected_new_base_rec
         next.revision().project_revision()
     );
     assert_eq!(archive(&restored).to_json(), saved.to_json());
-    assert!(!fixture.0.exists());
+    assert!(!fixture.path().exists());
 }
 
 #[test]
 fn empty_and_fully_filled_drafts_still_require_explicit_completion_after_rebase() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = Arc::new(fixture.open_candidate());
     let empty = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     let next = apply(&base, body("draft.body", 8));
     let result = empty
@@ -458,8 +417,8 @@ fn empty_and_fully_filled_drafts_still_require_explicit_completion_after_rebase(
 
 #[test]
 fn copy_record_forwarding_binds_field_identity_even_when_owner_body_and_signature_are_unchanged() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("src/core.spx");
+    let fixture = new_fixture();
+    let path = fixture.path().join("src/core.spx");
     let text = std::fs::read_to_string(&path).unwrap()
         + r#"
 @id("draft.packet") record Packet { @id("draft.packet.value") value:i64, }
@@ -468,7 +427,7 @@ fn copy_record_forwarding_binds_field_identity_even_when_owner_body_and_signatur
     let old_program = semaprax::parse(&text, "src/core.spx").unwrap();
     let canonical = semaprax::format::canonical(&old_program);
     std::fs::write(&path, &canonical).unwrap();
-    let base = fixture.candidate();
+    let base = Arc::new(fixture.open_candidate());
     let draft = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     let draft = draft
         .with_body_hole(draft.draft_digest(), "draft.forward", "forward")
@@ -550,8 +509,8 @@ fn copy_record_forwarding_binds_field_identity_even_when_owner_body_and_signatur
     assert_eq!(old_fields[0].ty, new_fields[0].ty);
     assert_ne!(old_fields[0].stable_id, new_fields[0].stable_id);
     std::fs::write(&path, semaprax::format::canonical(&new_program)).unwrap();
-    let next = fixture.candidate();
-    let disk = fixture.bytes();
+    let next = Arc::new(fixture.open_candidate());
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
     let errors = draft
         .rebase(
             draft.draft_digest(),
@@ -570,5 +529,5 @@ fn copy_record_forwarding_binds_field_identity_even_when_owner_body_and_signatur
         "pending draft region conflicts with concurrent signature, effects or selected-region changes"
     );
     assert_eq!(archive(&draft).to_json(), saved.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

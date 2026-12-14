@@ -1,31 +1,19 @@
-//! Source-backed draft archive evidence, authored and intentionally unrun.
+//! Source-backed draft archives.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
-    ProjectCandidateDraftArchive, SemanticChange,
+    ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "contract-holes.checked";
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-archive-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "draft-archive",
+        r#"schema = "semaprax.project.v8"
 name = "contract-holes"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -34,9 +22,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["contract-holes.public"]
 tests = ["contract_holes.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module contract_holes.core;
@@ -59,36 +45,10 @@ use function @id("contract-holes.checked") from contract_holes.core as checked;
 @id("contract-holes.test") fn main()->i64 {if checked(4,2) == 6 {0}else{1}}
 "#,
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn selected(candidate: &ProjectCandidate, contract: bool, target: &str, snippet: &str) -> String {
     let text = if contract {
         candidate.contract_expression_catalog(target)
@@ -208,8 +168,8 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn deleted_sources_rebuild_all_three_hole_kinds_and_partially_filled_history() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let saved = archive(&draft);
     let partial = draft.fill_hole(draft.draft_digest(), "a.body", &json!({"kind":"binary","op":"+","left":{"kind":"place","name":"left"},"right":{"kind":"place","name":"right"}})).unwrap();
@@ -250,7 +210,7 @@ fn deleted_sources_rebuild_all_three_hole_kinds_and_partially_filled_history() {
         candidate_archive["candidate_digest"],
         outer["candidate_digest"]
     );
-    std::fs::remove_dir_all(&fixture.0).unwrap();
+    std::fs::remove_dir_all(&fixture.path()).unwrap();
     same(
         &draft,
         &restore(&saved),
@@ -259,13 +219,13 @@ fn deleted_sources_rebuild_all_three_hole_kinds_and_partially_filled_history() {
     let restored = restore(&saved_partial);
     same(&partial, &restored, &["b.expression", "c.contract"]);
     code(restored.complete(restored.draft_digest()), "SPX-G232");
-    assert!(!fixture.0.exists());
+    assert!(!fixture.path().exists());
 }
 
 #[test]
 fn ready_archive_completes_and_continues_without_overwriting_changed_original_files() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = Arc::new(fixture.open_candidate());
     let initial = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     let ready = restore(&archive(&initial));
     assert_eq!(
@@ -296,11 +256,11 @@ fn ready_archive_completes_and_continues_without_overwriting_changed_original_fi
         .unwrap();
     let saved = archive(&ready);
     std::fs::write(
-        fixture.0.join("src/core.spx"),
+        fixture.path().join("src/core.spx"),
         "unrelated replacement bytes\n",
     )
     .unwrap();
-    let disk = fixture.bytes();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
     let restored = restore(&saved);
     same(&ready, &restored, &[]);
     let complete = restored.complete(restored.draft_digest()).unwrap();
@@ -315,14 +275,14 @@ fn ready_archive_completes_and_continues_without_overwriting_changed_original_fi
     assert_ne!(continued.candidate_digest(), complete.candidate_digest());
     let continued = ProjectCandidateDraft::open(Arc::new(continued)).unwrap();
     same(&continued, &restore(&archive(&continued)), &[]);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn selectors_canonical_bytes_unknown_fields_and_claimed_authority_fail_closed() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let saved = archive(&draft);
     let wrong = format!("sha256:{}", "0".repeat(64));
@@ -381,14 +341,14 @@ fn selectors_canonical_bytes_unknown_fields_and_claimed_authority_fail_closed() 
         &restore(&saved),
         &["a.body", "b.expression", "c.contract"],
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn reminted_nested_source_and_hole_facts_cannot_bypass_independent_reconstruction() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let draft = mixed(&fixture.candidate());
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let draft = mixed(&Arc::new(fixture.open_candidate()));
     let saved = archive(&draft);
     let original: Value = serde_json::from_str(saved.to_json()).unwrap();
     let mut changed = original.clone();
@@ -447,5 +407,5 @@ fn reminted_nested_source_and_hole_facts_cannot_bypass_independent_reconstructio
         &restore(&saved),
         &["a.body", "b.expression", "c.contract"],
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

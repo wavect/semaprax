@@ -1,32 +1,22 @@
-//! Record field migration evidence authored without executing local gates.
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+//! Record field migration.
 
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectExecutionOptions, SemanticChange,
 };
 use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Arc;
 
 #[allow(dead_code)]
 #[path = "../support/project_product.rs"]
 mod support;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-record-field-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "record-field",
+        r#"schema = "semaprax.project.v8"
 name = "record-field"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -35,9 +25,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["field.unrelated"]
 tests = ["field.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module field.core;
@@ -79,36 +67,10 @@ use function @id("field.evaluate") from field.core as evaluate;
 @id("field.tests.main") fn main() -> i64 { if evaluate(2) == 13 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, Path::new(path)).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
-    fn bytes(&self) -> BTreeMap<String, Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .into_iter()
-        .map(|path| (path.to_owned(), std::fs::read(self.0.join(path)).unwrap()))
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn request() -> Value {
     json!({"kind":"add_record_field","target":"field.pair","field":{"id":"field.pair.tag","name":"tag","type":"i64","default":{"kind":"i64","value":9}}})
 }
@@ -154,9 +116,9 @@ fn same_outcome(before: &ProjectCandidate, after: &ProjectCandidate) {
 
 #[test]
 fn all_alias_constructors_contracts_and_nested_patterns_migrate_with_exact_replay() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.named_file_bytes(&APP_CORE_TEST_FILES);
+    let root = fixture.open_candidate();
     let change = SemanticChange::new(root.revision().project_revision(), &request()).unwrap();
     let candidate = root.apply(root.candidate_digest(), &change).unwrap();
     let core = source(&candidate, "src/core.spx");
@@ -210,18 +172,18 @@ fn all_alias_constructors_contracts_and_nested_patterns_migrate_with_exact_repla
         ),
         "SPX-G224",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.named_file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn existing_binding_order_and_lazy_failure_are_preserved() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("src/app.spx");
+    let fixture = new_fixture();
+    let path = fixture.path().join("src/app.spx");
     let original = std::fs::read_to_string(&path).unwrap();
     let changed=original.replace("Metric { right: 3, left: 2 }","if true { Metric { right: 3, left: 2 } } else { Metric { right: 1 / 0, left: 9223372036854775807 + 1 } }");
     let parsed = semaprax::parse(&changed, Path::new("src/app.spx")).unwrap();
     std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-    let root = fixture.candidate();
+    let root = fixture.open_candidate();
     let candidate = apply(&root, &request()).unwrap();
     assert!(source(&candidate, "src/app.spx")
         .contains("Metric { right: 1 / 0, left: 9223372036854775807 + 1, tag: 9 }"));
@@ -230,9 +192,9 @@ fn existing_binding_order_and_lazy_failure_are_preserved() {
 
 #[test]
 fn default_grammar_collisions_and_nonrecord_targets_fail_without_writes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.named_file_bytes(&APP_CORE_TEST_FILES);
+    let root = fixture.open_candidate();
     for mutation in 0..6 {
         let mut intent = request();
         match mutation {
@@ -254,13 +216,13 @@ fn default_grammar_collisions_and_nonrecord_targets_fail_without_writes() {
     let candidate = apply(&root, &boolean).unwrap();
     assert!(source(&candidate, "src/app.spx").contains("tag: false"));
     same_outcome(&root, &candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.named_file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn generic_records_reject_while_unused_flat_owned_records_accept_scalar_fields() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("src/core.spx");
+    let fixture = new_fixture();
+    let path = fixture.path().join("src/core.spx");
     let original = std::fs::read_to_string(&path).unwrap();
     let changed = format!(
         r#"{original}
@@ -270,8 +232,8 @@ fn generic_records_reject_while_unused_flat_owned_records_accept_scalar_fields()
     );
     let program = semaprax::parse(&changed, Path::new("src/core.spx")).unwrap();
     std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
-    let root = fixture.candidate();
-    let disk = fixture.bytes();
+    let root = fixture.open_candidate();
+    let disk = fixture.named_file_bytes(&APP_CORE_TEST_FILES);
     let mut generic = request();
     generic["target"] = json!("field.generic");
     diagnostic(apply(&root, &generic), "SPX-G225");
@@ -309,13 +271,13 @@ fn generic_records_reject_while_unused_flat_owned_records_accept_scalar_fields()
     )
     .unwrap();
     assert_eq!(restored.to_json(), candidate.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.named_file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn merge_replays_field_migration_after_unrelated_rename_and_rejects_competing_shape() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let root = fixture.open_candidate();
     let left = apply(&root, &request()).unwrap();
     let right = apply(
         &root,
@@ -342,8 +304,8 @@ fn merge_replays_field_migration_after_unrelated_rename_and_rejects_competing_sh
     );
 }
 
-fn add_private_owned_field_fixture(fixture: &Fixture) {
-    let path = fixture.0.join("src/core.spx");
+fn add_private_owned_field_fixture(fixture: &ProjectFixture) {
+    let path = fixture.path().join("src/core.spx");
     let original = std::fs::read_to_string(&path).unwrap();
     let changed = format!(
         r#"{original}
@@ -386,10 +348,10 @@ fn owning_request(field_type: &str) -> Value {
 #[test]
 fn private_copy_record_constructors_gain_fresh_string_and_bytes_owners() {
     for field_type in ["string", "Bytes"] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         add_private_owned_field_fixture(&fixture);
-        let disk = fixture.bytes();
-        let root = fixture.candidate();
+        let disk = fixture.named_file_bytes(&APP_CORE_TEST_FILES);
+        let root = fixture.open_candidate();
         let change = SemanticChange::new(
             root.revision().project_revision(),
             &owning_request(field_type),
@@ -448,12 +410,12 @@ fn private_copy_record_constructors_gain_fresh_string_and_bytes_owners() {
         )
         .unwrap();
         assert_eq!(replay.to_json(), candidate.to_json());
-        assert_eq!(fixture.bytes(), disk);
+        assert_eq!(fixture.named_file_bytes(&APP_CORE_TEST_FILES), disk);
     }
 
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     add_private_owned_field_fixture(&fixture);
-    let root = fixture.candidate();
+    let root = fixture.open_candidate();
     let mut empty = owning_request("string");
     empty["field"]["default"]["value"] = json!("");
     let candidate = apply(&root, &empty).unwrap();
@@ -462,15 +424,15 @@ fn private_copy_record_constructors_gain_fresh_string_and_bytes_owners() {
 
 #[test]
 fn owning_field_lane_rejects_patterns_existing_owners_and_unbounded_defaults() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let root = fixture.open_candidate();
     let mut pattern = request();
     pattern["field"]["type"] = json!("string");
     pattern["field"]["default"] = json!({"kind":"string","value":"x"});
     diagnostic(apply(&root, &pattern), "SPX-G225");
 
     add_private_owned_field_fixture(&fixture);
-    let root = fixture.candidate();
+    let root = fixture.open_candidate();
     let mut oversized = owning_request("Bytes");
     oversized["field"]["default"]["values"] = json!(vec![0u8; 4094]);
     diagnostic(apply(&root, &oversized), "SPX-G226");
@@ -492,9 +454,9 @@ fn owning_field_lane_rejects_patterns_existing_owners_and_unbounded_defaults() {
 #[test]
 fn bytes_default_history_reserves_its_implicit_builtin_spellings() {
     for name in ["bytes_copy", "array_as_slice"] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         add_private_owned_field_fixture(&fixture);
-        let root = fixture.candidate();
+        let root = fixture.open_candidate();
         let candidate = apply(&root, &owning_request("Bytes")).unwrap();
         diagnostic(
             apply(
@@ -512,11 +474,11 @@ fn bytes_default_history_reserves_its_implicit_builtin_spellings() {
 
 #[test]
 fn bytes_default_rebase_rejects_concurrent_implicit_builtin_spelling() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     add_private_owned_field_fixture(&fixture);
-    let root = fixture.candidate();
+    let root = fixture.open_candidate();
     let candidate = apply(&root, &owning_request("Bytes")).unwrap();
-    let path = fixture.0.join("src/core.spx");
+    let path = fixture.path().join("src/core.spx");
     // A function named `bytes_copy` is rejected outright by `SPX-S113`, so the
     // concurrent revision binds the reserved spelling with the declaration kind
     // the compiler does admit.
@@ -525,7 +487,7 @@ fn bytes_default_rebase_rejects_concurrent_implicit_builtin_spelling() {
         .replace("record Preowned", "record bytes_copy");
     let parsed = semaprax::parse(&source, Path::new("src/core.spx")).unwrap();
     std::fs::write(&path, semaprax::format::canonical(&parsed)).unwrap();
-    let concurrent = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let concurrent = with_authenticated_project(&fixture.manifest(), |snapshot| {
         Ok(snapshot.retain_revision())
     })
     .unwrap();
@@ -541,8 +503,8 @@ fn bytes_default_rebase_rejects_concurrent_implicit_builtin_spelling() {
 
 #[test]
 fn rebase_binds_resolved_nominal_field_identity_beneath_unchanged_alias_spelling() {
-    let fixture = Fixture::new();
-    let core_path = fixture.0.join("src/core.spx");
+    let fixture = new_fixture();
+    let core_path = fixture.path().join("src/core.spx");
     let core = format!(
         "{}\n{}",
         std::fs::read_to_string(&core_path).unwrap(),
@@ -553,7 +515,7 @@ fn rebase_binds_resolved_nominal_field_identity_beneath_unchanged_alias_spelling
     );
     let core = semaprax::parse(&core, Path::new("src/core.spx")).unwrap();
     std::fs::write(&core_path, semaprax::format::canonical(&core)).unwrap();
-    let app_path = fixture.0.join("src/app.spx");
+    let app_path = fixture.path().join("src/app.spx");
     let app = format!(
         "{}\n{}",
         std::fs::read_to_string(&app_path).unwrap(),
@@ -567,7 +529,7 @@ fn rebase_binds_resolved_nominal_field_identity_beneath_unchanged_alias_spelling
     );
     let app = semaprax::parse(&app, Path::new("src/app.spx")).unwrap();
     std::fs::write(&app_path, semaprax::format::canonical(&app)).unwrap();
-    let root = fixture.candidate();
+    let root = fixture.open_candidate();
     let intent = json!({
         "kind":"add_record_field",
         "target":"field.wrapper",
@@ -582,7 +544,7 @@ fn rebase_binds_resolved_nominal_field_identity_beneath_unchanged_alias_spelling
     );
     let rebound = semaprax::parse(&rebound, Path::new("src/app.spx")).unwrap();
     std::fs::write(&app_path, semaprax::format::canonical(&rebound)).unwrap();
-    let concurrent = with_authenticated_project(&fixture.0.join("semaprax.toml"), |snapshot| {
+    let concurrent = with_authenticated_project(&fixture.manifest(), |snapshot| {
         Ok(snapshot.retain_revision())
     })
     .unwrap();

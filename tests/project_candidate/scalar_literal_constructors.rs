@@ -1,34 +1,19 @@
-//! Authored, unrun evidence for exact Copy-scalar candidate literals.
+//! Exact Copy-scalar literals in candidate edits.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Expr, ExprKind, Type, UnaryOp};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::{ResolvedExpr, ResolvedExprKind, ResolvedType};
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateAttempt,
-    ProjectCandidateAttemptOutcome, ProjectCandidateDraft, ProjectExecutionOptions,
-    ProjectExecutionOutcome, SemanticChange,
+    ProjectCandidate, ProjectCandidateAttempt, ProjectCandidateAttemptOutcome,
+    ProjectCandidateDraft, ProjectExecutionOptions, ProjectExecutionOutcome, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-scalar-literal-constructors-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "scalar-literal-constructors",
+        r#"schema = "semaprax.project.v8"
 name = "scalar-literal-constructors"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -37,9 +22,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["scalar.public"]
 tests = ["scalar.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module scalar.core;
@@ -79,37 +62,8 @@ use function @id("scalar.public") from scalar.core as public_value;
 @id("scalar.test") fn main()->i64 {if public_value()>=0 {0}else{1}}
 "#,
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+        ],
+    )
 }
 
 fn source(candidate: &ProjectCandidate) -> &str {
@@ -317,9 +271,9 @@ fn assert_float64(candidate: &ProjectCandidate, requested: u64) {
 
 #[test]
 fn char_scalars_keep_exact_unicode_identity_graph_and_recovery() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for scalar in [0, 9, 10, 0x27, 0x5c, 0x61, 0x301, 0x1f600, 0x10ffff] {
         let (candidate, change) = replace(&base, "scalar.char", character(scalar)).unwrap();
         assert!(
@@ -336,14 +290,14 @@ fn char_scalars_keep_exact_unicode_identity_graph_and_recovery() {
         assert!(graph.contains("scalar.char"), "{graph}");
         replay(&base, &candidate, std::slice::from_ref(&change));
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn finite_float_bit_lattice_round_trips_and_signed_values_lower_canonically() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for bits in [
         0x0000_0000,
         0x8000_0000,
@@ -391,14 +345,14 @@ fn finite_float_bit_lattice_round_trips_and_signed_values_lower_canonically() {
         &ProjectExecutionOutcome::Returned(58)
     );
     replay(&base, &complete, &[narrow_change, wide_change, char_change]);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn body_and_expression_holes_use_the_same_exact_scalar_grammar() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = Arc::new(fixture.candidate());
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let empty = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     let body_hole = empty
         .with_body_hole(empty.draft_digest(), "scalar.char", "character")
@@ -453,14 +407,14 @@ fn body_and_expression_holes_use_the_same_exact_scalar_grammar() {
     assert_float64(&complete, (-0.0f64).to_bits());
     assert!(source(&complete).contains("requires -0.0 == 0.0"));
     assert_eq!(pending.to_json(), unchanged);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn legacy_and_ordered_signature_migrations_accept_all_eight_copy_scalars() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let legacy_intent = json!({"kind":"change_function_signature","target":"scalar.legacy","append_parameters":[
         {"name":"glyph","type":"char","argument":character(0x1f600)},
         {"name":"narrow","type":"f32","argument":f32_bits((-0.0f32).to_bits())},
@@ -524,14 +478,14 @@ fn legacy_and_ordered_signature_migrations_accept_all_eight_copy_scalars() {
     );
     assert!(source(&ordered).contains("defaults(-7, -3i32, '\\u{301}', 255u8"));
     replay(&base, &ordered, std::slice::from_ref(&ordered_change));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn malformed_nonfinite_and_unrelated_default_grammars_fail_without_mutation() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = Arc::new(fixture.candidate());
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let before = base.to_json().to_owned();
     for request in [
         json!({"kind":"char","scalar":""}),
@@ -592,5 +546,5 @@ fn malformed_nonfinite_and_unrelated_default_grammars_fail_without_mutation() {
         serde_json::from_str(&rejected.repair_catalog(rejected.attempt_digest()).unwrap()).unwrap();
     assert!(repairs["repairs"].as_array().unwrap().is_empty());
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

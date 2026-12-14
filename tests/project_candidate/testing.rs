@@ -1,50 +1,26 @@
-//! Candidate test execution regressions authored but deliberately not run.
+//! Candidate test execution.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    verify_execution_envelope, with_authenticated_project, CandidateTestPolicy, ProjectCandidate,
+    verify_execution_envelope, CandidateTestPolicy, ProjectCandidate,
     ProjectCandidateTestTaskOutcome, ProjectExecutionCancellation, ProjectExecutionOutcome,
     SemanticChange, MAX_CANDIDATE_TEST_STEPS,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-tests-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("semaprax.toml"), "schema = \"semaprax.project.v1\"\nname = \"candidate-tests\"\nentry = \"test_plan.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\nweb_exports = [\"test.add\"]\ntests = [\"test_plan.tests\"]\n").unwrap();
-        for (file, source) in [
-            ("app", "module test_plan.app; use function @id(\"test.bridge\") from test_plan.core as bridge; @id(\"test.app.main\") fn main()->i64 {bridge(1)}"),
-            ("core", "module test_plan.core; @id(\"test.add\") fn add(left:i64,right:i64)->i64 {left+right} @id(\"test.bridge\") fn bridge(value:i64)->i64 {add(value,1)} @id(\"test.unused\") fn unused(value:i64)->i64 {value}"),
-            ("tests", "module test_plan.tests; use function @id(\"test.bridge\") from test_plan.core as increment; @id(\"test.local-check\") fn local_check()->i64 {if increment(1)==2 {0} else {1}} @id(\"test.tests.main\") fn main()->i64 {local_check()}"),
-        ] {
-            let path = format!("src/{file}.spx");
-            std::fs::write(root.join(&path), semaprax::format::canonical(&semaprax::parse(source, &path).unwrap())).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "candidate-tests",
+        "schema = \"semaprax.project.v1\"\nname = \"candidate-tests\"\nentry = \"test_plan.app\"\nsources = [\"src/app.spx\", \"src/core.spx\", \"src/tests.spx\"]\nweb_exports = [\"test.add\"]\ntests = [\"test_plan.tests\"]\n",
+        &[
+            ("src/app.spx", "module test_plan.app; use function @id(\"test.bridge\") from test_plan.core as bridge; @id(\"test.app.main\") fn main()->i64 {bridge(1)}"),
+            ("src/core.spx", "module test_plan.core; @id(\"test.add\") fn add(left:i64,right:i64)->i64 {left+right} @id(\"test.bridge\") fn bridge(value:i64)->i64 {add(value,1)} @id(\"test.unused\") fn unused(value:i64)->i64 {value}"),
+            ("src/tests.spx", "module test_plan.tests; use function @id(\"test.bridge\") from test_plan.core as increment; @id(\"test.local-check\") fn local_check()->i64 {if increment(1)==2 {0} else {1}} @id(\"test.tests.main\") fn main()->i64 {local_check()}"),
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
     candidate
         .apply(
@@ -71,8 +47,8 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn static_selection_traverses_local_and_imported_calls_but_excludes_unused_same_module_function() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let root = fixture.open_candidate();
     assert_eq!(plan(&root)["selected"], false);
     let affected = apply(&root, rename("test.add", "sum"));
     let selected = plan(&affected);
@@ -98,10 +74,10 @@ fn static_selection_traverses_local_and_imported_calls_but_excludes_unused_same_
 
 #[test]
 fn explicit_execution_replays_candidate_and_binds_sources_diffs_policy_and_exact_envelope() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let root = fixture.open_candidate();
     let candidate = apply(&root, rename("test.add", "sum"));
-    let before = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let before = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let result = candidate
         .execute_tests(candidate.candidate_digest(), &policy(10_000))
         .unwrap();
@@ -162,7 +138,7 @@ fn explicit_execution_replays_candidate_and_binds_sources_diffs_policy_and_exact
         )
     );
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         before
     );
     let repeated = candidate
@@ -173,8 +149,8 @@ fn explicit_execution_replays_candidate_and_binds_sources_diffs_policy_and_exact
 
 #[test]
 fn cancellation_aware_completion_preserves_exact_legacy_report_bytes() {
-    let fixture = Fixture::new();
-    let candidate = apply(&fixture.candidate(), rename("test.add", "sum"));
+    let fixture = new_fixture();
+    let candidate = apply(&fixture.open_candidate(), rename("test.add", "sum"));
     let policy = policy(10_000);
     let legacy = candidate
         .execute_tests(candidate.candidate_digest(), &policy)
@@ -196,8 +172,8 @@ fn cancellation_aware_completion_preserves_exact_legacy_report_bytes() {
 
 #[test]
 fn pre_cancelled_candidate_test_releases_no_report_and_uses_zero_fuel() {
-    let fixture = Fixture::new();
-    let candidate = apply(&fixture.candidate(), rename("test.add", "sum"));
+    let fixture = new_fixture();
+    let candidate = apply(&fixture.open_candidate(), rename("test.add", "sum"));
     let policy = policy(10_000);
     let cancellation = ProjectExecutionCancellation::new();
     cancellation.cancel();
@@ -221,7 +197,7 @@ fn pre_cancelled_candidate_test_releases_no_report_and_uses_zero_fuel() {
     assert_eq!(
         candidate
             .execute_tests_cancellable(
-                fixture.candidate().candidate_digest(),
+                fixture.open_candidate().candidate_digest(),
                 &policy,
                 &cancellation,
             )
@@ -234,8 +210,8 @@ fn pre_cancelled_candidate_test_releases_no_report_and_uses_zero_fuel() {
 
 #[test]
 fn explicit_test_executes_full_declared_closure_even_when_static_plan_is_empty() {
-    let fixture = Fixture::new();
-    let candidate = apply(&fixture.candidate(), rename("test.unused", "idle"));
+    let fixture = new_fixture();
+    let candidate = apply(&fixture.open_candidate(), rename("test.unused", "idle"));
     assert_eq!(plan(&candidate)["selected"], false);
     let result = candidate
         .execute_tests(candidate.candidate_digest(), &policy(10_000))
@@ -252,8 +228,8 @@ fn explicit_test_executes_full_declared_closure_even_when_static_plan_is_empty()
 
 #[test]
 fn failing_tests_and_fuel_exhaustion_never_become_success_reports() {
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let root = fixture.open_candidate();
     let failing = apply(
         &root,
         json!({"kind":"replace_function_body","target":"test.add","body":{"kind":"i64","value":0}}),
@@ -286,8 +262,8 @@ fn host_policy_and_stale_candidate_checks_are_closed_and_do_not_mutate_candidate
     );
     code(CandidateTestPolicy::new(100, 65_537, 262_144), "SPX-G239");
     code(CandidateTestPolicy::new(100, 65_536, 1), "SPX-G239");
-    let fixture = Fixture::new();
-    let root = fixture.candidate();
+    let fixture = new_fixture();
+    let root = fixture.open_candidate();
     let candidate = apply(&root, rename("test.add", "sum"));
     let before = candidate.to_json().to_owned();
     code(candidate.test_plan(root.candidate_digest()), "SPX-G224");

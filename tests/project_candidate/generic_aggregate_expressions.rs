@@ -1,29 +1,17 @@
-//! Generic aggregate intentions, authored and intentionally unrun.
+//! Generic aggregate expressions.
+use crate::image_project::ProjectFixture;
 use semaprax::ast::{Expr, ExprKind, Function, Program, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
     with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-generic-aggregate-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+use std::sync::Arc;
+
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "generic-aggregate",
+        r#"schema = "semaprax.project.v8"
 name = "generic-aggregate"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -32,9 +20,7 @@ sources = ["src/app.spx", "src/bridge.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["generic.public"]
 tests = ["generic.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module generic.core;
@@ -99,36 +85,18 @@ use function @id("generic.evaluate") from generic.core as evaluate;
 @id("generic.test") fn main() -> i64 { if evaluate(42) == 42 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root)
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/bridge.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
+const FILES: &[&str] = &[
+    "semaprax.toml",
+    "src/app.spx",
+    "src/bridge.spx",
+    "src/core.spx",
+    "src/tests.spx",
+];
+
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
     candidate
         .revision()
@@ -227,8 +195,8 @@ fn grammar<T>(result: Result<T, Vec<Diagnostic>>) {
 #[test]
 fn generic_type_imports_follow_record_and_variant_linker_boundaries() {
     for target in ["generic.box", "generic.duo"] {
-        let fixture = Fixture::new();
-        let path = fixture.0.join("src/bridge.spx");
+        let fixture = new_fixture();
+        let path = fixture.path().join("src/bridge.spx");
         let source = std::fs::read_to_string(&path).unwrap().replacen(
             "module generic.bridge;",
             &format!(
@@ -238,14 +206,14 @@ fn generic_type_imports_follow_record_and_variant_linker_boundaries() {
         );
         let program = semaprax::parse(&source, "src/bridge.spx").unwrap();
         std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
-        let before = fixture.bytes();
-        with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(()))
+        let before = fixture.file_bytes(FILES);
+        with_authenticated_project(&fixture.manifest(), |_| Ok(()))
             .expect("admitted generic record import must validate");
-        assert_eq!(fixture.bytes(), before);
+        assert_eq!(fixture.file_bytes(FILES), before);
     }
 
-    let fixture = Fixture::new();
-    let path = fixture.0.join("src/bridge.spx");
+    let fixture = new_fixture();
+    let path = fixture.path().join("src/bridge.spx");
     let source = std::fs::read_to_string(&path).unwrap().replacen(
         "module generic.bridge;",
         "module generic.bridge;\nuse type @id(\"generic.choice\") from generic.core as Imported;",
@@ -253,21 +221,21 @@ fn generic_type_imports_follow_record_and_variant_linker_boundaries() {
     );
     let program = semaprax::parse(&source, "src/bridge.spx").unwrap();
     std::fs::write(path, semaprax::format::canonical(&program)).unwrap();
-    let before = fixture.bytes();
-    let errors = with_authenticated_project(&fixture.0.join("semaprax.toml"), |_| Ok(()))
+    let before = fixture.file_bytes(FILES);
+    let errors = with_authenticated_project(&fixture.manifest(), |_| Ok(()))
         .expect_err("generic variant imports must retain the linker boundary");
     assert!(
         errors.iter().any(|error| error.code == "SPX-G172"),
         "{errors:?}"
     );
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.file_bytes(FILES), before);
 }
 
 #[test]
 fn module_local_generic_records_preserve_type_argument_and_field_order() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     for (target, path, binding, owner) in [
         ("generic.make-box", "src/core.spx", "Box", "generic.box"),
         ("bridge.make-box", "src/bridge.spx", "Wrapped", "bridge.box"),
@@ -354,14 +322,14 @@ fn module_local_generic_records_preserve_type_argument_and_field_order() {
         );
         replay(&base, &candidate, change);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn phantom_and_reordered_generic_instances_cannot_satisfy_another_expected_identity() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     let phantom = aggregate(
         "record",
@@ -391,14 +359,14 @@ fn phantom_and_reordered_generic_instances_cannot_satisfy_another_expected_ident
     );
     assert!(apply(&base, "generic.make-duo", reversed).is_err());
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn generic_variant_and_compiler_owned_option_result_cases_have_exact_arguments() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     for (target, path, binding, owner, args, value, expected) in [
         (
             "generic.make-choice",
@@ -513,14 +481,14 @@ fn generic_variant_and_compiler_owned_option_result_cases_have_exact_arguments()
         )
     )
     .is_err());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn generic_body_and_expression_holes_recover_only_after_complete_typed_fill() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = Arc::new(fixture.candidate());
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = Arc::new(fixture.open_candidate());
     let selected = selection(
         &base,
         "generic.make-option",
@@ -612,14 +580,14 @@ fn generic_body_and_expression_holes_recover_only_after_complete_typed_fill() {
     )
     .unwrap();
     assert_eq!(restored.to_json(), candidate.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn omitted_wrong_arity_unsupported_and_mistyped_arguments_are_not_inferred() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     let mut omitted = boxed();
     omitted.as_object_mut().unwrap().remove("type_arguments");
@@ -667,5 +635,5 @@ fn omitted_wrong_arity_unsupported_and_mistyped_arguments_are_not_inferred() {
         "{errors:?}"
     );
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }

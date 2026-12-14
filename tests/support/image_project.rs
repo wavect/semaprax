@@ -6,7 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub(crate) const CALCULATOR_FILES: [&str; 4] = [
+pub(crate) const CALCULATOR_FILES: [&str; 4] = APP_CORE_TEST_FILES;
+
+pub(crate) const APP_CORE_TEST_FILES: [&str; 4] = [
     "semaprax.toml",
     "src/app.spx",
     "src/core.spx",
@@ -81,6 +83,16 @@ impl ProjectFixture {
 
     pub(crate) fn calculator_bytes(&self) -> Vec<Vec<u8>> {
         self.file_bytes(&CALCULATOR_FILES)
+    }
+
+    pub(crate) fn named_file_bytes(
+        &self,
+        paths: &[&str],
+    ) -> std::collections::BTreeMap<String, Vec<u8>> {
+        paths
+            .iter()
+            .map(|&path| (path.to_owned(), fs::read(self.path().join(path)).unwrap()))
+            .collect()
     }
 
     pub(crate) fn file_bytes(&self, paths: &[&str]) -> Vec<Vec<u8>> {

@@ -1,28 +1,15 @@
-//! Bidirectional actual-merge previews: authored regression sources, unrun.
+//! Merge previews in both application orders.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-merge-preview-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        std::fs::write(
-            fixture.0.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "merge-preview",
+        r#"schema = "semaprax.project.v8"
 name = "merge-preview"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -31,9 +18,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["preview.public"]
 tests = ["preview.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module preview.core;
@@ -56,35 +41,10 @@ use function @id("preview.public") from preview.core as public_value;
 @id("preview.test") fn main()->i64 {if public_value(41)==42 {0}else{1}}
 "#,
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(fixture.0.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        fixture
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
     base.apply(
         base.candidate_digest(),
@@ -206,9 +166,9 @@ fn rejected(row: &Value, errors: &[Diagnostic]) {
 #[test]
 fn unrelated_body_and_display_edits_preview_both_actual_orders_without_retaining_or_changing_parents(
 ) {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let left = apply(&base, body("preview.add", 7));
     let right = apply(&base, rename("preview.subtract", "difference"));
     let before = (left.to_json().to_owned(), right.to_json().to_owned());
@@ -274,14 +234,14 @@ fn unrelated_body_and_display_edits_preview_both_actual_orders_without_retaining
     );
     assert_eq!(left.to_json(), before.0);
     assert_eq!(right.to_json(), before.1);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn independent_type_additions_are_accepted_but_actual_canonical_declaration_order_is_not_erased() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let left = apply(&base, record("preview.alpha", "Alpha"));
     let right = apply(&base, record("preview.beta", "Beta"));
     let lr = right
@@ -319,15 +279,15 @@ fn independent_type_additions_are_accepted_but_actual_canonical_declaration_orde
             names
         );
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn competing_signature_rejections_are_actual_directional_diagnostics_not_an_incompatibility_proof()
 {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let left = apply(&base, signature("left_extra"));
     let right = apply(&base, signature("right_extra"));
     let lr = right
@@ -344,14 +304,14 @@ fn competing_signature_rejections_are_actual_directional_diagnostics_not_an_inco
     rejected(&report["left_then_right"], &lr);
     rejected(&report["right_then_left"], &rl);
     assert!(report["same_source"].is_null());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn exact_shared_history_prefix_and_self_preview_do_not_duplicate_changes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let prefix = apply(&base, rename("preview.public", "published_value"));
     let left = apply(&prefix, body("preview.add", 7));
     let right = apply(&prefix, body("preview.subtract", 9));
@@ -382,14 +342,14 @@ fn exact_shared_history_prefix_and_self_preview_do_not_duplicate_changes() {
         left.candidate_digest()
     );
     assert_eq!(same["left_then_right"]["shared_history_prefix"], 2);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn selectors_common_base_and_exact_preview_verification_fail_closed() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let left = apply(&base, body("preview.add", 7));
     let right = apply(&base, body("preview.subtract", 9));
     let stale = format!("sha256:{}", "0".repeat(64));
@@ -447,14 +407,14 @@ fn selectors_common_base_and_exact_preview_verification_fail_closed() {
         ),
         "SPX-G226",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn actual_combined_history_capacity_is_reported_for_each_order_without_publishing_a_result() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let mut left = apply(&base, body("preview.add", 1));
     let mut right = apply(&base, body("preview.subtract", 1));
     for n in 2..=17 {
@@ -473,5 +433,5 @@ fn actual_combined_history_capacity_is_reported_for_each_order_without_publishin
             .any(|diagnostic| diagnostic["code"] == "SPX-G234"));
     }
     assert!(report["same_source"].is_null());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

@@ -1,47 +1,20 @@
-//! Typed byte builtin evidence. Authored without executing compiler or test gates.
+//! Typed byte builtins and name collisions.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, SemanticChange,
-};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new(collision: bool) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-builtin-candidate-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
-name = "builtin-candidate"
-version = "1.0.0"
-profile = "owned-data-api.v1"
-entry = "builtin.app"
-sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
-web_exports = ["builtin.public"]
-tests = ["builtin.tests"]
-"#,
-        )
-        .unwrap();
-        let core = if collision {
-            r#"module builtin.core;
+fn new_fixture(collision: bool) -> ProjectFixture {
+    let core = if collision {
+        r#"module builtin.core;
 @id("core.bytes.len") fn authored_length(value:i64)->i64 {value}
 @id("builtin.length") fn length(input:borrow Slice<u8>)->usize {0usize}
 @id("builtin.public") fn public_value(value:i64)->i64 {value}
 @id("builtin.evaluate") fn evaluate()->i64 {42}
 "#
-        } else {
-            r#"module builtin.core;
+    } else {
+        r#"module builtin.core;
 @id("builtin.consume") fn consume(bytes:own Bytes)->i64 {7}
 @id("builtin.index") fn index(value:usize)->usize {value}
 @id("builtin.length") fn length(input:borrow Slice<u8>)->usize {byte_len(input)}
@@ -54,40 +27,27 @@ tests = ["builtin.tests"]
     if length(array_as_slice(input))==2usize && inspect(copy(array_as_slice(input)))==2usize {42}else{0}
 }
 "#
-        };
-        for (path, source) in [
+    };
+
+    ProjectFixture::from_sources(
+        "builtin-candidate",
+        r#"schema = "semaprax.project.v8"
+name = "builtin-candidate"
+version = "1.0.0"
+profile = "owned-data-api.v1"
+entry = "builtin.app"
+sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
+web_exports = ["builtin.public"]
+tests = ["builtin.tests"]
+"#,
+        &[
             ("src/core.spx", core),
             ("src/app.spx", "module builtin.app;\nuse function @id(\"builtin.evaluate\") from builtin.core as evaluate;\n@id(\"builtin.main\") fn main()->i64 {evaluate()}\n"),
             ("src/tests.spx", "module builtin.tests;\nuse function @id(\"builtin.evaluate\") from builtin.core as evaluate;\n@id(\"builtin.test\") fn main()->i64 {if evaluate()==42 {0}else{1}}\n"),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn place(name: &str) -> Value {
     json!({"kind":"place","name":name})
 }
@@ -164,9 +124,9 @@ fn selected(candidate: &ProjectCandidate, target: &str, snippet: &str) -> String
 
 #[test]
 fn builtin_body_and_declaration_preserve_owned_cleanup_and_shared_loan_replay() {
-    let fixture = Fixture::new(false);
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture(false);
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     let measured = builtin("core.bytes.len", vec![place("view")]);
     let consume = json!({"kind":"call","target":"builtin.consume","arguments":[place("bytes")]});
@@ -215,14 +175,14 @@ fn builtin_body_and_declaration_preserve_owned_cleanup_and_shared_loan_replay() 
     assert!(source(&added).contains("fn copy_again(input: borrow Slice<u8>) -> Bytes"));
     replay(&added);
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn builtin_expression_and_body_holes_keep_scope_and_shared_ownership_until_explicit_completion() {
-    let fixture = Fixture::new(false);
-    let disk = fixture.bytes();
-    let base = Arc::new(fixture.candidate());
+    let fixture = new_fixture(false);
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let expression = selected(&base, "builtin.inspect", "byte_len(view)");
     let empty = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     let draft = empty
@@ -277,14 +237,14 @@ fn builtin_expression_and_body_holes_keep_scope_and_shared_ownership_until_expli
     assert!(source(&candidate).contains("byte_len(view) + 0usize"));
     replay(&candidate);
     assert_eq!(draft.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn builtin_unknown_arity_scope_and_live_owner_failures_preserve_parent_and_source() {
-    let fixture = Fixture::new(false);
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture(false);
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     for expression in [
         builtin("unknown.byte.operation", vec![place("input")]),
@@ -313,14 +273,14 @@ fn builtin_unknown_arity_scope_and_live_owner_failures_preserve_parent_and_sourc
     );
     code(body(&base, "builtin.inspect", invalid), "SPX-T265");
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn authored_builtin_identity_cannot_be_reinterpreted_as_compiler_operation() {
-    let fixture = Fixture::new(true);
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture(true);
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     code(
         body(
@@ -338,14 +298,14 @@ fn authored_builtin_identity_cannot_be_reinterpreted_as_compiler_operation() {
         .iter()
         .any(|row| row["target"] == "core.bytes.len"));
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn same_intent_and_later_history_cannot_insert_an_authored_identity_for_a_selected_builtin() {
-    let fixture = Fixture::new(false);
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture(false);
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     let declaration = |id: &str, expression: Value| {
         json!({"kind":"add_declaration","target":"builtin.copy","declaration":{
@@ -384,14 +344,14 @@ fn same_intent_and_later_history_cannot_insert_an_authored_identity_for_a_select
     );
     assert_eq!(selected.to_json(), selected_before);
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn builtin_rebase_preserves_nested_user_call_identity_and_rejects_new_compiler_id_collisions() {
-    let fixture = Fixture::new(false);
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture(false);
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let candidate = body(
         &base,
         "builtin.copy",
@@ -438,19 +398,19 @@ fn builtin_rebase_preserves_nested_user_call_identity_and_rejects_new_compiler_i
         ),
         "SPX-G235",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 
     // Keep the independently admitted base free of actual byte_len calls;
     // source admission may otherwise reject the collision before rebase.
-    let collision_fixture = Fixture::new(true);
-    let path = collision_fixture.0.join("src/core.spx");
+    let collision_fixture = new_fixture(true);
+    let path = collision_fixture.path().join("src/core.spx");
     let colliding_source = std::fs::read_to_string(&path).unwrap();
     let mut clean_program = semaprax::parse(&colliding_source, "src/core.spx").unwrap();
     clean_program
         .functions
         .retain(|f| f.stable_id != "core.bytes.len");
     std::fs::write(&path, semaprax::format::canonical(&clean_program)).unwrap();
-    let clean = collision_fixture.candidate();
+    let clean = collision_fixture.open_candidate();
     let changed = body(
         &clean,
         "builtin.length",
@@ -459,7 +419,7 @@ fn builtin_rebase_preserves_nested_user_call_identity_and_rejects_new_compiler_i
     .unwrap();
     let changed_before = changed.to_json().to_owned();
     std::fs::write(&path, &colliding_source).unwrap();
-    let colliding = collision_fixture.candidate();
+    let colliding = collision_fixture.open_candidate();
     code(
         changed.rebase(
             changed.candidate_digest(),

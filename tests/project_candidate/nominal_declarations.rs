@@ -1,27 +1,15 @@
-//! Named Copy declaration signatures: authored regressions, intentionally unrun.
+//! Named Copy types in declaration signatures.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{ExprKind, ParamMode, Type};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-nominal-declaration-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+use std::sync::Arc;
+
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "nominal-declaration",
+        r#"schema = "semaprax.project.v8"
 name = "nominal-declaration"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -30,9 +18,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["nominal.public"]
 tests = ["nominal.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, text) in [
+        &[
             (
                 "src/core.spx",
                 r#"module nominal.core;
@@ -58,35 +44,10 @@ use function @id("nominal.public") from nominal.core as public_value;
 @id("nominal.test") fn main() -> i64 { if public_value(42) == 42 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root)
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
     candidate
         .revision()
@@ -145,9 +106,9 @@ fn grammar<T>(result: Result<T, Vec<Diagnostic>>) {
 
 #[test]
 fn unused_generic_parameter_is_instantiated_and_checked_without_existing_instance_or_caller() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     assert!(!source(&base, "src/core.spx").contains("Box<i64>"));
     let intent = request(
         "nominal.public",
@@ -181,14 +142,14 @@ fn unused_generic_parameter_is_instantiated_and_checked_without_existing_instanc
         base.revision().manifest().to_canonical_toml()
     );
     replay(&base, &candidate, change);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn return_only_generic_record_and_variant_instances_are_checked_and_recoverable() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for (owner, binding, constructor) in [
         (
             "nominal.box",
@@ -234,14 +195,14 @@ fn return_only_generic_record_and_variant_instances_are_checked_and_recoverable(
         ));
         replay(&base, &candidate, change);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn monomorphic_alias_and_authenticated_option_result_signatures_use_visible_spellings() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for (anchor, path, owner, binding, args, expected) in [
         (
             "nominal.main",
@@ -288,14 +249,14 @@ fn monomorphic_alias_and_authenticated_option_result_signatures_use_visible_spel
         assert_eq!(generated.return_type, expected);
         replay(&base, &candidate, change);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn malformed_noncopy_modes_owner_identity_type_arguments_and_body_mismatches_fail_closed() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     let valid = request(
         "nominal.public",
@@ -338,14 +299,14 @@ fn malformed_noncopy_modes_owner_identity_type_arguments_and_body_mismatches_fai
     let (candidate, change) = apply(&base, &valid).unwrap();
     assert!(candidate.apply(base.candidate_digest(), &change).is_err());
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn declaration_catalog_describes_nominal_templates_without_granting_type_admission() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for (target, owner, binding) in [
         ("nominal.public", "nominal.box", "Box"),
         ("nominal.main", "nominal.pair", "Metric"),
@@ -369,5 +330,5 @@ fn declaration_catalog_describes_nominal_templates_without_granting_type_admissi
             );
         }
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

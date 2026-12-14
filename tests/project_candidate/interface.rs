@@ -1,26 +1,14 @@
-//! Source-backed interface intention evidence, authored and intentionally unrun.
+//! Source-backed interface changes.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-interface-change-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "interface-change",
+        r#"schema = "semaprax.project.v8"
 name = "interface-change"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -29,9 +17,7 @@ sources = ["src/app.spx", "src/core.spx", "src/sidecar.spx", "src/tests.spx"]
 web_exports = ["iface.evaluate"]
 tests = ["iface.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module iface.core;
@@ -67,25 +53,10 @@ use function @id("iface.evaluate") from iface.core as evaluate;
 @id("iface.test") fn main() -> i64 { if evaluate(42) == 42 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        let revision = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
-        ProjectCandidate::open(Arc::clone(&revision), revision.project_revision()).unwrap()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn request() -> Value {
     json!({"kind":"implement_interface","target":"iface.counter","protocol":"iface.readable","id":"iface.counter.readable","members":[
         {"method":"iface.readable.read","implementation":"iface.read"},
@@ -116,9 +87,9 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn discovers_real_signatures_and_records_replayable_source_conformance_without_writes() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
-    let untouched = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let fixture = new_fixture();
+    let base = fixture.open_candidate();
+    let untouched = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let catalog: Value = serde_json::from_str(
         &base
             .interface_catalog(base.candidate_digest(), "iface.counter")
@@ -181,16 +152,16 @@ fn discovers_real_signatures_and_records_replayable_source_conformance_without_w
     .unwrap();
     assert_eq!(restored.to_json(), candidate.to_json());
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         untouched
     );
 }
 
 #[test]
 fn cross_module_sidecar_plans_exact_imports_and_replays_without_runtime_witness_claims() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
-    let original_core = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let fixture = new_fixture();
+    let base = fixture.open_candidate();
+    let original_core = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let catalog: Value = serde_json::from_str(
         &base
             .interface_catalog(base.candidate_digest(), "iface.counter")
@@ -247,15 +218,15 @@ fn cross_module_sidecar_plans_exact_imports_and_replays_without_runtime_witness_
     .unwrap();
     assert_eq!(replayed.to_json(), candidate.to_json());
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         original_core
     );
 }
 
 #[test]
 fn cross_module_sidecar_rejects_absent_destination_and_incompatible_project_function() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = fixture.open_candidate();
     let mut absent = cross_module_request();
     absent["destination"] = json!("iface.absent");
     code(apply(&base, &absent), "SPX-G497");
@@ -266,8 +237,8 @@ fn cross_module_sidecar_rejects_absent_destination_and_incompatible_project_func
 
 #[test]
 fn rejects_partial_wrong_duplicate_and_existing_identity_mappings() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = fixture.open_candidate();
     let mut partial = request();
     partial["members"].as_array_mut().unwrap().pop();
     let mut wrong = request();
@@ -289,8 +260,8 @@ fn rejects_partial_wrong_duplicate_and_existing_identity_mappings() {
 
 #[test]
 fn later_changes_preserve_binding_ids_revalidate_members_and_rebase_conservatively() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = fixture.open_candidate();
     let candidate = apply(&base, &request()).unwrap();
     let renamed = apply(
         &candidate,

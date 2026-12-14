@@ -1,27 +1,15 @@
-//! Explicit record/variant addition evidence: authored and intentionally unrun.
+//! Adding record and variant declarations.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Type, TypeDeclarationKind};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-type-declaration-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+use std::sync::Arc;
+
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "type-declaration",
+        r#"schema = "semaprax.project.v8"
 name = "type-declaration"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -30,9 +18,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["types.public"]
 tests = ["types.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, text) in [
+        &[
             (
                 "src/core.spx",
                 r#"module types.core;
@@ -56,35 +42,10 @@ use function @id("types.public") from types.core as public_value;
 @id("types.test") fn main() -> i64 { if public_value(42) == 42 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root)
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
     candidate
         .revision()
@@ -167,9 +128,9 @@ fn diagnostic<T>(result: Result<T, Vec<Diagnostic>>, code: &str) {
 #[test]
 fn explicit_record_fields_preserve_source_order_and_graph_owner_provenance_including_empty_records()
 {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for empty in [false, true] {
         let mut declaration = record();
         if empty {
@@ -229,14 +190,14 @@ fn explicit_record_fields_preserve_source_order_and_graph_owner_provenance_inclu
         );
         replay(&base, &candidate, &[change]);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn variant_unit_cases_payloads_and_main_anchor_retain_exact_explicit_identity_order() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let (candidate, change) = apply(&base, &intent("types.main", variant())).unwrap();
     let parsed = semaprax::parse(source(&candidate, "src/app.spx"), "src/app.spx").unwrap();
     let added = parsed
@@ -298,15 +259,15 @@ fn variant_unit_cases_payloads_and_main_anchor_retain_exact_explicit_identity_or
         source(&base, "src/core.spx")
     );
     replay(&base, &candidate, &[change]);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn newly_added_types_are_discovered_and_compose_with_nominal_function_signatures_and_constructors()
 {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for (declaration, constructor, collection, selector) in [
         (
             record(),
@@ -372,14 +333,14 @@ fn newly_added_types_are_discovered_and_compose_with_nominal_function_signatures
         );
         replay(&base, &candidate, &[first, second]);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn formerly_scalar_only_fields_replay_as_checked_data_declarations() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for (requested, expected) in [
         (json!("Bytes"), Type::Bytes),
         (json!("i32"), Type::I32),
@@ -415,14 +376,14 @@ fn formerly_scalar_only_fields_replay_as_checked_data_declarations() {
         );
         replay(&base, &candidate, &[change]);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn closed_shapes_duplicate_names_and_global_identity_collisions_leave_candidate_unchanged() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     let mut invalid = Vec::new();
     let mut empty_variant = variant();
@@ -497,14 +458,14 @@ fn closed_shapes_duplicate_names_and_global_identity_collisions_leave_candidate_
         apply(&base, &intent("types.main", alias_collision)),
         "SPX-G225",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn bounded_field_and_case_lists_and_stale_requests_fail_before_mutation() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     let mut record_fields = record();
     record_fields["fields"] = Value::Array(vec![Value::Null; 65]);
@@ -521,5 +482,5 @@ fn bounded_field_and_case_lists_and_stale_requests_fail_before_mutation() {
     let (candidate, change) = apply(&base, &intent("types.public", record())).unwrap();
     assert!(candidate.apply(base.candidate_digest(), &change).is_err());
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

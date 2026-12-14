@@ -1,29 +1,16 @@
-//! Compiler-derived field-borrow repairs; authored without running local gates.
+//! Compiler-derived field-borrow repairs.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateAttempt,
-    ProjectCandidateAttemptOutcome, SemanticChange,
+    ProjectCandidate, ProjectCandidateAttempt, ProjectCandidateAttemptOutcome, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-field-borrow-repair-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "field-borrow-repair",
+        r#"schema = "semaprax.project.v8"
 name = "field-borrow-repair"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -32,9 +19,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["repair.public"]
 tests = ["repair.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module repair.core;
@@ -64,37 +49,10 @@ use function @id("repair.evaluate") from repair.core as evaluate;
 @id("repair.test") fn main()->i64 {if evaluate()==42 {0}else{1}}
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        Arc::new(
-            with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-                ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-            })
-            .unwrap(),
-        )
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn place(name: &str) -> Value {
     json!({"kind":"place","name":name})
 }
@@ -164,9 +122,9 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn actual_t266_nested_projection_has_one_exact_fully_admitted_field_place_repair() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let before = base.to_json().to_owned();
     let failed = intent("repair.inspect", nested(false));
     code(apply(&base, &failed), "SPX-T266");
@@ -213,14 +171,14 @@ fn actual_t266_nested_projection_has_one_exact_fully_admitted_field_place_repair
     );
     assert_eq!(catalog(&attempt), discovered);
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn nested_branch_repairs_keep_each_field_selector_and_root_exact() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let branch = |fixed, target, name| {
         binding(
             name,
@@ -249,14 +207,14 @@ fn nested_branch_repairs_keep_each_field_selector_and_root_exact() {
         discovered["repairs"][0]["change"]["intent"],
         intent("repair.inspect", branches(true))
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn nonplace_roots_wrong_owners_and_remaining_ownership_errors_offer_no_repair() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let before = base.to_json().to_owned();
     let nonplace = intent(
         "repair.input",
@@ -312,14 +270,14 @@ fn nonplace_roots_wrong_owners_and_remaining_ownership_errors_offer_no_repair() 
         assert!(catalog(&attempt)["repairs"].as_array().unwrap().is_empty());
         assert_eq!(base.to_json(), before);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn repair_history_rederives_exact_recovery_and_rejects_tamper_stale_predecessors_and_rebase() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let attempt = rejected(&base, &intent("repair.inspect", nested(false)));
     let discovered = catalog(&attempt);
     let wire = discovered["repairs"][0]["semantic_change_intent"].clone();
@@ -381,5 +339,5 @@ fn repair_history_rederives_exact_recovery_and_rejects_tamper_stale_predecessors
         attempt.repair_catalog(&format!("sha256:{}", "0".repeat(64))),
         "SPX-G243",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

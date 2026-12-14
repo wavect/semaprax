@@ -1,27 +1,14 @@
-//! Whole-candidate contract delta evidence, authored and intentionally unrun.
+//! Contract changes across a candidate.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-contract-delta-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "contract-delta",
+        r#"schema = "semaprax.project.v8"
 name = "contract-delta"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -30,9 +17,7 @@ sources = ["src/app.spx", "src/core.spx", "src/helper.spx", "src/tests.spx"]
 web_exports = ["contracts.public"]
 tests = ["contracts.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module contracts.core;
@@ -64,36 +49,18 @@ use function @id("contracts.checked") from contracts.core as imported_checked;
 @id("contracts.test") fn main()->i64 {if imported_checked(42) == checked(42) {0}else{1}}
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root)
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/helper.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
+const FILES: &[&str] = &[
+    "semaprax.toml",
+    "src/app.spx",
+    "src/core.spx",
+    "src/helper.spx",
+    "src/tests.spx",
+];
+
 fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
     base.apply(
         base.candidate_digest(),
@@ -174,9 +141,9 @@ fn fact_digest(value: &Value) -> String {
 
 #[test]
 fn appended_pre_and_postconditions_retain_complete_ordered_original_predicates() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let first=apply(&base,add("requires",json!({"kind":"binary","op":"<=","left":place("value"),"right":{"kind":"i64","value":100}}))).unwrap();
     let candidate = apply(
         &first,
@@ -243,15 +210,15 @@ fn appended_pre_and_postconditions_retain_complete_ordered_original_predicates()
         .verify_contract_delta(candidate.candidate_digest(), bytes.as_bytes())
         .unwrap();
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn transitive_cross_source_predicate_dependency_edits_are_visible_without_fabricating_predicate_edits(
 ) {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate=apply(&base,json!({"kind":"replace_function_body","target":"contracts.leaf","body":{"kind":"binary","op":">","left":place("value"),"right":{"kind":"i64","value":0}}})).unwrap();
     let value = report(&candidate);
     let changed = row(&value, "contracts.checked");
@@ -297,14 +264,14 @@ fn transitive_cross_source_predicate_dependency_edits_are_visible_without_fabric
         .iter()
         .any(|f| f["id"] == "contracts.other-checked"));
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn same_source_display_shift_is_separate_from_predicate_and_dependency_changes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         json!({"kind":"rename_declaration","target":"contracts.sibling","name":"renamed_sibling"}),
@@ -328,14 +295,14 @@ fn same_source_display_shift_is_separate_from_predicate_and_dependency_changes()
         .iter()
         .any(|f| f["id"] == "contracts.other-checked"));
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn added_contract_owner_has_absent_base_while_empty_functions_do_not_invent_predicates() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let mut candidate=apply(&base,json!({"kind":"add_declaration","target":"contracts.checked","declaration":{"id":"contracts.added","name":"added","parameters":[{"name":"value","type":"i64","mode":"value"}],"return_type":"i64","effects":[],"requires":[],"ensures":[{"kind":"bool","value":true}],"body":place("value")}})).unwrap();
     candidate=apply(&candidate,json!({"kind":"add_declaration","target":"contracts.checked","declaration":{"id":"contracts.empty","name":"empty","parameters":[],"return_type":"i64","effects":[],"requires":[],"ensures":[],"body":{"kind":"i64","value":0}}})).unwrap();
     let value = report(&candidate);
@@ -385,14 +352,14 @@ fn added_contract_owner_has_absent_base_while_empty_functions_do_not_invent_pred
         }
     }
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn exact_replay_rejects_reminted_facts_noncanonical_bytes_stale_handles_and_failed_changes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(&base, add("ensures", json!({"kind":"bool","value":true}))).unwrap();
     let bytes = candidate
         .contract_delta(candidate.candidate_digest())
@@ -442,14 +409,14 @@ fn exact_replay_rejects_reminted_facts_noncanonical_bytes_stale_handles_and_fail
             .unwrap(),
         bytes
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }
 
 #[test]
 fn first_contract_on_existing_function_preserves_present_empty_base_inventory() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         json!({"kind":"add_contract","target":"contracts.leaf","phase":"ensures","predicate":{"kind":"bool","value":true}}),
@@ -488,5 +455,5 @@ fn first_contract_on_existing_function_preserves_present_empty_base_inventory() 
         .unwrap()
         .contains(&json!("added")));
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(FILES), disk);
 }

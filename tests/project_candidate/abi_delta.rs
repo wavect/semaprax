@@ -1,26 +1,14 @@
-//! Candidate ABI-shaped delta evidence, authored and intentionally unrun.
+//! Candidate ABI changes.
+use crate::image_project::ProjectFixture;
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-abi-delta-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v9"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "abi-delta",
+        r#"schema = "semaprax.project.v9"
 name = "abi-delta"
 version = "1.0.0"
 profile = "flat-owned-record-api.v1"
@@ -29,9 +17,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["abi.make"]
 tests = ["abi.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module abi.core;
@@ -51,24 +37,10 @@ tests = ["abi.tests"]
 @id("abi.test") fn main()->i64 {0}
 "#,
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn apply(base: &ProjectCandidate, intent: Value) -> ProjectCandidate {
     base.apply(
         base.candidate_digest(),
@@ -86,8 +58,8 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn exported_record_shape_and_retained_targets_are_exact_and_replayable() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         json!({"kind":"add_record_field","target":"abi.packet","field":{"id":"abi.packet.tag","name":"tag","type":"bool","default":{"kind":"bool","value":false}}}),
@@ -143,8 +115,8 @@ fn exported_record_shape_and_retained_targets_are_exact_and_replayable() {
 
 #[test]
 fn abi_delta_rejects_tampering_stale_selectors_and_oversized_evidence() {
-    let fixture = Fixture::new();
-    let candidate = fixture.candidate();
+    let fixture = new_fixture();
+    let candidate = fixture.open_candidate();
     let bytes = candidate.abi_delta(candidate.candidate_digest()).unwrap();
     let mut tampered: Value = serde_json::from_str(&bytes).unwrap();
     tampered["compatibility"] = json!("compatible");

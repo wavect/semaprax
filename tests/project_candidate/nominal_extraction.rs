@@ -1,28 +1,15 @@
-//! Nominal extraction evidence: authored regressions, intentionally unrun.
+//! Nominal extraction.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{ExprKind, Function, ParamMode, Type};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-nominal-extraction-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "nominal-extraction",
+        r#"schema = "semaprax.project.v8"
 name = "nominal-extraction"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -31,9 +18,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["extract.public"]
 tests = ["extract.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, text) in [
+        &[
             (
                 "src/core.spx",
                 r#"module extract.core;
@@ -65,35 +50,10 @@ use function @id("extract.public") from extract.core as public_value;
 @id("extract.test") fn main() -> i64 { if public_value(42) == 42 { 0 } else { 1 } }
 "#,
             ),
-        ] {
-            let program = semaprax::parse(text, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root)
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
     candidate
         .revision()
@@ -183,9 +143,9 @@ fn named(name: &str, args: Vec<Type>) -> Type {
 
 #[test]
 fn repeated_field_reads_capture_one_whole_immutable_nominal_root() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let catalogue: Value =
         serde_json::from_str(&base.change_catalog("extract.read").unwrap()).unwrap();
     let operation = catalogue["operations"]
@@ -237,14 +197,14 @@ fn repeated_field_reads_capture_one_whole_immutable_nominal_root() {
     );
     replay(&base, &candidate, change.clone());
     assert!(candidate.apply(base.candidate_digest(), &change).is_err());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn copy_nominal_and_prelude_results_keep_exact_checked_return_identity() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for (target, snippet, parameter, result) in [
         (
             "extract.identity",
@@ -266,14 +226,14 @@ fn copy_nominal_and_prelude_results_keep_exact_checked_return_identity() {
         assert_eq!(helper.return_type, result);
         replay(&base, &candidate, change);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn body_only_generic_instance_and_internal_match_binders_are_not_external_captures() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     // Box<i64> appears only inside a body, never in any original signature.
     for target in ["extract.make-box", "extract.make-option"] {
         let original = function(&base, target);
@@ -295,14 +255,14 @@ fn body_only_generic_instance_and_internal_match_binders_are_not_external_captur
         assert_eq!(old_body, original_body);
         replay(&base, &candidate, change);
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn mutable_nominal_roots_owned_values_borrows_and_contract_regions_remain_closed() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let before = base.to_json().to_owned();
     for (target, snippet, code) in [
         ("extract.mutable", "pair.amount + pair.amount", "SPX-G225"),
@@ -319,14 +279,14 @@ fn mutable_nominal_roots_owned_values_borrows_and_contract_regions_remain_closed
     let change = request(&base, "extract.read", &forged);
     assert!(base.apply(base.candidate_digest(), &change).is_err());
     assert_eq!(base.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn nominal_extraction_rebases_across_unrelated_display_rename_and_replays_from_shifted_base() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let (candidate, _) = extract(&base, "extract.read", Some("pair.amount + pair.amount")).unwrap();
     let rename = SemanticChange::new(
         base.revision().project_revision(),
@@ -358,5 +318,5 @@ fn nominal_extraction_rebases_across_unrelated_display_rename_and_replays_from_s
     )
     .unwrap();
     assert_eq!(restored.to_json(), rebased.to_json());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

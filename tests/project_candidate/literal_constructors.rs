@@ -1,32 +1,19 @@
-//! Authored, unrun literal evidence; no target execution is claimed here.
+//! Literal construction in candidate edits.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::ast::{Expr, ExprKind};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::ResolvedType;
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft, ProjectExecutionOptions,
-    ProjectExecutionOutcome, SemanticChange,
+    ProjectCandidate, ProjectCandidateDraft, ProjectExecutionOptions, ProjectExecutionOutcome,
+    SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-literal-constructors-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        std::fs::write(
-            fixture.0.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "literal-constructors",
+        r#"schema = "semaprax.project.v8"
 name = "literal-constructors"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -35,9 +22,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["literal.public"]
 tests = ["literal.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, text) in [
+        &[
             (
                 "src/core.spx",
                 r#"module literal.core;
@@ -65,35 +50,10 @@ use function @id("literal.public") from literal.core as public_value;
 @id("literal.test") fn main()->i64 {if public_value()==42 {0}else{1}}
 "#,
             ),
-        ] {
-            let program = semaprax::parse(text, path).unwrap();
-            std::fs::write(fixture.0.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        fixture
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn source(candidate: &ProjectCandidate) -> &str {
     candidate
         .revision()
@@ -199,9 +159,9 @@ fn literal_row(candidate: &ProjectCandidate, target: &str, kind: &str) -> Value 
 
 #[test]
 fn strings_preserve_decoded_contents_owned_hir_and_exact_canonical_replay() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let parent = base.to_json().to_owned();
     for contents in [
         "".to_owned(),
@@ -252,14 +212,14 @@ fn strings_preserve_decoded_contents_owned_hir_and_exact_canonical_replay() {
         );
     }
     assert_eq!(base.to_json(), parent);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn explicit_arrays_keep_copy_contents_and_named_views_feed_owned_bytes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     for (target, bytes) in [
         ("literal.empty", vec![]),
         ("literal.array", vec![0, 255]),
@@ -318,14 +278,14 @@ fn explicit_arrays_keep_copy_contents_and_named_views_feed_owned_bytes() {
         &ProjectExecutionOutcome::Returned(42)
     );
     replay(&base, &candidate, std::slice::from_ref(&change));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn body_and_expression_holes_fill_literals_only_through_explicit_completion() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = Arc::new(fixture.candidate());
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = Arc::new(fixture.open_candidate());
     let empty = ProjectCandidateDraft::open(Arc::clone(&base)).unwrap();
     let draft = empty
         .with_body_hole(empty.draft_digest(), "literal.text", "text")
@@ -366,14 +326,14 @@ fn body_and_expression_holes_fill_literals_only_through_explicit_completion() {
         ready.fill_hole(draft.draft_digest(), "array", &array(vec![1, 2])),
         "SPX-G232",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn malformed_values_byte_limits_and_shared_node_budget_fail_without_source_changes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let parent = base.to_json().to_owned();
     for invalid in [
         json!({"kind":"string","value":false}),
@@ -407,14 +367,14 @@ fn malformed_values_byte_limits_and_shared_node_budget_fail_without_source_chang
     );
     code(replace(&base, "literal.evaluate", combined), "SPX-G226");
     assert_eq!(base.to_json(), parent);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn literals_do_not_widen_ownership_borrow_or_scalar_default_admission() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let parent = base.to_json().to_owned();
     let temporary = binding(
         "view",
@@ -454,5 +414,5 @@ fn literals_do_not_widen_ownership_borrow_or_scalar_default_admission() {
         "SPX-G225",
     );
     assert_eq!(base.to_json(), parent);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

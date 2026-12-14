@@ -1,27 +1,14 @@
-//! Whole-candidate ownership delta evidence, authored and intentionally unrun.
+//! Ownership changes across a candidate.
+use crate::image_project::{ProjectFixture, APP_CORE_TEST_FILES};
 use semaprax::diagnostic::Diagnostic;
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-ownership-delta-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn new_fixture() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "ownership-delta",
+        r#"schema = "semaprax.project.v8"
 name = "ownership-delta"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -30,11 +17,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["ownership.public"]
 tests = ["ownership.tests"]
 "#,
-        )
-        .unwrap();
-        // Own-root Shared Loan Plan v1 without the independently closed
-        // same-module owned-variant/Graph-v22 combination.
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module ownership.core;
@@ -76,35 +59,10 @@ use function @id("ownership.evaluate") from ownership.core as evaluate;
 @id("ownership.test") fn main()->i64 {if evaluate()==15 {0}else{1}}
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root)
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn apply(base: &ProjectCandidate, intent: Value) -> Result<ProjectCandidate, Vec<Diagnostic>> {
     base.apply(
         base.candidate_digest(),
@@ -194,9 +152,9 @@ fn code<T>(result: Result<T, Vec<Diagnostic>>, expected: &str) {
 
 #[test]
 fn owning_nominal_transition_reports_exact_members_type_facts_and_cleanup_consequences() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         json!({
@@ -264,14 +222,14 @@ fn owning_nominal_transition_reports_exact_members_type_facts_and_cleanup_conseq
                 .len()
     );
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn generic_nominal_transition_keeps_uninstantiated_type_facts_explicitly_unavailable() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         json!({"kind":"rename_declaration","target":"ownership.box","name":"Crate"}),
@@ -296,14 +254,14 @@ fn generic_nominal_transition_keeps_uninstantiated_type_facts_explicitly_unavail
     assert_eq!(declaration["base"]["name"], "Box");
     assert_eq!(declaration["candidate"]["name"], "Crate");
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn reordered_owned_parameters_and_caller_staging_retain_owned_modes_and_real_cleanup_plans() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let candidate=apply(&base,json!({"kind":"change_function_signature","target":"ownership.select","parameters":[{"from":"right"},{"from":"left"},{"from":"flag"}]})).unwrap();
     let value = report(&candidate);
     assert_eq!(
@@ -368,14 +326,14 @@ fn reordered_owned_parameters_and_caller_staging_retain_owned_modes_and_real_cle
         }
     }
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn owned_local_binding_changes_structural_inventory_without_claiming_runtime_destruction_counts() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         body(
@@ -409,15 +367,15 @@ fn owned_local_binding_changes_structural_inventory_without_claiming_runtime_des
         );
     }
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn nonempty_parent_and_sibling_loan_vectors_match_retained_order_and_disappear_after_body_replacement(
 ) {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let original = checked(&base, "ownership.loans");
     assert!(original.loan_plan.loans.len() >= 3);
     assert!(original
@@ -485,14 +443,14 @@ fn nonempty_parent_and_sibling_loan_vectors_match_retained_order_and_disappear_a
         json!([])
     );
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn added_owned_function_has_absent_base_and_reports_complete_source_provenance() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     assert_eq!(report(&base)["functions"], json!([]));
     let candidate=apply(&base,json!({"kind":"add_declaration","target":"ownership.forward","declaration":{"id":"ownership.added","name":"added","parameters":[{"name":"bytes","type":"Bytes","mode":"own"}],"return_type":"Bytes","effects":[],"requires":[],"ensures":[],"body":place("bytes")}})).unwrap();
     let value = report(&candidate);
@@ -528,15 +486,15 @@ fn added_owned_function_has_absent_base_and_reports_complete_source_provenance()
         }
     }
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn reminted_reordered_loans_stale_reports_and_illegal_owned_reuse_cannot_change_candidate_or_source(
 ) {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = new_fixture();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         body("ownership.loans", json!({"kind":"i64","value":0})),
@@ -585,13 +543,13 @@ fn reminted_reordered_loans_stale_reports_and_illegal_owned_reuse_cannot_change_
             .unwrap(),
         bytes
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }
 
 #[test]
 fn generic_template_plans_remain_unavailable_while_actual_instance_plans_are_retained() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("src/core.spx");
+    let fixture = new_fixture();
+    let path = fixture.path().join("src/core.spx");
     let core = std::fs::read_to_string(&path).unwrap()
         + r#"
 @id("ownership.generic") fn generic<T>(value:T)->T {value}
@@ -603,8 +561,8 @@ fn generic_template_plans_remain_unavailable_while_actual_instance_plans_are_ret
     // function. Project-v8's executable owned-data closure does not admit
     // generic calls, so keep the entry/export roots unchanged; this test
     // checks report retention, not an expansion of target admission.
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
     let candidate = apply(
         &base,
         body("ownership.generic-call", json!({"kind":"i64","value":0})),
@@ -643,5 +601,5 @@ fn generic_template_plans_remain_unavailable_while_actual_instance_plans_are_ret
         value["inventory"]["candidate_instances"].as_u64().unwrap() + 1
     );
     replay(&candidate);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
 }

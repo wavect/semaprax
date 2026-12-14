@@ -188,37 +188,10 @@ pub(crate) fn inspect(expression: &ResolvedExpr) -> Option<Use<'_>> {
     })
 }
 pub(crate) fn uses(program: &crate::hir::ResolvedProgram) -> bool {
-    program
-        .functions
-        .iter()
-        .chain(program.function_instances.iter().map(|i| &i.function))
-        .any(|f| {
-            f.requires
-                .iter()
-                .chain(std::iter::once(&f.body))
-                .chain(&f.ensures)
-                .any(|root| {
-                    let mut found = false;
-                    crate::hir::visit_resolved_calls(root, &mut |id, _, _| {
-                        found |= id.as_str().starts_with(PREFIX)
-                    });
-                    found
-                })
-        })
+    super::uses_descriptor(program, PREFIX)
 }
 pub(crate) fn source_uses(program: &dyn crate::ast::program_source::ProgramSource) -> bool {
-    let uses = |f: &crate::ast::Function| {
-        f.requires
-            .iter()
-            .chain(std::iter::once(&f.body))
-            .chain(&f.ensures)
-            .any(|root| {
-                let mut found = false;
-                root.visit_calls(&mut |name, _| found |= name == NAME);
-                found
-            })
-    };
-    program.functions().profile_iter().any(uses) || program.types().iter().any(|t| matches!(&t.kind,crate::ast::TypeDeclarationKind::Class {methods,..} if methods.iter().any(uses)))
+    super::source_calls(program, NAME)
 }
 
 /// Complete ordinary-call signature, including the descriptor's exact RHS type.

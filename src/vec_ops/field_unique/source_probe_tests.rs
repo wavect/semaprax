@@ -129,7 +129,7 @@ fn uniqueness_presence_query_lends_all_roots_and_class_methods_without_heap_fron
 #[test]
 fn source_probe_retains_saved_presence_beyond_the_fixed_visitor_depth() {
     let mut program = parsed("module probe; @id(\"app.main\") fn main()->i64{0}");
-    for name in [NAME, "vec_len"] {
+    for name in [NAME, crate::vec_ops::field_update::NAME, "vec_len"] {
         let mut nested = call(name);
         for _ in 0..600 {
             nested = Expr {
@@ -143,6 +143,10 @@ fn source_probe_retains_saved_presence_beyond_the_fixed_visitor_depth() {
         program.functions[0].body = nested;
         assert_eq!(source_uses(&program), saved(&program));
         assert_eq!(source_uses(&program), name == NAME);
+        assert_eq!(
+            crate::vec_ops::field_update::source_uses(&program),
+            name == crate::vec_ops::field_update::NAME
+        );
     }
     // Existing AST overflow uses an owned frontier: no zero-allocation claim
     // or new depth refusal is attached to this non-admitted structural probe.

@@ -317,6 +317,21 @@ fn actual_serializer_capacity_precharge_and_owned_backing_have_no_unfunded_forma
 fn sha(bytes: &[u8]) -> String {
     format!("{:x}", crate::digest_hex::LowerHex(Sha256::digest(bytes)))
 }
+
+fn serializer_before_selector(path: &str, expected: &str, current: &str) -> String {
+    // Historical replay also accepts its predecessor. Only the exact live
+    // file may start this test's chain of inverse edits.
+    let live = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    assert!(
+        std::fs::read(live).unwrap() == current.as_bytes(),
+        "stale serializer input: {path}"
+    );
+    let before =
+        crate::source_reflows_merge::main_e177_final_inputs::value(path, expected, current);
+    assert_eq!(sha(before.as_bytes()), expected);
+    before
+}
+
 #[test]
 fn complete_old_preparation_and_all_three_serializer_sources_remain_authenticated() {
     let proof: serde_json::Value =
@@ -365,7 +380,16 @@ fn complete_old_preparation_and_all_three_serializer_sources_remain_authenticate
             .iter()
             .find(|row| row["source"] == path)
             .unwrap();
-        let mut original = current.to_owned();
+        // Authenticate the full current file before replaying the fixed
+        // serializer history. Later edits use the shared custody refresh.
+        let expected = row["before_selector_sha256"].as_str().unwrap();
+        let mut original = serializer_before_selector(path, expected, current);
+        for stale in [original.clone(), format!("X{}", &current[1..])] {
+            assert!(std::panic::catch_unwind(|| serializer_before_selector(
+                path, expected, &stale
+            ))
+            .is_err());
+        }
         // Walk each complete predecessor back to the original serializer.
         for (inverse, digest) in [
             ("sort_wire_inverse", "before_sort_wire_sha256"),

@@ -101,6 +101,24 @@ fn selector(value: &str) -> Option<Selection<'_>> {
     Some(keys)
 }
 impl Descriptor {
+    /// Source and HIR supply independent layout and field lookups. Bind the
+    /// ordered selector and reserve the complete descriptor in the same order.
+    fn from_selector(
+        element: String,
+        layout: String,
+        value: &str,
+        lookup: impl FnMut(&str) -> Option<DeclarationId>,
+    ) -> Option<Self> {
+        let keys = selector(value)?.bind(lookup)?;
+        let descriptor = Self {
+            element,
+            layout,
+            keys,
+        };
+        descriptor.reserve_identity()?;
+        Some(descriptor)
+    }
+
     /// A field operation selects exactly one ascending key. Move the
     /// authenticated identity out with its layout instead of rebuilding it.
     pub(super) fn into_ascending_field(self) -> Option<(String, String, DeclarationId)> {
@@ -370,19 +388,12 @@ pub(crate) fn resolve(
         if copy { "copy-record" } else { "owned-record" },
         capacity,
     )?;
-    let keys = selector(value)?.bind(|name| {
+    Descriptor::from_selector(element, layout, value, |name| {
         fields
             .iter()
             .find(|f| index.declaration(&f.id).is_some_and(|d| d.name == name))
             .map(|field| field.id.clone())
-    })?;
-    let result = Descriptor {
-        element,
-        layout,
-        keys,
-    };
-    result.reserve_identity()?;
-    Some(result)
+    })
 }
 pub(crate) fn replay(
     index: &DeclarationIndex,
@@ -504,19 +515,12 @@ pub(crate) fn source(declaration: &crate::ast::TypeDeclaration, value: &str) -> 
         if copy { "copy-record" } else { "owned-record" },
         capacity,
     )?;
-    let keys = selector(value)?.bind(|name| {
+    Descriptor::from_selector(element, layout, value, |name| {
         fields
             .iter()
             .find(|f| f.name == name)
-            .map(|field| DeclarationId::new(&field.stable_id))
-    })?;
-    let descriptor = Descriptor {
-        element,
-        layout,
-        keys,
-    };
-    descriptor.reserve_identity()?;
-    Some(descriptor)
+            .map(|field| DeclarationId::new_unfunded_borrowed(&field.stable_id))
+    })
 }
 
 pub(crate) fn expression_positions(
@@ -547,29 +551,7 @@ pub(crate) fn expression_positions(
 }
 
 pub(crate) fn uses(program: &crate::hir::ResolvedProgram) -> bool {
-    program
-        .functions
-        .iter()
-        .chain(
-            program
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        )
-        .any(|function| {
-            function
-                .requires
-                .iter()
-                .chain(std::iter::once(&function.body))
-                .chain(function.ensures.iter())
-                .any(|root| {
-                    let mut found = false;
-                    crate::hir::visit_resolved_calls(root, &mut |callee, _, _| {
-                        found |= callee.as_str().starts_with(PREFIX)
-                    });
-                    found
-                })
-        })
+    super::uses_descriptor(program, PREFIX)
 }
 
 #[cfg(test)]

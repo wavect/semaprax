@@ -1,5 +1,8 @@
 pub(crate) fn compiled(source: &str) -> Option<&'static str> {
     match source {
+        "src/vec_ops/sort_keys.rs" => Some(include_str!("../../src/vec_ops/sort_keys.rs")),
+        "src/vec_ops/field_unique.rs" => Some(include_str!("../../src/vec_ops/field_unique.rs")),
+        "src/vec_ops/field_update.rs" => Some(include_str!("../../src/vec_ops/field_update.rs")),
         "src/string_ops/concat_funded.rs" => Some(include_str!("../../src/string_ops/concat_funded.rs")),
         "src/cleanup/generic_record.rs" => Some(include_str!("../../src/cleanup/generic_record.rs")),
         "src/string_ops.rs" => Some(include_str!("../../src/string_ops.rs")),

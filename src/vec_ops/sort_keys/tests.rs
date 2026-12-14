@@ -490,13 +490,24 @@ fn sort_replay_reuses_declared_fields_at_the_eight_key_boundary() {
 @id("r") record R {{ {fields}, }}
 @id("main") fn main()->i64 {{ 0 }}"#
     );
-    let program = crate::hir::resolve(&crate::check(&source, "sort.spx").unwrap()).unwrap();
+    let ast = crate::check(&source, "sort.spx").unwrap();
+    let program = crate::hir::resolve(&ast).unwrap();
     let index = &program.declarations;
     let element = ResolvedType::Nominal {
         declaration: DeclarationId::new("r"),
         arguments: vec![],
     };
     let expected = resolve(index, &element, policy).unwrap();
+    // The layout and key vector allocate once per descriptor. Every extra
+    // selected field needs only its shared backing, even for multibyte IDs.
+    let derive = |policy| measure(|| self::source(&ast.types[0], policy).unwrap());
+    let (one, single) = derive("f7:desc");
+    let (all, full) = derive(policy);
+    assert_eq!(all, expected);
+    assert_eq!(one.keys, all.keys[..1]);
+    assert!(!single.invalid && !full.invalid);
+    assert_eq!(full.allocations, single.allocations + all.keys.len() - 1);
+    assert_eq!(full.reallocations, single.reallocations);
     let identity = expected.identity().unwrap();
     let run = || replay(index, &element, &identity);
     let (actual, refused, debit, _) = with_limit_usage_refusal(usize::MAX, run);

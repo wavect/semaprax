@@ -706,3 +706,20 @@ requests from two to one and peak live bytes from 42 to 32. The empty
 spelling still requested 16 bytes once. Focused controls cover embedded
 NUL, multibyte and decomposed spellings. These measurements cover the
 selection itself and establish no application-level budget change.
+
+## Sort-key field identities
+
+Source and resolved descriptors use the same ordered selector and final
+reservation. The source lookup copies each selected stable ID directly
+into unfunded shared backing. Resolved lookup still clones the exact held
+field. Each path authenticates its own layout before binding the keys.
+
+A local comparison against `2a00377b9` selected one through eight fields
+of an eight-field record with IDs `sort.é0` through `sort.é7`. With all
+eight selected, source derivation and encoding requested 13 allocations
+and 867 bytes, down from 21 and 931. Both runs had one reallocation, a
+peak of 859 live bytes and a cumulative reservation of 760 bytes. The
+budget comparison covered every limit from zero through one past the
+successful debit with floors of zero and five. Replay and position checks
+included stale identifiers and trailing data. The application caps and
+the funding status of source IDs remain unchanged.

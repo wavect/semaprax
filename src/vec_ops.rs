@@ -551,6 +551,57 @@ pub(crate) fn resolved_params_in(
     params
 }
 
+/// Any requested descriptor-prefixed call; selection never proves validity.
+fn uses_descriptor(program: &crate::hir::ResolvedProgram, prefix: &str) -> bool {
+    program
+        .functions
+        .iter()
+        .chain(
+            program
+                .function_instances
+                .iter()
+                .map(|instance| &instance.function),
+        )
+        .any(|function| {
+            function
+                .requires
+                .iter()
+                .chain(std::iter::once(&function.body))
+                .chain(function.ensures.iter())
+                .any(|root| {
+                    let mut found = false;
+                    crate::hir::visit_resolved_calls(root, &mut |callee, _, _| {
+                        found |= callee.as_str().starts_with(prefix)
+                    });
+                    found
+                })
+        })
+}
+
+/// Source-level selection for the additive prelude contract.
+fn source_calls(program: &dyn ProgramSource, operation: &str) -> bool {
+    let uses = |function: &crate::ast::Function| {
+        function
+            .requires
+            .iter()
+            .chain(std::iter::once(&function.body))
+            .chain(&function.ensures)
+            .any(|root| {
+                let mut found = false;
+                // Reuse the exhaustive AST visitor and its existing overflow
+                // route. Within its fixed-depth contour the query has no heap
+                // frontier; this is presence only, never admission authority.
+                root.visit_calls(&mut |name, _| found |= name == operation);
+                found
+            })
+    };
+    program.functions().profile_iter().any(uses)
+        || program.types().iter().any(|ty| {
+            matches!(&ty.kind, crate::ast::TypeDeclarationKind::Class { methods, .. }
+                if methods.iter().any(uses))
+        })
+}
+
 /// True when the source requests the owning Bytes Vec profile. An authored
 /// `Vec` declaration remains ordinary source meaning.
 pub(crate) fn program_uses_owned_payload(program: &dyn ProgramSource) -> bool {

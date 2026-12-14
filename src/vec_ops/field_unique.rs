@@ -239,53 +239,12 @@ pub(crate) fn borrowed_source(call: &ResolvedExpr, position: usize) -> bool {
 
 /// Any requested descriptor-prefixed call; selection never proves validity.
 pub(crate) fn uses(program: &crate::hir::ResolvedProgram) -> bool {
-    program
-        .functions
-        .iter()
-        .chain(
-            program
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        )
-        .any(|function| {
-            function
-                .requires
-                .iter()
-                .chain(std::iter::once(&function.body))
-                .chain(function.ensures.iter())
-                .any(|root| {
-                    let mut found = false;
-                    crate::hir::visit_resolved_calls(root, &mut |callee, _, _| {
-                        found |= callee.as_str().starts_with(PREFIX)
-                    });
-                    found
-                })
-        })
+    super::uses_descriptor(program, PREFIX)
 }
 
 /// Source-level selection for the additive prelude contract.
 pub(crate) fn source_uses(program: &dyn crate::ast::program_source::ProgramSource) -> bool {
-    let uses = |function: &crate::ast::Function| {
-        function
-            .requires
-            .iter()
-            .chain(std::iter::once(&function.body))
-            .chain(&function.ensures)
-            .any(|root| {
-                let mut found = false;
-                // Reuse the exhaustive AST visitor and its existing overflow
-                // route. Within its fixed-depth contour the query has no heap
-                // frontier; this is presence only, never admission authority.
-                root.visit_calls(&mut |name, _| found |= name == NAME);
-                found
-            })
-    };
-    program.functions().profile_iter().any(uses)
-        || program.types().iter().any(|ty| {
-            matches!(&ty.kind, crate::ast::TypeDeclarationKind::Class { methods, .. }
-                if methods.iter().any(uses))
-        })
+    super::source_calls(program, NAME)
 }
 
 /// Literal call routing shared by the iterative and reference resolvers.

@@ -127,40 +127,15 @@ fn check_byte_kernel(source: &str, label: &str, wasm_kind: &str) {
     let ast = parse(source, Path::new(label)).unwrap();
     let program = hir::resolve(&ast).unwrap();
     hir::validate(&program).unwrap();
-    let root = std::env::temp_dir().join(format!("semaprax-byte-{label}-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new(label);
     let source_path = root.join("read.spx");
     std::fs::write(&source_path, source).unwrap();
-    let interpreted = interpreter::interpret(
-        &source_path,
-        "app.main",
-        &[],
-        &interpreter::InterpreterOptions::default(),
-    )
-    .unwrap();
-    assert!(interpreted.returned, "{interpreted:?}");
-    assert!(
-        interpreted.envelope.contains("\"value\":\"0\""),
-        "{}",
-        interpreted.envelope
-    );
+    assert_interpreted(&source_path, "app.main", Some(0));
     let c = root.join("read.c");
     std::fs::write(&c, codegen::emit_c(&ast).unwrap()).unwrap();
     for optimization in ["-O0", "-O2"] {
-        let binary = root.join(format!("read{optimization}"));
-        let compiled = Command::new("clang")
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-            .arg(&c)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let output = Command::new(&binary).output().unwrap();
+        let binary = compile_native(&c, optimization);
+        let output = Command::new(binary).output().unwrap();
         assert!(output.status.success());
         assert_eq!(output.stdout, b"0\n");
     }
@@ -169,7 +144,6 @@ fn check_byte_kernel(source: &str, label: &str, wasm_kind: &str) {
         .validate_all(&wasm)
         .unwrap();
     raw_wasm(&root, wasm_kind, &wasm, 0);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn mix(total: i64, byte: u8) -> i64 {
@@ -207,81 +181,26 @@ fn byte_for_matches_manual_loop_and_oracle_on_every_engine() {
     let failure = parse(FAILURE, Path::new("byte-slice-traversal-failure.spx")).unwrap();
     hir::validate(&hir::resolve(&failure).unwrap()).unwrap();
 
-    let root = std::env::temp_dir().join(format!("semaprax-byte-slice-for-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("byte-slice-for");
     let success_source = root.join("success.spx");
     let failure_source = root.join("failure.spx");
     std::fs::write(&success_source, SOURCE).unwrap();
     std::fs::write(&failure_source, FAILURE).unwrap();
 
     for _ in 0..4 {
-        let outcome = interpreter::interpret(
-            &success_source,
-            "app.main",
-            &[],
-            &interpreter::InterpreterOptions::default(),
-        )
-        .unwrap();
-        assert!(outcome.returned, "{}", outcome.envelope);
-        assert!(
-            outcome
-                .envelope
-                .contains(&format!("\"value\":\"{expected}\"")),
-            "{}",
-            outcome.envelope
-        );
-        let failed = interpreter::interpret(
-            &failure_source,
-            "app.main",
-            &[],
-            &interpreter::InterpreterOptions::default(),
-        )
-        .unwrap();
-        assert!(!failed.returned);
-        let envelope: serde_json::Value = serde_json::from_str(&failed.envelope).unwrap();
-        assert_eq!(
-            envelope["payload"]["outcome"]["status"]["domain_id"],
-            "semaprax.contract.v1"
-        );
-        assert_eq!(envelope["payload"]["outcome"]["status"]["code"], 1);
+        assert_interpreted(&success_source, "app.main", Some(expected));
+        assert_interpreted(&failure_source, "app.main", None);
     }
-
     let success_c = root.join("success.c");
     let failure_c = root.join("failure.c");
     std::fs::write(&success_c, codegen::emit_c(&program).unwrap()).unwrap();
     std::fs::write(&failure_c, codegen::emit_c(&failure).unwrap()).unwrap();
     for optimization in ["-O0", "-O2"] {
-        for (source, binary) in [(&success_c, "success"), (&failure_c, "failure")] {
-            let binary = root.join(format!("{binary}-{optimization}"));
-            let compiled = Command::new("clang")
-                .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-                .arg(source)
-                .arg("-o")
-                .arg(&binary)
-                .output()
-                .unwrap();
-            assert!(
-                compiled.status.success(),
-                "{optimization}: {}",
-                String::from_utf8_lossy(&compiled.stderr)
-            );
-        }
+        let success = compile_native(&success_c, optimization);
+        let failed = compile_native(&failure_c, optimization);
         for _ in 0..4 {
-            let output = Command::new(root.join(format!("success-{optimization}")))
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "success/{optimization}");
-            assert_eq!(
-                String::from_utf8_lossy(&output.stdout).trim(),
-                expected.to_string()
-            );
-            let output = Command::new(root.join(format!("failure-{optimization}")))
-                .output()
-                .unwrap();
-            assert_eq!(output.status.code(), Some(70), "failure/{optimization}");
-            assert!(String::from_utf8_lossy(&output.stderr)
-                .contains("requires byte != 9u8 in app.failure.reject"));
+            assert_native(&success, Ok(expected));
+            assert_native(&failed, Err("requires byte != 9u8 in app.failure.reject"));
         }
     }
 
@@ -294,7 +213,6 @@ fn byte_for_matches_manual_loop_and_oracle_on_every_engine() {
         let module = semaprax::wasm::emit_module(program).unwrap();
         raw_wasm(&root, name, &module, value);
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -352,21 +270,15 @@ fn byte_for_view_traversal_materializes_no_buffer_on_core_wasm() {
             }
         }
     }
-    let root = std::env::temp_dir().join(format!("semaprax-byte-for-view-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("byte-for-view");
     raw_wasm(&root, "view", &module, 6);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Compare literal-slot reuse with an independently authored block-result
 /// Copy boundary. Assignments and nested results retain their existing copy.
 #[test]
 fn literal_array_bindings_reuse_exact_slots_while_nonliteral_copy_boundaries_remain() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-byte-literal-slots-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("byte-literal-slots");
     let header = &VIEW_ONLY[..VIEW_ONLY.find("@id(\"app.main\")").unwrap()];
     let copies = |module: &[u8]| {
         let mut copies = 0;
@@ -404,21 +316,7 @@ fn literal_array_bindings_reuse_exact_slots_while_nonliteral_copy_boundaries_rem
             let program = parse(&source, &path).unwrap();
             let resolved = hir::resolve(&program).unwrap();
             hir::validate(&resolved).unwrap();
-            let outcome = interpreter::interpret(
-                &path,
-                "app.main",
-                &[],
-                &interpreter::InterpreterOptions::default(),
-            )
-            .unwrap();
-            assert!(outcome.returned, "{}", outcome.envelope);
-            assert!(
-                outcome
-                    .envelope
-                    .contains(&format!("\"value\":\"{expected}\"")),
-                "{}",
-                outcome.envelope
-            );
+            assert_interpreted(&path, "app.main", Some(expected));
             let module = semaprax::wasm::emit_module(&program).unwrap();
             assert_eq!(module, semaprax::wasm::emit_module(&program).unwrap());
             if old && ordinal != 0 {
@@ -467,22 +365,8 @@ fn literal_array_bindings_reuse_exact_slots_while_nonliteral_copy_boundaries_rem
         let program = parse(&source, &path).unwrap();
         let resolved = hir::resolve(&program).unwrap();
         hir::validate(&resolved).unwrap();
-        let outcome = interpreter::interpret(
-            &path,
-            "app.main",
-            &[],
-            &interpreter::InterpreterOptions::default(),
-        )
-        .unwrap();
         let expected = 3 * (7 + 9);
-        assert!(outcome.returned, "{}", outcome.envelope);
-        assert!(
-            outcome
-                .envelope
-                .contains(&format!("\"value\":\"{expected}\"")),
-            "{}",
-            outcome.envelope
-        );
+        assert_interpreted(&path, "app.main", Some(expected));
         let module = semaprax::wasm::emit_module(&program).unwrap();
         assert_eq!(module, semaprax::wasm::emit_module(&program).unwrap());
         if old {
@@ -499,7 +383,63 @@ fn literal_array_bindings_reuse_exact_slots_while_nonliteral_copy_boundaries_rem
         }
         raw_wasm(&root, "view", &module, expected);
     }
-    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_interpreted(path: &Path, entry: &str, expected: Option<i64>) {
+    let result = interpreter::interpret(path, entry, &[], &Default::default()).unwrap();
+    interpreter::verify_envelope(&result.envelope).unwrap();
+    let wire: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
+    let outcome = &wire["payload"]["outcome"];
+    assert_eq!(
+        result.returned,
+        expected.is_some(),
+        "{}: {outcome}",
+        path.display()
+    );
+    if let Some(value) = expected {
+        assert_eq!(outcome["kind"], "returned");
+        assert_eq!(outcome["type"], "i64");
+        assert_eq!(outcome["value"], value.to_string(), "{}", path.display());
+    } else {
+        assert_eq!(outcome["status"]["domain_id"], "semaprax.contract.v1");
+        assert_eq!(outcome["status"]["code"], 1);
+    }
+}
+
+fn compile_native(source: &Path, optimization: &str) -> std::path::PathBuf {
+    let binary = source.with_extension(format!("{optimization}{}", std::env::consts::EXE_SUFFIX));
+    let compiled = Command::new("clang")
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
+        .arg(source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}: {}",
+        binary.display(),
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    binary
+}
+
+fn assert_native(binary: &Path, expected: Result<i64, &str>) {
+    let output = Command::new(binary).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    match expected {
+        Ok(value) => {
+            assert!(output.status.success(), "{}: {stderr}", binary.display());
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).trim(),
+                value.to_string()
+            );
+        }
+        Err(contract) => {
+            assert_eq!(output.status.code(), Some(70), "{}", binary.display());
+            assert!(stderr.contains(contract), "{}: {stderr}", binary.display());
+        }
+    }
 }
 
 fn raw_wasm(root: &Path, name: &str, module: &[u8], expected: i64) {

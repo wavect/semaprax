@@ -1,8 +1,8 @@
 //! Authored, pending execution: exact application helper versus its frozen
 //! indexed helper and a host oracle. Core fixtures do not claim a Wasm command
 //! adapter for the native-only Catalog Project.
-use super::{raw_wasm, Command, Path};
-use semaprax::{codegen, format, graph, hir, interpreter};
+use super::{assert_interpreted, assert_native, compile_native, raw_wasm, Path};
+use semaprax::{codegen, format, graph, hir};
 
 const ORDER: &str = include_str!("../../../examples/catalog-scoped-record-successor/src/order.spx");
 const OLD_ORDER: &str = include_str!(
@@ -46,37 +46,12 @@ fn assert_engines(root: &Path, name: &str, source: &str, expected: i64, string_b
     let wire: serde_json::Value = serde_json::from_str(&projection).unwrap();
     assert_eq!(wire["schema"], "semaprax.graph.v83");
     std::fs::write(&path, canonical).unwrap();
-    let outcome = interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
-    assert!(outcome.returned, "{name}: {}", outcome.envelope);
-    interpreter::verify_envelope(&outcome.envelope).unwrap();
-    let wire: serde_json::Value = serde_json::from_str(&outcome.envelope).unwrap();
-    assert_eq!(wire["payload"]["outcome"]["value"], expected.to_string());
+    assert_interpreted(&path, "app.main", Some(expected));
     let c = root.join(format!("{name}.c"));
     std::fs::write(&c, codegen::emit_c(&parsed).unwrap()).unwrap();
     for optimization in ["-O0", "-O2"] {
-        let binary = root.join(format!("{name}-{optimization}"));
-        let compiled = Command::new("clang")
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-            .arg(&c)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{name}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        let output = Command::new(binary).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{name}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout).trim(),
-            expected.to_string()
-        );
+        let binary = compile_native(&c, optimization);
+        assert_native(&binary, Ok(expected));
     }
     let module = semaprax::wasm::emit_module(&parsed).unwrap();
     assert_eq!(module, semaprax::wasm::emit_module(&parsed).unwrap());
@@ -87,11 +62,7 @@ fn assert_engines(root: &Path, name: &str, source: &str, expected: i64, string_b
 
 #[test]
 fn catalog_identifier_matches_frozen_helper_and_byte_oracle_on_every_engine() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-catalog-byte-helper-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("catalog-byte-helper");
     let old = helper(OLD_ORDER)
         .replace("catalog.identifier", "catalog.original_identifier")
         .replace("fn identifier(", "fn original_identifier(");
@@ -124,7 +95,6 @@ fn catalog_identifier_matches_frozen_helper_and_byte_oracle_on_every_engine() {
         let source = format!("module app.catalog_identifier;\n{}\n{old}\n@id(\"app.main\") fn main()->i64 {{ let value={}; let before=original_identifier(string_as_str(value)); let after=identifier(string_as_str(value)); if before=={expected} && after=={expected} {{0}}else{{1}} }}", helper(ORDER), literal(value));
         assert_engines(&root, &format!("case-{index}"), &source, 0, value.len());
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 // Test-only observation: fold each visited byte before testing the production
@@ -150,11 +120,7 @@ fn prefix(value:borrow str)->i64 {
 
 #[test]
 fn catalog_identifier_early_stop_observes_exact_prefix_and_skips_failure_sentinel() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-catalog-byte-prefix-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("catalog-byte-prefix");
     // Bounds skip all observation; invalid first/middle/last bytes terminate in
     // order. The sentinel is invalid too and would fail if eagerly observed.
     for (index, value) in [
@@ -198,37 +164,16 @@ fn catalog_identifier_early_stop_observes_exact_prefix_and_skips_failure_sentine
     let parsed = semaprax::check(&source, &path).unwrap();
     hir::validate(&hir::resolve(&parsed).unwrap()).unwrap();
     std::fs::write(&path, &source).unwrap();
-    let outcome = interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
-    assert!(!outcome.returned);
-    interpreter::verify_envelope(&outcome.envelope).unwrap();
-    let wire: serde_json::Value = serde_json::from_str(&outcome.envelope).unwrap();
-    assert_eq!(
-        wire["payload"]["outcome"]["status"]["domain_id"],
-        "semaprax.contract.v1"
-    );
-    assert_eq!(wire["payload"]["outcome"]["status"]["code"], 1);
+    assert_interpreted(&path, "app.main", None);
     let c = root.join("sentinel-reached.c");
     std::fs::write(&c, codegen::emit_c(&parsed).unwrap()).unwrap();
     for optimization in ["-O0", "-O2"] {
-        let binary = root.join(format!("sentinel-reached-{optimization}"));
-        let compiled = Command::new("clang")
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-            .arg(&c)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
+        let binary = compile_native(&c, optimization);
+        assert_native(
+            &binary,
+            Err("requires byte != 33u8 in catalog.prefix.observe"),
         );
-        let output = Command::new(binary).output().unwrap();
-        assert_eq!(output.status.code(), Some(70));
-        assert!(String::from_utf8_lossy(&output.stderr)
-            .contains("requires byte != 33u8 in catalog.prefix.observe"));
     }
     let module = semaprax::wasm::emit_module(&parsed).unwrap();
     raw_wasm(&root, "catalog-failure-1", &module, 0);
-    std::fs::remove_dir_all(root).unwrap();
 }

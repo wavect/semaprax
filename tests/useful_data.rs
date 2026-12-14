@@ -14,6 +14,8 @@
 
 #[path = "support/refused_connection.rs"]
 mod refused_connection;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 #[path = "useful_data/agent_response_project.rs"]
 mod agent_response_project;

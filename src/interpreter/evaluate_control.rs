@@ -212,27 +212,21 @@ impl Evaluator<'_> {
                                 word[..width].copy_from_slice(&bytes[index..index + width]);
                                 Some(u64::from_le_bytes(word))
                             })?;
+                            use hir::{CompilerDeclaration as Id, DeclarationId};
                             let (case, fields) = match decoded {
                                 Some(value) => (
-                                    hir::DeclarationId::new(crate::prelude::OPTION_SOME_ID),
+                                    Id::OptionSome,
                                     BTreeMap::from([(
-                                        hir::DeclarationId::new(
-                                            crate::prelude::OPTION_SOME_VALUE_ID,
-                                        ),
+                                        DeclarationId::compiler(Id::OptionSomeValue),
                                         Value::Usize(value),
                                     )]),
                                 ),
-                                None => (
-                                    hir::DeclarationId::new(crate::prelude::OPTION_NONE_ID),
-                                    BTreeMap::new(),
-                                ),
+                                None => (Id::OptionNone, BTreeMap::new()),
                             };
                             Ok(Value::Variant(Arc::new(OwnedVariantValue {
                                 ty: expression.ty.clone(),
-                                variant: hir::DeclarationId::compiler(
-                                    hir::CompilerDeclaration::Option,
-                                ),
-                                case,
+                                variant: DeclarationId::compiler(Id::Option),
+                                case: DeclarationId::compiler(case),
                                 fields,
                             })))
                         }

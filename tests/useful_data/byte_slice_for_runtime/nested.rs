@@ -25,72 +25,27 @@ fn nested_byte_traversal_matches_manual_loop_on_interpreter_native_and_wasm() {
         + "\n@id(\"app.nested.reject\") fn reject(value:u8)->u8 requires value != 3u8 {value}\n";
     let failed_ast = semaprax::check(&failure, "nested-byte-failure.spx").unwrap();
     hir::validate(&hir::resolve(&failed_ast).unwrap()).unwrap();
-    let root =
-        std::env::temp_dir().join(format!("semaprax-nested-byte-for-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("nested-byte-for");
     for (name, source, program, value) in [
         ("nested", NESTED, &ast, Some(expected)),
         ("view-failure", failure.as_str(), &failed_ast, None),
     ] {
         let path = root.join(format!("{name}.spx"));
         std::fs::write(&path, source).unwrap();
-        let outcome = interpreter::interpret(
-            &path,
-            "app.nested.main",
-            &[],
-            &interpreter::InterpreterOptions::default(),
-        )
-        .unwrap();
-        if let Some(value) = value {
-            assert!(outcome.returned, "{}", outcome.envelope);
-            assert!(
-                outcome.envelope.contains(&format!("\"value\":\"{value}\"")),
-                "{}",
-                outcome.envelope
-            );
-        } else {
-            assert!(!outcome.returned);
-            let report: serde_json::Value = serde_json::from_str(&outcome.envelope).unwrap();
-            assert_eq!(
-                report["payload"]["outcome"]["status"]["domain_id"],
-                "semaprax.contract.v1"
-            );
-            assert_eq!(report["payload"]["outcome"]["status"]["code"], 1);
-        }
+        assert_interpreted(&path, "app.nested.main", value);
         let c = root.join(format!("{name}.c"));
         std::fs::write(&c, codegen::emit_c(program).unwrap()).unwrap();
         for optimization in ["-O0", "-O2"] {
-            let binary = root.join(format!("{name}-{optimization}"));
-            let compiled = Command::new("clang")
-                .args(["-std=c11", "-Wall", "-Wextra", "-Werror", optimization])
-                .arg(&c)
-                .arg("-o")
-                .arg(&binary)
-                .output()
-                .unwrap();
-            assert!(
-                compiled.status.success(),
-                "{}",
-                String::from_utf8_lossy(&compiled.stderr)
+            let binary = compile_native(&c, optimization);
+            assert_native(
+                &binary,
+                value.ok_or("requires value != 3u8 in app.nested.reject"),
             );
-            let outcome = Command::new(&binary).output().unwrap();
-            if let Some(value) = value {
-                assert!(outcome.status.success());
-                assert_eq!(
-                    String::from_utf8_lossy(&outcome.stdout).trim(),
-                    value.to_string()
-                );
-            } else {
-                assert_eq!(outcome.status.code(), Some(70));
-                assert!(String::from_utf8_lossy(&outcome.stderr)
-                    .contains("requires value != 3u8 in app.nested.reject"));
-            }
         }
         let module = semaprax::wasm::emit_module(program).unwrap();
         assert_eq!(module, semaprax::wasm::emit_module(program).unwrap());
         raw_wasm(&root, name, &module, value.unwrap_or(0));
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Exercise the host oracle itself with tiny ABI modules. The owning test above
@@ -172,11 +127,7 @@ fn borrowed_failure_host_keeps_owned_zero_byte_cleanup_strict() {
         module
     }
 
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-borrowed-failure-host-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::temp_dir::TempDir::new("borrowed-failure-host");
     let host = root.join("host.mjs");
     std::fs::write(&host, include_str!("host.mjs")).unwrap();
     for (label, copy, drop, fail, profile, accepted) in [
@@ -243,5 +194,4 @@ fn borrowed_failure_host_keeps_owned_zero_byte_cleanup_strict() {
             );
         }
     }
-    std::fs::remove_dir_all(root).unwrap();
 }

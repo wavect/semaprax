@@ -51,7 +51,22 @@ fn authored_status_inventory_precedes_cfg_and_has_exact_physical_boundary() {
         crate::bounded_output::with_limit_usage(charged, || declare(&program, function));
     assert!(!overflowed);
     assert_eq!(used, charged);
-    assert_eq!(exact.unwrap().0, sources);
+    let repeated = exact.unwrap().0;
+    assert_eq!(repeated, sources);
+    // Compare backing only after checking complete value equality. Both
+    // inventories are live, so fresh allocations cannot reuse an address.
+    let calls = |sources: &[StatusSource]| {
+        sources
+            .iter()
+            .filter_map(|source| match &source.producer {
+                StatusProducer::PropagatedCall { callee } => Some(callee.as_str().as_ptr()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let original = calls(&sources);
+    assert!(!original.is_empty());
+    assert_eq!(calls(&repeated), original);
     let (short, overflowed, _) =
         crate::bounded_output::with_limit_usage(charged - 1, || declare(&program, function));
     assert!(overflowed);

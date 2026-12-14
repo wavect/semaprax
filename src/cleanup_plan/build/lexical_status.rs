@@ -3,6 +3,7 @@
 use super::*;
 mod admission;
 use crate::hir::lexical_exit::ChildCursor;
+use crate::hir::CompilerDeclaration;
 use std::cell::Cell;
 use std::mem::size_of;
 const DEPTH: usize = 514;
@@ -15,7 +16,8 @@ struct Frame<'a> {
 }
 #[derive(Clone, Copy)]
 enum Producer<'a> {
-    Call(&'a str),
+    Call(&'a DeclarationId),
+    CompilerCall(CompilerDeclaration),
     Arithmetic(CheckedOperation, &'static [StatusCase]),
     Contract(ContractPhase, u32),
 }
@@ -67,7 +69,7 @@ fn expression<'a>(
         emit(
             &value.id,
             StatusLane::OwnerAdmission,
-            Producer::Call(call.callee.as_str()),
+            Producer::Call(call.callee),
         )?;
     }
     let operation = match &value.kind {
@@ -75,7 +77,7 @@ fn expression<'a>(
             if operation.as_str() != crate::byte_ops::RANGE_ID {
                 return Err(plan_error("unknown lexical byte-range status operation"));
             }
-            Some(Producer::Call(operation.as_str()))
+            Some(Producer::Call(operation))
         }
         ResolvedExprKind::Invoke { .. } | ResolvedExprKind::Closure { .. }
             if crate::hir::closure::once::call(value).is_some() =>
@@ -83,13 +85,18 @@ fn expression<'a>(
             Some(Producer::Call(
                 crate::hir::closure::once::call(value)
                     .expect("affine call")
-                    .0
-                    .as_str(),
+                    .0,
             ))
         }
-        ResolvedExprKind::Invoke { .. } => Some(Producer::Call("core.function.invoke")),
-        ResolvedExprKind::VecFieldRead { .. } => Some(Producer::Call(crate::vec_field::ID)),
-        ResolvedExprKind::LiteralFormat { .. } => Some(Producer::Call(crate::literal_format::ID)),
+        ResolvedExprKind::Invoke { .. } => {
+            Some(Producer::CompilerCall(CompilerDeclaration::FunctionInvoke))
+        }
+        ResolvedExprKind::VecFieldRead { .. } => {
+            Some(Producer::CompilerCall(CompilerDeclaration::VecField))
+        }
+        ResolvedExprKind::LiteralFormat { .. } => {
+            Some(Producer::CompilerCall(CompilerDeclaration::LiteralFormat))
+        }
         ResolvedExprKind::Call {
             callee, instance, ..
         } => {
@@ -132,17 +139,19 @@ fn expression<'a>(
                 {
                     return Err(plan_error("lexical status call has no typed target"));
                 }
-                Some(Producer::Call(id))
+                Some(Producer::Call(callee))
             }
         }
         ResolvedExprKind::HostCommandCall(call)
             if crate::command_io_ops::failure(call.operation)
                 == crate::command_io_ops::CommandIoFailure::Status =>
         {
-            Some(Producer::Call(crate::command_io_ops::id(call.operation)))
+            Some(Producer::CompilerCall(CompilerDeclaration::Command(
+                call.operation,
+            )))
         }
         ResolvedExprKind::NativeRustImportCall(call) if super::super::native_rust::owns(value) => {
-            Some(Producer::Call(call.import.as_str()))
+            Some(Producer::Call(&call.import))
         }
         ResolvedExprKind::Unary {
             op: UnaryOp::Neg, ..
@@ -312,7 +321,10 @@ pub(super) fn declare(
                 .checked_add(1)
                 .ok_or_else(|| plan_error("lexical status count overflow"))?;
             let bytes = match producer {
-                Producer::Call(id) => id.len(),
+                // Keep the original reservation for each occurrence, even when
+                // the retained declaration shares its backing with the expression.
+                Producer::Call(id) => id.as_str().len(),
+                Producer::CompilerCall(tag) => tag.text().len(),
                 Producer::Arithmetic(_, cases) => std::mem::size_of_val(cases),
                 Producer::Contract(..) => 0,
             };
@@ -348,8 +360,9 @@ pub(super) fn declare(
                 return Err(plan_error("duplicate authored lexical status identity"));
             }
             let producer = match producer {
-                Producer::Call(id) => StatusProducer::PropagatedCall {
-                    callee: DeclarationId::new(id),
+                Producer::Call(id) => StatusProducer::PropagatedCall { callee: id.clone() },
+                Producer::CompilerCall(tag) => StatusProducer::PropagatedCall {
+                    callee: DeclarationId::compiler(tag),
                 },
                 Producer::Arithmetic(operation, cases) => StatusProducer::CheckedArithmetic {
                     operation,

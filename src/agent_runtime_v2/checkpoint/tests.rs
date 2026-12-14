@@ -559,3 +559,66 @@ fn record_byte_limits_preserve_the_first_failure_in_each_direction() {
     assert_eq!(error.code, "SPX-G584");
     assert_eq!(error.message, rejected("value.hex").message);
 }
+
+#[test]
+fn effect_fields_share_limits_across_encoding_decoding_and_transport() {
+    let mut values = vec![
+        ("bool".into(), RetainedValue::Bool(false)),
+        ("signed".into(), RetainedValue::I32(i32::MIN)),
+        ("large".into(), RetainedValue::I64(i64::MAX)),
+        ("byte".into(), RetainedValue::U8(255)),
+        ("size".into(), RetainedValue::Usize(u64::MAX)),
+        ("bool2".into(), RetainedValue::Bool(true)),
+        ("zero".into(), RetainedValue::I64(0)),
+        ("x".repeat(240), RetainedValue::I64(-1)),
+    ];
+    for count in 0..=values.len() {
+        let prefix = &values[..count];
+        let wire = value::fields(prefix).unwrap();
+        assert_eq!(value::decode_fields(&wire).unwrap(), prefix);
+        let entries = prefix
+            .iter()
+            .map(|(id, scalar)| {
+                format!(
+                    "[\"{id}\",{}]",
+                    crate::agent_lifecycle::encode_value(scalar)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let transport =
+            format!("{{\"schema\":\"semaprax.agent-effect-fields.v1\",\"fields\":[{entries}]}}\n");
+        assert_eq!(
+            value::transport_bytes(prefix).unwrap(),
+            transport.len() as u64
+        );
+    }
+    let reject = |rows: &[(String, RetainedValue)], reason| {
+        let wire = Value::Array(
+            rows.iter()
+                .map(|(id, v)| json!({"field":id,"value":value::encode(v).unwrap()}))
+                .collect(),
+        );
+        for error in [
+            value::fields(rows).unwrap_err(),
+            value::decode_fields(&wire).unwrap_err(),
+            value::transport_bytes(rows).unwrap_err(),
+        ] {
+            assert_eq!(error.code, "SPX-G584");
+            assert_eq!(error.message, rejected(reason).message);
+        }
+    };
+    values.push(values[0].clone());
+    reject(&values, "effect.fields");
+    values.pop();
+    for index in 0..7 {
+        values[7].0 = values[index].0.clone();
+        reject(&values, "effect.field");
+    }
+    values[7].0 = "x".repeat(241);
+    reject(&values, "effect.field");
+    for invalid in [state(), RetainedValue::Bytes(vec![])] {
+        values[7] = ("field".into(), invalid);
+        reject(&values, "effect.field");
+    }
+}

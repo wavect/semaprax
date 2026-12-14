@@ -3,6 +3,7 @@ use super::*;
 use crate::hir::DeclarationId;
 use crate::interpreter::retained_call::{RetainedField, RetainedRecord};
 
+const MAX_EFFECT_FIELDS: usize = 8;
 const MAX_VALUE_BYTES: usize = 65536;
 
 pub(super) fn identifier(id: &str) -> bool {
@@ -127,29 +128,45 @@ pub(super) fn decode(v: &Value) -> Result<RetainedValue, Diagnostic> {
     }
     Ok(value)
 }
-pub(super) fn fields(values: &[(String, RetainedValue)]) -> Result<Value, Diagnostic> {
-    if values.len() > 8 {
+// The transport permits at most eight fields. Looking back over the
+// validated prefix takes at most 28 comparisons and needs no index.
+fn validate_effect_fields(values: &[(String, RetainedValue)]) -> Result<(), Diagnostic> {
+    if values.len() > MAX_EFFECT_FIELDS {
         return Err(rejected("effect.fields"));
     }
-    let mut seen = std::collections::BTreeSet::new();
-    let mut result = Vec::new();
-    for (id, value) in values {
+    for (index, (id, value)) in values.iter().enumerate() {
         if !identifier(id)
-            || !seen.insert(id)
-            || matches!(
+            || values[..index].iter().any(|(other, _)| other == id)
+            || !matches!(
                 value,
-                RetainedValue::Bytes(_) | RetainedValue::Record(_) | RetainedValue::Variant(_)
+                RetainedValue::Bool(_)
+                    | RetainedValue::I32(_)
+                    | RetainedValue::I64(_)
+                    | RetainedValue::U8(_)
+                    | RetainedValue::Usize(_)
             )
         {
             return Err(rejected("effect.field"));
         }
-        result.push(json!({"field":id,"value":encode(value)?}));
+    }
+    Ok(())
+}
+
+pub(super) fn fields(values: &[(String, RetainedValue)]) -> Result<Value, Diagnostic> {
+    validate_effect_fields(values)?;
+    let mut result = Vec::with_capacity(values.len());
+    for (id, value) in values {
+        result.push(Value::from_iter([
+            ("field", Value::from(id.as_str())),
+            ("value", encode(value)?),
+        ]));
     }
     Ok(Value::Array(result))
 }
+
 pub(super) fn decode_fields(v: &Value) -> Result<Vec<(String, RetainedValue)>, Diagnostic> {
     let entries = v.as_array().ok_or_else(|| rejected("effect.fields"))?;
-    if entries.len() > 8 {
+    if entries.len() > MAX_EFFECT_FIELDS {
         return Err(rejected("effect.fields"));
     }
     let result: Result<Vec<_>, Diagnostic> = entries
@@ -163,13 +180,13 @@ pub(super) fn decode_fields(v: &Value) -> Result<Vec<(String, RetainedValue)>, D
         })
         .collect();
     let result = result?;
-    fields(&result)?;
+    validate_effect_fields(&result)?;
     Ok(result)
 }
 
 /// Exact bytes of the existing typed-effect transport, independently measured.
 pub(super) fn transport_bytes(values: &[(String, RetainedValue)]) -> Result<u64, Diagnostic> {
-    fields(values)?;
+    validate_effect_fields(values)?;
     let mut bytes =
         b"{\"schema\":\"semaprax.agent-effect-fields.v1\",\"fields\":[]}\n".len() as u64;
     for (index, (id, value)) in values.iter().enumerate() {

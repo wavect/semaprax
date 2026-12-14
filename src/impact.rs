@@ -158,30 +158,31 @@ fn preview_with_hook(
     Ok(report)
 }
 
-#[derive(Clone)]
-struct AffectedFunction {
-    id: DeclarationId,
+struct AffectedFunction<'a> {
+    id: &'a DeclarationId,
     kind: PersistentCallableKind,
     depth: usize,
     operation_indices: BTreeSet<usize>,
 }
 
 struct ConsumerFact {
-    key: SourceConsumerKey,
     identity_origin: &'static str,
     roles: BTreeSet<SourceConsumerRole>,
     site_count: usize,
 }
 
-struct BuiltChanges {
+type ConsumerFacts<'a> = BTreeMap<&'a SourceConsumerKey, ConsumerFact>;
+type ImpactLayer<'a> = BTreeMap<&'a DeclarationId, BTreeSet<usize>>;
+
+struct BuiltChanges<'a> {
     json: String,
-    seeds: BTreeMap<DeclarationId, BTreeSet<usize>>,
+    seeds: ImpactLayer<'a>,
     /// Every declaration id this patch directly changes (a rename target or
     /// the owner of a changed call instance), independent of `seeds`: a
     /// session protocol's `via` is not a real call edge, so it must never
     /// feed `reverse_closure`, only the separate
     /// `session_protocols_affected_json` reverse lookup.
-    changed_ids: BTreeSet<DeclarationId>,
+    changed_ids: BTreeSet<&'a str>,
 }
 
 struct BuiltImpactReport {
@@ -236,17 +237,14 @@ fn build_report_with_complete_limits(
         .map_err(|error| vec![impact_invariant_error(error.message)])?;
     let serialize = || -> Result<_, Vec<Diagnostic>> {
         let built_changes = changes_json(preflight, &before, &call_index)?;
-        let all_affected = reverse_closure(&built_changes.seeds, &call_index, max_complete_nodes)?;
+        let all_affected = reverse_closure(built_changes.seeds, &call_index, max_complete_nodes)?;
         let operations = operations_json(preflight.operations());
         let patch_digest = patch_digest(preflight.patch_source());
         let session_protocols_affected =
             session_protocols_affected_json(preflight.before(), &built_changes.changed_ids);
 
-        let within_depth = all_affected
-            .iter()
-            .take_while(|fact| fact.depth <= options.depth)
-            .cloned()
-            .collect::<Vec<_>>();
+        let within_depth =
+            &all_affected[..all_affected.partition_point(|fact| fact.depth <= options.depth)];
         let node_selected = within_depth.len().min(options.max_nodes);
         render_with_budget(
             RenderInputs {
@@ -258,7 +256,7 @@ fn build_report_with_complete_limits(
                 changes: &built_changes.json,
                 session_protocols_affected: &session_protocols_affected,
                 all_affected: &all_affected,
-                within_depth: &within_depth,
+                within_depth,
                 node_selected,
             },
             max_complete_bytes,
@@ -409,19 +407,19 @@ fn operations_json(operations: &[PreflightOperation]) -> String {
         .budgeted_join(",")
 }
 
-fn changes_json(
-    preflight: &PatchPreflight,
+fn changes_json<'a>(
+    preflight: &'a PatchPreflight,
     before: &ResolvedProgram,
-    call_index: &PersistentCallIndex,
-) -> Result<BuiltChanges, Vec<Diagnostic>> {
+    call_index: &'a PersistentCallIndex,
+) -> Result<BuiltChanges<'a>, Vec<Diagnostic>> {
     let mut output = Vec::new();
-    let mut seeds = BTreeMap::<DeclarationId, BTreeSet<usize>>::new();
-    let mut changed_ids = BTreeSet::<DeclarationId>::new();
+    let mut seeds = ImpactLayer::new();
+    let mut changed_ids = BTreeSet::new();
     let consumers_by_change = consumers_by_change(preflight, before)?;
     for (change_index, change) in preflight.changes().iter().enumerate() {
         let consumers_json = consumers_by_change[change_index]
             .iter()
-            .map(consumer_json)
+            .map(|(key, fact)| consumer_json(key, fact))
             .collect::<Vec<_>>()
             .as_slice()
             .budgeted_join(",");
@@ -433,7 +431,7 @@ fn changes_json(
                 after,
                 operation_indices,
             } => {
-                changed_ids.insert(DeclarationId::new(target.as_str()));
+                changed_ids.insert(target.as_str());
                 output.push(bformat!(
                     "{{\"kind\":\"rename\",\"target\":{},\"target_kind\":{},\"before\":{},\"after\":{},\"classification\":\"source_projection\",\"operation_indices\":{},\"source_consumers\":[{}]}}",
                     quote_json(target),
@@ -469,10 +467,10 @@ fn changes_json(
                     ))]);
                 }
                 seeds
-                    .entry(site.owner.clone())
+                    .entry(&site.owner)
                     .or_default()
                     .extend(operation_indices.iter().copied());
-                changed_ids.insert(site.owner.clone());
+                changed_ids.insert(site.owner.as_str());
                 output.push(bformat!(
                     "{{\"kind\":\"call_instance\",\"expression\":{},\"containing_function\":{},\"containing_kind\":{},\"template\":{},\"before_type_arguments\":{},\"after_type_arguments\":{},\"before_instance\":{},\"after_instance\":{},\"classification\":\"behavioral_call_instance\",\"operation_indices\":{},\"source_consumers\":[{}]}}",
                     quote_json(expression),
@@ -503,10 +501,7 @@ fn changes_json(
 /// protocol or none is affected. A `via` binds by persistent id, so a plain
 /// display-name rename never breaks the binding -- this only reports that
 /// the realizer changed, for the caller's own awareness.
-fn session_protocols_affected_json(
-    before: &Program,
-    changed_ids: &BTreeSet<DeclarationId>,
-) -> String {
+fn session_protocols_affected_json(before: &Program, changed_ids: &BTreeSet<&str>) -> String {
     let mut protocols = Vec::new();
     for declaration in &before.session_protocols {
         let mut via = Vec::new();
@@ -536,12 +531,12 @@ fn session_protocols_affected_json(
     protocols.as_slice().budgeted_join(",")
 }
 
-fn consumers_by_change(
-    preflight: &PatchPreflight,
+fn consumers_by_change<'a>(
+    preflight: &'a PatchPreflight,
     before: &ResolvedProgram,
-) -> Result<Vec<Vec<ConsumerFact>>, Vec<Diagnostic>> {
+) -> Result<Vec<ConsumerFacts<'a>>, Vec<Diagnostic>> {
     let mut facts = (0..preflight.changes().len())
-        .map(|_| BTreeMap::<SourceConsumerKey, ConsumerFact>::new())
+        .map(|_| ConsumerFacts::new())
         .collect::<Vec<_>>();
     let mut edit_counts = vec![0usize; preflight.changes().len()];
     for edit in preflight.planned_edits() {
@@ -552,7 +547,7 @@ fn consumers_by_change(
             ))]);
         };
         edit_counts[edit.change] += 1;
-        let consumer = edit.consumer.clone().ok_or_else(|| {
+        let consumer = edit.consumer.as_ref().ok_or_else(|| {
             vec![impact_invariant_error(format!(
                 "planned edit {}..{} has no semantic source consumer",
                 edit.start, edit.end
@@ -583,9 +578,8 @@ fn consumers_by_change(
             }
         };
         let fact = change_facts
-            .entry(consumer.clone())
+            .entry(consumer)
             .or_insert_with(|| ConsumerFact {
-                key: consumer,
                 identity_origin,
                 roles: BTreeSet::new(),
                 site_count: 0,
@@ -593,11 +587,9 @@ fn consumers_by_change(
         fact.roles.insert(role);
         fact.site_count += 1;
     }
-    let mut output = Vec::with_capacity(facts.len());
-    for (change, change_facts) in facts.into_iter().enumerate() {
-        let change_facts = change_facts.into_values().collect::<Vec<_>>();
+    for (change, change_facts) in facts.iter().enumerate() {
         if change_facts
-            .iter()
+            .values()
             .map(|fact| fact.site_count)
             .sum::<usize>()
             != edit_counts[change]
@@ -607,12 +599,11 @@ fn consumers_by_change(
                 "semantic impact source-consumer coverage does not match planned edits",
             )]);
         }
-        output.push(change_facts);
     }
-    Ok(output)
+    Ok(facts)
 }
 
-fn consumer_json(fact: &ConsumerFact) -> String {
+fn consumer_json(key: &SourceConsumerKey, fact: &ConsumerFact) -> String {
     let roles = fact
         .roles
         .iter()
@@ -622,34 +613,25 @@ fn consumer_json(fact: &ConsumerFact) -> String {
         .budgeted_join(",");
     bformat!(
         "{{\"id\":{},\"kind\":{},\"identity_origin\":{},\"roles\":[{}],\"site_count\":{}}}",
-        quote_json(&fact.key.id),
-        quote_json(fact.key.kind.text()),
+        quote_json(&key.id),
+        quote_json(key.kind.text()),
         quote_json(fact.identity_origin),
         roles,
         fact.site_count
     )
 }
 
-fn reverse_closure(
-    seeds: &BTreeMap<DeclarationId, BTreeSet<usize>>,
-    index: &PersistentCallIndex,
+fn reverse_closure<'a>(
+    mut level: ImpactLayer<'a>,
+    index: &'a PersistentCallIndex,
     max_nodes: usize,
-) -> Result<Vec<AffectedFunction>, Vec<Diagnostic>> {
-    let mut minimum_depth = BTreeMap::<DeclarationId, usize>::new();
-    let mut provenance = BTreeMap::<DeclarationId, BTreeSet<usize>>::new();
-    let mut level = BTreeSet::new();
-    for (seed, operations) in seeds {
-        minimum_depth.insert(seed.clone(), 0);
-        provenance
-            .entry(seed.clone())
-            .or_default()
-            .extend(operations.iter().copied());
-        level.insert(seed.clone());
-    }
+) -> Result<Vec<AffectedFunction<'a>>, Vec<Diagnostic>> {
+    let mut visited = level.keys().copied().collect::<BTreeSet<_>>();
     let mut ordered = Vec::new();
     let mut depth = 0usize;
     while !level.is_empty() {
-        for id in &level {
+        let start = ordered.len();
+        for (id, operation_indices) in level {
             if ordered.len() == max_nodes {
                 return Err(vec![Diagnostic::io(
                     "SPX-G120",
@@ -667,56 +649,44 @@ fn reverse_closure(
                 ))]);
             }
             ordered.push(AffectedFunction {
-                id: id.clone(),
+                id,
                 kind,
                 depth,
-                operation_indices: provenance.get(id).cloned().unwrap_or_default(),
+                operation_indices,
             });
         }
-        let mut candidates = BTreeMap::<DeclarationId, BTreeSet<usize>>::new();
-        for id in &level {
+        // Check the whole layer before expanding it. All parents at this
+        // depth contribute to the same minimum-depth operation set.
+        let mut next = ImpactLayer::new();
+        for fact in &ordered[start..] {
+            let id = fact.id;
             let callers = index.callers_by_callee().get(id).ok_or_else(|| {
                 vec![impact_invariant_error(format!(
                     "reverse-call node `{id}` has no caller-index entry"
                 ))]
             })?;
             for caller in callers {
-                if !minimum_depth.contains_key(caller)
-                    && !candidates.contains_key(caller)
-                    && ordered.len().saturating_add(candidates.len()) == max_nodes
+                let seen = visited.contains(caller);
+                if !seen
+                    && ordered.len().saturating_add(next.len()) == max_nodes
+                    && !next.contains_key(caller)
                 {
                     return Err(vec![Diagnostic::io(
                         "SPX-G120",
                         "semantic review aggregate Impact v1 node budget is exhausted",
                     )]);
                 }
-                candidates
-                    .entry(caller.clone())
-                    .or_default()
-                    .extend(provenance.get(id).into_iter().flatten().copied());
+                // Keep back edges in the candidate count until the layer
+                // closes, preserving the existing aggregate budget check.
+                let operations = next.entry(caller).or_default();
+                if !seen {
+                    operations.extend(fact.operation_indices.iter().copied());
+                }
             }
         }
-        let candidate_depth = depth + 1;
-        let mut next = BTreeSet::new();
-        for (caller, operations) in candidates {
-            match minimum_depth.get(&caller).copied() {
-                None => {
-                    minimum_depth.insert(caller.clone(), candidate_depth);
-                    provenance.insert(caller.clone(), operations);
-                    next.insert(caller);
-                }
-                Some(known) if known == candidate_depth => {
-                    provenance
-                        .entry(caller.clone())
-                        .or_default()
-                        .extend(operations);
-                    next.insert(caller);
-                }
-                Some(_) => {}
-            }
-        }
+        next.retain(|&id, _| visited.insert(id));
         level = next;
-        depth = candidate_depth;
+        depth += 1;
     }
     Ok(ordered)
 }
@@ -729,8 +699,8 @@ struct RenderInputs<'a> {
     operations: &'a str,
     changes: &'a str,
     session_protocols_affected: &'a str,
-    all_affected: &'a [AffectedFunction],
-    within_depth: &'a [AffectedFunction],
+    all_affected: &'a [AffectedFunction<'a>],
+    within_depth: &'a [AffectedFunction<'a>],
     node_selected: usize,
 }
 
@@ -745,7 +715,7 @@ struct RenderState {
     affected_json: String,
 }
 
-fn affected_json(fact: &AffectedFunction) -> String {
+fn affected_json(fact: &AffectedFunction<'_>) -> String {
     format!(
         "{{\"id\":{},\"kind\":{},\"depth\":{},\"operation_indices\":{}}}",
         quote_json(fact.id.as_str()),
@@ -755,7 +725,7 @@ fn affected_json(fact: &AffectedFunction) -> String {
     )
 }
 
-fn frontier_json(fact: &AffectedFunction, reason: &'static str) -> String {
+fn frontier_json(fact: &AffectedFunction<'_>, reason: &'static str) -> String {
     format!(
         "{{\"id\":{},\"kind\":{},\"depth\":{},\"reasons\":[{}],\"operation_indices\":{}}}",
         quote_json(fact.id.as_str()),

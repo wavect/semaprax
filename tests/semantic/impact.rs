@@ -436,6 +436,25 @@ fn multi_seed_cycle_and_diamond_merge_only_minimum_depth_provenance() {
     assert_eq!(main["depth"], 2);
     assert_eq!(main["operation_indices"], serde_json::json!([0, 1]));
 
+    // A cut after the seed layer must carry the complete merged provenance
+    // even though the shared caller itself has not yet been emitted.
+    for (depth, nodes, reason) in [(0, 256, "depth"), (8, 2, "max_nodes")] {
+        let options = impact::SemanticImpactOptions::new(depth, 64 * 1024, nodes).unwrap();
+        let text = impact::preview(&fixture.source, &fixture.patch, &options).unwrap();
+        let page: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            page["affected_functions"].as_array().unwrap(),
+            &affected[..2]
+        );
+        let frontier = page["frontier"].as_array().unwrap();
+        assert_eq!(frontier.len(), 1);
+        assert_eq!(frontier[0]["id"], "impact.shared");
+        assert_eq!(frontier[0]["depth"], 1);
+        assert_eq!(frontier[0]["operation_indices"], serde_json::json!([0, 1]));
+        assert_eq!(frontier[0]["reasons"], serde_json::json!([reason]));
+        assert_eq!(page["truncation"]["deferred_known_nodes"], 1);
+    }
+
     let node_bounded: serde_json::Value = serde_json::from_str(
         &impact::preview(
             &fixture.source,

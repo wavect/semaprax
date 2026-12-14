@@ -1,81 +1,28 @@
 //! Candidate deployment-contract v5 transport, authored and intentionally unrun.
 
-use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::{McpSession, VNextSession};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "candidate/analysis-deployment-contract-evidence";
 const DECLARATION_SCHEMA: &str = "semaprax.project-candidate-deployment-contract-declaration.v1";
 const EVIDENCE_SCHEMA: &str = "semaprax.project-candidate-deployment-contract-evidence.v1";
 const CHUNK_SCHEMA: &str = "semaprax.image-candidate-deployment-contract-evidence-chunk.v1";
 const DOMAIN: &[u8] = b"semaprax.project-candidate-deployment-contract-declaration.v1\0";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-deployment-contract-transport-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidates: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: candidates,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":"deployment-contract","method":method,"params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame("deployment-contract", method, params)
 }
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn open(session: &mut VNextSession) -> String {
     payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -169,9 +116,9 @@ fn report(
 
 #[test]
 fn exact_caller_declaration_reassembles_candidate_bound_read_only_evidence() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut session = fixture.candidate_session(true);
     let candidate = open(&mut session);
     let (declaration, declaration_digest) = declaration(&candidate);
     let report = report(&mut session, &candidate, &declaration, &declaration_digest);
@@ -200,20 +147,20 @@ fn exact_caller_declaration_reassembles_candidate_bound_read_only_evidence() {
     );
     assert!(!session.parallel_read_methods().contains(&METHOD));
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn candidate_read_grant_selects_closed_schema_generated_clients_and_mcp_tool() {
-    let fixture = Fixture::new();
-    let mut unavailable = fixture.session(false);
+    let fixture = ProjectFixture::calculator();
+    let mut unavailable = fixture.candidate_session(false);
     assert_eq!(
         call(&mut unavailable, METHOD, json!({}))["error"]["code"],
         -32601
     );
     unavailable.finish().unwrap();
 
-    let mut direct = fixture.session(true);
+    let mut direct = fixture.candidate_session(true);
     let image = direct.image_revision().to_owned();
     let candidate = open(&mut direct);
     let (declaration, declaration_digest) = declaration(&candidate);
@@ -273,7 +220,7 @@ fn candidate_read_grant_selects_closed_schema_generated_clients_and_mcp_tool() {
         assert!(source.contains("decode_request_candidate_analysis_deployment_contract_evidence"));
     }
 
-    let mcp_host = fixture.session(true);
+    let mcp_host = fixture.candidate_session(true);
     assert_eq!(mcp_host.image_revision(), image);
     let mut mcp = McpSession::new(mcp_host).unwrap();
     let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -343,9 +290,9 @@ fn candidate_read_grant_selects_closed_schema_generated_clients_and_mcp_tool() {
 
 #[test]
 fn stale_digest_unknown_parameters_and_invalid_chunks_fail_before_any_authority() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut session = fixture.candidate_session(true);
     let candidate = open(&mut session);
     let (declaration, declaration_digest) = declaration(&candidate);
     let valid = json!({"candidate_revision":candidate,"declaration":declaration,
@@ -381,5 +328,5 @@ fn stale_digest_unknown_parameters_and_invalid_chunks_fail_before_any_authority(
         .unwrap()
         .contains("SPX-G427"));
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

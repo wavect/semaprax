@@ -1,125 +1,23 @@
 //! Read-only candidate merge preview transport: authored tests, unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use crate::image_rpc::{bound as call, bound_frame as frame};
+use crate::replace_body as changed;
+use crate::retained_candidates as inventory;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateArchive, SemanticChange,
-};
+use semaprax::project::ProjectCandidate;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-merge-preview-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-    fn session(&self, parents: &[&ProjectCandidate]) -> VNextSession {
-        let mut session = VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        for parent in parents {
-            let archive =
-                ProjectCandidateArchive::prepare(parent, parent.candidate_digest()).unwrap();
-            session
-                .restore_candidate_archive(
-                    archive.to_json().as_bytes(),
-                    archive.archive_digest(),
-                    archive.candidate_digest(),
-                )
-                .unwrap();
-        }
-        session
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn changed(base: &ProjectCandidate, target: &str, value: i64) -> ProjectCandidate {
-    let intent =
-        json!({"kind":"replace_function_body","target":target,"body":{"kind":"i64","value":value}});
-    base.apply(
-        base.candidate_digest(),
-        &SemanticChange::new(base.revision().project_revision(), &intent).unwrap(),
-    )
-    .unwrap()
-}
-fn frame(session: &VNextSession, id: usize, method: &str, mut params: Value) -> Vec<u8> {
-    params["image_revision"] = json!(session.image_revision());
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let request = frame(session, 1, method, params);
-    serde_json::from_slice(&session.handle_frame(&request).unwrap()).unwrap()
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
 fn params(left: &ProjectCandidate, right: &ProjectCandidate) -> Value {
     json!({"candidate_revision":left.candidate_digest(),"other_candidate_revision":right.candidate_digest()})
-}
-
-fn inventory(session: &mut VNextSession, project: &str) -> Value {
-    // Existing explicit refresh exposes the retained inventory. With unchanged
-    // source it supplies before/after registry observations for the read test.
-    payload(call(
-        session,
-        "workspace/refresh",
-        json!({"expected_new_project_revision":project}),
-    ))["retained_candidates"]
-        .clone()
 }
 
 #[test]
 fn sequential_and_bounded_parallel_previews_match_library_bytes_without_registering_either_result()
 {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.open_candidate();
     let left = changed(&base, "calculator.add", 17);
     let right = changed(&base, "calculator.subtract", 23);
     let left_bytes = left.to_json().to_owned();
@@ -136,8 +34,8 @@ fn sequential_and_bounded_parallel_previews_match_library_bytes_without_register
             .unwrap(),
     )
     .unwrap();
-    let mut sequential = fixture.session(&[&left, &right]);
-    let mut parallel = fixture.session(&[&left, &right]);
+    let mut sequential = fixture.session_with_candidates(&[&left, &right]);
+    let mut parallel = fixture.session_with_candidates(&[&left, &right]);
     let before = inventory(&mut parallel, base.base_revision().project_revision());
     assert_eq!(before.as_array().unwrap().len(), 2);
     let image = parallel.image_revision().to_owned();
@@ -207,7 +105,7 @@ fn sequential_and_bounded_parallel_previews_match_library_bytes_without_register
     assert_eq!(after, before);
     assert_eq!(left.to_json(), left_bytes);
     assert_eq!(right.to_json(), right_bytes);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     sequential.finish().unwrap();
     parallel.finish().unwrap();
 }
@@ -215,7 +113,7 @@ fn sequential_and_bounded_parallel_previews_match_library_bytes_without_register
 #[test]
 fn candidate_grant_selects_closed_readonly_schema_and_clients_but_old_protocols_do_not_gain_the_route(
 ) {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let mut readonly = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
     assert_eq!(
         call(&mut readonly, "candidate/merge-preview", json!({}))["error"]["code"],
@@ -239,7 +137,7 @@ fn candidate_grant_selects_closed_readonly_schema_and_clients_but_old_protocols_
             serde_json::from_slice(&old.handle_frame(request.as_bytes()).unwrap()).unwrap();
         assert_eq!(response["error"]["code"], -32601);
     }
-    let mut session = fixture.session(&[]);
+    let mut session = fixture.session_with_candidates(&[]);
     let bundle = payload(call(&mut session, "protocol/schemas", json!({})));
     let method = bundle["methods"]
         .as_array()
@@ -294,13 +192,13 @@ fn candidate_grant_selects_closed_readonly_schema_and_clients_but_old_protocols_
 
 #[test]
 fn malformed_and_unknown_parent_requests_match_sequential_errors_and_do_not_relax_worker_bounds() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.open_candidate();
     let left = changed(&base, "calculator.add", 17);
     let right = changed(&base, "calculator.subtract", 23);
-    let mut sequential = fixture.session(&[&left, &right]);
-    let mut parallel = fixture.session(&[&left, &right]);
+    let mut sequential = fixture.session_with_candidates(&[&left, &right]);
+    let mut parallel = fixture.session_with_candidates(&[&left, &right]);
     let unknown = format!("sha256:{}", "0".repeat(64));
     let requests = [
         frame(
@@ -364,29 +262,29 @@ fn malformed_and_unknown_parent_requests_match_sequential_errors_and_do_not_rela
         .as_str()
         .unwrap()
         .contains("SPX-G282"));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn source_drift_prevents_preview_output_in_sequential_and_parallel_paths() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let base = fixture.open_candidate();
     let left = changed(&base, "calculator.add", 17);
     let right = changed(&base, "calculator.subtract", 23);
-    let mut sequential = fixture.session(&[&left, &right]);
-    let mut parallel = fixture.session(&[&left, &right]);
+    let mut sequential = fixture.session_with_candidates(&[&left, &right]);
+    let mut parallel = fixture.session_with_candidates(&[&left, &right]);
     let request = frame(
         &parallel,
         1,
         "candidate/merge-preview",
         params(&left, &right),
     );
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let old = std::fs::read_to_string(&path).unwrap();
     let changed = old.replace("multiply(6, 7)", "multiply(6, 8)");
     assert_ne!(changed, old);
     std::fs::write(path, changed).unwrap();
-    let disk = fixture.bytes();
+    let disk = fixture.calculator_bytes();
     let response: Value =
         serde_json::from_slice(&sequential.handle_frame(&request).unwrap()).unwrap();
     assert!(response.get("error").is_some());
@@ -394,5 +292,5 @@ fn source_drift_prevents_preview_output_in_sequential_and_parallel_paths() {
     assert!(parallel
         .handle_read_batch(&[request.as_slice()], 2)
         .is_err());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

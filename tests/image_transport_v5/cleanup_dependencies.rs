@@ -1,34 +1,19 @@
 //! Read-only cleanup dependency transport regressions, authored and unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::call;
+use crate::image_rpc::frame;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectSemanticImage, SemanticChange,
-};
+use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const METHOD: &str = "image/cleanup-dependencies";
 const TARGET: &str = "cleanup.packet.payload";
-const PATHS: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-cleanup-dependency-rpc-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let fixture = Self(root.canonicalize().unwrap());
-        std::fs::write(
-            fixture.manifest(),
-            r#"schema = "semaprax.project.v8"
+
+fn project() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "image-cleanup-dependencies",
+        r#"schema = "semaprax.project.v8"
 name = "cleanup-dependencies"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -37,9 +22,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["cleanup.public"]
 tests = ["cleanup.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module cleanup.core;
@@ -63,59 +46,21 @@ use function @id("cleanup.public") from cleanup.core as public_value;
 @id("cleanup.test") fn main()->i64 {if public_value(42)==42 {0}else{1}}
 "#,
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(fixture.0.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        fixture
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(&self.manifest(), VNextPolicy::default()).unwrap()
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        PATHS
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn frame(id: u64, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
-}
+
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
 
 #[test]
 fn readonly_chunks_reassemble_exact_cleanup_report_and_do_not_grant_candidate_authority() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let image = fixture.image();
-    let mut session = fixture.session();
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let image = fixture.semantic_image();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     assert_eq!(session.image_revision(), image.image_digest());
     let expected = image
         .cleanup_dependencies(image.image_digest(), TARGET)
@@ -163,13 +108,16 @@ fn readonly_chunks_reassemble_exact_cleanup_report_and_do_not_grant_candidate_au
         );
     }
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
 }
 
 #[test]
 fn discovery_exposes_closed_readonly_schema_and_clients_without_changing_legacy_profiles() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = project();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
     assert!(capabilities["methods"]
         .as_array()
@@ -242,9 +190,9 @@ fn discovery_exposes_closed_readonly_schema_and_clients_without_changing_legacy_
 
 #[test]
 fn invalid_and_stale_reads_do_not_poison_reports_and_source_drift_remains_absorbing() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session();
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let expected = bound(&mut session, METHOD, json!({"target":TARGET}));
     payload(expected.clone());
     let stale = call(
@@ -275,11 +223,14 @@ fn invalid_and_stale_reads_do_not_poison_reports_and_source_drift_remains_absorb
         bound(&mut session, METHOD, json!({"target":TARGET})),
         expected
     );
-    assert_eq!(fixture.bytes(), disk);
-    let path = fixture.0.join("src/core.spx");
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
+    let path = fixture.path().join("src/core.spx");
     let source = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("{source}\n// independent editor change\n")).unwrap();
-    let drifted = fixture.bytes();
+    let drifted = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
     assert!(bound(&mut session, METHOD, json!({"target":TARGET}))
         .get("error")
         .is_some());
@@ -290,15 +241,18 @@ fn invalid_and_stale_reads_do_not_poison_reports_and_source_drift_remains_absorb
     );
     assert!(session.handle_read_batch(&[request.as_slice()], 1).is_err());
     assert!(session.finish().is_err());
-    assert_eq!(fixture.bytes(), drifted);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        drifted
+    );
 }
 
 #[test]
 fn parallel_cleanup_reads_preserve_sequential_bytes_order_and_read_only_whitelist() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut sequential = fixture.session();
-    let mut parallel = fixture.session();
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let mut sequential = fixture.vnext_session(VNextPolicy::default());
+    let mut parallel = fixture.vnext_session(VNextPolicy::default());
     let revision = parallel.image_revision();
     let requests = [
         frame(
@@ -354,15 +308,18 @@ fn parallel_cleanup_reads_preserve_sequential_bytes_order_and_read_only_whitelis
         assert_eq!(response["error"]["code"], -32601);
     }
     parallel.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
 }
 
 #[test]
 fn candidate_chunks_bind_both_target_and_candidate_in_immutable_read_batches() {
     const CANDIDATE_METHOD: &str = "candidate/cleanup-dependencies";
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut readonly = fixture.session();
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let mut readonly = fixture.vnext_session(VNextPolicy::default());
     assert_eq!(
         bound(&mut readonly, CANDIDATE_METHOD, json!({}))["error"]["code"],
         -32601
@@ -471,5 +428,8 @@ fn candidate_chunks_bind_both_target_and_candidate_in_immutable_read_batches() {
     );
     assert_eq!(unknown["error"]["code"], -32000);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
 }

@@ -1,85 +1,11 @@
 //! Typed-hole restart recovery evidence, authored and intentionally unrun.
-use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
+use crate::calculator_draft as draft;
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use crate::image_rpc::{bound, call};
+use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextSession};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-recovery-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, prepare: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: prepare,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
-}
-fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
-    params["image_revision"] = json!(session.image_revision());
-    call(session, method, params)
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
-fn draft(session: &mut VNextSession) -> Value {
-    let candidate = payload(bound(session, "candidate/open", json!({})));
-    let first = payload(bound(
-        session,
-        "hole/open",
-        json!({"candidate_revision":candidate["candidate_revision"],"target":"calculator.add","hole_id":"add"}),
-    ));
-    payload(bound(
-        session,
-        "hole/open",
-        json!({"candidate_revision":candidate["candidate_revision"],"draft_revision":first["draft_revision"],"target":"calculator.subtract","hole_id":"subtract"}),
-    ))
-}
 fn export(session: &mut VNextSession, draft: &Value) -> String {
     let mut offset = 0usize;
     let mut bytes = String::new();
@@ -124,9 +50,9 @@ fn export(session: &mut VNextSession, draft: &Value) -> String {
 
 #[test]
 fn restart_restores_only_the_draft_and_requires_all_remaining_fills() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut original = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut original = fixture.candidate_session(true);
     let opened = draft(&mut original);
     let partial = payload(bound(
         &mut original,
@@ -146,7 +72,7 @@ fn restart_restores_only_the_draft_and_requires_all_remaining_fills() {
     ));
     assert_eq!(same_session, partial);
     drop(original);
-    let mut restarted = fixture.session(true);
+    let mut restarted = fixture.candidate_session(true);
     let restored = payload(bound(
         &mut restarted,
         "hole/recovery-restore",
@@ -191,13 +117,13 @@ fn restart_restores_only_the_draft_and_requires_all_remaining_fills() {
     assert_eq!(complete["source_authority"], false);
     assert_eq!(complete["tests"], "not_run");
     assert!(complete["candidate_revision"].is_string());
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn recovery_methods_require_v5_candidate_permission_and_are_absent_from_old_profiles() {
-    let fixture = Fixture::new();
-    let mut readonly = fixture.session(false);
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = fixture.candidate_session(false);
     for method in ["hole/recovery-export", "hole/recovery-restore"] {
         assert_eq!(
             bound(&mut readonly, method, json!({}))["error"]["code"],
@@ -216,7 +142,7 @@ fn recovery_methods_require_v5_candidate_permission_and_are_absent_from_old_prof
             assert_eq!(response["error"]["code"], -32601);
         }
     }
-    let mut enabled = fixture.session(true);
+    let mut enabled = fixture.candidate_session(true);
     let schema = payload(call(&mut enabled, "protocol/schemas", json!({})));
     for name in ["hole/recovery-export", "hole/recovery-restore"] {
         let method = schema["methods"]
@@ -247,12 +173,12 @@ fn recovery_methods_require_v5_candidate_permission_and_are_absent_from_old_prof
 
 #[test]
 fn malformed_and_stale_recovery_requests_do_not_install_drafts() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut first = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut first = fixture.candidate_session(true);
     let opened = draft(&mut first);
     let saved: Value = serde_json::from_str(&export(&mut first, &opened)).unwrap();
-    let mut restarted = fixture.session(true);
+    let mut restarted = fixture.candidate_session(true);
     let mut invalid = saved.clone();
     invalid["approval"] = json!(true);
     assert!(bound(
@@ -282,13 +208,13 @@ fn malformed_and_stale_recovery_requests_do_not_install_drafts() {
         json!({"capsule":saved}),
     ));
     assert_eq!(restored["draft_revision"], opened["draft_revision"]);
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn explicit_refresh_clears_drafts_and_recovery_never_remaps_a_changed_source_base() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.candidate_session(true);
     let opened = draft(&mut session);
     let saved: Value = serde_json::from_str(&export(&mut session, &opened)).unwrap();
     let preview = payload(bound(&mut session, "workspace/refresh-preview", json!({})));
@@ -309,7 +235,7 @@ fn explicit_refresh_clears_drafts_and_recovery_never_remaps_a_changed_source_bas
         "hole/recovery-restore",
         json!({"capsule":saved}),
     ));
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let text = std::fs::read_to_string(&path)
         .unwrap()
         .replace("multiply(6, 7)", "multiply(6, 8)");
@@ -318,7 +244,7 @@ fn explicit_refresh_clears_drafts_and_recovery_never_remaps_a_changed_source_bas
         semaprax::format::canonical(&semaprax::parse(&text, "src/app.spx").unwrap()),
     )
     .unwrap();
-    let changed = fixture.bytes();
+    let changed = fixture.calculator_bytes();
     let preview = payload(bound(&mut session, "workspace/refresh-preview", json!({})));
     payload(bound(
         &mut session,
@@ -339,5 +265,5 @@ fn explicit_refresh_clears_drafts_and_recovery_never_remaps_a_changed_source_bas
     )
     .get("error")
     .is_some());
-    assert_eq!(fixture.bytes(), changed);
+    assert_eq!(fixture.calculator_bytes(), changed);
 }

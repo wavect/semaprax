@@ -1,27 +1,18 @@
 //! Authored, unrun transport evidence for retained generic-instance navigation.
-use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ImageFacet, ImageFacetOptions, ProjectSemanticImage,
-};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::call;
+use crate::image_rpc::frame;
+use crate::image_rpc::payload;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy};
+use semaprax::project::{ImageFacet, ImageFacetOptions, ProjectSemanticImage};
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const LIST: &str = "image/function-instances";
 const FACET: &str = "image/function-instance-facet";
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-instance-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn project() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "image-function-instances",
+        r#"schema = "semaprax.project.v8"
 name = "instance-transport"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -30,9 +21,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["instances.public"]
 tests = ["instances.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/app.spx",
                 "module instances.app;\n@id(\"instances.main\") fn main()->i64 {0}\n",
@@ -51,50 +40,10 @@ tests = ["instances.tests"]
                 "src/tests.spx",
                 "module instances.tests;\n@id(\"instances.test\") fn main()->i64 {0}\n",
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(&self.0.join("semaprax.toml"), VNextPolicy::default()).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn frame(id: usize, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn error(response: Value, code: &str) {
     assert!(response.get("result").is_none(), "{response}");
     assert!(
@@ -121,13 +70,13 @@ fn listing(image: &ProjectSemanticImage) -> Value {
 
 #[test]
 fn readonly_listing_and_all_instance_facets_match_library_and_parallel_frames() {
-    let fixture = Fixture::new();
-    let bytes = fixture.bytes();
-    let image = fixture.image();
+    let fixture = project();
+    let bytes = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let image = fixture.semantic_image();
     let original_image = image.to_json().to_owned();
     let list = listing(&image);
     assert_eq!(list["total_instances"], 2);
-    let mut session = fixture.session();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let list_params = json!({"image_revision":image.image_digest(),"target":"instances.keep"});
     assert_eq!(payload(call(&mut session, LIST, list_params.clone())), list);
     let empty = payload(call(
@@ -166,7 +115,7 @@ fn readonly_listing_and_all_instance_facets_match_library_and_parallel_frames() 
         assert_eq!(payload(call(&mut session, FACET, params.clone())), expected);
         frames.push(frame(index + 2, FACET, params));
     }
-    let mut sequential = fixture.session();
+    let mut sequential = fixture.vnext_session(VNextPolicy::default());
     let expected = frames
         .iter()
         .map(|frame| sequential.handle_frame(frame))
@@ -175,13 +124,16 @@ fn readonly_listing_and_all_instance_facets_match_library_and_parallel_frames() 
     for workers in [1, 2, 4] {
         assert_eq!(
             fixture
-                .session()
+                .vnext_session(VNextPolicy::default())
                 .handle_read_batch(&borrowed, workers)
                 .unwrap(),
             expected
         );
     }
-    let mut rpc = fixture.session().with_read_batch_workers(2).unwrap();
+    let mut rpc = fixture
+        .vnext_session(VNextPolicy::default())
+        .with_read_batch_workers(2)
+        .unwrap();
     let batch = payload(call(
         &mut rpc,
         "workspace/read-batch",
@@ -197,13 +149,16 @@ fn readonly_listing_and_all_instance_facets_match_library_and_parallel_frames() 
         .collect::<Vec<_>>();
     assert_eq!(batch["responses"], json!(texts));
     assert_eq!(image.to_json(), original_image);
-    assert_eq!(fixture.bytes(), bytes);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        bytes
+    );
 }
 
 #[test]
 fn discovery_closes_new_envelopes_but_explicitly_leaves_facet_items_opaque() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = project();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let bundle = payload(call(&mut session, "protocol/schemas", json!({})));
     for (method, params) in [(LIST, 5), (FACET, 8)] {
         let descriptor = bundle["methods"]
@@ -270,11 +225,7 @@ fn discovery_closes_new_envelopes_but_explicitly_leaves_facet_items_opaque() {
             assert!(source.contains(name), "{language}: {name}");
         }
     }
-    let mut old = ImageSession::open(
-        &fixture.0.join("semaprax.toml"),
-        ImageHostCapability::ReadOnly,
-    )
-    .unwrap();
+    let mut old = ImageSession::open(&fixture.manifest(), ImageHostCapability::ReadOnly).unwrap();
     for method in [LIST, FACET] {
         let response: Value =
             serde_json::from_slice(&old.handle_frame(&frame(1, method, json!({}))).unwrap())
@@ -285,12 +236,12 @@ fn discovery_closes_new_envelopes_but_explicitly_leaves_facet_items_opaque() {
 
 #[test]
 fn stale_selectors_malformed_requests_and_live_source_drift_fail_closed() {
-    let fixture = Fixture::new();
-    let image = fixture.image();
+    let fixture = project();
+    let image = fixture.semantic_image();
     let list = listing(&image);
     let row = &list["instances"][0];
     let handle = &row["facets"][0]["handle"];
-    let mut session = fixture.session();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let mut params = json!({"image_revision":image.image_digest(),"target":"instances.keep","instance_id":row["instance_id"],"facet":"signature","handle":handle});
     params["handle"] = json!(format!("sha256:{}", "0".repeat(64)));
     error(call(&mut session, FACET, params.clone()), "SPX-G229");
@@ -311,7 +262,7 @@ fn stale_selectors_malformed_requests_and_live_source_drift_fail_closed() {
         json!({"image_revision":image.image_digest(),"target":"instances.keep","page_size":0}),
     );
     assert_eq!(malformed["error"]["code"], -32602);
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.path().join("src/core.spx");
     let original = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, original + "\n").unwrap();
     let drifted = call(

@@ -1,86 +1,41 @@
 //! Contract expression transport coverage. Authored and intentionally unrun.
-use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextSession};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "calculator.divide";
 const CATALOG: &str = "candidate/contract-expression-catalog";
 const OPEN: &str = "hole/open-contract-expression";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-contract-hole-transport-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        let path = root.join("src/core.spx");
-        let source = std::fs::read_to_string(&path).unwrap();
-        assert!(source.contains("requires right != 0\n"));
-        std::fs::write(
-            path,
-            source.replace(
-                "requires right != 0\n",
-                "requires right != 0\n    ensures result == result\n",
-            ),
-        )
-        .unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, prepare: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: prepare,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
+
+fn contract_project() -> ProjectFixture {
+    let fixture = ProjectFixture::calculator();
+    let root = fixture.path();
+    let path = root.join("src/core.spx");
+    let source = std::fs::read_to_string(&path).unwrap();
+    assert!(source.contains("requires right != 0\n"));
+    std::fs::write(
+        path,
+        source.replace(
+            "requires right != 0\n",
+            "requires right != 0\n    ensures result == result\n",
+        ),
+    )
+    .unwrap();
+    fixture
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":"contract-holes","method":method,"params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame("contract-holes", method, params)
 }
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn id(value: Value, key: &str) -> String {
     value[key].as_str().unwrap().to_owned()
 }
@@ -122,9 +77,9 @@ fn query(session: &mut VNextSession, draft: &str, hole: &str) -> Value {
 
 #[test]
 fn phase_scope_failed_fills_and_completion_are_bound_to_immutable_drafts() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(true);
+    let fixture = contract_project();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.candidate_session(true);
     let candidate = open(&mut session);
     let catalog = catalog(&mut session, &candidate);
     assert_eq!(
@@ -230,14 +185,14 @@ fn phase_scope_failed_fills_and_completion_are_bound_to_immutable_drafts() {
     .get("error")
     .is_some());
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn body_and_contract_holes_recover_together_without_materializing_a_candidate() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(true);
+    let fixture = contract_project();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.candidate_session(true);
     let candidate = open(&mut session);
     let expression = selected(&catalog(&mut session, &candidate), "requires");
     let draft = id(
@@ -275,7 +230,7 @@ fn body_and_contract_holes_recover_together_without_materializing_a_candidate() 
         .unwrap()
         .iter()
         .any(|hole| hole["kind"] == "contract_expression"));
-    let mut restored = fixture.session(true);
+    let mut restored = fixture.candidate_session(true);
     let handle = payload(bound(
         &mut restored,
         "hole/recovery-restore",
@@ -296,20 +251,20 @@ fn body_and_contract_holes_recover_together_without_materializing_a_candidate() 
     .is_some());
     session.finish().unwrap();
     restored.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn discovery_selects_only_v5_candidate_authority_and_keeps_request_selectors_closed() {
-    let fixture = Fixture::new();
-    let mut readonly = fixture.session(false);
+    let fixture = contract_project();
+    let mut readonly = fixture.candidate_session(false);
     for method in [CATALOG, OPEN] {
         assert_eq!(
             call(&mut readonly, method, json!({}))["error"]["code"],
             -32601
         );
     }
-    let mut session = fixture.session(true);
+    let mut session = fixture.candidate_session(true);
     let schemas = payload(call(&mut session, "protocol/schemas", json!({})));
     for method in [CATALOG, OPEN] {
         let row = schemas["methods"]

@@ -1,66 +1,26 @@
 //! Candidate-bound compact dependency navigation: authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
-use semaprax::image_transport::{
-    ImageHostCapability, ImageSession, McpSession, VNextPolicy, VNextSession,
-};
-use semaprax::project::{
-    ImageDependencyPageOptions, ImageDependencyView, ProjectCandidate, SemanticChange,
-};
+use crate::image_rpc::facet_handle as handle;
+use crate::image_rpc::payload;
+use crate::image_rpc::{bound as call, bound_frame as frame};
+use crate::replace_body as changed;
+use crate::retained_candidates as inventory;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, McpSession, VNextPolicy};
+use semaprax::project::{ImageDependencyPageOptions, ImageDependencyView, ProjectCandidate};
 use serde_json::{json, Value};
 
 const TARGET: &str = "calculator.add";
 
-fn changed(base: &ProjectCandidate, target: &str, value: i64) -> ProjectCandidate {
-    let change = SemanticChange::new(
-        base.revision().project_revision(),
-        &json!({"kind":"replace_function_body","target":target,"body":{"kind":"i64","value":value}}),
-    )
-    .unwrap();
-    base.apply(base.candidate_digest(), &change).unwrap()
-}
-fn frame(session: &VNextSession, id: usize, method: &str, mut params: Value) -> Vec<u8> {
-    params["image_revision"] = json!(session.image_revision());
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let request = frame(session, 1, method, params);
-    serde_json::from_slice(&session.handle_frame(&request).unwrap()).unwrap()
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
-fn handle(summary: &Value, view: &str) -> String {
-    summary["facets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|facet| facet["view"] == view)
-        .unwrap()["handle"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
 fn page_params(candidate: &ProjectCandidate, summary: &Value, view: &str) -> Value {
     json!({"candidate_revision":candidate.candidate_digest(),"target":TARGET,"view":view,
         "handle":handle(summary,view),"page_size":1,"max_bytes":65536})
-}
-fn inventory(session: &mut VNextSession, project: &str) -> Value {
-    payload(call(
-        session,
-        "workspace/refresh",
-        json!({"expected_new_project_revision":project}),
-    ))["retained_candidates"]
-        .clone()
 }
 
 #[test]
 fn candidate_summary_and_pages_equal_library_reports_without_retaining_results() {
     let fixture = ProjectFixture::calculator();
     let disk = fixture.calculator_bytes();
-    let base = fixture.base_candidate();
+    let base = fixture.open_candidate();
     let candidate = changed(&base, "calculator.multiply", 41);
     let mut session = fixture.session_with_candidates(&[&candidate]);
     let before = inventory(&mut session, base.revision().project_revision());
@@ -291,7 +251,7 @@ fn candidate_grant_selects_closed_schemas_clients_and_mcp_tools_without_widening
 fn sequential_and_parallel_candidate_navigation_are_byte_identical_without_registry_mutation() {
     let fixture = ProjectFixture::calculator();
     let disk = fixture.calculator_bytes();
-    let base = fixture.base_candidate();
+    let base = fixture.open_candidate();
     let left = changed(&base, "calculator.multiply", 41);
     let right = changed(&base, "calculator.subtract", 43);
     let left_summary: Value = serde_json::from_str(
@@ -367,7 +327,7 @@ fn sequential_and_parallel_candidate_navigation_are_byte_identical_without_regis
 fn stale_candidates_foreign_references_and_changed_options_fail_without_poisoning_valid_reads() {
     let fixture = ProjectFixture::calculator();
     let disk = fixture.calculator_bytes();
-    let base = fixture.base_candidate();
+    let base = fixture.open_candidate();
     let left = changed(&base, "calculator.multiply", 41);
     let right = changed(&base, "calculator.subtract", 43);
     let mut session = fixture.session_with_candidates(&[&left, &right]);

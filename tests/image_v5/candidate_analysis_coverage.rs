@@ -1,23 +1,16 @@
 //! Candidate-bound analysis coverage transport; authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use crate::replace_body as changed;
+use crate::retained_candidates as inventory;
 use semaprax::image_transport::{
     ImageHostCapability, ImageSession, McpSession, VNextPolicy, VNextSession,
 };
-use semaprax::project::{
-    ProjectCandidate, SemanticChange, PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA,
-};
+use semaprax::project::PROJECT_CANDIDATE_ANALYSIS_COVERAGE_SCHEMA;
 use serde_json::{json, Value};
 
 const METHOD: &str = "candidate/analysis-coverage";
 
-fn changed(base: &ProjectCandidate, target: &str, value: i64) -> ProjectCandidate {
-    let change = SemanticChange::new(
-        base.revision().project_revision(),
-        &json!({"kind":"replace_function_body","target":target,"body":{"kind":"i64","value":value}}),
-    )
-    .unwrap();
-    base.apply(base.candidate_digest(), &change).unwrap()
-}
 fn frame(session: &VNextSession, id: usize, candidate: &str) -> Vec<u8> {
     json!({"jsonrpc":"2.0","id":id,"method":METHOD,"params":{
         "image_revision":session.image_revision(),"candidate_revision":candidate
@@ -37,30 +30,12 @@ fn call(session: &mut VNextSession, mut params: Value) -> Value {
     )
     .unwrap()
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
-fn inventory(session: &mut VNextSession, project: &str) -> Value {
-    let request = json!({"jsonrpc":"2.0","id":1,"method":"workspace/refresh","params":{
-        "image_revision":session.image_revision(),"expected_new_project_revision":project
-    }});
-    payload(
-        serde_json::from_slice(
-            &session
-                .handle_frame(request.to_string().as_bytes())
-                .unwrap(),
-        )
-        .unwrap(),
-    )["retained_candidates"]
-        .clone()
-}
 
 #[test]
 fn candidate_reports_match_library_and_parallel_reads_without_registry_mutation() {
     let fixture = ProjectFixture::calculator();
     let disk = fixture.calculator_bytes();
-    let base = fixture.base_candidate();
+    let base = fixture.open_candidate();
     let left = changed(&base, "calculator.multiply", 41);
     let right = changed(&base, "calculator.subtract", 43);
     let left_json = left.to_json().to_owned();
@@ -267,7 +242,7 @@ fn candidate_grant_selects_closed_schema_clients_and_mcp_without_widening_old_pr
 fn stale_image_unknown_candidate_and_extra_parameters_fail_before_valid_recovery() {
     let fixture = ProjectFixture::calculator();
     let disk = fixture.calculator_bytes();
-    let base = fixture.base_candidate();
+    let base = fixture.open_candidate();
     let candidate = changed(&base, "calculator.multiply", 41);
     let mut session = fixture.session_with_candidates(&[&candidate]);
     let unknown = format!("sha256:{}", "0".repeat(64));
@@ -303,7 +278,7 @@ fn stale_image_unknown_candidate_and_extra_parameters_fail_before_valid_recovery
 #[test]
 fn live_source_drift_blocks_transport_while_candidate_report_remains_immutable() {
     let fixture = ProjectFixture::calculator();
-    let base = fixture.base_candidate();
+    let base = fixture.open_candidate();
     let candidate = changed(&base, "calculator.multiply", 41);
     let before = candidate
         .analysis_coverage(candidate.candidate_digest())

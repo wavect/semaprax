@@ -1,82 +1,24 @@
 //! Host-granted C artifact transport evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, ProjectCandidate, ProjectSemanticImage,
-    SemanticChange, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
+    ImageArtifactKind, ProjectSemanticImage, SemanticChange, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const PATHS: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-c-artifact-rpc-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in PATHS {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidate: bool, build: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: candidate,
-                build_enabled: build,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        PATHS
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use std::sync::Arc;
+
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let request =
-        json!({"jsonrpc":"2.0","id":"c-artifact","method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(request.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::send(
+        session,
+        &crate::image_rpc::frame("c-artifact", method, params),
+    )
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn report(session: &mut VNextSession, method: &str, candidate: &str) -> String {
     let mut text = String::new();
     for _ in 0..8193 {
@@ -110,10 +52,10 @@ fn report(session: &mut VNextSession, method: &str, candidate: &str) -> String {
 
 #[test]
 fn c_build_and_signature_delta_chunks_reassemble_exact_independent_library_reports() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.open_candidate();
+    let mut session = fixture.build_session(true, true);
     let root = payload(bound(&mut session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
         .unwrap()
@@ -178,8 +120,8 @@ fn c_build_and_signature_delta_chunks_reassemble_exact_independent_library_repor
             .unwrap()
     );
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
-    let mut names = std::fs::read_dir(&fixture.0)
+    assert_eq!(fixture.calculator_bytes(), disk);
+    let mut names = std::fs::read_dir(fixture.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect::<Vec<_>>();
@@ -189,7 +131,7 @@ fn c_build_and_signature_delta_chunks_reassemble_exact_independent_library_repor
 
 #[test]
 fn c_kind_discovery_retains_host_build_authority_and_generated_client_request_bounds() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     assert!(VNextSession::open(
         &fixture.manifest(),
         VNextPolicy {
@@ -199,7 +141,7 @@ fn c_kind_discovery_retains_host_build_authority_and_generated_client_request_bo
     )
     .is_err());
     for (candidate, build) in [(false, false), (true, false), (true, true)] {
-        let mut session = fixture.session(candidate, build);
+        let mut session = fixture.build_session(candidate, build);
         let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
         for method in ["candidate/build", "candidate/artifact-delta"] {
             assert_eq!(
@@ -267,9 +209,9 @@ fn c_kind_discovery_retains_host_build_authority_and_generated_client_request_bo
 
 #[test]
 fn stale_or_authority_shaped_c_requests_cannot_change_source_or_cached_candidate() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut session = fixture.build_session(true, true);
     let root = payload(bound(&mut session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
         .unwrap()
@@ -309,5 +251,5 @@ fn stale_or_authority_shaped_c_requests_cannot_change_source_or_cached_candidate
     }
     assert_eq!(report(&mut session, "candidate/build", &root), expected);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

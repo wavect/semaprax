@@ -1,75 +1,16 @@
 //! v5 exact-revision function-reference transport evidence, authored and unrun.
-use semaprax::image_transport::{
-    ImageHostCapability, ImageSession, McpSession, VNextPolicy, VNextSession,
-};
-use semaprax::project::{with_authenticated_project, ImageFacet, ProjectSemanticImage};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::call;
+use crate::image_rpc::frame;
+use crate::image_rpc::payload;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, McpSession, VNextPolicy};
+use semaprax::project::ImageFacet;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const EXPORT: &str = "image/function-reference-export";
 const RESOLVE: &str = "image/function-reference-resolve";
 const TARGET: &str = "calculator.add";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-function-reference-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(&self.manifest(), VNextPolicy::default()).unwrap()
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn frame(id: usize, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
 fn reference_text(value: &Value) -> String {
     serde_json::to_string(value).unwrap()
 }
@@ -86,9 +27,9 @@ fn resolve_params(image: &str, reference: &Value) -> Value {
 
 #[test]
 fn direct_export_and_resolve_equal_library_values_and_authenticated_parallel_batches() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let image = fixture.image();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let image = fixture.semantic_image();
     let revision = image.image_digest().to_owned();
     let expected_reference: Value = serde_json::from_str(
         &image
@@ -102,7 +43,7 @@ fn direct_export_and_resolve_equal_library_values_and_authenticated_parallel_bat
             .unwrap(),
     )
     .unwrap();
-    let mut direct = fixture.session();
+    let mut direct = fixture.vnext_session(VNextPolicy::default());
     let actual_reference = payload(call(
         &mut direct,
         EXPORT,
@@ -131,10 +72,13 @@ fn direct_export_and_resolve_equal_library_values_and_authenticated_parallel_bat
             assert_eq!(value[field], false);
         }
     }
-    let rebuilt_fixture = Fixture::new();
-    assert_ne!(fixture.0, rebuilt_fixture.0);
-    assert_eq!(fixture.bytes(), rebuilt_fixture.bytes());
-    let mut rebuilt = rebuilt_fixture.session();
+    let rebuilt_fixture = ProjectFixture::calculator();
+    assert_ne!(fixture.path(), rebuilt_fixture.path());
+    assert_eq!(
+        fixture.calculator_bytes(),
+        rebuilt_fixture.calculator_bytes()
+    );
+    let mut rebuilt = rebuilt_fixture.vnext_session(VNextPolicy::default());
     assert_eq!(rebuilt.image_revision(), revision);
     assert_eq!(
         payload(call(
@@ -151,7 +95,7 @@ fn direct_export_and_resolve_equal_library_values_and_authenticated_parallel_bat
         frame(3, EXPORT, export_params(&revision, Some("signature"))),
         frame(5, RESOLVE, resolve_params(&revision, &actual_reference)),
     ];
-    let mut sequential = fixture.session();
+    let mut sequential = fixture.vnext_session(VNextPolicy::default());
     let expected = requests
         .iter()
         .map(|request| sequential.handle_frame(request))
@@ -160,13 +104,16 @@ fn direct_export_and_resolve_equal_library_values_and_authenticated_parallel_bat
     for workers in [1, 2, 4] {
         assert_eq!(
             fixture
-                .session()
+                .vnext_session(VNextPolicy::default())
                 .handle_read_batch(&borrowed, workers)
                 .unwrap(),
             expected
         );
     }
-    let mut rpc = fixture.session().with_read_batch_workers(2).unwrap();
+    let mut rpc = fixture
+        .vnext_session(VNextPolicy::default())
+        .with_read_batch_workers(2)
+        .unwrap();
     let batch = payload(call(
         &mut rpc,
         "workspace/read-batch",
@@ -186,13 +133,13 @@ fn direct_export_and_resolve_equal_library_values_and_authenticated_parallel_bat
     }
     rpc.finish().unwrap();
     direct.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn discovery_bundles_closed_payloads_and_generated_clients_without_new_grants() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
     for method in [EXPORT, RESOLVE] {
         assert!(capabilities["methods"]
@@ -302,8 +249,8 @@ fn discovery_bundles_closed_payloads_and_generated_clients_without_new_grants() 
 
 #[test]
 fn catalogue_mcp_export_and_resolve_match_direct_json_rpc_bytes() {
-    let fixture = Fixture::new();
-    let image = fixture.image();
+    let fixture = ProjectFixture::calculator();
+    let image = fixture.semantic_image();
     let revision = image.image_digest().to_owned();
     let reference: Value = serde_json::from_str(
         &image
@@ -312,12 +259,12 @@ fn catalogue_mcp_export_and_resolve_match_direct_json_rpc_bytes() {
     )
     .unwrap();
     let arguments = resolve_params(&revision, &reference);
-    let mut direct = fixture.session();
+    let mut direct = fixture.vnext_session(VNextPolicy::default());
     let direct_bytes = direct
         .handle_frame(&frame(0, RESOLVE, arguments.clone()))
         .unwrap();
 
-    let mut mcp = McpSession::new(fixture.session()).unwrap();
+    let mut mcp = McpSession::new(fixture.vnext_session(VNextPolicy::default())).unwrap();
     let initialized = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},
         "clientInfo":{"name":"function-reference","version":"1"}}});
@@ -367,11 +314,11 @@ fn catalogue_mcp_export_and_resolve_match_direct_json_rpc_bytes() {
 
 #[test]
 fn hostile_requests_and_carriers_fail_closed_then_valid_reads_recover() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let image = fixture.image();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let image = fixture.semantic_image();
     let revision = image.image_digest().to_owned();
-    let mut session = fixture.session();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let reference = payload(call(
         &mut session,
         EXPORT,
@@ -419,5 +366,5 @@ fn hostile_requests_and_carriers_fail_closed_then_valid_reads_recover() {
     ));
     assert_eq!(recovered["target"], TARGET);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

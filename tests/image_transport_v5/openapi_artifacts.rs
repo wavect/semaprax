@@ -1,82 +1,24 @@
 //! Host-granted OpenAPI artifact transport regressions, authored and unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, ProjectCandidate, ProjectSemanticImage,
-    SemanticChange, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
+    ImageArtifactKind, ProjectSemanticImage, SemanticChange, MAX_IMAGE_ARTIFACT_BUILD_BYTES,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const PATHS: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-openapi-artifact-rpc-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in PATHS {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidates: bool, build: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: candidates,
-                build_enabled: build,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        PATHS
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use std::sync::Arc;
+
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let frame = json!({"jsonrpc":"2.0","id":"openapi-artifacts","method":method,"params":params})
-        .to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::send(
+        session,
+        &crate::image_rpc::frame("openapi-artifacts", method, params),
+    )
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn report(session: &mut VNextSession, method: &str, candidate: &str) -> String {
     let mut result = String::new();
     for _ in 0..8193 {
@@ -110,10 +52,10 @@ fn report(session: &mut VNextSession, method: &str, candidate: &str) -> String {
 
 #[test]
 fn build_and_delta_chunks_match_independent_source_replayed_openapi_projections() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.open_candidate();
+    let mut session = fixture.build_session(true, true);
     let root = payload(bound(&mut session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
         .unwrap()
@@ -176,8 +118,8 @@ fn build_and_delta_chunks_match_independent_source_replayed_openapi_projections(
     let old: Value = serde_json::from_str(&old).unwrap();
     assert_eq!(old["comparison"]["artifact_bytes_equal"], true);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
-    let mut names = std::fs::read_dir(&fixture.0)
+    assert_eq!(fixture.calculator_bytes(), disk);
+    let mut names = std::fs::read_dir(fixture.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect::<Vec<_>>();
@@ -187,7 +129,7 @@ fn build_and_delta_chunks_match_independent_source_replayed_openapi_projections(
 
 #[test]
 fn discovery_admits_openapi_only_through_existing_host_build_grant_and_closed_kind_enum() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     assert!(VNextSession::open(
         &fixture.manifest(),
         VNextPolicy {
@@ -197,7 +139,7 @@ fn discovery_admits_openapi_only_through_existing_host_build_grant_and_closed_ki
     )
     .is_err());
     for (candidate, build) in [(false, false), (true, false), (true, true)] {
-        let mut session = fixture.session(candidate, build);
+        let mut session = fixture.build_session(candidate, build);
         let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
         for method in ["candidate/build", "candidate/artifact-delta"] {
             assert_eq!(
@@ -264,9 +206,9 @@ fn discovery_admits_openapi_only_through_existing_host_build_grant_and_closed_ki
 
 #[test]
 fn stale_and_malformed_openapi_requests_preserve_candidate_and_source() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut session = fixture.build_session(true, true);
     let root = payload(bound(&mut session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
         .unwrap()
@@ -305,5 +247,5 @@ fn stale_and_malformed_openapi_requests_preserve_candidate_and_source() {
     }
     assert_eq!(report(&mut session, "candidate/build", &root), expected);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }

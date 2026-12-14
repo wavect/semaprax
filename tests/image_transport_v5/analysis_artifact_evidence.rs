@@ -1,88 +1,24 @@
 //! Build-granted candidate analysis-artifact transport; authored and intentionally unrun.
-use semaprax::image_transport::{
-    ImageHostCapability, ImageSession, McpSession, VNextPolicy, VNextSession,
-};
-use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, ProjectCandidate, SemanticChange,
-};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, McpSession, VNextSession};
+use semaprax::project::{ImageArtifactKind, SemanticChange};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "candidate/analysis-artifact-evidence";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-analysis-artifact-transport-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidates: bool, build: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: candidates,
-                build_enabled: build,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":"analysis-artifact","method":method,"params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame("analysis-artifact", method, params)
 }
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn open(session: &mut VNextSession) -> String {
     payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -155,10 +91,10 @@ fn report(session: &mut VNextSession, candidate: &str) -> String {
 
 #[test]
 fn exact_chunks_reassemble_unchanged_and_changed_library_reports_without_writes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let initial = fixture.candidate();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let initial = fixture.open_candidate();
+    let mut session = fixture.build_session(true, true);
     let root = open(&mut session);
     assert_eq!(root, initial.candidate_digest());
     let unchanged = initial
@@ -185,14 +121,14 @@ fn exact_chunks_reassemble_unchanged_and_changed_library_reports_without_writes(
     assert_eq!(report(&mut session, &selected), expected);
     assert_ne!(expected, unchanged);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn build_grant_selects_closed_schema_generated_clients_and_mcp_but_never_parallel_reads() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for (candidates, build) in [(false, false), (true, false), (true, true)] {
-        let mut session = fixture.session(candidates, build);
+        let mut session = fixture.build_session(candidates, build);
         let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
         assert_eq!(
             capabilities["methods"]
@@ -277,10 +213,10 @@ fn build_grant_selects_closed_schema_generated_clients_and_mcp_but_never_paralle
         assert_eq!(response["error"]["code"], -32601);
     }
 
-    let mut direct = fixture.session(true, true);
+    let mut direct = fixture.build_session(true, true);
     let image = direct.image_revision().to_owned();
     let direct_candidate = open(&mut direct);
-    let mcp_host = fixture.session(true, true);
+    let mcp_host = fixture.build_session(true, true);
     assert_eq!(mcp_host.image_revision(), image);
     let mut mcp = McpSession::new(mcp_host).unwrap();
     let initialized = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -347,10 +283,10 @@ fn build_grant_selects_closed_schema_generated_clients_and_mcp_but_never_paralle
 
 #[test]
 fn hostile_parameters_stale_state_drift_and_batching_never_publish_partial_evidence() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     let mut session = fixture
-        .session(true, true)
+        .build_session(true, true)
         .with_read_batch_workers(2)
         .unwrap();
     let candidate = open(&mut session);
@@ -408,12 +344,12 @@ fn hostile_parameters_stale_state_drift_and_batching_never_publish_partial_evide
         serde_json::from_str(batched["responses"][0].as_str().unwrap()).unwrap();
     assert_eq!(inner_response["error"]["code"], -32601);
     assert_eq!(report(&mut session, &candidate), expected);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.path().join("src/core.spx");
     let text = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, format!("{text}\n")).unwrap();
-    let drifted = fixture.bytes();
+    let drifted = fixture.calculator_bytes();
     assert_eq!(
         bound(
             &mut session,
@@ -423,5 +359,5 @@ fn hostile_parameters_stale_state_drift_and_batching_never_publish_partial_evide
         -32000
     );
     assert!(session.finish().is_err());
-    assert_eq!(fixture.bytes(), drifted);
+    assert_eq!(fixture.calculator_bytes(), drifted);
 }

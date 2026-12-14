@@ -1,92 +1,20 @@
 //! Draft archive transport evidence, authored and intentionally unrun.
-use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
+use crate::calculator_draft as draft;
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use crate::image_rpc::{bound, call};
+use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextSession};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-archive-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, prepare: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: prepare,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
-    }
+impl ProjectFixture {
     fn change_source(&self) {
-        let path = self.0.join("src/core.spx");
+        let path = self.path().join("src/core.spx");
         let original = std::fs::read_to_string(&path).unwrap();
         let changed = original.replace("left + right", "left + right + 0");
         assert_ne!(original, changed);
-        let parsed = semaprax::parse(&changed, "src/core.spx").unwrap();
-        std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
+        self.write_source("src/core.spx", &changed);
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
-}
-fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
-    params["image_revision"] = json!(session.image_revision());
-    call(session, method, params)
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
-fn draft(session: &mut VNextSession) -> Value {
-    let candidate = payload(bound(session, "candidate/open", json!({})));
-    let first = payload(bound(
-        session,
-        "hole/open",
-        json!({"candidate_revision":candidate["candidate_revision"],"target":"calculator.add","hole_id":"add"}),
-    ));
-    payload(bound(
-        session,
-        "hole/open",
-        json!({"candidate_revision":candidate["candidate_revision"],"draft_revision":first["draft_revision"],"target":"calculator.subtract","hole_id":"subtract"}),
-    ))
-}
+
 fn export(session: &mut VNextSession, draft: &Value) -> Value {
     let mut bytes = String::new();
     let mut offset = 0;
@@ -142,9 +70,9 @@ fn diagnostic(response: &Value, code: &str) {
 
 #[test]
 fn chunks_restart_restore_only_draft_and_completion_requires_all_pending_fills() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut first = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut first = fixture.candidate_session(true);
     let opened = draft(&mut first);
     let partial = payload(bound(
         &mut first,
@@ -162,7 +90,7 @@ fn chunks_restart_restore_only_draft_and_completion_requires_all_pending_fills()
         partial
     );
     drop(first);
-    let mut next = fixture.session(true);
+    let mut next = fixture.candidate_session(true);
     let image = next.image_revision().to_owned();
     let restored = payload(bound(&mut next, "hole/archive-restore", saved.clone()));
     assert_eq!(restored["draft_revision"], partial["draft_revision"]);
@@ -206,13 +134,13 @@ fn chunks_restart_restore_only_draft_and_completion_requires_all_pending_fills()
     assert_eq!(completed["source_authority"], false);
     assert_eq!(completed["tests"], "not_run");
     assert_eq!(next.image_revision(), image);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn archive_methods_are_closed_candidate_granted_v5_only_and_generated_clients_describe_them() {
-    let fixture = Fixture::new();
-    let mut readonly = fixture.session(false);
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = fixture.candidate_session(false);
     for name in ["hole/archive-export", "hole/archive-restore"] {
         assert_eq!(
             bound(&mut readonly, name, json!({}))["error"]["code"],
@@ -231,7 +159,7 @@ fn archive_methods_are_closed_candidate_granted_v5_only_and_generated_clients_de
             assert_eq!(response["error"]["code"], -32601);
         }
     }
-    let mut enabled = fixture.session(true);
+    let mut enabled = fixture.candidate_session(true);
     let schema = payload(call(&mut enabled, "protocol/schemas", json!({})));
     for name in ["hole/archive-export", "hole/archive-restore"] {
         let method = schema["methods"]
@@ -273,12 +201,12 @@ fn archive_methods_are_closed_candidate_granted_v5_only_and_generated_clients_de
 
 #[test]
 fn wrong_selectors_tampering_extra_request_fields_and_changed_current_base_install_nothing() {
-    let fixture = Fixture::new();
-    let mut first = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let mut first = fixture.candidate_session(true);
     let opened = draft(&mut first);
     let saved = export(&mut first, &opened);
     drop(first);
-    let mut next = fixture.session(true);
+    let mut next = fixture.candidate_session(true);
     for field in ["archive_revision", "draft_revision"] {
         let mut wrong = saved.clone();
         wrong[field] = json!(format!("sha256:{}", "0".repeat(64)));
@@ -307,8 +235,8 @@ fn wrong_selectors_tampering_extra_request_fields_and_changed_current_base_insta
         .is_some());
     drop(next);
     fixture.change_source();
-    let disk = fixture.bytes();
-    let mut changed = fixture.session(true);
+    let disk = fixture.calculator_bytes();
+    let mut changed = fixture.candidate_session(true);
     diagnostic(
         &bound(&mut changed, "hole/archive-restore", saved),
         "SPX-G342",
@@ -320,15 +248,15 @@ fn wrong_selectors_tampering_extra_request_fields_and_changed_current_base_insta
     )
     .get("error")
     .is_some());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn host_startup_restores_historical_draft_after_original_deletion_without_replacing_current_image()
 {
-    let original = Fixture::new();
-    let original_root = original.0.clone();
-    let mut first = original.session(true);
+    let original = ProjectFixture::calculator();
+    let original_root = original.path().to_path_buf();
+    let mut first = original.candidate_session(true);
     let opened = draft(&mut first);
     let partial = payload(bound(
         &mut first,
@@ -347,10 +275,10 @@ fn host_startup_restores_historical_draft_after_original_deletion_without_replac
     drop(first);
     drop(original);
     assert!(!original_root.exists());
-    let sibling = Fixture::new();
+    let sibling = ProjectFixture::calculator();
     sibling.change_source();
-    let disk = sibling.bytes();
-    let mut current = sibling.session(true);
+    let disk = sibling.calculator_bytes();
+    let mut current = sibling.candidate_session(true);
     let current_image = current.image_revision().to_owned();
     assert_ne!(image, current_image);
     let restored: Value = serde_json::from_str(
@@ -409,15 +337,15 @@ fn host_startup_restores_historical_draft_after_original_deletion_without_replac
         -32601
     );
     assert_eq!(current.image_revision(), current_image);
-    assert_eq!(sibling.bytes(), disk);
+    assert_eq!(sibling.calculator_bytes(), disk);
     assert!(!original_root.exists());
 }
 
 #[test]
 fn host_startup_fences_manifest_permission_late_frames_and_bounded_rpc_without_draft_installation()
 {
-    let fixture = Fixture::new();
-    let mut first = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let mut first = fixture.candidate_session(true);
     let opened = draft(&mut first);
     let image = first.image_revision().to_owned();
     let saved = first
@@ -432,7 +360,7 @@ fn host_startup_fences_manifest_permission_late_frames_and_bounded_rpc_without_d
         .err()
         .unwrap();
     assert_eq!(late[0].code, "SPX-G303");
-    let mut readonly = fixture.session(false);
+    let mut readonly = fixture.candidate_session(false);
     assert_eq!(
         readonly
             .restore_draft_archive(
@@ -482,7 +410,7 @@ fn host_startup_fences_manifest_permission_late_frames_and_bounded_rpc_without_d
     assert!(!first
         .parallel_read_methods()
         .contains(&"hole/archive-restore"));
-    let sibling = Fixture::new();
+    let sibling = ProjectFixture::calculator();
     let manifest = std::fs::read_to_string(sibling.manifest()).unwrap();
     // Change only the package name, keeping every source/module identity admitted.
     let changed = manifest
@@ -498,7 +426,7 @@ fn host_startup_fences_manifest_permission_late_frames_and_bounded_rpc_without_d
         .join("\n")
         + "\n";
     std::fs::write(sibling.manifest(), changed).unwrap();
-    let mut other = sibling.session(true);
+    let mut other = sibling.candidate_session(true);
     assert_eq!(
         other
             .restore_draft_archive(
@@ -518,7 +446,7 @@ fn host_startup_fences_manifest_permission_late_frames_and_bounded_rpc_without_d
     )
     .get("error")
     .is_some());
-    let mut oversized = fixture.session(true);
+    let mut oversized = fixture.candidate_session(true);
     let mut value: Value = serde_json::from_str(saved.to_json()).unwrap();
     value["padding"] = json!("x".repeat(65536));
     let frame = json!({"jsonrpc":"2.0","id":1,"method":"hole/archive-restore","params":{"image_revision":oversized.image_revision(),"archive":value,"archive_revision":saved.archive_digest(),"draft_revision":saved.draft_digest()}}).to_string();

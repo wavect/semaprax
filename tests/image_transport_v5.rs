@@ -9,8 +9,15 @@
 //! `mod` in a test crate root resolves against `tests/`, so each module names
 //! its file explicitly.
 
+use image_rpc::{bound, payload};
+use semaprax::image_transport::VNextSession;
+use semaprax::project::ProjectCandidate;
+use serde_json::{json, Value};
+
 #[path = "support/image_project.rs"]
 mod image_project;
+#[path = "support/image_rpc.rs"]
+mod image_rpc;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
@@ -60,3 +67,76 @@ mod ownership_delta;
 mod test_tasks;
 #[path = "image_transport_v5/workspace.rs"]
 mod workspace;
+
+impl image_project::ProjectFixture {
+    fn build_session(
+        &self,
+        candidate_prepare: bool,
+        build_enabled: bool,
+    ) -> semaprax::image_transport::VNextSession {
+        self.vnext_session(semaprax::image_transport::VNextPolicy {
+            candidate_prepare,
+            build_enabled,
+            ..Default::default()
+        })
+    }
+}
+
+fn selected_expression(
+    candidate: &ProjectCandidate,
+    target: &str,
+    contract: bool,
+    snippet: &str,
+) -> String {
+    let text = if contract {
+        candidate.contract_expression_catalog(target)
+    } else {
+        candidate.expression_catalog(target)
+    }
+    .unwrap();
+    let catalog: Value = serde_json::from_str(&text).unwrap();
+    let source = candidate
+        .revision()
+        .sources()
+        .iter()
+        .find(|source| source.path() == "src/core.spx")
+        .unwrap()
+        .source();
+    let rows: Vec<_> = catalog["expressions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            let span = &row["source_span"];
+            row["replaceable"] == true
+                && source.get(
+                    span["start"].as_u64().unwrap() as usize
+                        ..span["end"].as_u64().unwrap() as usize,
+                ) == Some(snippet)
+        })
+        .collect();
+    assert_eq!(rows.len(), 1);
+    rows[0]["expression_id"].as_str().unwrap().to_owned()
+}
+
+fn hole_context(session: &mut VNextSession, draft: &str, hole: &str) -> Value {
+    payload(bound(
+        session,
+        "hole/query",
+        json!({"draft_revision":draft,"hole_id":hole}),
+    ))
+}
+
+fn calculator_draft(session: &mut VNextSession) -> Value {
+    let candidate = payload(bound(session, "candidate/open", json!({})));
+    let first = payload(bound(
+        session,
+        "hole/open",
+        json!({"candidate_revision":candidate["candidate_revision"],"target":"calculator.add","hole_id":"add"}),
+    ));
+    payload(bound(
+        session,
+        "hole/open",
+        json!({"candidate_revision":candidate["candidate_revision"],"draft_revision":first["draft_revision"],"target":"calculator.subtract","hole_id":"subtract"}),
+    ))
+}

@@ -1,80 +1,24 @@
 //! Declaration dependency transport evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::call;
+use crate::image_rpc::frame;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectSemanticImage};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "calculator.add";
-const PATHS: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-dependency-transport-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in PATHS {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(&self.manifest(), VNextPolicy::default()).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        PATHS
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn frame(id: u64, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
-}
+
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
 
 #[test]
 fn readonly_chunks_reassemble_the_exact_independent_library_report() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session();
-    let image = fixture.image();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
+    let image = fixture.semantic_image();
     assert_eq!(session.image_revision(), image.image_digest());
     let expected = image
         .declaration_dependencies(image.image_digest(), TARGET)
@@ -127,14 +71,14 @@ fn readonly_chunks_reassemble_the_exact_independent_library_report() {
         -32601
     );
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn stale_unknown_and_invalid_offsets_leave_sources_and_readability_unchanged() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let original = bound(&mut session, "image/dependencies", json!({"target":TARGET}));
     payload(original.clone());
     let stale = call(
@@ -172,12 +116,12 @@ fn stale_unknown_and_invalid_offsets_leave_sources_and_readability_unchanged() {
         original
     );
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn older_profiles_do_not_acquire_the_v5_dependency_method() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for capability in [
         ImageHostCapability::ReadOnly,
         ImageHostCapability::CandidateOnly,
@@ -199,10 +143,10 @@ fn older_profiles_do_not_acquire_the_v5_dependency_method() {
 
 #[test]
 fn batched_dependency_reads_match_sequential_bytes_order_and_whitelist() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut sequential = fixture.session();
-    let mut parallel = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut sequential = fixture.vnext_session(VNextPolicy::default());
+    let mut parallel = fixture.vnext_session(VNextPolicy::default());
     let revision = parallel.image_revision();
     let requests = [
         frame(
@@ -259,23 +203,23 @@ fn batched_dependency_reads_match_sequential_bytes_order_and_whitelist() {
         assert_eq!(response["error"]["code"], -32601);
     }
     parallel.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn live_source_drift_rejects_dependency_reads_without_rewriting_inputs() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     payload(bound(
         &mut session,
         "image/dependencies",
         json!({"target":TARGET}),
     ));
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let mut changed = std::fs::read(&path).unwrap();
     changed.extend_from_slice(b"\n// external edit after image retention\n");
     std::fs::write(&path, changed).unwrap();
-    let before = fixture.bytes();
+    let before = fixture.calculator_bytes();
     assert!(
         bound(&mut session, "image/dependencies", json!({"target":TARGET}))
             .get("error")
@@ -287,5 +231,5 @@ fn live_source_drift_rejects_dependency_reads_without_rewriting_inputs() {
         json!({"image_revision":session.image_revision(),"target":TARGET}),
     );
     assert!(session.handle_read_batch(&[request.as_slice()], 1).is_err());
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }

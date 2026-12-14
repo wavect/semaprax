@@ -1,97 +1,30 @@
 //! Compact dependency navigation regressions, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::call;
+use crate::image_rpc::facet_handle as handle;
+use crate::image_rpc::frame;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ImageDependencyPageOptions, ImageDependencyView,
-    ProjectSemanticImage,
-};
+use semaprax::project::{ImageDependencyPageOptions, ImageDependencyView};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const TARGET: &str = "calculator.add";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-dependency-navigation-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(&self.manifest(), VNextPolicy::default()).unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn frame(id: u64, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
-}
+
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
-fn handle(summary: &Value, view: &str) -> String {
-    summary["facets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|facet| facet["view"] == view)
-        .unwrap()["handle"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
+
 fn page_params(summary: &Value, view: &str) -> Value {
     json!({"target":TARGET,"view":view,"handle":handle(summary,view),"page_size":1,"max_bytes":65536})
 }
 
 #[test]
 fn summary_and_every_view_page_equal_the_library_without_report_chunks() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let image = fixture.image();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let image = fixture.semantic_image();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let expected: Value = serde_json::from_str(
         &image
             .dependency_summary(image.image_digest(), TARGET)
@@ -151,13 +84,13 @@ fn summary_and_every_view_page_equal_the_library_without_report_chunks() {
         }
     }
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn readonly_discovery_clients_and_older_profile_isolation_agree() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let schemas = payload(call(&mut session, "protocol/schemas", json!({})));
     for name in ["image/dependency-summary", "image/dependency-page"] {
         let method = schemas["methods"]
@@ -208,9 +141,9 @@ fn readonly_discovery_clients_and_older_profile_isolation_agree() {
 
 #[test]
 fn wrong_bound_refs_and_stale_revisions_preserve_sources_and_valid_reads() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let summary = payload(bound(
         &mut session,
         "image/dependency-summary",
@@ -269,16 +202,16 @@ fn wrong_bound_refs_and_stale_revisions_preserve_sources_and_valid_reads() {
         first
     );
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn compact_navigation_batches_equal_sequential_bytes_in_input_order() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let image = fixture.image();
-    let mut sequential = fixture.session();
-    let mut parallel = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let image = fixture.semantic_image();
+    let mut sequential = fixture.vnext_session(VNextPolicy::default());
+    let mut parallel = fixture.vnext_session(VNextPolicy::default());
     let summary: Value = serde_json::from_str(
         &image
             .dependency_summary(image.image_digest(), TARGET)
@@ -330,5 +263,5 @@ fn compact_navigation_batches_equal_sequential_bytes_in_input_order() {
         assert!(!parallel.parallel_read_methods().contains(&name));
     }
     parallel.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }

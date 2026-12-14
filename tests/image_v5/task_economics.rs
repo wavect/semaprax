@@ -1,47 +1,10 @@
 //! Comparative task-economics transport regressions, authored and unrun.
 
-use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::call;
+use semaprax::image_transport::{McpSession, VNextPolicy};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-task-economics-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(&self.0.join("semaprax.toml"), VNextPolicy::default()).unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
-    serde_json::from_slice(&session.handle_frame(frame.to_string().as_bytes()).unwrap()).unwrap()
-}
 
 fn canonical(mut value: Value) -> String {
     value.sort_all_objects();
@@ -116,8 +79,8 @@ fn valid_observations() -> String {
 
 #[test]
 fn task_comparison_is_closed_generated_and_mcp_catalogued_without_execution() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.vnext_session(VNextPolicy::default());
     let image = session.image_revision().to_owned();
     let schemas = call(&mut session, "protocol/schemas", json!({}))["result"]["payload"].clone();
     let descriptor = schemas["methods"]
@@ -203,7 +166,7 @@ fn task_comparison_is_closed_generated_and_mcp_catalogued_without_execution() {
     );
     session.finish().unwrap();
 
-    let mcp_host = fixture.session();
+    let mcp_host = fixture.vnext_session(VNextPolicy::default());
     let mcp_image = mcp_host.image_revision().to_owned();
     let mut mcp = McpSession::new(mcp_host).unwrap();
     let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{

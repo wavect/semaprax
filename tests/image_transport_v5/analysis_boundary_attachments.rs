@@ -1,6 +1,7 @@
 //! Generated-file and external API evidence over the image and MCP transports.
 
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -40,13 +41,12 @@ fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if params.get("image_revision").is_none() {
         params["image_revision"] = json!(session.image_revision());
     }
-    let frame = json!({"jsonrpc":"2.0","id":"attachments","method":method,"params":params});
-    serde_json::from_slice(&session.handle_frame(frame.to_string().as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::send(
+        session,
+        &crate::image_rpc::frame("attachments", method, params),
+    )
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn canonical(value: Value, domain: &[u8]) -> (String, String) {
     let mut value = value;
     value.sort_all_objects();

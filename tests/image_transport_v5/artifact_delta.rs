@@ -1,83 +1,23 @@
 //! Host-granted artifact delta transport. Authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ImageArtifactKind, ProjectCandidate, SemanticChange,
-};
+use semaprax::project::{ImageArtifactKind, SemanticChange};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "candidate/artifact-delta";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-artifact-delta-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidates: bool, build: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: candidates,
-                build_enabled: build,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":"artifact-delta","method":method,"params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame("artifact-delta", method, params)
 }
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn open(session: &mut VNextSession) -> String {
     payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -129,10 +69,10 @@ fn report(session: &mut VNextSession, candidate: &str, kind: ImageArtifactKind) 
 
 #[test]
 fn both_artifact_kinds_reassemble_exact_replayed_candidate_reports_without_writing_files() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let initial = fixture.candidate();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let initial = fixture.open_candidate();
+    let mut session = fixture.build_session(true, true);
     let root = open(&mut session);
     assert_eq!(root, initial.candidate_digest());
     let intent = json!({"kind":"rename_declaration","target":"calculator.add","name":"addition"});
@@ -163,8 +103,8 @@ fn both_artifact_kinds_reassemble_exact_replayed_candidate_reports_without_writi
     // useful-text-consumer.v1 profile (SPX-W120) and is covered by the
     // dedicated project_candidate_artifact_delta tests.
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
-    let mut names = std::fs::read_dir(&fixture.0)
+    assert_eq!(fixture.calculator_bytes(), before);
+    let mut names = std::fs::read_dir(fixture.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect::<Vec<_>>();
@@ -174,7 +114,7 @@ fn both_artifact_kinds_reassemble_exact_replayed_candidate_reports_without_writi
 
 #[test]
 fn build_permission_is_required_and_discovery_is_closed_without_client_elevation() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     assert!(VNextSession::open(
         &fixture.manifest(),
         VNextPolicy {
@@ -184,7 +124,7 @@ fn build_permission_is_required_and_discovery_is_closed_without_client_elevation
     )
     .is_err());
     for (candidates, build) in [(false, false), (true, false), (true, true)] {
-        let mut session = fixture.session(candidates, build);
+        let mut session = fixture.build_session(candidates, build);
         let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
         assert_eq!(
             capabilities["methods"]
@@ -288,9 +228,9 @@ fn build_permission_is_required_and_discovery_is_closed_without_client_elevation
 
 #[test]
 fn invalid_requests_and_source_drift_never_write_artifacts_or_mutate_candidates() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.build_session(true, true);
     let candidate = open(&mut session);
     let expected = report(&mut session, &candidate, ImageArtifactKind::Web);
     for extra in [
@@ -330,11 +270,11 @@ fn invalid_requests_and_source_drift_never_write_artifacts_or_mutate_candidates(
         report(&mut session, &candidate, ImageArtifactKind::Web),
         expected
     );
-    assert_eq!(fixture.bytes(), before);
-    let source = fixture.0.join("src/core.spx");
+    assert_eq!(fixture.calculator_bytes(), before);
+    let source = fixture.path().join("src/core.spx");
     let text = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, format!("{text}\n")).unwrap();
-    let drifted = fixture.bytes();
+    let drifted = fixture.calculator_bytes();
     assert_eq!(
         bound(
             &mut session,
@@ -344,5 +284,5 @@ fn invalid_requests_and_source_drift_never_write_artifacts_or_mutate_candidates(
         -32000
     );
     assert!(session.finish().is_err());
-    assert_eq!(fixture.bytes(), drifted);
+    assert_eq!(fixture.calculator_bytes(), drifted);
 }

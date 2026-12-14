@@ -71,6 +71,23 @@ impl ProjectFixture {
         .unwrap()
     }
 
+    pub(crate) fn semantic_image(&self) -> semaprax::project::ProjectSemanticImage {
+        with_authenticated_project(&self.manifest(), |snapshot| {
+            semaprax::project::ProjectSemanticImage::derive(
+                snapshot.retain_revision(),
+                snapshot.project_revision(),
+            )
+        })
+        .unwrap()
+    }
+
+    pub(crate) fn project_revision(&self) -> String {
+        with_authenticated_project(&self.manifest(), |snapshot| {
+            Ok(snapshot.project_revision().to_owned())
+        })
+        .unwrap()
+    }
+
     pub(crate) fn revision(&self) -> Arc<ProjectRevision> {
         with_authenticated_project(&self.manifest(), |snapshot| Ok(snapshot.retain_revision()))
             .unwrap()

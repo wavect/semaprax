@@ -1,65 +1,17 @@
 //! Compiler-owned explorer projection regressions.
+use crate::image_project::ProjectFixture;
+use crate::image_project::CALCULATOR_FILES as FILES;
+use crate::image_rpc::call;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
-    with_authenticated_project, ExplorerMode, ExplorerPageOptions, ExplorerQuery, ExplorerSide,
-    ExplorerView, ProjectCandidate, ProjectSemanticImage, SemanticChange,
+    ExplorerMode, ExplorerPageOptions, ExplorerQuery, ExplorerSide, ExplorerView, ProjectCandidate,
+    SemanticChange,
 };
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-explorer-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn image(&self) -> ProjectSemanticImage {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let request = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
-    serde_json::from_slice(
-        &session
-            .handle_frame(request.to_string().as_bytes())
-            .unwrap(),
-    )
-    .unwrap()
-}
-fn payload(value: Value) -> Value {
-    assert!(value.get("error").is_none(), "{value}");
-    value["result"]["payload"].clone()
-}
 fn inventory<'a>(summary: &'a Value, view: &str) -> &'a Value {
     summary["inventories"]
         .as_array()
@@ -71,8 +23,8 @@ fn inventory<'a>(summary: &'a Value, view: &str) -> &'a Value {
 
 #[test]
 fn image_overview_pages_match_the_held_library_subject() {
-    let fixture = Fixture::new();
-    let image = fixture.image();
+    let fixture = ProjectFixture::calculator();
+    let image = fixture.semantic_image();
     let expected: Value = serde_json::from_str(
         &image
             .explorer_summary(
@@ -151,7 +103,7 @@ fn image_overview_pages_match_the_held_library_subject() {
 
 #[test]
 fn explorer_rejects_wrong_handles_and_overview_targets() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let mut session = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
     let image_revision = session.image_revision().to_owned();
     let summary = payload(call(
@@ -198,13 +150,13 @@ fn explorer_rejects_wrong_handles_and_overview_targets() {
 
 #[test]
 fn candidate_explorer_binds_side_handle_cursor_and_rejects_source_drift() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let disk = FILES
         .iter()
         .map(|path| {
             (
                 path.to_string(),
-                std::fs::read(fixture.0.join(path)).unwrap(),
+                std::fs::read(fixture.path().join(path)).unwrap(),
             )
         })
         .collect::<Vec<_>>();
@@ -332,7 +284,7 @@ fn candidate_explorer_binds_side_handle_cursor_and_rejects_source_drift() {
         .get("error")
         .is_some());
 
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.path().join("src/core.spx");
     let text = std::fs::read(&source).unwrap();
     let mut changed = text.clone();
     changed.extend_from_slice(b"\n// external editor change\n");
@@ -355,15 +307,15 @@ fn candidate_explorer_binds_side_handle_cursor_and_rejects_source_drift() {
     assert_eq!(std::fs::read(&source).unwrap(), drifted);
     for (path, bytes) in disk {
         if path != "src/core.spx" {
-            assert_eq!(std::fs::read(fixture.0.join(path)).unwrap(), bytes);
+            assert_eq!(std::fs::read(fixture.path().join(path)).unwrap(), bytes);
         }
     }
 }
 
 #[test]
 fn deleted_declaration_keeps_base_context_and_impact_but_is_absent_on_candidate_side() {
-    let fixture = Fixture::new();
-    let source = fixture.0.join("src/core.spx");
+    let fixture = ProjectFixture::calculator();
+    let source = fixture.path().join("src/core.spx");
     let mut bytes = std::fs::read(&source).unwrap();
     let original = b"    left + right\n";
     let at = bytes
@@ -467,7 +419,7 @@ fn deleted_declaration_keeps_base_context_and_impact_but_is_absent_on_candidate_
 
 #[test]
 fn deletion_rejects_exported_declaration_without_changing_candidate() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let mut session = VNextSession::open(
         &fixture.manifest(),
         VNextPolicy {
@@ -501,8 +453,8 @@ fn deletion_rejects_exported_declaration_without_changing_candidate() {
 
 #[test]
 fn candidate_context_and_impact_pages_equal_the_exact_core_subject() {
-    let fixture = Fixture::new();
-    let image = fixture.image();
+    let fixture = ProjectFixture::calculator();
+    let image = fixture.semantic_image();
     let opened = ProjectCandidate::open(
         Arc::clone(image.revision()),
         image.revision().project_revision(),
@@ -594,7 +546,7 @@ fn candidate_context_and_impact_pages_equal_the_exact_core_subject() {
 
 #[test]
 fn readonly_explorer_discovery_and_schema_do_not_grant_candidate_authority() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let mut readonly = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
     let image_revision = readonly.image_revision().to_owned();
     let capabilities = payload(call(&mut readonly, "protocol/capabilities", json!({})));
@@ -658,7 +610,7 @@ fn readonly_explorer_discovery_and_schema_do_not_grant_candidate_authority() {
 
 #[test]
 fn explorer_pages_reconstruct_inventory_and_bind_view_query_options_and_subject() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     let mut session = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
     let image_revision = session.image_revision().to_owned();
     let summary = payload(call(
@@ -761,8 +713,8 @@ fn explorer_pages_reconstruct_inventory_and_bind_view_query_options_and_subject(
             ["code"],
         "SPX-G327"
     );
-    let foreign = Fixture::new();
-    let foreign_source = foreign.0.join("src/core.spx");
+    let foreign = ProjectFixture::calculator();
+    let foreign_source = foreign.path().join("src/core.spx");
     let mut bytes = std::fs::read(&foreign_source).unwrap();
     let original = b"    left + right\n";
     let at = bytes
@@ -793,13 +745,13 @@ fn explorer_pages_reconstruct_inventory_and_bind_view_query_options_and_subject(
 
 #[test]
 fn overview_preserves_automatic_type_member_and_parallel_call_identities() {
-    let fixture = Fixture::new();
-    let core = fixture.0.join("src/core.spx");
+    let fixture = ProjectFixture::calculator();
+    let core = fixture.path().join("src/core.spx");
     let mut source = std::fs::read_to_string(&core).unwrap();
     source.push_str("\nrecord Point { @id(\"calculator.point.x\") x: i64, }\n@id(\"calculator.choice\") variant Choice { @id(\"calculator.choice.one\") One { @id(\"calculator.choice.one.flag\") flag: bool, }, @id(\"calculator.choice.none\") None, }\nfn helper() -> i64 { 1 }\n");
     let program = semaprax::parse(&source, "src/core.spx").unwrap();
     std::fs::write(&core, semaprax::format::canonical(&program)).unwrap();
-    let app = fixture.0.join("src/app.spx");
+    let app = fixture.path().join("src/app.spx");
     let source = std::fs::read_to_string(&app).unwrap();
     let source = source.replace(
         "add(multiply(6, 7), subtract(divide(4, 2), 2))",
@@ -870,12 +822,12 @@ fn overview_preserves_automatic_type_member_and_parallel_call_identities() {
 
 #[test]
 fn overview_keeps_same_display_names_distinct_by_explicit_identity() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for (path, id) in [
         ("src/core.spx", "calculator.core.same"),
         ("src/tests.spx", "calculator.tests.same"),
     ] {
-        let source = fixture.0.join(path);
+        let source = fixture.path().join(path);
         let mut bytes = std::fs::read(&source).unwrap();
         bytes.extend_from_slice(
             format!("\n@id(\"{id}\")\nfn same(value: i64) -> i64\n{{\n    value\n}}\n").as_bytes(),
@@ -919,14 +871,14 @@ fn overview_keeps_same_display_names_distinct_by_explicit_identity() {
 
 #[test]
 fn overview_keeps_capability_as_a_non_file_node() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     std::fs::write(fixture.manifest(), "schema = \"semaprax.project.v4\"\nname = \"explorer-cap\"\nversion = \"0.1.0\"\nprofile = \"useful-data-command.v1\"\nentry = \"explorer_cap.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nweb_exports = [\"explorer-cap.command\"]\ncommand = \"explorer-cap.command\"\ncapabilities = [\"process.stdout.write\"]\ntests = [\"explorer_cap.tests\"]\n").unwrap();
     for (path, text) in [
         ("src/app.spx", "module explorer_cap.app; permit { process.stdout.write } @id(\"explorer-cap.command\") fn command(input: borrow Slice<u8>) -> bool { byte_len(input) == byte_len(input) } @id(\"explorer-cap.app.main\") fn main() -> i64 { 0 }"),
         ("src/tests.spx", "module explorer_cap.tests; @id(\"explorer-cap.tests.main\") fn main() -> i64 { 0 }"),
     ] {
         let program = semaprax::parse(text, path).unwrap();
-        std::fs::write(fixture.0.join(path), semaprax::format::canonical(&program)).unwrap();
+        std::fs::write(fixture.path().join(path), semaprax::format::canonical(&program)).unwrap();
     }
     let mut session = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
     let image_revision = session.image_revision().to_owned();
@@ -959,12 +911,12 @@ fn overview_keeps_capability_as_a_non_file_node() {
 
 #[test]
 fn explicit_identity_aligns_across_rename_and_move_while_side_keys_differ() {
-    let fixture = Fixture::new();
-    let source = fixture.0.join("src/core.spx");
+    let fixture = ProjectFixture::calculator();
+    let source = fixture.path().join("src/core.spx");
     let text = format!("{}\n@id(\"calculator.explorer-helper\") fn explorer_helper(value: i64) -> i64 {{ value }}\n", std::fs::read_to_string(&source).unwrap());
     let program = semaprax::parse(&text, "src/core.spx").unwrap();
     std::fs::write(&source, semaprax::format::canonical(&program)).unwrap();
-    let image = fixture.image();
+    let image = fixture.semantic_image();
     let opened = ProjectCandidate::open(
         Arc::clone(image.revision()),
         image.revision().project_revision(),

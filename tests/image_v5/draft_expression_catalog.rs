@@ -1,50 +1,17 @@
 //! Draft-bound current expression discovery. Authored; intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::frame;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
-    PROJECT_DRAFT_EXPRESSION_CATALOG_SCHEMA,
-};
+use semaprax::project::{ProjectCandidateDraft, PROJECT_DRAFT_EXPRESSION_CATALOG_SCHEMA};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "hole/expression-catalog";
 const UNKNOWN: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-expression-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn draft(&self) -> ProjectCandidateDraft {
-        let draft = ProjectCandidateDraft::open(Arc::new(self.candidate())).unwrap();
+impl ProjectFixture {
+    fn catalog_draft(&self) -> ProjectCandidateDraft {
+        let draft = ProjectCandidateDraft::open(Arc::new(self.open_candidate())).unwrap();
         let draft = draft
             .with_body_hole(draft.draft_digest(), "calculator.add", "add")
             .unwrap();
@@ -52,55 +19,25 @@ impl Fixture {
             .with_body_hole(draft.draft_digest(), "calculator.subtract", "subtract")
             .unwrap()
     }
-    fn session(&self) -> (VNextSession, String, String) {
-        let mut session = VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let base = self.candidate();
+    fn catalog_session(&self) -> (VNextSession, String, String) {
+        let mut session = self.candidate_session(true);
+        let base = self.open_candidate();
         let candidate = base.candidate_digest().to_owned();
         session.retain_archived_candidate(base, &candidate).unwrap();
-        let draft = self.draft();
+        let draft = self.catalog_draft();
         let revision = draft.draft_digest().to_owned();
         session.retain_archived_draft(draft, &revision).unwrap();
         (session, candidate, revision)
     }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn frame(id: usize, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
+
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if !matches!(method, "protocol/schemas" | "protocol/client") {
         params["image_revision"] = json!(session.image_revision());
     }
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(1, method, params))
 }
-fn payload(value: Value) -> Value {
-    assert!(value.get("error").is_none(), "{value}");
-    value["result"]["payload"].clone()
-}
+
 fn rejected(value: Value, code: &str) {
     assert!(
         value["error"]["message"].as_str().unwrap().contains(code),
@@ -116,11 +53,11 @@ fn replacement() -> Value {
 
 #[test]
 fn both_regions_match_the_library_and_do_not_complete_or_publish_the_draft() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let draft = fixture.draft();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let draft = fixture.catalog_draft();
     let before = draft.to_json().to_owned();
-    let (mut session, _, revision) = fixture.session();
+    let (mut session, _, revision) = fixture.catalog_session();
     for region in ["body", "contract"] {
         let expected: Value = serde_json::from_str(
             &if region == "body" {
@@ -161,15 +98,15 @@ fn both_regions_match_the_library_and_do_not_complete_or_publish_the_draft() {
         "SPX-G232",
     );
     assert_eq!(draft.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn post_fill_catalogue_selects_current_source_without_registering_last_valid_candidate() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let (mut session, base, revision) = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let (mut session, base, revision) = fixture.catalog_session();
     let before = payload(call(
         &mut session,
         METHOD,
@@ -247,13 +184,13 @@ fn post_fill_catalogue_selects_current_source_without_registering_last_valid_can
         ),
         "SPX-G232",
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn selected_closed_schema_and_typed_clients_preserve_old_profile_denials() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for prepare in [false, true] {
         let mut session = VNextSession::open(
             &fixture.manifest(),
@@ -345,9 +282,9 @@ fn selected_closed_schema_and_typed_clients_preserve_old_profile_denials() {
 
 #[test]
 fn detached_queries_match_sequential_bytes_and_stale_selectors_fail_closed() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let (mut sequential, _, revision) = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let (mut sequential, _, revision) = fixture.catalog_session();
     let image = sequential.image_revision().to_owned();
     let frames = [
         frame(
@@ -379,7 +316,7 @@ fn detached_queries_match_sequential_bytes_and_stale_selectors_fail_closed() {
     );
     let borrowed = frames.iter().map(Vec::as_slice).collect::<Vec<_>>();
     for workers in [1, 2, 4] {
-        let (mut parallel, _, _) = fixture.session();
+        let (mut parallel, _, _) = fixture.catalog_session();
         assert_eq!(
             parallel.handle_read_batch(&borrowed, workers).unwrap(),
             expected
@@ -388,20 +325,20 @@ fn detached_queries_match_sequential_bytes_and_stale_selectors_fail_closed() {
     }
     let stale: Value = serde_json::from_slice(&sequential.handle_frame(&frame(9, METHOD, json!({"image_revision":UNKNOWN,"draft_revision":revision,"target":"calculator.add","region":"body"}))).unwrap()).unwrap();
     rejected(stale, "SPX-G282");
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     sequential.finish().unwrap();
 }
 
 #[test]
 fn source_authentication_precedes_unknown_draft_lookup_and_remains_terminal() {
-    let fixture = Fixture::new();
-    let (mut session, _, _) = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let (mut session, _, _) = fixture.catalog_session();
     let request = frame(
         1,
         METHOD,
         json!({"image_revision":session.image_revision(),"draft_revision":UNKNOWN,"target":"calculator.add","region":"body"}),
     );
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let original = std::fs::read(&path).unwrap();
     std::fs::write(&path, b"invalid source drift\n").unwrap();
     let errors = session

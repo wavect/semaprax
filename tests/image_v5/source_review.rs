@@ -1,39 +1,12 @@
 //! Closed source-review transport evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, SemanticChange,
-    PROJECT_CANDIDATE_SOURCE_REVIEW_SCHEMA,
-};
+use semaprax::project::{ProjectCandidate, SemanticChange, PROJECT_CANDIDATE_SOURCE_REVIEW_SCHEMA};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-source-review-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn candidate(&self, changed: bool) -> ProjectCandidate {
-        let base = with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap();
+impl ProjectFixture {
+    fn review_candidate(&self, changed: bool) -> ProjectCandidate {
+        let base = self.open_candidate();
         if !changed {
             return base;
         }
@@ -46,44 +19,20 @@ impl Fixture {
         .unwrap();
         base.apply(base.candidate_digest(), &change).unwrap()
     }
-    fn host(&self) -> (VNextSession, String) {
-        let candidate = self.candidate(true);
+    fn review_host(&self) -> (VNextSession, String) {
+        let candidate = self.review_candidate(true);
         let digest = candidate.candidate_digest().to_owned();
-        let mut host = VNextSession::open(
-            &self.0.join("semaprax.toml"),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let mut host = self.candidate_session(true);
         host.retain_archived_candidate(candidate, &digest).unwrap();
         (host, digest)
     }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0", "id":7, "method":method, "params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame(7, method, params)
 }
 fn call(host: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&host.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(host, &frame(method, params))
 }
 fn payload(response: &Value) -> &Value {
     assert!(response.get("error").is_none(), "{response}");
@@ -92,13 +41,13 @@ fn payload(response: &Value) -> &Value {
 
 #[test]
 fn source_review_chunks_reassemble_exact_library_report_without_source_changes() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let candidate = fixture.candidate(true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let candidate = fixture.review_candidate(true);
     let expected = candidate
         .source_review(candidate.candidate_digest())
         .unwrap();
-    let (mut host, digest) = fixture.host();
+    let (mut host, digest) = fixture.review_host();
     let image = host.image_revision().to_owned();
     let mut offset = 0;
     let mut assembled = String::new();
@@ -141,18 +90,18 @@ fn source_review_chunks_reassemble_exact_library_report_without_source_changes()
         assert_eq!(file.as_object().unwrap().len(), 7);
         assert_ne!(file["base_source"], file["candidate_source"]);
     }
-    let empty = fixture.candidate(false);
+    let empty = fixture.review_candidate(false);
     let report: Value =
         serde_json::from_str(&empty.source_review(empty.candidate_digest()).unwrap()).unwrap();
     assert_eq!(report["files"], json!([]));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     host.finish().unwrap();
 }
 
 #[test]
 fn discovery_bundles_closed_report_and_generates_selected_typed_and_mcp_routes() {
-    let fixture = Fixture::new();
-    let (mut host, digest) = fixture.host();
+    let fixture = ProjectFixture::calculator();
+    let (mut host, digest) = fixture.review_host();
     let image = host.image_revision().to_owned();
     let schemas = call(&mut host, "protocol/schemas", json!({}));
     let schemas = payload(&schemas);
@@ -191,7 +140,7 @@ fn discovery_bundles_closed_report_and_generates_selected_typed_and_mcp_routes()
         assert!(source.contains("CandidateSourceReviewPayload"));
         assert!(source.contains("decode_request_candidate_source_review_typed"));
     }
-    let (mcp_host, _) = fixture.host();
+    let (mcp_host, _) = fixture.review_host();
     let mut mcp = McpSession::new(mcp_host).unwrap();
     mcp.handle_frame(&frame("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"source-review-evidence","version":"1"}}))).unwrap();
     assert!(mcp
@@ -227,11 +176,14 @@ fn discovery_bundles_closed_report_and_generates_selected_typed_and_mcp_routes()
 
 #[test]
 fn immutable_batch_matches_sequential_and_rejects_bad_selectors_and_offsets() {
-    let fixture = Fixture::new();
-    let (mut sequential, digest) = fixture.host();
-    let (mut parallel, _) = fixture.host();
+    let fixture = ProjectFixture::calculator();
+    let (mut sequential, digest) = fixture.review_host();
+    let (mut parallel, _) = fixture.review_host();
     let image = sequential.image_revision().to_owned();
-    let report = fixture.candidate(true).source_review(&digest).unwrap();
+    let report = fixture
+        .review_candidate(true)
+        .source_review(&digest)
+        .unwrap();
     let params = json!({"image_revision":image,"candidate_revision":digest,"chunk_bytes":1024});
     let mut past_end = params.clone();
     past_end["offset"] = json!(report.len() + 1);
@@ -262,15 +214,14 @@ fn immutable_batch_matches_sequential_and_rejects_bad_selectors_and_offsets() {
 
 #[test]
 fn no_candidate_grant_and_live_source_drift_cannot_expose_source_review() {
-    let fixture = Fixture::new();
-    let mut readonly =
-        VNextSession::open(&fixture.0.join("semaprax.toml"), VNextPolicy::default()).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
     let response = call(&mut readonly, "candidate/source-review", json!({}));
     assert_eq!(response["error"]["code"], -32601);
     readonly.finish().unwrap();
-    let (mut host, digest) = fixture.host();
+    let (mut host, digest) = fixture.review_host();
     let image = host.image_revision().to_owned();
-    std::fs::write(fixture.0.join("src/app.spx"), b"drift\n").unwrap();
+    std::fs::write(fixture.path().join("src/app.spx"), b"drift\n").unwrap();
     let response = call(
         &mut host,
         "candidate/source-review",

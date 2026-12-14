@@ -1,23 +1,12 @@
 //! Authored, unrun literal grammar and source-replayed transport evidence.
-use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::VNextSession;
+use semaprax::project::SemanticChange;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-literal-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn project() -> ProjectFixture {
+    ProjectFixture::from_sources("image-literal-constructors", r#"schema = "semaprax.project.v8"
 name = "literal-transport"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -25,63 +14,20 @@ entry = "literal.app"
 sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["literal.public"]
 tests = ["literal.tests"]
-"#,
-        )
-        .unwrap();
-        for (path, source) in [
+"#, &[
             ("src/app.spx", "module literal.app;\n@id(\"literal.main\") fn main()->i64 {0}\n"),
             ("src/core.spx", "module literal.core;\n@id(\"literal.work\") fn work()->i64 {0}\n@id(\"literal.char\") fn char_value()->char {'a'}\n@id(\"literal.f32\") fn f32_value()->f32 {0.0f32}\n@id(\"literal.f64\") fn f64_value()->f64 {0.0}\n@id(\"literal.public\") fn public_value(value:i64)->i64 {value}\n"),
             ("src/tests.spx", "module literal.tests;\n@id(\"literal.test\") fn main()->i64 {0}\n"),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, candidate: bool) -> VNextSession {
-        VNextSession::open(
-            &self.0.join("semaprax.toml"),
-            VNextPolicy {
-                candidate_prepare: candidate,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ])
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if !method.starts_with("protocol/") {
         params["image_revision"] = json!(session.image_revision());
     }
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn body(text: &str, bytes: Value) -> Value {
     json!({"kind":"let","name":"text","value":{"kind":"string","value":text},"body":{
         "kind":"let","name":"bytes","value":{"kind":"array_u8","values":bytes},"body":{"kind":"i64","value":7}
@@ -90,10 +36,10 @@ fn body(text: &str, bytes: Value) -> Value {
 
 #[test]
 fn literal_source_replay_matches_library_and_hole_constructor_discovery() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
-    let mut session = fixture.session(true);
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
+    let mut session = fixture.candidate_session(true);
     let opened = payload(call(&mut session, "candidate/open", json!({})));
     assert_eq!(opened["candidate_revision"], base.candidate_digest());
     let catalog = payload(call(
@@ -173,14 +119,17 @@ fn literal_source_replay_matches_library_and_hole_constructor_discovery() {
         ));
         assert_eq!(actual["candidate_revision"], expected.candidate_digest());
     }
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
 }
 
 #[test]
 fn literal_schemas_are_closed_bounded_and_selected_clients_keep_existing_authority() {
-    let fixture = Fixture::new();
+    let fixture = project();
     for selected in [false, true] {
-        let mut session = fixture.session(selected);
+        let mut session = fixture.candidate_session(selected);
         let bundle = payload(call(&mut session, "protocol/schemas", json!({})));
         if selected {
             let owner = bundle["documents"]
@@ -255,9 +204,9 @@ fn literal_schemas_are_closed_bounded_and_selected_clients_keep_existing_authori
 
 #[test]
 fn malformed_literal_payloads_are_rejected_without_changing_retained_candidate_or_source() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(true);
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let mut session = fixture.candidate_session(true);
     let opened = payload(call(&mut session, "candidate/open", json!({})));
     for expression in [
         json!({"kind":"string","value":"","source":"injected"}),
@@ -289,5 +238,8 @@ fn malformed_literal_payloads_are_rejected_without_changing_retained_candidate_o
         json!({"candidate_revision":opened["candidate_revision"]}),
     ));
     assert_eq!(summary["candidate_revision"], opened["candidate_revision"]);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
 }

@@ -1,11 +1,10 @@
 //! Builtin constructor discovery and typed-hole transport, authored and unrun.
-use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::VNextSession;
+use semaprax::project::SemanticChange;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 /// Every compiler-owned byte operation, with the exact ownership its published
 /// parameters carry in left-to-right order. The arity is the list's length.
 const OPERATIONS: [(&str, &str, &[&str]); 17] = [
@@ -57,73 +56,18 @@ const OPERATIONS: [(&str, &str, &[&str]); 17] = [
         &["own", "value", "value", "borrow", "value"],
     ),
 ];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-builtin-transport-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/frame-payload-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/frame.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, prepare: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: prepare,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |s| {
-            ProjectCandidate::open(s.retain_revision(), s.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/frame.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|p| std::fs::read(self.0.join(p)).unwrap())
-        .collect()
-    }
+const FRAME_FILES: [&str; 4] = crate::image_project::module_files("src/frame.spx");
+fn frame_project() -> ProjectFixture {
+    ProjectFixture::from_example("image-frame", "frame-payload-project", &FRAME_FILES)
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if !matches!(method, "protocol/schemas" | "protocol/client") {
         params["image_revision"] = json!(session.image_revision());
     }
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn open(session: &mut VNextSession) -> String {
     payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -171,8 +115,8 @@ fn assert_metadata(value: &Value) {
 
 #[test]
 fn constructor_schemas_preserve_builtin_alternatives_with_numeric_string_operations_added() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(true);
+    let fixture = frame_project();
+    let mut session = fixture.candidate_session(true);
     let bundle = payload(bound(
         &mut session,
         "protocol/constructor-schemas",
@@ -271,9 +215,9 @@ fn constructor_schemas_preserve_builtin_alternatives_with_numeric_string_operati
 #[test]
 fn builtin_hole_fill_and_apply_intent_have_exact_library_candidate_identity_without_source_writes()
 {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = frame_project();
+    let disk = fixture.file_bytes(&FRAME_FILES);
+    let base = fixture.open_candidate();
     let expression = builtin("core.bytes.copy", vec![place("frame")]);
     let intent = json!({"kind":"replace_function_body","target":"frame.payload","body":expression});
     let expected = base
@@ -282,7 +226,7 @@ fn builtin_hole_fill_and_apply_intent_have_exact_library_candidate_identity_with
             &SemanticChange::new(base.revision().project_revision(), &intent).unwrap(),
         )
         .unwrap();
-    let mut session = fixture.session(true);
+    let mut session = fixture.candidate_session(true);
     let root = open(&mut session);
     let before = payload(bound(
         &mut session,
@@ -343,15 +287,15 @@ fn builtin_hole_fill_and_apply_intent_have_exact_library_candidate_identity_with
         )),
         before
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FRAME_FILES), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn builtin_constructor_does_not_grant_candidate_preparation_to_a_readonly_host() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(false);
+    let fixture = frame_project();
+    let disk = fixture.file_bytes(&FRAME_FILES);
+    let mut session = fixture.candidate_session(false);
     let bundle = payload(bound(&mut session, "protocol/schemas", json!({})));
     assert!(!bundle["methods"]
         .as_array()
@@ -364,6 +308,6 @@ fn builtin_constructor_does_not_grant_candidate_preparation_to_a_readonly_host()
         json!({"candidate_revision":"sha256:0000000000000000000000000000000000000000000000000000000000000000","intent":{"kind":"replace_function_body","target":"frame.payload","body":builtin("core.bytes.copy",vec![place("frame")])}}),
     );
     assert_eq!(rejected["error"]["code"], -32601);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.file_bytes(&FRAME_FILES), disk);
     session.finish().unwrap();
 }

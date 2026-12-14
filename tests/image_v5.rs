@@ -12,26 +12,21 @@
 
 #[path = "support/image_project.rs"]
 mod image_project;
+#[path = "support/image_rpc.rs"]
+mod image_rpc;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 
 use image_project::ProjectFixture;
-use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateArchive};
+use image_rpc::{bound, payload};
+use semaprax::image_transport::VNextSession;
+use semaprax::project::SemanticChange;
+use semaprax::project::{ProjectCandidate, ProjectCandidateArchive};
+use serde_json::{json, Value};
 
 impl ProjectFixture {
-    fn base_candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-
     fn session_with_candidates(&self, candidates: &[&ProjectCandidate]) -> VNextSession {
-        let mut session = self.vnext_session(VNextPolicy {
-            candidate_prepare: true,
-            ..Default::default()
-        });
+        let mut session = self.candidate_session(true);
         for candidate in candidates {
             let archive =
                 ProjectCandidateArchive::prepare(candidate, candidate.candidate_digest()).unwrap();
@@ -75,3 +70,23 @@ mod source_review;
 mod string_builtin_constructors;
 #[path = "image_v5/task_economics.rs"]
 mod task_economics;
+
+fn replace_body(base: &ProjectCandidate, target: &str, value: i64) -> ProjectCandidate {
+    let change = SemanticChange::new(
+        base.revision().project_revision(),
+        &json!({"kind":"replace_function_body","target":target,"body":{"kind":"i64","value":value}}),
+    )
+    .unwrap();
+    base.apply(base.candidate_digest(), &change).unwrap()
+}
+
+fn retained_candidates(session: &mut VNextSession, project: &str) -> Value {
+    // Existing explicit refresh exposes the retained inventory. With unchanged
+    // source it supplies before/after registry observations for the read test.
+    payload(bound(
+        session,
+        "workspace/refresh",
+        json!({"expected_new_project_revision":project}),
+    ))["retained_candidates"]
+        .clone()
+}

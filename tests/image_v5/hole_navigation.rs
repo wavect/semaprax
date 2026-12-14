@@ -1,42 +1,14 @@
 //! Compact hole navigation transport evidence, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::frame;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, ProjectCandidateDraft};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-hole-navigation-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn draft(&self) -> ProjectCandidateDraft {
-        let base = with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap();
+use std::sync::Arc;
+impl ProjectFixture {
+    fn navigation_draft(&self) -> ProjectCandidateDraft {
+        let base = Arc::new(self.open_candidate());
         let expression = selected(&base, "calculator.is-negative", false, "value < 0");
         let contract = selected(&base, "calculator.divide", true, "right != 0");
         let draft = ProjectCandidateDraft::open(base).unwrap();
@@ -60,37 +32,15 @@ impl Fixture {
             )
             .unwrap()
     }
-    fn session(&self) -> VNextSession {
-        let mut session = VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let draft = self.draft();
+    fn navigation_session(&self) -> VNextSession {
+        let mut session = self.candidate_session(true);
+        let draft = self.navigation_draft();
         let digest = draft.draft_digest().to_owned();
         session.retain_archived_draft(draft, &digest).unwrap();
         session
     }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn selected(base: &ProjectCandidate, target: &str, contract: bool, snippet: &str) -> String {
     let catalog: Value = serde_json::from_str(
         &if contract {
@@ -124,21 +74,14 @@ fn selected(base: &ProjectCandidate, target: &str, contract: bool, snippet: &str
     assert_eq!(rows.len(), 1);
     rows[0]["expression_id"].as_str().unwrap().to_owned()
 }
-fn frame(id: usize, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
+
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if !matches!(method, "protocol/schemas" | "protocol/client") {
         params["image_revision"] = json!(session.image_revision());
     }
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(1, method, params))
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn summary(draft: &ProjectCandidateDraft, hole: &str) -> Value {
     serde_json::from_str(&draft.hole_summary(draft.draft_digest(), hole).unwrap()).unwrap()
 }
@@ -156,11 +99,11 @@ fn reference(summary: &Value, facet: &str) -> String {
 
 #[test]
 fn summary_and_pages_match_the_library_while_old_full_context_and_draft_stay_unchanged() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let draft = fixture.draft();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let draft = fixture.navigation_draft();
     let before = draft.to_json().to_owned();
-    let mut session = fixture.session();
+    let mut session = fixture.navigation_session();
     for hole in ["body", "expression", "contract"] {
         let params = json!({"draft_revision":draft.draft_digest(),"hole_id":hole});
         let full = call(&mut session, "hole/query", params.clone());
@@ -213,13 +156,13 @@ fn summary_and_pages_match_the_library_while_old_full_context_and_draft_stay_unc
     .get("error")
     .is_some());
     assert_eq!(draft.to_json(), before);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn host_selected_schema_and_all_client_languages_describe_only_available_navigation() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for prepare in [false, true] {
         let mut session = VNextSession::open(
             &fixture.manifest(),
@@ -342,9 +285,9 @@ fn host_selected_schema_and_all_client_languages_describe_only_available_navigat
 
 #[test]
 fn all_three_holes_have_exact_sequential_batch_parity_and_foreign_refs_fail_inside_the_batch() {
-    let fixture = Fixture::new();
-    let draft = fixture.draft();
-    let mut sequential = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let draft = fixture.navigation_draft();
+    let mut sequential = fixture.navigation_session();
     let image = sequential.image_revision().to_owned();
     let mut frames = Vec::new();
     for hole in ["body", "expression", "contract"] {
@@ -364,7 +307,7 @@ fn all_three_holes_have_exact_sequential_batch_parity_and_foreign_refs_fail_insi
     }
     let borrowed = frames.iter().map(Vec::as_slice).collect::<Vec<_>>();
     for workers in [1, 2, 4] {
-        let mut parallel = fixture.session();
+        let mut parallel = fixture.navigation_session();
         assert_eq!(
             parallel.handle_read_batch(&borrowed, workers).unwrap(),
             expected
@@ -383,7 +326,7 @@ fn all_three_holes_have_exact_sequential_batch_parity_and_foreign_refs_fail_insi
         .as_str()
         .unwrap()
         .contains("SPX-G232"));
-    let mut parallel = fixture.session();
+    let mut parallel = fixture.navigation_session();
     assert_eq!(
         parallel.handle_read_batch(&[bad.as_slice()], 2).unwrap(),
         vec![expected_bad]
@@ -395,15 +338,15 @@ fn all_three_holes_have_exact_sequential_batch_parity_and_foreign_refs_fail_insi
 #[test]
 fn source_drift_invalidates_even_unknown_draft_navigation_and_cannot_be_hidden_by_restoring_bytes()
 {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.navigation_session();
     let image = session.image_revision().to_owned();
     let request = frame(
         1,
         "hole/summary",
         json!({"image_revision":image,"draft_revision":"sha256:0000000000000000000000000000000000000000000000000000000000000000","hole_id":"unknown"}),
     );
-    let path = fixture.0.join("src/app.spx");
+    let path = fixture.path().join("src/app.spx");
     let original = std::fs::read(&path).unwrap();
     std::fs::write(&path, b"invalid source drift\n").unwrap();
     let errors = session

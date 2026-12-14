@@ -1,80 +1,23 @@
 //! Ownership review transport regressions. Authored and intentionally unrun.
-use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextSession};
+use semaprax::project::SemanticChange;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "candidate/ownership-delta";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-ownership-review-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidate_prepare: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|p| std::fs::read(self.0.join(p)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":"ownership-review","method":method,"params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame("ownership-review", method, params)
 }
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(value: Value) -> Value {
-    assert!(value.get("error").is_none(), "{value}");
-    value["result"]["payload"].clone()
-}
+
 fn open(session: &mut VNextSession) -> String {
     payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -119,10 +62,10 @@ fn report(session: &mut VNextSession, candidate: &str) -> String {
 
 #[test]
 fn original_and_new_binding_candidates_reassemble_exact_library_reports() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let initial = fixture.candidate();
-    let mut session = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let initial = fixture.open_candidate();
+    let mut session = fixture.candidate_session(true);
     let root = open(&mut session);
     assert_eq!(root, initial.candidate_digest());
     let initial_report = initial.ownership_delta(initial.candidate_digest()).unwrap();
@@ -143,14 +86,14 @@ fn original_and_new_binding_candidates_reassemble_exact_library_reports() {
     assert_ne!(expected, initial_report);
     assert_eq!(report(&mut session, &root), initial_report);
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(fixture.calculator_bytes(), before);
 }
 
 #[test]
 fn candidate_permission_controls_closed_discovery_and_legacy_profiles_remain_closed() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for candidates in [false, true] {
-        let mut session = fixture.session(candidates);
+        let mut session = fixture.candidate_session(candidates);
         let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
         assert_eq!(
             capabilities["methods"]
@@ -254,9 +197,9 @@ fn candidate_permission_controls_closed_discovery_and_legacy_profiles_remain_clo
 
 #[test]
 fn malformed_and_stale_queries_preserve_candidates_and_physical_drift_is_not_adopted() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session(true);
+    let fixture = ProjectFixture::calculator();
+    let before = fixture.calculator_bytes();
+    let mut session = fixture.candidate_session(true);
     let candidate = open(&mut session);
     let expected = report(&mut session, &candidate);
     for extra in [
@@ -290,11 +233,11 @@ fn malformed_and_stale_queries_preserve_candidates_and_physical_drift_is_not_ado
     );
     assert_eq!(stale["error"]["code"], -32000);
     assert_eq!(report(&mut session, &candidate), expected);
-    assert_eq!(fixture.bytes(), before);
-    let path = fixture.0.join("src/core.spx");
+    assert_eq!(fixture.calculator_bytes(), before);
+    let path = fixture.path().join("src/core.spx");
     let source = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("{source}\n")).unwrap();
-    let drifted = fixture.bytes();
+    let drifted = fixture.calculator_bytes();
     assert_eq!(
         bound(
             &mut session,
@@ -304,5 +247,5 @@ fn malformed_and_stale_queries_preserve_candidates_and_physical_drift_is_not_ado
         -32000
     );
     assert!(session.finish().is_err());
-    assert_eq!(fixture.bytes(), drifted);
+    assert_eq!(fixture.calculator_bytes(), drifted);
 }

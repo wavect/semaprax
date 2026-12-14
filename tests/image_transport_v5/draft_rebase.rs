@@ -1,104 +1,14 @@
 //! Explicit typed-draft rebase transport evidence, authored and intentionally unrun.
-use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
-    ProjectCandidateDraftArchive,
-};
+use crate::hole_context as context;
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use crate::image_rpc::{bound, call};
+use crate::selected_expression as selected;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextSession};
+use semaprax::project::{ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-rebase-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(example.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
-    }
-    fn session(&self, prepare: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: prepare,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn selected(candidate: &ProjectCandidate, target: &str, contract: bool, snippet: &str) -> String {
-    let text = if contract {
-        candidate.contract_expression_catalog(target)
-    } else {
-        candidate.expression_catalog(target)
-    }
-    .unwrap();
-    let catalog: Value = serde_json::from_str(&text).unwrap();
-    let source = candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == "src/core.spx")
-        .unwrap()
-        .source();
-    let rows: Vec<_> = catalog["expressions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| {
-            let span = &row["source_span"];
-            row["replaceable"] == true
-                && source.get(
-                    span["start"].as_u64().unwrap() as usize
-                        ..span["end"].as_u64().unwrap() as usize,
-                ) == Some(snippet)
-        })
-        .collect();
-    assert_eq!(rows.len(), 1);
-    rows[0]["expression_id"].as_str().unwrap().to_owned()
-}
+use std::sync::Arc;
+
 fn mixed(base: &Arc<ProjectCandidate>) -> ProjectCandidateDraft {
     let draft = ProjectCandidateDraft::open(Arc::clone(base)).unwrap();
     let draft = draft
@@ -134,18 +44,7 @@ fn mixed(base: &Arc<ProjectCandidate>) -> ProjectCandidateDraft {
 fn archive(draft: &ProjectCandidateDraft) -> ProjectCandidateDraftArchive {
     ProjectCandidateDraftArchive::prepare(draft, draft.draft_digest()).unwrap()
 }
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
-}
-fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
-    params["image_revision"] = json!(session.image_revision());
-    call(session, method, params)
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn restore(session: &mut VNextSession, saved: &ProjectCandidateDraftArchive) -> Value {
     serde_json::from_str(
         &session
@@ -158,33 +57,26 @@ fn restore(session: &mut VNextSession, saved: &ProjectCandidateDraftArchive) -> 
     )
     .unwrap()
 }
-fn context(session: &mut VNextSession, draft: &str, hole: &str) -> Value {
-    payload(bound(
-        session,
-        "hole/query",
-        json!({"draft_revision":draft,"hole_id":hole}),
-    ))
-}
 
 #[test]
 fn historical_archive_from_deleted_origin_rebases_all_pending_kinds_in_new_session_without_candidate_release(
 ) {
-    let original = Fixture::new();
-    let original_path = original.0.clone();
-    let base = original.candidate();
+    let original = ProjectFixture::calculator();
+    let original_path = original.path().to_path_buf();
+    let base = Arc::new(original.open_candidate());
     let draft = mixed(&base);
     let saved = archive(&draft);
     drop(original);
     assert!(!original_path.exists());
-    let sibling = Fixture::new();
-    let path = sibling.0.join("src/app.spx");
+    let sibling = ProjectFixture::calculator();
+    let path = sibling.path().join("src/app.spx");
     let text = std::fs::read_to_string(&path).unwrap();
     let changed = text.replace("multiply(6, 7)", "multiply(6, 8)");
     assert_ne!(text, changed);
     let parsed = semaprax::parse(&changed, "src/app.spx").unwrap();
     std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-    let current = sibling.candidate();
-    let disk = sibling.bytes();
+    let current = Arc::new(sibling.open_candidate());
+    let disk = sibling.calculator_bytes();
     let expected = draft
         .rebase(
             draft.draft_digest(),
@@ -192,7 +84,7 @@ fn historical_archive_from_deleted_origin_rebases_all_pending_kinds_in_new_sessi
             current.revision().project_revision(),
         )
         .unwrap();
-    let mut session = sibling.session(true);
+    let mut session = sibling.candidate_session(true);
     let image = session.image_revision().to_owned();
     let old_handle = restore(&mut session, &saved);
     assert!(bound(
@@ -282,18 +174,18 @@ fn historical_archive_from_deleted_origin_rebases_all_pending_kinds_in_new_sessi
     assert_eq!(complete["source_authority"], false);
     assert_eq!(complete["tests"], "not_run");
     assert_eq!(session.image_revision(), image);
-    assert_eq!(sibling.bytes(), disk);
+    assert_eq!(sibling.calculator_bytes(), disk);
     assert!(!original_path.exists());
 }
 
 #[test]
 fn conflict_and_stale_requests_preserve_original_draft_and_can_be_followed_by_valid_rebase() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let draft = mixed(&base);
     let saved = archive(&draft);
-    let mut session = fixture.session(true);
+    let mut session = fixture.candidate_session(true);
     restore(&mut session, &saved);
     let image = session.image_revision().to_owned();
     let before = context(&mut session, draft.draft_digest(), "add");
@@ -339,13 +231,13 @@ fn conflict_and_stale_requests_preserve_original_draft_and_can_be_followed_by_va
     ));
     assert_eq!(good["report"]["parent_draft_digest"], draft.draft_digest());
     assert_eq!(good["report"]["holes"].as_array().unwrap().len(), 3);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn rebase_requires_v5_candidate_grant_closed_selection_and_explicit_nonquery_schema() {
-    let fixture = Fixture::new();
-    let mut readonly = fixture.session(false);
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = fixture.candidate_session(false);
     assert_eq!(
         bound(&mut readonly, "hole/rebase", json!({}))["error"]["code"],
         -32601
@@ -362,7 +254,7 @@ fn rebase_requires_v5_candidate_grant_closed_selection_and_explicit_nonquery_sch
             serde_json::from_slice(&old.handle_frame(frame.as_bytes()).unwrap()).unwrap();
         assert_eq!(response["error"]["code"], -32601);
     }
-    let mut session = fixture.session(true);
+    let mut session = fixture.candidate_session(true);
     let schemas = payload(call(&mut session, "protocol/schemas", json!({})));
     let method = schemas["methods"]
         .as_array()

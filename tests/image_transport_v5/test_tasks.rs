@@ -1,47 +1,17 @@
 //! Session-scoped cooperative candidate-test task evidence.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use semaprax::project::CandidateTestPolicy;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-v5-test-task-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(
-            &self.0.join("semaprax.toml"),
-            VNextPolicy {
-                candidate_prepare: true,
-                test_policy: Some(CandidateTestPolicy::new(100_000, 65_536, 262_144).unwrap()),
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+impl ProjectFixture {
+    fn task_session(&self) -> VNextSession {
+        self.vnext_session(VNextPolicy {
+            candidate_prepare: true,
+            test_policy: Some(CandidateTestPolicy::new(100_000, 65_536, 262_144).unwrap()),
+            ..Default::default()
+        })
     }
 }
 
@@ -49,18 +19,9 @@ fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if method.starts_with("candidate/") {
         params["image_revision"] = json!(session.image_revision());
     }
-    let request = json!({"jsonrpc":"2.0","id":"task","method":method,"params":params});
-    serde_json::from_slice(
-        &session
-            .handle_frame(request.to_string().as_bytes())
-            .unwrap(),
-    )
-    .unwrap()
+    crate::image_rpc::send(session, &crate::image_rpc::frame("task", method, params))
 }
-fn payload(value: Value) -> Value {
-    assert!(value.get("error").is_none(), "{value}");
-    value["result"]["payload"].clone()
-}
+
 fn open(session: &mut VNextSession) -> String {
     payload(call(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -70,9 +31,9 @@ fn open(session: &mut VNextSession) -> String {
 
 #[test]
 fn immediate_cancel_is_sticky_bound_and_releases_no_report() {
-    let fixture = Fixture::new();
-    let before = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let before = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
+    let mut session = fixture.task_session();
     let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
     for method in [
         "candidate/test-task-start",
@@ -129,7 +90,7 @@ fn immediate_cancel_is_sticky_bound_and_releases_no_report() {
         .unwrap()
         .contains("SPX-G365"));
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         before
     );
     session.finish().unwrap();
@@ -137,15 +98,15 @@ fn immediate_cancel_is_sticky_bound_and_releases_no_report() {
 
 #[test]
 fn source_drift_cancels_the_task_and_terminally_withholds_late_results() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.task_session();
     let candidate = open(&mut session);
     let started = payload(call(
         &mut session,
         "candidate/test-task-start",
         json!({"candidate_revision":candidate}),
     ));
-    let path = fixture.0.join("src/core.spx");
+    let path = fixture.path().join("src/core.spx");
     let mut bytes = std::fs::read(&path).unwrap();
     bytes.push(b'\n');
     std::fs::write(&path, bytes).unwrap();
@@ -184,8 +145,8 @@ fn mcp_tool(session: &mut McpSession, id: i64, name: &str, arguments: Value) -> 
 
 #[test]
 fn mcp_tools_schedule_and_cancel_the_real_task_without_new_authority() {
-    let fixture = Fixture::new();
-    let mut session = McpSession::new(fixture.session()).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let mut session = McpSession::new(fixture.task_session()).unwrap();
     mcp(
         &mut session,
         json!(1),

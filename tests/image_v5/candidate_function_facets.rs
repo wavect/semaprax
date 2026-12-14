@@ -1,13 +1,10 @@
 //! Candidate-bound compact function facets; authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
-use semaprax::project::{
-    with_authenticated_project, ImageFacet, ImageFacetOptions, ProjectCandidate, SemanticChange,
-};
+use semaprax::project::{ImageFacet, ImageFacetOptions, ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SUMMARY: &str = "candidate/function-summary";
 const FACET: &str = "candidate/function-facet";
 const FACETS: [&str; 9] = [
@@ -21,76 +18,18 @@ const FACETS: [&str; 9] = [
     "data-access",
     "unsafe-boundaries",
 ];
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-candidate-function-facets-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":"candidate-facet","method":method,"params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame("candidate-facet", method, params)
 }
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn open(session: &mut VNextSession) -> String {
     payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -158,9 +97,9 @@ fn error_code(response: Value, code: &str) {
 
 #[test]
 fn changed_and_added_functions_preserve_all_nine_exact_candidate_facet_inventories() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = fixture.open_candidate();
     let rename = json!({"kind":"rename_declaration","target":"calculator.add","name":"addition"});
     let added = json!({"kind":"add_declaration","target":"calculator.add","declaration":{
         "id":"calculator.added","name":"added","parameters":[{"name":"value","type":"i64","mode":"value"}],
@@ -169,7 +108,7 @@ fn changed_and_added_functions_preserve_all_nine_exact_candidate_facet_inventori
     let changed = apply(&changed, &added);
     let changed_json = changed.to_json().to_owned();
 
-    let mut session = fixture.session();
+    let mut session = fixture.candidate_session(true);
     let root = open(&mut session);
     let selected = apply_wire(&mut session, &root, &rename);
     let selected = apply_wire(&mut session, &selected, &added);
@@ -279,21 +218,21 @@ fn changed_and_added_functions_preserve_all_nine_exact_candidate_facet_inventori
         "SPX-G227",
     );
     assert_eq!(changed.to_json(), changed_json);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn handles_and_cursors_are_isolated_by_candidate_target_facet_and_page_size() {
-    let fixture = Fixture::new();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let base = fixture.open_candidate();
     let left_intent =
         json!({"kind":"rename_declaration","target":"calculator.add","name":"left_add"});
     let right_intent =
         json!({"kind":"rename_declaration","target":"calculator.add","name":"right_add"});
     let left = apply(&base, &left_intent);
     let right = apply(&base, &right_intent);
-    let mut session = fixture.session();
+    let mut session = fixture.candidate_session(true);
     let root = open(&mut session);
     let left_id = apply_wire(&mut session, &root, &left_intent);
     let right_id = apply_wire(&mut session, &root, &right_intent);
@@ -357,8 +296,8 @@ fn handles_and_cursors_are_isolated_by_candidate_target_facet_and_page_size() {
 
 #[test]
 fn discovery_mcp_detached_batches_and_drift_preserve_exact_read_only_results() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
     let mut absent = VNextSession::open(&fixture.manifest(), VNextPolicy::default()).unwrap();
     let absent_capabilities = payload(call(&mut absent, "protocol/capabilities", json!({})));
     assert!(!absent_capabilities["methods"]
@@ -378,7 +317,10 @@ fn discovery_mcp_detached_batches_and_drift_preserve_exact_read_only_results() {
             .is_some_and(|id| id.contains("project-candidate-function"))));
     absent.finish().unwrap();
 
-    let mut session = fixture.session().with_read_batch_workers(2).unwrap();
+    let mut session = fixture
+        .candidate_session(true)
+        .with_read_batch_workers(2)
+        .unwrap();
     let candidate = open(&mut session);
     let schemas = payload(call(&mut session, "protocol/schemas", json!({})));
     for (method, schema) in [
@@ -441,7 +383,7 @@ fn discovery_mcp_detached_batches_and_drift_preserve_exact_read_only_results() {
     ));
     assert_eq!(rpc["responses"][0].as_str().unwrap().as_bytes(), sequential);
 
-    let mut mcp = McpSession::new(fixture.session()).unwrap();
+    let mut mcp = McpSession::new(fixture.candidate_session(true)).unwrap();
     let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},
         "clientInfo":{"name":"candidate-function-facets","version":"1"}}});
@@ -475,10 +417,10 @@ fn discovery_mcp_detached_batches_and_drift_preserve_exact_read_only_results() {
     assert!(names.contains(&"candidate__function-facet".to_owned()));
     mcp.finish().unwrap();
 
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.path().join("src/core.spx");
     let text = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, format!("{text}\n")).unwrap();
-    let drifted = fixture.bytes();
+    let drifted = fixture.calculator_bytes();
     assert_eq!(
         bound(
             &mut session,
@@ -488,6 +430,6 @@ fn discovery_mcp_detached_batches_and_drift_preserve_exact_read_only_results() {
         -32000
     );
     assert!(session.finish().is_err());
-    assert_eq!(fixture.bytes(), drifted);
-    assert_ne!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), drifted);
+    assert_ne!(fixture.calculator_bytes(), disk);
 }

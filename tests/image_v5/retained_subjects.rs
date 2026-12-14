@@ -1,91 +1,22 @@
 //! Selected v5 retained-subject lifecycle evidence; authored and intentionally unrun.
-use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
-use semaprax::project::with_authenticated_project;
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::{McpSession, VNextSession};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const METHOD: &str = "workspace/retained-subjects";
-const FILES: [&str; 4] = [
-    "semaprax.toml",
-    "src/app.spx",
-    "src/core.spx",
-    "src/tests.spx",
-];
-
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-retained-subjects-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in FILES {
-            std::fs::copy(sample.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidates: bool, diagnostics: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: candidates,
-                diagnostics,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        FILES
-            .iter()
-            .map(|path| std::fs::read(self.0.join(path)).unwrap())
-            .collect()
-    }
-    fn revision(&self) -> String {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            Ok(snapshot.project_revision().to_owned())
-        })
-        .unwrap()
-    }
-    fn edit(&self) {
-        let path = self.0.join("src/app.spx");
-        let source = std::fs::read_to_string(&path)
-            .unwrap()
-            .replace("multiply(6, 7)", "multiply(6, 8)");
-        let parsed = semaprax::parse(&source, "src/app.spx").unwrap();
-        std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn frame(method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":"retained","method":method,"params":params})
-        .to_string()
-        .into_bytes()
+    crate::image_rpc::frame("retained", method, params)
 }
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(method, params)).unwrap()).unwrap()
+    crate::image_rpc::send(session, &frame(method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
     call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn inventory(session: &mut VNextSession) -> Value {
     let value = payload(bound(session, METHOD, json!({})));
     assert_eq!(value["schema"], "semaprax.image-retained-subjects.v1");
@@ -162,9 +93,9 @@ fn rejected(session: &mut VNextSession, candidate: &str) -> String {
 
 #[test]
 fn selected_inventory_starts_empty_and_tracks_candidates_drafts_attempts_and_orphans() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut session = fixture.diagnostic_session(true, true);
     let empty = inventory(&mut session);
     assert_eq!(empty["candidates"], json!([]));
     assert_eq!(empty["drafts"], json!([]));
@@ -252,20 +183,20 @@ fn selected_inventory_starts_empty_and_tracks_candidates_drafts_attempts_and_orp
     let retired = inventory(&mut session);
     assert!(retired["drafts"].as_array().unwrap().is_empty());
     assert!(retired["attempts"].as_array().unwrap().is_empty());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
     session.finish().unwrap();
 }
 
 #[test]
 fn refresh_clears_drafts_and_attempts_retains_candidates_and_rebinds_the_inventory_image() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.diagnostic_session(true, true);
     let root = open(&mut session);
     let child = changed(&mut session, &root);
     let draft = draft(&mut session, &root);
     let attempt = rejected(&mut session, &root);
     let old_image = session.image_revision().to_owned();
-    fixture.edit();
+    fixture.edit_calculator_app();
     assert!(call(&mut session, "workspace/status", json!({}))
         .get("error")
         .is_some());
@@ -274,7 +205,7 @@ fn refresh_clears_drafts_and_attempts_retains_candidates_and_rebinds_the_invento
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(expected, fixture.revision());
+    assert_eq!(expected, fixture.project_revision());
     let refreshed = payload(bound(
         &mut session,
         "workspace/refresh",
@@ -315,9 +246,9 @@ fn refresh_clears_drafts_and_attempts_retains_candidates_and_rebinds_the_invento
 
 #[test]
 fn discovery_clients_mcp_batch_exclusion_and_live_drift_preserve_the_read_only_boundary() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut absent = fixture.session(false, false);
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let mut absent = fixture.diagnostic_session(false, false);
     let methods = payload(call(&mut absent, "protocol/capabilities", json!({})))["methods"]
         .as_array()
         .unwrap()
@@ -336,7 +267,7 @@ fn discovery_clients_mcp_batch_exclusion_and_live_drift_preserve_the_read_only_b
     absent.finish().unwrap();
 
     let mut session = fixture
-        .session(true, false)
+        .diagnostic_session(true, false)
         .with_read_batch_workers(2)
         .unwrap();
     let schemas = payload(call(&mut session, "protocol/schemas", json!({})));
@@ -402,7 +333,7 @@ fn discovery_clients_mcp_batch_exclusion_and_live_drift_preserve_the_read_only_b
     let response: Value = serde_json::from_str(batch["responses"][0].as_str().unwrap()).unwrap();
     assert_eq!(response["error"]["code"], -32601);
 
-    let mut mcp = McpSession::new(fixture.session(true, false)).unwrap();
+    let mut mcp = McpSession::new(fixture.diagnostic_session(true, false)).unwrap();
     let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-11-25","capabilities":{},
         "clientInfo":{"name":"retained-subject-evidence","version":"1"}}});
@@ -435,15 +366,15 @@ fn discovery_clients_mcp_batch_exclusion_and_live_drift_preserve_the_read_only_b
     assert!(names.contains(&"workspace__retained-subjects".to_owned()));
     mcp.finish().unwrap();
 
-    let source = fixture.0.join("src/core.spx");
+    let source = fixture.path().join("src/core.spx");
     let text = std::fs::read_to_string(&source).unwrap();
     std::fs::write(&source, format!("{text}\n")).unwrap();
-    let drifted = fixture.bytes();
+    let drifted = fixture.calculator_bytes();
     assert_eq!(
         bound(&mut session, METHOD, json!({}))["error"]["code"],
         -32000
     );
     assert!(session.finish().is_err());
-    assert_eq!(fixture.bytes(), drifted);
-    assert_ne!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), drifted);
+    assert_ne!(fixture.calculator_bytes(), disk);
 }

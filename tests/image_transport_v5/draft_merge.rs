@@ -1,104 +1,16 @@
 //! Unfinished sibling merge transport evidence, authored and intentionally unrun.
-use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextPolicy, VNextSession};
+use crate::hole_context as context;
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use crate::image_rpc::{bound, call};
+use crate::selected_expression as selected;
+use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextSession};
 use semaprax::project::{
-    with_authenticated_project, ProjectCandidate, ProjectCandidateDraft,
-    ProjectCandidateDraftArchive, SemanticChange,
+    ProjectCandidate, ProjectCandidateDraft, ProjectCandidateDraftArchive, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-draft-merge-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for file in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(sample.join(file), root.join(file)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn candidate(&self) -> Arc<ProjectCandidate> {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-                .map(Arc::new)
-        })
-        .unwrap()
-    }
-    fn session(&self, prepare: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: prepare,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|file| std::fs::read(self.0.join(file)).unwrap())
-        .collect()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn selected(candidate: &ProjectCandidate, target: &str, contract: bool, snippet: &str) -> String {
-    let text = if contract {
-        candidate.contract_expression_catalog(target)
-    } else {
-        candidate.expression_catalog(target)
-    }
-    .unwrap();
-    let catalog: Value = serde_json::from_str(&text).unwrap();
-    let source = candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == "src/core.spx")
-        .unwrap()
-        .source();
-    let rows: Vec<_> = catalog["expressions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| {
-            let span = &row["source_span"];
-            row["replaceable"] == true
-                && source.get(
-                    span["start"].as_u64().unwrap() as usize
-                        ..span["end"].as_u64().unwrap() as usize,
-                ) == Some(snippet)
-        })
-        .collect();
-    assert_eq!(rows.len(), 1);
-    rows[0]["expression_id"].as_str().unwrap().to_owned()
-}
+use std::sync::Arc;
+
 fn changed(base: &ProjectCandidate, target: &str, value: i64) -> Arc<ProjectCandidate> {
     let change=SemanticChange::new(base.revision().project_revision(),&json!({"kind":"replace_function_body","target":target,"body":{"kind":"i64","value":value}})).unwrap();
     Arc::new(base.apply(base.candidate_digest(), &change).unwrap())
@@ -122,31 +34,12 @@ fn retain(session: &mut VNextSession, draft: &ProjectCandidateDraft) {
         )
         .unwrap();
 }
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
-}
-fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
-    params["image_revision"] = json!(session.image_revision());
-    call(session, method, params)
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
-fn context(session: &mut VNextSession, draft: &str, hole: &str) -> Value {
-    payload(bound(
-        session,
-        "hole/query",
-        json!({"draft_revision":draft,"hole_id":hole}),
-    ))
-}
 
 #[test]
 fn merge_unions_all_kinds_with_exact_library_report_and_releases_no_candidate_until_complete() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let left_base = changed(&base, "calculator.add", 17);
     let right_base = changed(&base, "calculator.subtract", 23);
     let left = body_hole(&left_base, "multiply");
@@ -175,7 +68,7 @@ fn merge_unions_all_kinds_with_exact_library_report_and_releases_no_candidate_un
         .unwrap();
     let left_saved = archive(&left);
     let right_saved = archive(&right);
-    let mut session = fixture.session(true);
+    let mut session = fixture.candidate_session(true);
     let image = session.image_revision().to_owned();
     retain(&mut session, &left);
     retain(&mut session, &right);
@@ -276,14 +169,14 @@ fn merge_unions_all_kinds_with_exact_library_report_and_releases_no_candidate_un
         -32601
     );
     assert_eq!(session.image_revision(), image);
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn opposing_history_conflict_and_stale_requests_preserve_both_parents() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
+    let fixture = ProjectFixture::calculator();
+    let disk = fixture.calculator_bytes();
+    let base = Arc::new(fixture.open_candidate());
     let left = body_hole(&base, "multiply");
     let right = left
         .fill_hole(
@@ -294,7 +187,7 @@ fn opposing_history_conflict_and_stale_requests_preserve_both_parents() {
         .unwrap();
     let left_saved = archive(&left);
     let right_saved = archive(&right);
-    let mut session = fixture.session(true);
+    let mut session = fixture.candidate_session(true);
     retain(&mut session, &left);
     retain(&mut session, &right);
     let image = session.image_revision().to_owned();
@@ -364,13 +257,13 @@ fn opposing_history_conflict_and_stale_requests_preserve_both_parents() {
         self_merge["report"]["holes"][0]["parents"],
         json!(["left", "right"])
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(fixture.calculator_bytes(), disk);
 }
 
 #[test]
 fn merge_is_candidate_granted_v5_nonquery_with_closed_parent_selectors_and_no_batch_admission() {
-    let fixture = Fixture::new();
-    let mut readonly = fixture.session(false);
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = fixture.candidate_session(false);
     assert_eq!(
         bound(&mut readonly, "hole/merge", json!({}))["error"]["code"],
         -32601
@@ -387,7 +280,7 @@ fn merge_is_candidate_granted_v5_nonquery_with_closed_parent_selectors_and_no_ba
             serde_json::from_slice(&old.handle_frame(frame.as_bytes()).unwrap()).unwrap();
         assert_eq!(response["error"]["code"], -32601);
     }
-    let mut session = fixture.session(true);
+    let mut session = fixture.candidate_session(true);
     let schemas = payload(call(&mut session, "protocol/schemas", json!({})));
     let method = schemas["methods"]
         .as_array()

@@ -1,23 +1,14 @@
 //! Direct field-place discovery and admission evidence, authored and unrun.
-use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::VNextSession;
+use semaprax::project::SemanticChange;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-field-place-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn project() -> ProjectFixture {
+    let fixture = ProjectFixture::from_sources(
+        "image-field-place",
+        r#"schema = "semaprax.project.v8"
 name = "field-place"
 version = "0.1.0"
 profile = "owned-data-api.v1"
@@ -26,9 +17,7 @@ sources = ["src/app.spx", "src/frame.spx", "src/tests.spx"]
 web_exports = ["field-place.public"]
 tests = ["field_place.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/app.spx",
                 "module field_place.app; @id(\"field-place.main\") fn main()->i64 {0}",
@@ -37,14 +26,9 @@ tests = ["field_place.tests"]
                 "src/tests.spx",
                 "module field_place.tests; @id(\"field-place.test\") fn main()->i64 {0}",
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        let path = root.join("src/frame.spx");
-        // Keep this loan-bearing fixture in the admitted flat-record profile;
-        // the frame product's owned variants intentionally cannot be masked by v23.
-        let source = r#"module field_place.frame;
+        ],
+    );
+    let source = r#"module field_place.frame;
 @id("field-place.public") fn public_value(value:i64)->i64 {value}
 @id("field-place.packet") record Packet {
     @id("field-place.packet.payload") payload: Bytes,
@@ -56,57 +40,17 @@ tests = ["field_place.tests"]
 }
 @id("field-place.inspect") fn inspect(packet: own Packet) -> usize { 0usize }
 "#;
-        let parsed = semaprax::parse(source, "src/frame.spx").unwrap();
-        std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/frame.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+    fixture.write_source("src/frame.spx", source);
+    fixture
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if !matches!(method, "protocol/schemas" | "protocol/client") {
         params["image_revision"] = json!(session.image_revision());
     }
-    let frame = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(frame.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::call(session, method, params)
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn opened(session: &mut VNextSession) -> (String, String) {
     let candidate = payload(call(session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
@@ -128,8 +72,8 @@ fn borrowed(field: &str, root: Value) -> Value {
 
 #[test]
 fn closed_constructor_and_typed_metadata_keep_place_distinct_from_value_projection() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session();
+    let fixture = project();
+    let mut session = fixture.candidate_session(true);
     let schemas = payload(call(
         &mut session,
         "protocol/constructor-schemas",
@@ -199,9 +143,9 @@ fn closed_constructor_and_typed_metadata_keep_place_distinct_from_value_projecti
 
 #[test]
 fn field_membership_is_discoverable_in_full_and_compact_hole_contexts() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session();
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::module_files("src/frame.spx"));
+    let mut session = fixture.candidate_session(true);
     let (candidate, draft) = opened(&mut session);
     let catalog = payload(call(
         &mut session,
@@ -250,15 +194,18 @@ fn field_membership_is_discoverable_in_full_and_compact_hole_contexts() {
         .as_array()
         .unwrap()
         .contains(&json!("field_place")));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::module_files("src/frame.spx")),
+        disk
+    );
     session.finish().unwrap();
 }
 
 #[test]
 fn fill_uses_original_field_storage_and_wrong_owner_or_expression_root_preserves_draft() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session();
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::module_files("src/frame.spx"));
+    let mut session = fixture.candidate_session(true);
     let (_, draft) = opened(&mut session);
     let before = call(
         &mut session,
@@ -289,7 +236,7 @@ fn fill_uses_original_field_storage_and_wrong_owner_or_expression_root_preserves
         );
     }
     let expression = borrowed("field-place.packet.payload", json!("packet"));
-    let base = fixture.candidate();
+    let base = fixture.open_candidate();
     let change = SemanticChange::new(
         base.revision().project_revision(),
         &json!({"kind":"replace_function_body","target":"field-place.inspect","body":expression}),
@@ -316,6 +263,9 @@ fn fill_uses_original_field_storage_and_wrong_owner_or_expression_root_preserves
         json!({"draft_revision":filled["draft_revision"]}),
     ));
     assert_eq!(completed["candidate_revision"], expected.candidate_digest());
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::module_files("src/frame.spx")),
+        disk
+    );
     session.finish().unwrap();
 }

@@ -1,71 +1,14 @@
 //! V5 lifecycle evidence authored, intentionally unrun locally.
+use crate::image_project::ProjectFixture;
 use semaprax::image_transport::{
     ImageHostCapability, ImageSession, VNextPolicy, VNextSession, VNEXT_PROTOCOL_SCHEMA,
     VNEXT_RESULT_SCHEMA,
 };
 use semaprax::project::with_authenticated_project;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-v5-workspace-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
-        for path in [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ] {
-            std::fs::copy(original.join(path), root.join(path)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn session(&self, candidates: bool, diagnostics: bool) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: candidates,
-                diagnostics,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn revision(&self) -> String {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            Ok(snapshot.project_revision().to_owned())
-        })
-        .unwrap()
-    }
-    fn edit_app(&self) {
-        let path = self.0.join("src/app.spx");
-        let source = std::fs::read_to_string(&path)
-            .unwrap()
-            .replace("multiply(6, 7)", "multiply(6, 8)");
-        let ast = semaprax::parse(&source, "src/app.spx").unwrap();
-        std::fs::write(path, semaprax::format::canonical(&ast)).unwrap();
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    let request = json!({"jsonrpc":"2.0","id":"test","method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(request.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::send(session, &crate::image_rpc::frame("test", method, params))
 }
 fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
@@ -86,8 +29,8 @@ fn open(session: &mut VNextSession) -> String {
 
 #[test]
 fn explicit_refresh_recovers_absorbing_drift_and_retains_candidates_for_rebase() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(true, true);
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.diagnostic_session(true, true);
     let old_image = session.image_revision().to_owned();
     let root = open(&mut session);
     let changed = payload(bound(&mut session,"candidate/apply-intent",json!({"candidate_revision":root,"intent":{"kind":"rename_declaration","target":"calculator.add","name":"addition"}})))["candidate_revision"].as_str().unwrap().to_owned();
@@ -108,7 +51,7 @@ fn explicit_refresh_recovers_absorbing_drift_and_retains_candidates_for_rebase()
         .as_str()
         .unwrap()
         .to_owned();
-    fixture.edit_app();
+    fixture.edit_calculator_app();
     assert!(call(&mut session, "workspace/status", json!({}))
         .get("error")
         .is_some());
@@ -117,7 +60,7 @@ fn explicit_refresh_recovers_absorbing_drift_and_retains_candidates_for_rebase()
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(expected, fixture.revision());
+    assert_eq!(expected, fixture.project_revision());
     assert_eq!(preview["current_state_replaced"], false);
     assert_eq!(session.image_revision(), old_image);
     assert!(
@@ -179,18 +122,18 @@ fn explicit_refresh_recovers_absorbing_drift_and_retains_candidates_for_rebase()
 
 #[test]
 fn wrong_expected_refresh_and_malformed_notifications_leave_old_state_intact() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(true, false);
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.diagnostic_session(true, false);
     let old_image = session.image_revision().to_owned();
-    let old_revision = fixture.revision();
+    let old_revision = fixture.project_revision();
     let root = open(&mut session);
     payload(bound(
         &mut session,
         "hole/open",
         json!({"candidate_revision":root,"target":"calculator.add","hole_id":"body"}),
     ));
-    fixture.edit_app();
-    let expected = fixture.revision();
+    fixture.edit_calculator_app();
+    let expected = fixture.project_revision();
     let notification = json!({"jsonrpc":"2.0","method":"workspace/refresh","params":{"image_revision":old_image,"expected_new_project_revision":expected}}).to_string();
     assert!(session.handle_frame(notification.as_bytes()).is_none());
     assert_eq!(session.image_revision(), old_image);
@@ -228,8 +171,8 @@ fn wrong_expected_refresh_and_malformed_notifications_leave_old_state_intact() {
 
 #[test]
 fn configuration_change_rejects_and_unchanged_explicit_refresh_reports_transient_clear() {
-    let fixture = Fixture::new();
-    let mut session = fixture.session(true, false);
+    let fixture = ProjectFixture::calculator();
+    let mut session = fixture.diagnostic_session(true, false);
     let old = session.image_revision().to_owned();
     let root = open(&mut session);
     payload(bound(
@@ -240,7 +183,7 @@ fn configuration_change_rejects_and_unchanged_explicit_refresh_reports_transient
     let unchanged = payload(bound(
         &mut session,
         "workspace/refresh",
-        json!({"expected_new_project_revision":fixture.revision()}),
+        json!({"expected_new_project_revision":fixture.project_revision()}),
     ));
     assert_eq!(unchanged["image_arc_reused"], true);
     assert_eq!(unchanged["cleared_drafts"], 1);
@@ -253,7 +196,7 @@ fn configuration_change_rejects_and_unchanged_explicit_refresh_reports_transient
     let result = bound(
         &mut session,
         "workspace/refresh",
-        json!({"expected_new_project_revision":fixture.revision()}),
+        json!({"expected_new_project_revision":fixture.project_revision()}),
     );
     assert!(result["error"]["message"]
         .as_str()
@@ -264,8 +207,8 @@ fn configuration_change_rejects_and_unchanged_explicit_refresh_reports_transient
 
 #[test]
 fn v5_catalog_reflects_actual_independent_host_capabilities_without_elevation() {
-    let fixture = Fixture::new();
-    let mut readonly = fixture.session(false, false);
+    let fixture = ProjectFixture::calculator();
+    let mut readonly = fixture.diagnostic_session(false, false);
     let capabilities = payload(call(&mut readonly, "protocol/capabilities", json!({})));
     let methods = capabilities["methods"].as_array().unwrap();
     assert!(methods.contains(&json!("workspace/refresh")));
@@ -280,7 +223,7 @@ fn v5_catalog_reflects_actual_independent_host_capabilities_without_elevation() 
         bound(&mut readonly, "candidate/open", json!({}))["error"]["code"],
         -32601
     );
-    let mut candidates = fixture.session(true, false);
+    let mut candidates = fixture.diagnostic_session(true, false);
     let capabilities = payload(call(&mut candidates, "protocol/capabilities", json!({})));
     let methods = capabilities["methods"].as_array().unwrap();
     assert!(methods.contains(&json!("candidate/interface-catalog")));
@@ -307,7 +250,7 @@ fn v5_catalog_reflects_actual_independent_host_capabilities_without_elevation() 
 
 #[test]
 fn legacy_sessions_keep_their_protocol_and_exclude_explicit_refresh() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for (profile, schema) in [
         (
             ImageHostCapability::ReadOnly,
@@ -326,7 +269,7 @@ fn legacy_sessions_keep_their_protocol_and_exclude_explicit_refresh() {
         let open = br#"{"jsonrpc":"2.0","id":1,"method":"workspace/open","params":{}}"#;
         let response: Value = serde_json::from_slice(&session.handle_frame(open).unwrap()).unwrap();
         assert_eq!(response["result"]["protocol"], schema);
-        let refresh = json!({"jsonrpc":"2.0","id":2,"method":"workspace/refresh","params":{"image_revision":session.image_revision(),"expected_new_project_revision":fixture.revision()}}).to_string();
+        let refresh = json!({"jsonrpc":"2.0","id":2,"method":"workspace/refresh","params":{"image_revision":session.image_revision(),"expected_new_project_revision":fixture.project_revision()}}).to_string();
         let response: Value =
             serde_json::from_slice(&session.handle_frame(refresh.as_bytes()).unwrap()).unwrap();
         assert_eq!(response["error"]["code"], -32601);
@@ -335,8 +278,8 @@ fn legacy_sessions_keep_their_protocol_and_exclude_explicit_refresh() {
 
 #[test]
 fn interface_delta_chunks_reconstruct_the_exact_library_report() {
-    let fixture = Fixture::new();
-    let before = std::fs::read(fixture.0.join("src/core.spx")).unwrap();
+    let fixture = ProjectFixture::calculator();
+    let before = std::fs::read(fixture.path().join("src/core.spx")).unwrap();
     let expected = with_authenticated_project(&fixture.manifest(), |snapshot| {
         let candidate = semaprax::project::ProjectCandidate::open(
             snapshot.retain_revision(),
@@ -345,7 +288,7 @@ fn interface_delta_chunks_reconstruct_the_exact_library_report() {
         candidate.interface_delta(candidate.candidate_digest())
     })
     .unwrap();
-    let mut session = fixture.session(true, false);
+    let mut session = fixture.diagnostic_session(true, false);
     let candidate = open(&mut session);
     let mut offset = 0;
     let mut report = String::new();
@@ -388,7 +331,7 @@ fn interface_delta_chunks_reconstruct_the_exact_library_report() {
     );
     assert!(unknown.get("error").is_some());
     assert_eq!(
-        std::fs::read(fixture.0.join("src/core.spx")).unwrap(),
+        std::fs::read(fixture.path().join("src/core.spx")).unwrap(),
         before
     );
     session.finish().unwrap();
@@ -396,9 +339,9 @@ fn interface_delta_chunks_reconstruct_the_exact_library_report() {
 
 #[test]
 fn review_facet_discovery_is_host_selected_and_legacy_profiles_stay_closed() {
-    let fixture = Fixture::new();
+    let fixture = ProjectFixture::calculator();
     for (candidates, diagnostics) in [(false, false), (true, false), (true, true)] {
-        let mut session = fixture.session(candidates, diagnostics);
+        let mut session = fixture.diagnostic_session(candidates, diagnostics);
         let capabilities = payload(call(&mut session, "protocol/capabilities", json!({})));
         let methods = capabilities["methods"].as_array().unwrap();
         assert_eq!(

@@ -1,25 +1,16 @@
 //! Nominal rename transport/rebase regressions, authored and intentionally unrun.
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
     with_authenticated_project, CandidateTestPolicy, ProjectCandidate, SemanticChange,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-nominal-rename-rpc-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn project() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "image-nominal-rename",
+        r#"schema = "semaprax.project.v8"
 name = "nominal-rename"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -28,9 +19,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["rename.public"]
 tests = ["rename.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/core.spx",
                 r#"module rename.core;
@@ -56,59 +45,24 @@ use function @id("rename.public") from rename.core as public_value;
 @id("rename.test") fn main()->i64 {if public_value(42) == 42 {0}else{1}}
 "#,
             ),
-        ] {
-            let program = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&program)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn manifest(&self) -> PathBuf {
-        self.0.join("semaprax.toml")
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.manifest(), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
+        ],
+    )
+}
+impl ProjectFixture {
+    fn rename_session(&self) -> VNextSession {
+        self.vnext_session(VNextPolicy {
+            candidate_prepare: true,
+            test_policy: Some(CandidateTestPolicy::new(10_000, 4096, 16_384).unwrap()),
+            ..Default::default()
         })
-        .unwrap()
-    }
-    fn session(&self) -> VNextSession {
-        VNextSession::open(
-            &self.manifest(),
-            VNextPolicy {
-                candidate_prepare: true,
-                test_policy: Some(CandidateTestPolicy::new(10_000, 4096, 16_384).unwrap()),
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/core.spx",
-            "src/app.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     params["image_revision"] = json!(session.image_revision());
-    let request =
-        json!({"jsonrpc":"2.0","id":"nominal","method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(request.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::send(session, &crate::image_rpc::frame("nominal", method, params))
 }
-fn payload(value: Value) -> Value {
-    assert!(value.get("error").is_none(), "{value}");
-    value["result"]["payload"].clone()
-}
+
 fn rename(target: &str, name: &str) -> Value {
     json!({"kind":"rename_declaration","target":target,"name":name})
 }
@@ -123,14 +77,19 @@ fn apply(candidate: &ProjectCandidate, intent: Value) -> ProjectCandidate {
 
 #[test]
 fn existing_rpc_discovers_and_validates_record_and_variant_display_renames() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let mut session = fixture.session();
+    let fixture = project();
+    let before = fixture.file_bytes(&[
+        "semaprax.toml",
+        "src/core.spx",
+        "src/app.spx",
+        "src/tests.spx",
+    ]);
+    let mut session = fixture.rename_session();
     let root = payload(call(&mut session, "candidate/open", json!({})))["candidate_revision"]
         .as_str()
         .unwrap()
         .to_owned();
-    let library = fixture.candidate();
+    let library = fixture.open_candidate();
     for (target, name) in [
         ("rename.record", "RenamedRecord"),
         ("rename.variant", "RenamedChoice"),
@@ -225,14 +184,27 @@ fn existing_rpc_discovers_and_validates_record_and_variant_display_renames() {
         -32601
     );
     session.finish().unwrap();
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(
+        fixture.file_bytes(&[
+            "semaprax.toml",
+            "src/core.spx",
+            "src/app.spx",
+            "src/tests.spx"
+        ]),
+        before
+    );
 }
 
 #[test]
 fn type_rename_merges_unrelated_calls_but_rejects_shape_and_competing_display_changes() {
-    let fixture = Fixture::new();
-    let before = fixture.bytes();
-    let root = fixture.candidate();
+    let fixture = project();
+    let before = fixture.file_bytes(&[
+        "semaprax.toml",
+        "src/core.spx",
+        "src/app.spx",
+        "src/tests.spx",
+    ]);
+    let root = fixture.open_candidate();
     let renamed = apply(&root, rename("rename.record", "RenamedRecord"));
     let unrelated = apply(&root, rename("rename.spare", "spare_value"));
     let merged = renamed
@@ -285,5 +257,13 @@ fn type_rename_merges_unrelated_calls_but_rejects_shape_and_competing_display_ch
         .sources()
         .iter()
         .any(|source| source.source().contains("record NewDisplay")));
-    assert_eq!(fixture.bytes(), before);
+    assert_eq!(
+        fixture.file_bytes(&[
+            "semaprax.toml",
+            "src/core.spx",
+            "src/app.spx",
+            "src/tests.spx"
+        ]),
+        before
+    );
 }

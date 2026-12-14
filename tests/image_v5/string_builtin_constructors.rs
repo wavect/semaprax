@@ -1,11 +1,10 @@
 //! Authored, unrun StringOp discovery and source-replayed transport evidence.
-use semaprax::image_transport::{VNextPolicy, VNextSession};
-use semaprax::project::{with_authenticated_project, ProjectCandidate, SemanticChange};
+use crate::image_project::ProjectFixture;
+use crate::image_rpc::payload;
+use semaprax::image_transport::VNextSession;
+use semaprax::project::SemanticChange;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const OPERATIONS: [(&str, &str, usize, &str, &str, &str); 7] = [
     (
         "core.string.len",
@@ -64,18 +63,10 @@ const OPERATIONS: [(&str, &str, usize, &str, &str, &str); 7] = [
         "string",
     ),
 ];
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-string-builtin-v5-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("semaprax.toml"),
-            r#"schema = "semaprax.project.v8"
+fn project() -> ProjectFixture {
+    ProjectFixture::from_sources(
+        "image-string-builtin-constructors",
+        r#"schema = "semaprax.project.v8"
 name = "string-builtin-transport"
 version = "1.0.0"
 profile = "owned-data-api.v1"
@@ -84,9 +75,7 @@ sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
 web_exports = ["string_calls.public"]
 tests = ["string_calls.tests"]
 "#,
-        )
-        .unwrap();
-        for (path, source) in [
+        &[
             (
                 "src/app.spx",
                 "module string_calls.app;\n@id(\"string_calls.main\") fn main()->i64 {0}\n",
@@ -105,62 +94,22 @@ tests = ["string_calls.tests"]
                 "src/tests.spx",
                 "module string_calls.tests;\n@id(\"string_calls.test\") fn main()->i64 {0}\n",
             ),
-        ] {
-            let parsed = semaprax::parse(source, path).unwrap();
-            std::fs::write(root.join(path), semaprax::format::canonical(&parsed)).unwrap();
-        }
-        Self(root.canonicalize().unwrap())
-    }
-    fn session(&self, diagnostics: bool) -> VNextSession {
-        VNextSession::open(
-            &self.0.join("semaprax.toml"),
-            VNextPolicy {
-                candidate_prepare: true,
-                diagnostics,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-    }
-    fn candidate(&self) -> ProjectCandidate {
-        with_authenticated_project(&self.0.join("semaprax.toml"), |snapshot| {
-            ProjectCandidate::open(snapshot.retain_revision(), snapshot.project_revision())
-        })
-        .unwrap()
-    }
-    fn bytes(&self) -> Vec<Vec<u8>> {
-        [
-            "semaprax.toml",
-            "src/app.spx",
-            "src/core.spx",
-            "src/tests.spx",
-        ]
-        .iter()
-        .map(|path| std::fs::read(self.0.join(path)).unwrap())
-        .collect()
-    }
+        ],
+    )
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     if !method.starts_with("protocol/") {
         params["image_revision"] = json!(session.image_revision());
     }
-    let request = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string();
-    serde_json::from_slice(&session.handle_frame(request.as_bytes()).unwrap()).unwrap()
+    crate::image_rpc::call(session, method, params)
 }
 fn row_for<'a>(rows: &'a [Value], target: &str) -> &'a Value {
     rows.iter()
         .find(|row| row["target"] == target)
         .unwrap_or_else(|| panic!("the builtin catalogue publishes {target}"))
 }
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
-}
+
 fn metadata(catalog: &Value) {
     let rows = catalog["builtin_calls"].as_array().unwrap();
     // Seventeen byte operations, including bounded reads and the fixed-width/tagged writes,
@@ -269,9 +218,9 @@ fn metadata(catalog: &Value) {
 
 #[test]
 fn catalogue_and_hole_context_append_owner_derived_string_metadata_after_byte_rows() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let mut session = fixture.session(false);
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let mut session = fixture.diagnostic_session(true, false);
     let base = payload(call(&mut session, "candidate/open", json!({})));
     metadata(&payload(call(
         &mut session,
@@ -288,15 +237,18 @@ fn catalogue_and_hole_context_append_owner_derived_string_metadata_after_byte_ro
         "hole/query",
         json!({"draft_revision":draft["draft_revision"],"hole_id":"body"}),
     )));
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
 }
 
 #[test]
 fn every_string_builtin_body_is_replayed_with_exact_selected_identity_and_no_char_literal() {
-    let fixture = Fixture::new();
-    let disk = fixture.bytes();
-    let base = fixture.candidate();
-    let mut session = fixture.session(false);
+    let fixture = project();
+    let disk = fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES);
+    let base = fixture.open_candidate();
+    let mut session = fixture.diagnostic_session(true, false);
     let opened = payload(call(&mut session, "candidate/open", json!({})));
     for (id, _, arity, ty, _, result) in OPERATIONS {
         let (target, argument) = if ty == "char" {
@@ -344,14 +296,17 @@ fn every_string_builtin_body_is_replayed_with_exact_selected_identity_and_no_cha
             .contains("SPX-T205"),
         "{response}"
     );
-    assert_eq!(fixture.bytes(), disk);
+    assert_eq!(
+        fixture.file_bytes(&crate::image_project::APP_CORE_TEST_FILES),
+        disk
+    );
 }
 
 #[test]
 fn schemas_publish_twenty_six_exact_arity_branches_and_both_client_type_graphs() {
-    let fixture = Fixture::new();
+    let fixture = project();
     for diagnostics in [false, true] {
-        let mut session = fixture.session(diagnostics);
+        let mut session = fixture.diagnostic_session(true, diagnostics);
         let bundle = payload(call(&mut session, "protocol/schemas", json!({})));
         let docs = bundle["documents"].as_array().unwrap();
         let expression = docs

@@ -1,4 +1,5 @@
 //! Additive internal String record ownership, without a public byte ABI.
+use crate::native_names::declaration as symbol;
 use std::path::Path;
 use std::process::Command;
 
@@ -223,15 +224,6 @@ fn owned_string_records_interpreter_settles_success_and_sticky_failures() {
         .unwrap();
     }
     fixture.cleanup();
-}
-
-fn symbol(id: &str) -> String {
-    format!(
-        "spx_decl_{}",
-        id.bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    )
 }
 
 #[test]

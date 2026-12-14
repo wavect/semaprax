@@ -72,20 +72,8 @@ fn bounded_native_allocation_checks_before_allocator_and_preserves_poisoned_resu
     }
     let generated = codegen::emit_c(&parse(SUCCESS, "bounded-native.spx").unwrap()).unwrap();
     let observer = include_str!("../../native_owned_utf8_settlement_v1/allocations.c");
-    let symbol = format!(
-        "spx_decl_{}",
-        "allocate"
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    );
-    let after = format!(
-        "spx_decl_{}",
-        "allocate.after"
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    );
+    let symbol = crate::native_names::declaration("allocate");
+    let after = crate::native_names::declaration("allocate.after");
     let probe = include_str!("bounded_allocation.c");
     let source = format!(
         "#define FIXTURE_TRACK_CALLOC\n{observer}\n#define main fixture_generated_main\n{generated}\n#undef main\n#undef malloc\n#undef calloc\n#undef free\n#define ALLOCATE {symbol}\n#define AFTER {after}\n{probe}"

@@ -1,4 +1,5 @@
 use crate::backend_tools::command_available;
+use crate::native_names::declaration as hex_symbol;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -472,10 +473,6 @@ int main(void) {{
         main_fn = symbol("app.main"),
     );
     crate::native_probe::run_native_probe(&generated, &probe, "i32 scalars");
-}
-
-fn hex_symbol(id: &str) -> String {
-    crate::native_names::declaration(id)
 }
 
 #[test]

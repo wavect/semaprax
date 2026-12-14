@@ -87,12 +87,7 @@ fn native_class_methods_execute_identically_at_o0_and_o2() {
     }
     let program = parse_ok(CLASSES);
     let generated = codegen::emit_c(&program).unwrap();
-    use std::fmt::Write as _;
-    let mut hex = String::new();
-    for byte in b"app.main" {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    let main_symbol = format!("spx_decl_{hex}");
+    let main_symbol = crate::native_names::declaration("app.main");
     let probe = format!(
         r#"
 int main(void) {{

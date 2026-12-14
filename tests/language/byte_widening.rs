@@ -172,12 +172,9 @@ fn byte_widening_interpreter_and_native_all_bytes_and_borrowed_text() {
         if available("clang") {
             let ast = parse(source, Path::new("native.spx")).unwrap();
             let generated = codegen::emit_c(&ast).unwrap();
-            let symbol = "app.main"
-                .bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+            let symbol = crate::native_names::declaration("app.main");
             let allocations = if source == SCALARS { 0 } else { 2 };
-            let probe = format!("{}\n{}\n{generated}\n#undef malloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nint64_t value=-1; REQUIRE(spx_decl_{symbol}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_allocations=={allocations} && fixture_frees=={allocations} && fixture_live==0); (void)fixture_malloc; (void)fixture_free; return 0; }}\n", include_str!("../support/native_fixture_stdio.c"), include_str!("../native_owned_utf8_settlement_v1/allocations.c"));
+            let probe = format!("{}\n{}\n{generated}\n#undef malloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nint64_t value=-1; REQUIRE({symbol}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_allocations=={allocations} && fixture_frees=={allocations} && fixture_live==0); (void)fixture_malloc; (void)fixture_free; return 0; }}\n", include_str!("../support/native_fixture_stdio.c"), include_str!("../native_owned_utf8_settlement_v1/allocations.c"));
             for optimization in ["-O0", "-O2"] {
                 assert_eq!(fixture.native(&probe, optimization), "");
             }

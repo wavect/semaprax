@@ -359,14 +359,11 @@ fn native_string_collections_settle_every_allocation_on_every_exit() {
     );
     let mut expected = String::new();
     for (id, observation) in CASES {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{
     int64_t value=INT64_MIN;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     if(token==0) {{ (void)printf("{id}|ok|%lld\n",(long long)value); }}
     else {{
         REQUIRE(value==INT64_MIN);

@@ -594,15 +594,12 @@ fn native_string_loops_settle_every_allocation_on_every_exit() {
     // The Vec carrier allocates with `calloc`, which the counting harness
     // does not observe; `loops.traverse` keeps its interpreter evidence.
     for (id, observation) in CASES.iter().filter(|(id, _)| *id != "loops.traverse") {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{
     size_t before=fixture_allocations;
     int64_t value=INT64_MIN;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     if(token==0) {{ (void)printf("{id}|ok|%lld\n",(long long)value); }}
     else {{
         REQUIRE(value==INT64_MIN);

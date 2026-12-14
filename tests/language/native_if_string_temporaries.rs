@@ -153,14 +153,11 @@ fn native_scalar_branch_temporaries_settle_before_reuse() {
     );
     let mut expected = String::new();
     for (id, observation) in CASES {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"for (int repeat=0;repeat<3;repeat++) {{
     int64_t value=INT64_MIN;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     if(token==0) {{ (void)printf("{id}|ok|%lld\n",(long long)value); }}
     else {{
         REQUIRE(value==INT64_MIN);

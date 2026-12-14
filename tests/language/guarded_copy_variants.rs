@@ -315,10 +315,7 @@ static void *fixture_calloc(size_t n, size_t size) {
     );
     let mut expected = String::new();
     for (id, observation) in CASES {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         let validation = if let Some(value) = observation.strip_prefix("ok|") {
             format!("REQUIRE(token==0 && value==INT64_C({value}));")
         } else {
@@ -328,7 +325,7 @@ static void *fixture_calloc(size_t n, size_t size) {
         probe.push_str(&format!(
             r#"for (int repeat=0; repeat<3; ++repeat) {{
     int64_t value=INT64_MIN;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     if(token==0) {{ if(repeat==0) (void)printf("{id}|ok|%lld\n",(long long)value); }}
     else {{
         REQUIRE(value==INT64_MIN);

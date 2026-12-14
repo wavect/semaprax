@@ -140,11 +140,8 @@ fn parity_cases_with_internal_strings(
     let generated = semaprax::codegen::emit_c(&program).unwrap();
     let mut probe = format!("{}\n{generated}\nint main(void) {{ if(!fixture_binary_stdout()) return 90; struct spx_status_entry entries[32]; struct spx_context context={{0}}; if (!spx_context_init(&context,19,entries,32,NULL,NULL,NULL)) return 91;\n", include_str!("../support/native_fixture_stdio.c"));
     for (id, _) in cases {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        probe.push_str(&format!(r#"{{ int64_t value=INT64_MAX; spx_status_token token=spx_decl_{symbol}(&context,&value);
+        let symbol = crate::native_names::declaration(id);
+        probe.push_str(&format!(r#"{{ int64_t value=INT64_MAX; spx_status_token token={symbol}(&context,&value);
 if(token==0) printf("{id}|ok|%lld\n",(long long)value);
 else {{ if(value!=INT64_MAX) return 92; const struct spx_normalized_status *status=spx_status_resolve(&context,token); if(!status)return 93; printf("{id}|%s|%u\n",status->domain_id,(unsigned)status->code); }} }}
 "#));

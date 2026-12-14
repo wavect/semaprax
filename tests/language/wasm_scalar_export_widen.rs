@@ -164,11 +164,7 @@ fn inspect(bytes: &[u8]) -> Module {
 }
 
 fn raw_symbol(stable_id: &str) -> String {
-    let mut symbol = String::from("spx_scalar_");
-    for byte in stable_id.bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
-    symbol
+    crate::native_names::named("spx_scalar_", stable_id)
 }
 
 /// The exported adapter must reuse the monomorphic callee's interned type, not

@@ -201,14 +201,11 @@ fn native_conversions_select_the_same_checked_statuses() {
     );
     let mut expected = String::new();
     for (id, observation) in CASES {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{
     int64_t value=INT64_MAX;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     if(token==0) {{ (void)printf("{id}|ok|%lld\n",(long long)value); }}
     else {{
         REQUIRE(value==INT64_MAX);
@@ -451,14 +448,11 @@ fn native_string_from_str_settles_every_allocation() {
     );
     let mut expected = String::new();
     for (id, observation) in TEXT_CASES {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{
     int64_t value=INT64_MAX;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     if(token==0) {{ (void)printf("{id}|ok|%lld\n",(long long)value); }}
     else {{
         const struct spx_normalized_status *status=spx_status_resolve(&context,token);

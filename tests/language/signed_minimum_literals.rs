@@ -9,6 +9,7 @@
 //! selects under `-MIN` and `MIN / -1`.
 
 use crate::backend_tools::command_available;
+use crate::native_names::declaration as hex_symbol;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -101,15 +102,6 @@ fn write_temp(source: &str) -> PathBuf {
 
 fn cleanup(path: &Path) {
     let _ = std::fs::remove_file(path);
-}
-
-fn hex_symbol(id: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::from("spx_decl_");
-    for byte in id.bytes() {
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
 }
 
 /// The tail expression of one declared function body, by stable identity.

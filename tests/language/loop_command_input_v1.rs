@@ -146,10 +146,7 @@ fn native_loop_input_settles_on_success_and_late_read_failure() {
         ("loop.argument_failure", "semaprax.command-input.v1", 1),
         ("loop.read_all", "semaprax.filesystem.v1", 2),
     ] {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         if domain == "semaprax.filesystem.v1" {
             probe.push_str(
                 "input.arguments[1]=(spx_str_v1){.data=(const uint8_t*)\"missing.txt\",.len=11};\n",
@@ -159,7 +156,7 @@ fn native_loop_input_settles_on_success_and_late_read_failure() {
             r#"
 {{
     int64_t value=INT64_MIN;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     if({code}==0) {{ REQUIRE(token==0 && value==0); }}
     else {{
         REQUIRE(token!=0 && value==INT64_MIN);

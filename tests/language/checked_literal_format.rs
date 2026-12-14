@@ -380,14 +380,7 @@ for(let i=0;i<8;i++) {
 
 #[test]
 fn checked_literal_format_same_c_o0_o2_preserves_success_precommit_failure_and_render_settlement() {
-    fn symbol(id: &str) -> String {
-        format!(
-            "spx_decl_{}",
-            id.bytes()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        )
-    }
+    use crate::native_names::declaration as symbol;
     let source = format!(
         r#"{SOURCE}
 @id("format.reject")

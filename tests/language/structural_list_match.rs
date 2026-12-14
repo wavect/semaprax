@@ -104,11 +104,7 @@ fn immutable_list_source_executes_in_native_c_at_o0_and_o2() {
     let clang = std::env::var("CLANG").expect("explicit C11 compiler");
     let program = semaprax::check(IMMUTABLE_LIST, "immutable-list-native.spx").unwrap();
     let generated = semaprax::codegen::emit_c(&program).unwrap();
-    let symbol = "app.main"
-        .as_bytes()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let symbol = crate::native_names::declaration("app.main");
     let probe = format!(
         r#"
 int main(void) {{
@@ -116,7 +112,7 @@ int main(void) {{
     struct spx_context context = {{0}};
     if (!spx_context_init(&context, UINT64_C(1000), entries, UINT32_C(64), NULL, NULL, NULL)) return 10;
     int64_t out = 0;
-    if (spx_decl_{symbol}(&context, &out) != SPX_STATUS_SUCCESS || out != INT64_C(3)) return 11;
+    if ({symbol}(&context, &out) != SPX_STATUS_SUCCESS || out != INT64_C(3)) return 11;
     if (context.list_nodes != NULL) return 12;
     spx_list_v1 tail = NULL, left = NULL, right = NULL;
     if (spx_list_cons(&context, INT64_C(2), NULL, &tail)) return 13;
@@ -345,11 +341,7 @@ fn recursive_list_match_executes_in_native_c_at_o0_and_o2() {
     let clang = std::env::var("CLANG").expect("explicit C11 compiler");
     let program = semaprax::check(REVERSE, "structural-list-native.spx").unwrap();
     let generated = semaprax::codegen::emit_c(&program).unwrap();
-    let symbol = "app.main"
-        .as_bytes()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let symbol = crate::native_names::declaration("app.main");
     let probe = format!(
         r#"
 int main(void) {{
@@ -357,7 +349,7 @@ int main(void) {{
     struct spx_context context = {{0}};
     if (!spx_context_init(&context, UINT64_C(1000), entries, UINT32_C(64), NULL, NULL, NULL)) return 10;
     int64_t out = 0;
-    if (spx_decl_{symbol}(&context, &out) != SPX_STATUS_SUCCESS || out != INT64_C(9)) return 11;
+    if ({symbol}(&context, &out) != SPX_STATUS_SUCCESS || out != INT64_C(9)) return 11;
     return 0;
 }}
 "#

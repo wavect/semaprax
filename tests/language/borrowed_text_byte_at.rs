@@ -192,10 +192,7 @@ fn native_byte_reads_preserve_foreign_utf8_validation_at_every_read() {
     }
     let ast = parse(DIRECT, Path::new("foreign-byte-read.spx")).unwrap();
     let c = semaprax::codegen::emit_c(&ast).unwrap();
-    let symbol = "byte.read"
-        .bytes()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let symbol = crate::native_names::declaration("byte.read");
     // Exercise the ordinary, unmodified generated validator on foreign views.
     for (label, bytes, len, index, success) in [
         ("valid-first", "0xc3,0xa9,0", "3", "0", true),
@@ -231,7 +228,7 @@ fn native_byte_reads_preserve_foreign_utf8_validation_at_every_read() {
         } else {
             "(void)status;".to_owned()
         };
-        let probe = format!("{}\n#define REQUIRE(c) do {{ if (!(c)) return 91; }} while (0)\n{c}\nint main(void) {{ REQUIRE(fixture_binary_stdout()); struct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL)); const uint8_t bytes[]={{ {bytes} }}; (void)bytes; int64_t value=-9; int status=spx_decl_{symbol}(&context,(spx_str_v1){{{data},{len}}},{index},&value); {result_check} return 0; }}", include_str!("../support/native_fixture_stdio.c"));
+        let probe = format!("{}\n#define REQUIRE(c) do {{ if (!(c)) return 91; }} while (0)\n{c}\nint main(void) {{ REQUIRE(fixture_binary_stdout()); struct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL)); const uint8_t bytes[]={{ {bytes} }}; (void)bytes; int64_t value=-9; int status={symbol}(&context,(spx_str_v1){{{data},{len}}},{index},&value); {result_check} return 0; }}", include_str!("../support/native_fixture_stdio.c"));
         let mut fixture = Fixture::new(DIRECT);
         let source = fixture.write("probe.c", probe);
         for optimization in ["-O0", "-O2"] {

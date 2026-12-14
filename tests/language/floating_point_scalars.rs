@@ -1,4 +1,5 @@
 use crate::backend_tools::command_available;
+use crate::native_names::declaration as symbol_name;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -635,16 +636,11 @@ fn scalar_export_profile_admits_float_signatures_with_exact_value_types() {
             _ => {}
         }
     }
-    let hex = |id: &str| {
-        id.bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
     assert_eq!(
         exports,
         vec![
-            format!("spx_scalar_{}", hex("f.narrow")),
-            format!("spx_scalar_{}", hex("f.scale")),
+            crate::native_names::named("spx_scalar_", "f.narrow"),
+            crate::native_names::named("spx_scalar_", "f.scale"),
         ]
     );
     let adapters = function_types.len() - 2;
@@ -785,10 +781,6 @@ fn native_float_scalars_execute_identically_at_o0_o2() {
         .replace("spx_divide_call", &symbol_name("f.divide"))
         .replace("spx_main_call", &symbol_name("app.main"));
     crate::native_probe::run_native_probe(&generated, &probe, "float scalars");
-}
-
-fn symbol_name(id: &str) -> String {
-    crate::native_names::declaration(id)
 }
 
 #[test]

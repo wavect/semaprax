@@ -11,6 +11,7 @@
 //! formatting. The interpreter itself never invokes a toolchain; only the
 //! parity corpus does.
 
+use crate::native_names::declaration as c_symbol;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -562,14 +563,6 @@ fn require_tools_or_skip() -> bool {
         missing.join(", ")
     );
     false
-}
-
-fn c_symbol(stable_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in stable_id.bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
-    symbol
 }
 
 /// Generates the native probe that prints one transcript line per case in

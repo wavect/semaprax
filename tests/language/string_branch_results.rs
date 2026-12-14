@@ -291,14 +291,11 @@ fn native_string_branch_results_settle_every_allocation() {
     );
     let mut expected = String::new();
     for (id, observation) in CASES {
-        let symbol = id
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let symbol = crate::native_names::declaration(id);
         probe.push_str(&format!(
             r#"{{
     int64_t value=INT64_MIN;
-    spx_status_token token=spx_decl_{symbol}(&context,&value);
+    spx_status_token token={symbol}(&context,&value);
     REQUIRE(token==0);
     (void)printf("{id}|ok|%lld\n",(long long)value);
     REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);

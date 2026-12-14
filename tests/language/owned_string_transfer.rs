@@ -1,5 +1,6 @@
 //! Explicit transfer plus unchanged clone semantics on actual owned engines.
 use super::owned_string_loops_v1::support::Fixture;
+use crate::native_names::declaration as symbol;
 use semaprax::interpreter::InterpreterOptions;
 use semaprax::{codegen, hir, interpreter, wasm};
 use std::process::Command;
@@ -18,12 +19,6 @@ const SOURCE: &str = r#"module transfer.runtime;
 @id("post") fn post()->i64 {let text="é\u{0}";string_len(badpost(string_take(text)))}
 @id("main") fn main()->i64 {unicode()}
 "#;
-fn symbol(id: &str) -> String {
-    format!(
-        "spx_decl_{}",
-        id.bytes().map(|b| format!("{b:02x}")).collect::<String>()
-    )
-}
 
 #[test]
 fn explicit_transfer_preserves_native_carriers_clone_baseline_and_failure_settlement() {

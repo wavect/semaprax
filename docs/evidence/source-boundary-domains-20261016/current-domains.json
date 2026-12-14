@@ -4540,9 +4540,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "defe362e81fb31276029925171ca6267aa8925fe13c74d7ff63d45f9f54cfe7b",
-      "full_raw_sha256": "3ada0ef1822fee4278e4261d5ad414c5036457c43955e15d26773284790ccc98",
-      "full_authenticated_production_sha256": "f71fe3eee6171634f531cc6ed6a722ed28d588e57444440b5d198ebfba0c2071"
+      "full_manifest_sha256": "f6594579ffb582e5bc9bbe6d64711732f54085fe3e47d4c805a3106513ea156c",
+      "full_raw_sha256": "96a41dfa3295c2e51084cab8aea16c1e8160dd8ce49c5d5d19c09c88cb2ef5e8",
+      "full_authenticated_production_sha256": "58c386b375805f9b6af8bcdd5e24b6c7b7752ed36442cc288427d217d5b85a07"
     }
   }
 }

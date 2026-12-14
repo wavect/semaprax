@@ -34,12 +34,11 @@ pub(crate) fn validate(
         parameters: vec![ResolvedType::I64],
         result: Box::new(ResolvedType::I64),
     };
-    let target = closure_id(&expression.id);
-    let execution = FunctionExecutionId::Monomorphic(target.clone());
-    if expression.ty != ty
-        || expression.ownership != OwnershipMode::Value
-        || program.declarations.declaration(&target).is_some()
-        || capture.binding.ty != ResolvedType::Str
+    if expression.ty != ty || expression.ownership != OwnershipMode::Value {
+        return Err(reject());
+    }
+    let execution = super::validation::private_execution(program, &expression.id, reject)?;
+    if capture.binding.ty != ResolvedType::Str
         || capture.value.ty != ResolvedType::Str
         || capture.binding.ownership != OwnershipMode::Borrow
         || capture.value.ownership != OwnershipMode::Borrow

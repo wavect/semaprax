@@ -5,12 +5,13 @@ use std::collections::BTreeSet;
 pub(super) fn private_execution(
     program: &ResolvedProgram,
     expression: &ExpressionId,
-) -> Option<FunctionExecutionId> {
-    let target = closure_id(expression);
+    collision: impl FnOnce() -> Diagnostic,
+) -> Result<FunctionExecutionId, Diagnostic> {
+    let target = super::paid::identity(expression)?;
     if program.declarations.declaration(&target).is_some() {
-        return None;
+        return Err(collision());
     }
-    Some(FunctionExecutionId::Monomorphic(target))
+    Ok(FunctionExecutionId::Monomorphic(target))
 }
 
 pub(crate) fn validate_shape(
@@ -86,8 +87,9 @@ pub(crate) fn validate_shape_scoped(
     {
         return Err(hir_error("closure signature or capture bound is invalid"));
     }
-    let execution = private_execution(program, &expression.id)
-        .ok_or_else(|| hir_error("closure identity collides with a declaration"))?;
+    let execution = private_execution(program, &expression.id, || {
+        hir_error("closure identity collides with a declaration")
+    })?;
     let mut names = BTreeSet::new();
     let mut captured_roots = Vec::new();
     for (index, capture) in captures.iter().enumerate() {

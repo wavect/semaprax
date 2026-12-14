@@ -219,7 +219,7 @@ fn generic_closure_unused_template_still_checks_every_scalar_substitution() {
 }
 
 #[test]
-fn private_execution_checks_the_identity_used_for_affine_and_mutable_parameters() {
+fn private_execution_checks_the_identity_used_for_captured_parameters() {
     use crate::test_allocation_observer::measure;
     let source = r#"module test.private_execution;
 @id("closure.consume") fn consume(payload: own Bytes) -> i64 { 42 }
@@ -231,6 +231,11 @@ fn private_execution_checks_the_identity_used_for_affine_and_mutable_parameters(
 @id("closure.factory") fn factory(state: i64) -> FnMutI64(i64) -> i64 {
     mut fn(value: i64) -> i64 { update(state, value) }
 }
+@id("closure.compute") fn compute(view:borrow str, arg:i64)->i64 { str_len_bytes(view)+arg }
+@id("closure.run") fn run(view:borrow str, arg:i64)->i64 {
+    let callback=fn(value:i64)->i64 { compute(view,value) };
+    callback(arg)
+}
 @id("closure.main") fn main() -> i64 { 0 }
 "#;
     fn resolve(text: &str) -> ResolvedProgram {
@@ -238,17 +243,21 @@ fn private_execution_checks_the_identity_used_for_affine_and_mutable_parameters(
     }
     let program = resolve(source);
     let sites = inventory(&program);
-    assert_eq!(sites.len(), 2);
+    assert_eq!(sites.len(), 3);
+    assert!(sites.iter().any(|site| borrowed::is_borrowed(site)));
     assert!(sites.iter().any(|site| site.ty.is_once_function()));
     assert!(sites.iter().any(|site| site.ty.is_mut_function()));
     for site in sites {
         validate_shape(&program, site).unwrap();
-        let (expected, baseline) = measure(|| closure_id(&site.id));
-        let (actual, observed) = measure(|| validation::private_execution(&program, &site.id));
+        let expected = closure_id(&site.id);
+        let (actual, observed) = measure(|| {
+            validation::private_execution(&program, &site.id, || panic!("unexpected collision"))
+        });
         assert_eq!(
             actual,
-            Some(FunctionExecutionId::Monomorphic(expected.clone()))
+            Ok(FunctionExecutionId::Monomorphic(expected.clone()))
         );
+        let (_, baseline) = measure(|| paid::identity(&site.id).unwrap());
         assert_eq!(observed, baseline);
 
         let collision = resolve(&format!(
@@ -262,8 +271,66 @@ fn private_execution_checks_the_identity_used_for_affine_and_mutable_parameters(
             ResolvedType::MutFunctionI64 => {
                 "mutable closure capture and parameter identities are invalid"
             }
+            _ if borrowed::is_borrowed(site) => {
+                "borrowed closure is outside the synchronous parameter-rooted profile"
+            }
             _ => panic!("unexpected closure profile"),
         };
         assert_eq!(validate_shape(&collision, site), Err(hir_error(message)));
+    }
+}
+
+#[test]
+fn private_execution_funds_spelling_and_shared_backing_before_use() {
+    use crate::bounded_output::with_limit_usage_refusal;
+    use crate::test_allocation_observer::measure;
+    let program = resolved();
+    let expression = &inventory(&program)[0].id;
+    let expected = closure_id(expression);
+    let spelling = expected.as_str().len();
+    let backing = DeclarationId::shared_backing_bytes(spelling).unwrap();
+    let exact = spelling + backing;
+    for limit in [0, spelling - 1, spelling, exact - 1, exact] {
+        let ((outcome, metrics), refused, used, receipt) = with_limit_usage_refusal(limit, || {
+            let acquire = || {
+                validation::private_execution(&program, expression, || {
+                    panic!("unexpected collision")
+                })
+            };
+            let measured = measure(|| {
+                let result = acquire();
+                if let Ok(FunctionExecutionId::Monomorphic(id)) = &result {
+                    assert_eq!(id, &expected);
+                }
+                result.map(drop)
+            });
+            if limit < exact {
+                let (retry, after) = measure(acquire);
+                assert!(retry.is_err());
+                assert_eq!(after.allocated, 0);
+            }
+            measured
+        });
+        assert!(!metrics.invalid);
+        assert_eq!(metrics.live, 0);
+        assert_eq!(metrics.allocated, metrics.freed);
+        assert!(metrics.allocated <= used && metrics.highwater <= used);
+        if limit == exact {
+            outcome.unwrap();
+            assert_eq!((refused, used, receipt), (false, exact, None));
+        } else {
+            assert!(refused);
+            assert_eq!(outcome.unwrap_err().code, "SPX-H006");
+            let first = receipt.unwrap();
+            let (debit, requested) = if limit < spelling {
+                (0, spelling)
+            } else {
+                (spelling, backing)
+            };
+            assert_eq!(
+                (used, first.requested, first.remaining),
+                (debit, requested, limit - debit)
+            );
+        }
     }
 }

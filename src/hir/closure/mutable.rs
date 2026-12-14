@@ -210,8 +210,8 @@ pub(crate) fn validate(
     }
     let invalid_bindings =
         || hir_error("mutable closure capture and parameter identities are invalid");
-    let execution = super::validation::private_execution(program, &expression.id)
-        .ok_or_else(invalid_bindings)?;
+    let execution =
+        super::validation::private_execution(program, &expression.id, invalid_bindings)?;
     let capture = &captures[0];
     let parameter = &parameters[0];
     if capture.binding.id != ValueId::parameter(&execution, 0)

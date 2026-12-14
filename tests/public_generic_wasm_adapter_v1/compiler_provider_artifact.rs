@@ -214,6 +214,59 @@ fn compiler_provider_artifact_is_deterministic_closed_and_binding_normalized() {
 }
 
 #[test]
+fn provider_indexes_shared_generic_helpers_once_and_requires_the_exact_endpoint() {
+    fn body_count(wasm: &[u8]) -> u32 {
+        wasmparser::Parser::new(0)
+            .parse_all(wasm)
+            .find_map(|payload| match payload.unwrap() {
+                wasmparser::Payload::CodeSectionStart { count, .. } => Some(count),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    let source = SOURCE
+        .replace(
+            "@id(\"provider.transform\")",
+            r#"
+@id("provider.helper")
+fn helper<T>(value: T) -> T { value }
+@id("provider.nested")
+fn nested(value: bool) -> bool { helper<bool>(value) }
+@id("provider.unused")
+fn unused() -> i64 { helper<i64>(3) }
+@id("provider.transform")"#,
+        )
+        .replace(
+            "-> Envelope<LeafPair> {",
+            "-> Envelope<LeafPair> requires nested(true) && helper<bool>(true) {",
+        );
+    let program = resolved_program(&source);
+    assert_eq!(program.function_instances.len(), 2);
+    let endpoint = endpoint_for(&source);
+    let compiled =
+        semaprax::wasm::emit_public_generic_wasm_provider_v1(&program, &endpoint).unwrap();
+    // Only nested and helper<bool> are reachable. The generic call appears
+    // both in the endpoint precondition and in the nested function body.
+    assert_eq!(
+        body_count(compiled.wasm()),
+        body_count(artifact().wasm()) + 2
+    );
+    wasmparser::Validator::new()
+        .validate_all(compiled.wasm())
+        .unwrap();
+    run_compiled_provider(&compiled, &endpoint, None);
+
+    let renamed =
+        resolved_program(&source.replace("provider.transform", "provider.transform.more"));
+    let error = semaprax::wasm::emit_public_generic_wasm_provider_v1(&renamed, &endpoint)
+        .err()
+        .expect("a prefix cannot select the renamed export");
+    assert_eq!(error.code, "SPX-W110");
+    assert_eq!(error.message, "public-generic provider endpoint `provider.transform` is not a resolved monomorphic function");
+}
+
+#[test]
 fn provider_executes_a_reachable_finite_owned_bytes_iterator() {
     let helper = r#"
 @id("provider.owning-break")

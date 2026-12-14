@@ -9,7 +9,9 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::diagnostic::Diagnostic;
-use crate::hir::{DeclarationId, FunctionExecutionId, ResolvedFunction, ResolvedProgram};
+use crate::hir::{
+    DeclarationId, FunctionExecutionId, FunctionInstanceId, ResolvedFunction, ResolvedProgram,
+};
 use crate::variant_layout::{VariantLayoutCache, VariantTarget};
 
 use super::{
@@ -46,7 +48,7 @@ const PROVIDER_ITERATOR_RUNTIME_SLOTS: u32 =
 /// module function section.
 pub(in crate::wasm) fn lower_public_generic_provider_closure(
     program: &ResolvedProgram,
-    selected: &DeclarationId,
+    selected: &str,
     source_function_index_base: u32,
 ) -> Result<(SelectedAggregateLowering, u32), Diagnostic> {
     if crate::hir::validate_with_static_text(program)? {
@@ -72,27 +74,27 @@ pub(in crate::wasm) fn lower_public_generic_provider_closure(
     if program
         .function_templates
         .iter()
-        .any(|template| template.id == *selected)
+        .any(|template| template.id.as_str() == selected)
     {
         return Err(error(format!(
             "public-generic provider endpoint `{selected}` must be monomorphic, not a function template"
         )));
     }
-    if !program
+    let Some(endpoint) = program
         .functions
         .iter()
-        .any(|function| function.id == *selected)
-    {
+        .find(|function| function.id.as_str() == selected)
+    else {
         return Err(error(format!(
             "public-generic provider endpoint `{selected}` is not a resolved monomorphic function"
         )));
-    }
+    };
 
-    let ordered = reachable_execution_closure(program, selected)?;
-    let uses_iterator = ordered.iter().try_fold(false, |used, execution| {
-        function_for_execution(program, execution)
-            .map(|function| used || crate::iterator_ops::function_uses_owned_iterator(function))
-    })?;
+    let selected = &endpoint.id;
+    let ordered = reachable_execution_closure(program, endpoint)?;
+    let uses_iterator = ordered
+        .iter()
+        .any(|(_, function)| crate::iterator_ops::function_uses_owned_iterator(function));
     let source_function_index_base = if uses_iterator {
         iterator_capacity::prove(program, selected)?;
         if super::vec_import_base(program) != PUBLIC_GENERIC_PROVIDER_SOURCE_INDEX_MIN
@@ -115,8 +117,8 @@ pub(in crate::wasm) fn lower_public_generic_provider_closure(
     let mut function_type_indexes = Vec::with_capacity(ordered.len());
     let mut function_indexes = HashMap::with_capacity(ordered.len());
 
-    for (offset, execution) in ordered.iter().enumerate() {
-        let function = function_for_execution(program, execution)?;
+    for (offset, &(key, function)) in ordered.iter().enumerate() {
+        let execution = key.into_owned();
         if !uses_iterator && function_uses_vec_operations(function) {
             return Err(error(format!(
                 "public-generic Core Wasm provider has no runtime for Vec operations in `{}`",
@@ -145,10 +147,10 @@ pub(in crate::wasm) fn lower_public_generic_provider_closure(
         let index = source_function_index_base
             .checked_add(offset)
             .ok_or_else(|| error("public-generic provider function index overflows u32"))?;
-        if function_indexes.insert(execution.clone(), index).is_some() {
+        if function_indexes.insert(execution, index).is_some() {
             return Err(error(format!(
                 "public-generic provider closure repeats `{}`",
-                execution.identity_key()
+                key.into_owned().identity_key()
             )));
         }
     }
@@ -161,10 +163,10 @@ pub(in crate::wasm) fn lower_public_generic_provider_closure(
     })?;
     let bodies = ordered
         .iter()
-        .map(|execution| {
+        .map(|&(_, function)| {
             emit_function(
                 program,
-                function_for_execution(program, execution)?,
+                function,
                 &function_indexes,
                 &HashMap::new(),
                 &HashMap::new(),
@@ -210,16 +212,31 @@ fn function_uses_vec_operations(function: &ResolvedFunction) -> bool {
         })
 }
 
-fn reachable_execution_closure(
-    program: &ResolvedProgram,
-    selected: &DeclarationId,
-) -> Result<Vec<FunctionExecutionId>, Diagnostic> {
-    let selected_execution = FunctionExecutionId::Monomorphic(selected.clone());
-    let mut reached = BTreeSet::from([selected_execution.clone()]);
-    let mut pending = VecDeque::from([selected_execution]);
+// Keep the two execution namespaces distinct even for equal text. Only the
+// emitter's index map needs owned keys, once per reachable execution.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum ExecutionRef<'a> {
+    Monomorphic(&'a DeclarationId),
+    Generic(&'a FunctionInstanceId),
+}
 
-    while let Some(execution) = pending.pop_front() {
-        let function = function_for_execution(program, &execution)?;
+impl ExecutionRef<'_> {
+    fn into_owned(self) -> FunctionExecutionId {
+        match self {
+            Self::Monomorphic(id) => FunctionExecutionId::Monomorphic(id.clone()),
+            Self::Generic(id) => FunctionExecutionId::Generic(id.clone()),
+        }
+    }
+}
+
+fn reachable_execution_closure<'a>(
+    program: &'a ResolvedProgram,
+    endpoint: &'a ResolvedFunction,
+) -> Result<Vec<(ExecutionRef<'a>, &'a ResolvedFunction)>, Diagnostic> {
+    let mut reached = BTreeSet::from([ExecutionRef::Monomorphic(&endpoint.id)]);
+    let mut pending = VecDeque::from([endpoint]);
+
+    while let Some(function) = pending.pop_front() {
         for expression in function
             .requires
             .iter()
@@ -235,18 +252,18 @@ fn reachable_execution_closure(
                 if instance.is_none() && crate::byte_ops::by_id(callee.as_str()).is_some() {
                     return;
                 }
-                if program.resolve_call_target(callee, instance).is_none() {
+                let Some(body) = program.resolve_call_target(callee, instance) else {
                     // Other compiler intrinsics are validated by the checked
                     // HIR and dispatched directly by `emit_function`; they
                     // are not source-function closure edges.
                     return;
-                }
-                let target = instance.map_or_else(
-                    || FunctionExecutionId::Monomorphic(callee.clone()),
-                    |instance| FunctionExecutionId::Generic(instance.clone()),
-                );
-                if reached.insert(target.clone()) {
-                    pending.push_back(target);
+                };
+                let target = match instance {
+                    Some(id) => ExecutionRef::Generic(id),
+                    None => ExecutionRef::Monomorphic(callee),
+                };
+                if reached.insert(target) {
+                    pending.push_back(body);
                 }
             });
         }
@@ -257,9 +274,9 @@ fn reachable_execution_closure(
     // which are replayed and identity-checked by HIR validation.
     let mut ordered = Vec::with_capacity(reached.len());
     for function in &program.functions {
-        let execution = FunctionExecutionId::Monomorphic(function.id.clone());
+        let execution = ExecutionRef::Monomorphic(&function.id);
         if reached.remove(&execution) {
-            ordered.push(execution);
+            ordered.push((execution, function));
         }
     }
     for instance in &program.function_instances {
@@ -271,45 +288,18 @@ fn reachable_execution_closure(
                 instance.id
             )));
         }
-        let execution = FunctionExecutionId::Generic(instance.id.clone());
+        let execution = ExecutionRef::Generic(&instance.id);
         if reached.remove(&execution) {
-            ordered.push(execution);
+            ordered.push((execution, &instance.function));
         }
     }
     if let Some(unresolved) = reached.into_iter().next() {
         return Err(error(format!(
             "public-generic provider closure target `{}` is absent from the canonical resolved inventory",
-            unresolved.identity_key()
+            unresolved.into_owned().identity_key()
         )));
     }
     Ok(ordered)
-}
-
-fn function_for_execution<'a>(
-    program: &'a ResolvedProgram,
-    execution: &FunctionExecutionId,
-) -> Result<&'a ResolvedFunction, Diagnostic> {
-    match execution {
-        FunctionExecutionId::Monomorphic(id) => program
-            .functions
-            .iter()
-            .find(|function| function.id == *id)
-            .ok_or_else(|| {
-                error(format!(
-                    "public-generic provider monomorphic helper `{id}` is missing"
-                ))
-            }),
-        FunctionExecutionId::Generic(instance) => program
-            .function_instances
-            .iter()
-            .find(|candidate| candidate.id == *instance)
-            .map(|candidate| &candidate.function)
-            .ok_or_else(|| {
-                error(format!(
-                    "public-generic provider generic helper instance `{instance}` is missing"
-                ))
-            }),
-    }
 }
 
 mod iterator_capacity;

@@ -334,7 +334,7 @@ fn emit_bound_core(
     }
     let (lowering, iterator_slots) = crate::wasm::aggregate::lower_public_generic_provider_closure(
         program,
-        &crate::hir::DeclarationId::new(endpoint.export_id()),
+        endpoint.export_id(),
         23,
     )?;
     let empty_input = {

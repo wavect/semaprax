@@ -13,6 +13,8 @@
 
 #[path = "projections/assurance_manifest.rs"]
 mod assurance_manifest;
+#[path = "support/calculator_project.rs"]
+mod calculator_project;
 #[path = "projections/capability_manifest.rs"]
 mod capability_manifest;
 #[path = "projections/cxx_package.rs"]
@@ -37,6 +39,8 @@ mod openapi_generation;
 mod plugin_manifest;
 #[path = "projections/portable_indexed_byte_data.rs"]
 mod portable_indexed_byte_data;
+#[path = "projections/projection_support.rs"]
+mod projection_support;
 #[path = "projections/protocol_projection.rs"]
 mod protocol_projection;
 #[path = "projections/public_api_descriptor.rs"]

@@ -5,8 +5,9 @@
 //! bytes, that the JSON result names the graph revision, and that unknown
 //! kinds or identities fail closed instead of matching nothing.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use crate::projection_support::{checked, command, root};
+use std::path::Path;
+use std::process::Output;
 use std::sync::Arc;
 
 use semaprax::project::{with_authenticated_project, ProjectRevision};
@@ -14,26 +15,8 @@ use semaprax::query::{self, QueryFilters};
 use semaprax::{graph, verify};
 use serde_json::json;
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
 fn cli(arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("query")
-        .args(arguments)
-        .current_dir(root())
-        .output()
-        .unwrap()
-}
-
-fn checked(path: &Path) -> (semaprax::ast::Program, semaprax::lexer::Comments) {
-    let source = std::fs::read_to_string(path).unwrap();
-    let (program, comments) = semaprax::parse_with_comments(&source, path).unwrap();
-    assert!(!verify::verify(&program)
-        .iter()
-        .any(|item| item.severity.is_error()));
-    (program, comments)
+    command("query").args(arguments).output().unwrap()
 }
 
 fn ids(result: &query::QueryResult) -> Vec<&str> {
@@ -386,18 +369,12 @@ fn kind_session_protocol_selects_the_declared_protocol_and_only_it() {
     .unwrap();
     assert!(none_by_wrong_name.matches.is_empty());
 
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-query-session-protocol-{}.spx",
-        std::process::id()
-    ));
-    std::fs::write(&path, DECLARED_SESSION_PROTOCOL).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("query")
-        .arg(&path)
+    let path = crate::temp_source::write_named("declared.spx", DECLARED_SESSION_PROTOCOL);
+    let output = command("query")
+        .arg(path.as_os_str())
         .args(["--kind", "session_protocol"])
         .output()
         .unwrap();
-    std::fs::remove_file(&path).unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("session_protocol\tfixture.session.transaction\t"));

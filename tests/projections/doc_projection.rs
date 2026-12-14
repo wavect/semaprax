@@ -7,13 +7,11 @@
 //! the graph cannot describe different programs.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::process::Output;
 
-use semaprax::{doc, graph, verify};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+use crate::projection_support::{checked, command, examples, root};
+use crate::temp_source::write_named;
+use semaprax::{doc, graph};
 
 const COMMENTED: &str = "module demo.commented;\n\n// A counter that only grows.\n// Two lines of description.\n@id(\"demo.counter\")\nclass Counter {\n    // The stored value.\n    @id(\"demo.counter.value\")\n    value: i64,\n\n    // Read the value.\n    @id(\"demo.counter.get\")\n    fn get(self: Counter) -> i64\n    {\n        self.value\n    }\n}\n\n// Entry point.\n@id(\"demo.main\")\nfn main() -> i64\n{\n    Counter { value: 3 }.get()\n}\n";
 
@@ -41,50 +39,8 @@ const GRAPH_KINDS: &[(&str, &str)] = &[
     ("import", "import"),
 ];
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn fixture_dir() -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-doc-projection-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&path).unwrap();
-    path
-}
-
 fn cli(arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("doc")
-        .args(arguments)
-        .current_dir(root())
-        .output()
-        .unwrap()
-}
-
-fn checked(path: &Path) -> (semaprax::ast::Program, semaprax::lexer::Comments) {
-    let source = std::fs::read_to_string(path).unwrap();
-    let (program, comments) = semaprax::parse_with_comments(&source, path).unwrap();
-    let diagnostics = verify::verify(&program);
-    assert!(
-        !diagnostics.iter().any(|item| item.severity.is_error()),
-        "{}: {diagnostics:?}",
-        path.display()
-    );
-    (program, comments)
-}
-
-fn examples() -> Vec<PathBuf> {
-    let mut paths: Vec<_> = std::fs::read_dir(root().join("examples"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "spx"))
-        .collect();
-    paths.sort();
-    assert!(paths.len() >= 20, "{}", paths.len());
-    paths
+    command("doc").args(arguments).output().unwrap()
 }
 
 #[test]
@@ -144,9 +100,7 @@ fn json_is_one_line_of_the_same_facts() {
 
 #[test]
 fn leading_comments_become_descriptions() {
-    let directory = fixture_dir();
-    let path = directory.join("commented.spx");
-    std::fs::write(&path, COMMENTED).unwrap();
+    let path = write_named("commented.spx", COMMENTED);
     let (program, comments) = checked(&path);
     let model = doc::document(&program, &comments);
     let descriptions: BTreeMap<_, _> = model
@@ -167,7 +121,6 @@ fn leading_comments_become_descriptions() {
     assert!(markdown.contains("## Methods\n\n### `get`\n\nRead the value.\n"));
     assert!(markdown.contains("- Owner: `demo.counter`\n"));
     assert!(markdown.contains("- Fields:\n  - `value: i64` — `demo.counter.value`\n"));
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 /// Every documented identity of a graph-carried kind is a node of the module
@@ -265,7 +218,7 @@ fn documentation_and_graph_agree_on_every_example() {
 
 #[test]
 fn cli_fails_closed() {
-    let directory = fixture_dir();
+    let directory = crate::temp_dir::TempDir::new("doc-projection");
     let invalid = directory.join("invalid.spx");
     std::fs::write(
         &invalid,
@@ -296,7 +249,6 @@ fn cli_fails_closed() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
         assert!(!output.stderr.is_empty(), "{arguments:?}");
     }
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 /// R21 (issue #297 follow-on): a declared `session protocol` renders through
@@ -305,23 +257,16 @@ fn cli_fails_closed() {
 #[test]
 fn cli_renders_a_declared_session_protocol() {
     let source = include_str!("../../src/session_protocol/tests/fixtures/declared.spx");
-    let directory = fixture_dir();
-    let path = directory.join("declared.spx");
-    std::fs::write(&path, source).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("doc")
-        .arg(&path)
-        .output()
-        .unwrap();
+    let path = write_named("declared.spx", source);
+    let output = command("doc").arg(path.as_os_str()).output().unwrap();
     assert!(output.status.success());
     let markdown = String::from_utf8(output.stdout).unwrap();
     assert!(markdown.contains("## Session protocols\n"));
     assert!(markdown.contains("### `fixture-transaction-v1`\n"));
     assert!(markdown.contains("- Identity: `fixture.session.transaction` (persistent)"));
 
-    let json_output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .arg("doc")
-        .arg(&path)
+    let json_output = command("doc")
+        .arg(path.as_os_str())
         .arg("--json")
         .output()
         .unwrap();
@@ -332,7 +277,6 @@ fn cli_renders_a_declared_session_protocol() {
         .iter()
         .any(|item| item["kind"] == "session_protocol"
             && item["id"] == "fixture.session.transaction"));
-    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -377,20 +321,8 @@ fn sg24_project_documentation_retains_library_contracts_graph_links_and_source_b
 
 #[test]
 fn sg24_project_documentation_changes_with_source_and_fails_on_unresolved_import() {
-    let directory = fixture_dir().canonicalize().unwrap();
-    std::fs::create_dir(directory.join("src")).unwrap();
-    for path in [
-        "semaprax.toml",
-        "src/app.spx",
-        "src/core.spx",
-        "src/tests.spx",
-    ] {
-        std::fs::copy(
-            root().join("examples/calculator-project").join(path),
-            directory.join(path),
-        )
-        .unwrap();
-    }
+    let fixture = crate::calculator_project::calculator("doc-projection");
+    let directory = fixture.canonicalize().unwrap();
     let manifest = directory.join("semaprax.toml");
     let first = cli(&[manifest.to_str().unwrap(), "--json"]);
     assert!(
@@ -416,5 +348,4 @@ fn sg24_project_documentation_changes_with_source_and_fails_on_unresolved_import
     let refused = cli(&[manifest.to_str().unwrap(), "--json"]);
     assert!(!refused.status.success());
     assert!(refused.stdout.is_empty());
-    std::fs::remove_dir_all(directory).unwrap();
 }

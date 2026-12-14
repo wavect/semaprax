@@ -3,9 +3,10 @@
 //! documentation model as `semaprax doc`, so the bundled reference of admitted
 //! shapes cannot drift from what the compiler verifies.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use semaprax::{doc, verify};
+use crate::projection_support::{checked, examples, root};
+use semaprax::doc;
 
 const CATALOG: &str = "docs/LANGUAGE-SHAPES-CATALOG.md";
 const INDEX: &str = "docs/LANGUAGE-SHAPES-CATALOG.json";
@@ -25,21 +26,6 @@ const SECTIONS: &[(&str, &str)] = &[
     ("function", "Functions"),
 ];
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn examples() -> Vec<PathBuf> {
-    let mut paths: Vec<_> = std::fs::read_dir(root().join("examples"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "spx"))
-        .collect();
-    paths.sort();
-    assert!(paths.len() >= 20, "{}", paths.len());
-    paths
-}
-
 fn relative(path: &Path) -> String {
     path.strip_prefix(root())
         .unwrap()
@@ -51,15 +37,7 @@ fn relative(path: &Path) -> String {
 fn render_catalog() -> (String, String, usize) {
     let mut documents = Vec::new();
     for path in examples() {
-        let source = std::fs::read_to_string(&path).unwrap();
-        let (program, comments) = semaprax::parse_with_comments(&source, &path).unwrap();
-        assert!(
-            !verify::verify(&program)
-                .iter()
-                .any(|item| item.severity.is_error()),
-            "{}",
-            path.display()
-        );
+        let (program, comments) = checked(&path);
         documents.push((relative(&path), doc::document(&program, &comments)));
     }
     let mut output = String::from("# Language shapes catalog\n\n");

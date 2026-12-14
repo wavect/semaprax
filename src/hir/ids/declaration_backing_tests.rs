@@ -623,6 +623,7 @@ fn qualified_identity_domains_have_no_legacy_constructor_or_refusal_carrier() {
             "agent_runtime_v2/checkpoint/value.rs",
             "agent_runtime_v2/checkpoint/value.rs",
             "hir/inspection.rs",
+            "interpreter/resumable/checkpoint.rs",
             "project/agent_lowering.rs",
             "project/candidate/source_type.rs",
         ]

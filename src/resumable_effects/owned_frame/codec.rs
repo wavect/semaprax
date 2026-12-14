@@ -2,10 +2,10 @@
 use super::{CheckedOwnedFramePlan, OwnedFrameError as Error};
 use crate::cleanup_plan::{FinalizeAction, StorageId};
 use crate::hir::DeclarationId;
+use crate::interpreter::resumable::checkpoint::{scalar_from_json, scalar_json, wire_identity};
 use crate::interpreter::resumable::owned_frame::{
     snapshot, OwnedFrameInput, OwnedFrameInputField, OwnedFrameInputValue,
 };
-use crate::interpreter::resumable::{checkpoint::scalar_from_json, checkpoint::scalar_json};
 use crate::interpreter::ArgumentValue;
 use crate::resumable_effects::source_checkpoint::SourceCheckpointScope;
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
@@ -103,15 +103,9 @@ pub(super) fn input(plan: &CheckedOwnedFramePlan, input: &OwnedFrameInput) -> Re
     }
     Ok(value)
 }
-/// Reuse immutable spelling only. A matching declaration does not prove
-/// membership, position or type. Preserve unknown text for the existing
-/// binding check after all wire errors have been considered.
+
 fn input_identity(program: &crate::hir::ResolvedProgram, text: &str) -> DeclarationId {
-    program
-        .declarations
-        .identity_by_text(text)
-        .cloned()
-        .unwrap_or_else(|| DeclarationId::new(text))
+    wire_identity(Some(&program.declarations), text)
 }
 
 #[derive(Clone, Copy)]

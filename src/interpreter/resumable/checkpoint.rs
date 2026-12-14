@@ -603,33 +603,39 @@ pub(crate) fn channel_from_json(value: &Value) -> Result<ResumableChannelValue, 
     channel_from_json_with(value, None)
 }
 
+/// Share only exact spelling. Unknown text must survive until the caller's
+/// binding check, after all wire errors have been considered. This fallback
+/// retains the infallible, unfunded allocation of the legacy wire decoder.
+pub(crate) fn wire_identity(
+    declarations: Option<&hir::DeclarationIndex>,
+    text: &str,
+) -> hir::DeclarationId {
+    declarations
+        .and_then(|index| index.identity_by_text(text))
+        .cloned()
+        .unwrap_or_else(|| hir::DeclarationId::new_unfunded_borrowed(text))
+}
+
 fn channel_from_json_with(
     value: &Value,
     declarations: Option<&hir::DeclarationIndex>,
 ) -> Result<ResumableChannelValue, CheckpointError> {
-    // Reuse only an exact identity. Missing IDs still pass through the same
-    // field decoding and typed validation, preserving diagnostic order.
-    let identity = |field: &str| -> Result<hir::DeclarationId, CheckpointError> {
-        let text = required_str(value, field)?;
-        Ok(declarations
-            .and_then(|index| index.declaration_by_text(text))
-            .filter(|declaration| declaration.id.as_str() == text)
-            .map_or_else(
-                || hir::DeclarationId::new(text),
-                |declaration| declaration.id.clone(),
-            ))
+    let identity =
+        |field: &str| required_str(value, field).map(|text| wire_identity(declarations, text));
+    let scalar_fields = |error: &str| {
+        value["fields"]
+            .as_array()
+            .ok_or_else(|| CheckpointError::Malformed(error.to_owned()))?
+            .iter()
+            .map(scalar_from_json)
+            .collect::<Result<Vec<_>, _>>()
     };
     let tag = required_str(value, "tag")?;
     match tag {
         "record" => {
             keys(value, &["tag", "declaration", "fields"])?;
             let declaration = identity("declaration")?;
-            let fields = value["fields"]
-                .as_array()
-                .ok_or_else(|| CheckpointError::Malformed("record.fields".to_owned()))?
-                .iter()
-                .map(scalar_from_json)
-                .collect::<Result<Vec<_>, _>>()?;
+            let fields = scalar_fields("record.fields")?;
             Ok(ResumableChannelValue::Record {
                 declaration,
                 fields,
@@ -639,12 +645,7 @@ fn channel_from_json_with(
             keys(value, &["tag", "declaration", "case", "fields"])?;
             let declaration = identity("declaration")?;
             let case = identity("case")?;
-            let fields = value["fields"]
-                .as_array()
-                .ok_or_else(|| CheckpointError::Malformed("variant.fields".to_owned()))?
-                .iter()
-                .map(scalar_from_json)
-                .collect::<Result<Vec<_>, _>>()?;
+            let fields = scalar_fields("variant.fields")?;
             Ok(ResumableChannelValue::Variant {
                 declaration,
                 case,
@@ -875,4 +876,34 @@ fn keys(value: &Value, expected: &[&str]) -> Result<(), CheckpointError> {
         ));
     }
     Ok(())
+}
+
+#[test]
+fn unknown_channel_ids_preserve_spelling_and_do_not_mask_field_errors() {
+    for tag in ["record", "variant", "record-bytes", "variant-bytes"] {
+        let mut wire = json!({
+            "tag": tag, "declaration": "未登録.δ\0",
+            "fields": [{"tag":"i64","value":-1}]
+        });
+        if tag.starts_with("variant") {
+            wire["case"] = json!("case.未登録");
+        }
+        let decoded = channel_from_json(&wire).unwrap();
+        assert_eq!(channel_json(&decoded), wire);
+        wire["fields"] = Value::Null;
+        let error = match tag {
+            "record" => "record.fields",
+            "variant" => "variant.fields",
+            _ => "channel.fields",
+        };
+        assert_eq!(
+            channel_from_json(&wire).unwrap_err(),
+            CheckpointError::Malformed(error.to_owned())
+        );
+        wire["declaration"] = Value::Null;
+        assert_eq!(
+            channel_from_json(&wire).unwrap_err(),
+            CheckpointError::Malformed("declaration".to_owned())
+        );
+    }
 }

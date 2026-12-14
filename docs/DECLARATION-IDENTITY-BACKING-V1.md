@@ -531,11 +531,12 @@ infallible DeclarationId constructor cannot supply that contract.
 
 ## Owned-frame checkpoint and recovery inputs
 
-The v1 checkpoint, v2 checked wait and recovered authorization paths look up
-each declaration and field by exact spelling in the checked program. They
-clone the matching immutable ID. Unknown spellings keep the legacy constructor
-so that a binding mismatch cannot hide a later malformed field or change
-which error wins. The program and checkpoint validators still check ordered
+The v1 checkpoint, v2 checked wait, recovered authorization and resumable
+channel decoders share the same exact-spelling lookup. When a checked index
+contains the requested spelling, they clone its immutable ID. Without a match
+or an index they copy the borrowed text straight into unfunded shared backing.
+Unknown spellings survive until ordinary binding checks so a later malformed
+field retains its original diagnostic priority. The program and checkpoint validators still check ordered
 membership and types. Sharing an ID grants no restoration authority.
 
 A local Rust 1.98.0 comparison compiled the readers from `fb14d8d46` alongside

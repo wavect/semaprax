@@ -14,10 +14,6 @@
 //! authored sequence.
 
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
 /// The capacity ceiling a conforming host enforces for the record element.
 ///
 /// It is `crate::vec_ops::MAX_OWNED_PAYLOAD_BYTES` divided by
@@ -49,11 +45,8 @@ pub(crate) fn run_wasm(
     let parsed = semaprax::check(source, "owned-record-vec-wasm.spx")
         .expect("the source verifier must admit the profile");
     let bytes = semaprax::wasm::emit_module(&parsed).expect("Wasm must emit the profile");
-    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "owned-record-vec-{}-{sequence}.wasm",
-        std::process::id()
-    ));
+    let root = crate::temp_dir::TempDir::new("record-vec");
+    let path = root.join("program.wasm");
     std::fs::write(&path, bytes).unwrap();
     let observed = scalars
         .iter()
@@ -77,7 +70,6 @@ pub(crate) fn run_wasm(
         "case {case} status {status} refusal {refusal}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    std::fs::remove_file(path).unwrap();
 }
 
 const HOST: &str = r#"

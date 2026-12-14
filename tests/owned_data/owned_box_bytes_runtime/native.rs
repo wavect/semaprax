@@ -1,4 +1,5 @@
 //! Native O0/O2 settlement probe for the owned Bytes Box profile.
+use crate::settlement::{self, Carrier};
 use semaprax::codegen;
 
 pub(super) fn run_native(
@@ -9,67 +10,23 @@ pub(super) fn run_native(
 ) {
     let parsed = semaprax::check(source, "owned-box-bytes-native.spx").unwrap();
     let generated = codegen::emit_c(&parsed).unwrap();
-    let mut surface = generated.clone();
-    for admitted in [
-        "memcpy(payload, value.ptr, (size_t)value.len);",
-        "memcpy(entry->domain_storage, status.domain_id, domain_size);",
-    ] {
-        assert_eq!(surface.matches(admitted).count(), 1);
-        surface = surface.replacen(admitted, "", 1);
-    }
-    assert!(
-        !surface.contains("memcpy("),
-        "Box transfer must not copy Bytes"
+    assert_eq!(
+        settlement::check_byte_copies(&generated)
+            .matches("spx_bytes_v1*payload=(spx_bytes_v1*)malloc(sizeof(spx_bytes_v1));")
+            .count(),
+        1
     );
-    let payload = "spx_bytes_v1 *payload = (spx_bytes_v1 *)malloc(sizeof(spx_bytes_v1));";
-    assert_eq!(generated.matches(payload).count(), 1);
-    let tracked = generated
-        .replace(
-            "uint8_t *payload = (uint8_t *)malloc(",
-            "uint8_t *payload = (uint8_t *)spx_test_malloc(",
-        )
-        .replace(
-            payload,
-            if refuse_box {
-                "spx_bytes_v1 *payload = NULL;"
-            } else {
-                "spx_bytes_v1 *payload = (spx_bytes_v1 *)spx_test_malloc(sizeof(spx_bytes_v1));"
-            },
-        )
-        .replace("free(value->ptr);", "spx_test_free(value->ptr);")
-        .replace("free(payload);", "spx_test_free(payload);");
-    let domain = if refuse_box {
-        "semaprax.box.v1"
+    let (domain, refuse) = if refuse_box {
+        ("semaprax.box.v1", "spx_box_bytes_new")
     } else {
-        "semaprax.contract.v1"
+        ("semaprax.contract.v1", "")
     };
-    let probe = format!(
-        r#"
-int main(void) {{
- struct spx_status_entry entries[UINT32_C(32)]; struct spx_context context={{0}};
- if(!spx_context_init(&context,UINT64_C(17),entries,UINT32_C(32),NULL,NULL,NULL))return 1;
- for(uint32_t i=0;i<UINT32_C(4);++i){{
-  int64_t result=INT64_C(0x2525252525252525); uint32_t before=context.status_arena.length;
-  spx_status_token status=spx_decl_6170702e6d61696e(&context,&result);
-  if(UINT32_C({expected_status})==SPX_STATUS_SUCCESS){{if(status!=SPX_STATUS_SUCCESS||result!=INT64_C({expected_value}))return 2;}}
-  else {{if(status==SPX_STATUS_SUCCESS||result!=INT64_C(0x2525252525252525)||spx_status_resolve(&context,status)==NULL||spx_status_resolve(&context,status)->code!=UINT32_C({expected_status})||strcmp(spx_status_resolve(&context,status)->domain_id,"{domain}")!=0)return 3; if(context.status_arena.length!=before+UINT32_C(1))return 4;}}
-  if(spx_test_live_allocations!=UINT64_C(0))return 5;
-  for(uint32_t j=0;j<SPX_BOX_AUTHORITY_CAPACITY;++j)if(context.box_authority[j].live)return 6;
-  if(status==SPX_STATUS_SUCCESS && context.status_arena.length!=before)return 7;
- }} return 0;
-}}"#
+    settlement::check(
+        &generated,
+        Carrier::Box,
+        domain,
+        expected_status,
+        expected_value,
+        refuse,
     );
-    let allocator = r#"#include <stdint.h>
-#include <stdlib.h>
-static uint64_t spx_test_live_allocations=UINT64_C(0);
-static void *spx_test_malloc(size_t n){void*p=malloc(n);if(p)++spx_test_live_allocations;return p;}
-static void spx_test_free(void*p){if(p){if(!spx_test_live_allocations)abort();--spx_test_live_allocations;free(p);}}"#;
-    let instrumented = format!("{allocator}\n{tracked}");
-    for opt in ["-O0", "-O2"] {
-        let status = crate::backend::execute(&instrumented, &probe, opt).status;
-        assert!(
-            status.success(),
-            "native {opt} refusal={refuse_box} expected={expected_status}: {status}"
-        );
-    }
 }

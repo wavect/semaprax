@@ -88,20 +88,11 @@ fn source(body: &str) -> String {
     format!("{DECLARATION}{body}")
 }
 
-fn fixture_path(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "owned-record-vec-{}-{}.spx",
-        std::process::id(),
-        name
-    ))
-}
-
 /// One interpreter run of one fixture, returning either the published value or
 /// the selected status domain and code.
 fn interpret_once(name: &str, source: &str) -> Result<i64, (String, u64)> {
-    let path = fixture_path(name);
+    let path = crate::temp_source::write_named(&format!("{name}.spx"), source);
     semaprax::check(source, &path).expect("the source verifier must admit the profile");
-    std::fs::write(&path, source).unwrap();
     let outcome = interpreter::interpret(
         &path,
         "app.main",
@@ -111,7 +102,6 @@ fn interpret_once(name: &str, source: &str) -> Result<i64, (String, u64)> {
     .expect("the interpreter must admit the profile");
     interpreter::verify_envelope(&outcome.envelope).unwrap();
     let envelope: serde_json::Value = serde_json::from_str(&outcome.envelope).unwrap();
-    let _ = std::fs::remove_file(&path);
     if outcome.returned {
         Ok(envelope["payload"]["outcome"]["value"]
             .as_str()
@@ -312,8 +302,8 @@ fn an_element_outside_the_admitted_shape_is_refused_with_a_stable_diagnostic() {
  if vec_capacity<Line>(lines)==1usize {29}else{0}
 }
 "#;
-    let path = fixture_path("near-miss");
-    let diagnostics = semaprax::check(near_miss, &path).expect_err("the near miss must be refused");
+    let diagnostics =
+        semaprax::check(near_miss, "near-miss.spx").expect_err("the near miss must be refused");
     assert!(
         diagnostics.iter().all(|diagnostic| {
             !diagnostic.code.is_empty() && diagnostic.code.starts_with("SPX-")

@@ -43,10 +43,8 @@ const EMPTY_TRAVERSAL: &str = r#"
 #[test]
 fn manual_next_and_for_own_execute_and_settle_on_all_backends() {
     let program = source(MANUAL_AND_LOOP);
-    let path =
-        std::env::temp_dir().join(format!("owned-record-iterator-{}.spx", std::process::id()));
+    let path = crate::temp_source::write_temp(&program);
     semaprax::check(&program, &path).expect("record traversal must be source-admitted");
-    std::fs::write(&path, &program).unwrap();
     let interpreted = semaprax::interpreter::interpret(
         &path,
         "app.main",
@@ -57,7 +55,6 @@ fn manual_next_and_for_own_execute_and_settle_on_all_backends() {
     let envelope: serde_json::Value = serde_json::from_str(&interpreted.envelope).unwrap();
     assert!(interpreted.returned);
     assert_eq!(envelope["payload"]["outcome"]["value"], "29");
-    std::fs::remove_file(path).unwrap();
 
     native::run_native(&program, "", 0, 29, "none");
     wasm::run_wasm(&program, 0, 29, 6, &[11, 22, 33], "none");

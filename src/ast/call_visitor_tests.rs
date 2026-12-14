@@ -287,3 +287,66 @@ permit { process.args.read }
         "{diagnostics:?}"
     );
 }
+
+#[test]
+fn sequential_visit_matches_indexed_children_for_mixed_blocks_and_guards() {
+    fn check(expression: Expr) {
+        let mut expected = Vec::new();
+        let mut index = 0;
+        while let Some(child) = expression.child(index) {
+            expected.push(child.span.start);
+            index += 1;
+        }
+        let mut actual = Vec::new();
+        expression.visit_calls(&mut |_, span| actual.push(span.start));
+        assert_eq!(actual, expected);
+    }
+
+    let span = Span::default();
+    for width in 0..=7 {
+        for mask in 0..1usize << width {
+            let mut statements = Vec::new();
+            let mut arms = Vec::new();
+            for index in 0..width {
+                let paired = mask & (1 << index) != 0;
+                let marker = 2 * index + 1;
+                statements.push(if paired {
+                    Statement::While {
+                        condition: Box::new(call("condition", marker)),
+                        body: Box::new(call("body", marker + 1)),
+                        span,
+                    }
+                } else {
+                    Statement::Assign {
+                        name: "target".into(),
+                        name_span: span,
+                        field: None,
+                        value: call("value", marker),
+                        span,
+                    }
+                });
+                arms.push(MatchArm {
+                    pattern: MatchPattern::Wildcard { span },
+                    guard: paired.then(|| Box::new(call("guard", marker))),
+                    value: call("arm", marker + 1),
+                    span,
+                });
+            }
+            check(Expr {
+                span,
+                kind: ExprKind::Block {
+                    statements,
+                    tail: Box::new(call("tail", 2 * width + 1)),
+                },
+            });
+            check(Expr {
+                span,
+                kind: ExprKind::Match {
+                    mode: MatchMode::Value,
+                    scrutinee: Box::new(call("scrutinee", 0)),
+                    arms,
+                },
+            });
+        }
+    }
+}

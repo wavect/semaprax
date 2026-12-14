@@ -70,11 +70,7 @@ pub(super) fn guard_shape(guard: &Expr, bindings: &HashMap<String, Binding>) -> 
         {
             return false;
         }
-        let mut index = 0;
-        while let Some(child) = expression.child(index) {
-            pending.push(child);
-            index += 1;
-        }
+        expression.for_each_child(|child| pending.push(child));
     }
     true
 }

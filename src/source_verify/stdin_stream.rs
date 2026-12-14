@@ -227,11 +227,7 @@ pub(super) fn check_with_cells(
                 }
                 _ => {}
             }
-            let mut index = 0;
-            while let Some(child) = expression.child(index) {
-                pending.push((child, contract));
-                index += 1;
-            }
+            expression.for_each_child(|child| pending.push((child, contract)));
         }
     }
     if crate::stdin_stream_ops::program_uses(program) {
@@ -289,11 +285,7 @@ fn open_bounds(
                         .insert(function.name());
                 }
             }
-            let mut index = 0;
-            while let Some(child) = expression.child(index) {
-                expressions.push(child);
-                index += 1;
-            }
+            expression.for_each_child(|child| expressions.push(child));
         }
     }
     let mut pending = relevant.iter().copied().collect::<Vec<_>>();
@@ -362,11 +354,7 @@ fn open_bounds(
                         pending.push((name.as_str(), false));
                     }
                 }
-                let mut index = 0;
-                while let Some(child) = expression.child(index) {
-                    expressions.push(child);
-                    index += 1;
-                }
+                expression.for_each_child(|child| expressions.push(child));
             }
         }
     }
@@ -391,11 +379,7 @@ fn expression_open_bound(
         match work {
             Work::Enter(expression) => {
                 let mut children = Vec::new();
-                let mut index = 0;
-                while let Some(child) = expression.child(index) {
-                    children.push(child);
-                    index += 1;
-                }
+                expression.for_each_child(|child| children.push(child));
                 pending.push(Work::Finish(expression, children.len()));
                 pending.extend(children.into_iter().rev().map(Work::Enter));
             }

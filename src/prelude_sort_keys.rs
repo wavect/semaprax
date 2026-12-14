@@ -38,11 +38,7 @@ pub(crate) fn selection(
             {
                 selected.2 = true;
             }
-            let mut i = 0;
-            while let Some(child) = expr.child(i) {
-                pending.push(child);
-                i += 1;
-            }
+            expr.for_each_child(|child| pending.push(child));
         }
     };
     for function in program.functions().profile_iter() {

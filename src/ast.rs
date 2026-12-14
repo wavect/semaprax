@@ -1281,8 +1281,8 @@ impl Expr {
             if next_child == 0 {
                 visit(expression);
             }
-            if let Some(child) = expression.child(next_child) {
-                let parent = (expression, next_child + 1);
+            if let Some((child, next)) = expression.next_visit_child(next_child) {
+                let parent = (expression, next);
                 if overflow.is_empty() && len + 2 <= stack.len() {
                     stack[len] = Some(parent);
                     stack[len + 1] = Some((child, 0));
@@ -1296,6 +1296,53 @@ impl Expr {
                     overflow.push((child, 0));
                 }
             }
+        }
+    }
+
+    // A flat child index rescans all preceding statements or arms at every
+    // step. Give each two slots in the existing one-word frame cursor. Both
+    // element types occupy more than two bytes, so twice the length fits.
+    // Other expressions already support constant-time indexed access.
+    fn next_visit_child(&self, cursor: usize) -> Option<(&Expr, usize)> {
+        match &self.kind {
+            ExprKind::Block { statements, tail } => {
+                let index = cursor / 2;
+                let Some(statement) = statements.get(index) else {
+                    return (index == statements.len()).then_some((tail, cursor + 2));
+                };
+                let inner = cursor % 2;
+                let next = match statement.child_count() {
+                    1 => cursor + 2,
+                    2 => cursor + 1,
+                    _ => unreachable!("statement must have one or two children"),
+                };
+                statement.child(inner).map(|child| (child, next))
+            }
+            ExprKind::Match {
+                scrutinee, arms, ..
+            } => {
+                if cursor == 0 {
+                    return Some((scrutinee, 1));
+                }
+                let index = (cursor - 1) / 2;
+                let arm = arms.get(index)?;
+                if cursor % 2 == 1 {
+                    if let Some(guard) = &arm.guard {
+                        return Some((guard, cursor + 1));
+                    }
+                }
+                Some((&arm.value, 1 + (index + 1) * 2))
+            }
+            _ => self.child(cursor).map(|child| (child, cursor + 1)),
+        }
+    }
+
+    /// Enumerate immediate children in source order without scanning prefixes.
+    pub(crate) fn for_each_child<'a>(&'a self, mut visit: impl FnMut(&'a Expr)) {
+        let mut cursor = 0;
+        while let Some((child, next)) = self.next_visit_child(cursor) {
+            visit(child);
+            cursor = next;
         }
     }
 

@@ -359,11 +359,7 @@ pub(crate) fn ast_expression_uses(expression: &crate::ast::Expr) -> bool {
             }
             _ => {}
         }
-        let mut index = 0;
-        while let Some(child) = expression.child(index) {
-            pending.push(child);
-            index += 1;
-        }
+        expression.for_each_child(|child| pending.push(child));
     }
     false
 }

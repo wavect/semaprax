@@ -541,11 +541,7 @@ pub(super) fn validate_generic_syntax(
                 }
             }
         }
-        let mut index = 0;
-        while let Some(child) = expression.child(index) {
-            pending.push((child, in_closure));
-            index += 1;
-        }
+        expression.for_each_child(|child| pending.push((child, in_closure)));
     }
     Ok(())
 }

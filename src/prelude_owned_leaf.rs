@@ -49,11 +49,7 @@ pub(crate) fn program_uses(program: &dyn crate::ast::program_source::ProgramSour
             {
                 return true;
             }
-            let mut index = 0;
-            while let Some(child) = expr.child(index) {
-                pending.push(child);
-                index += 1;
-            }
+            expr.for_each_child(|child| pending.push(child));
         }
         false
     };

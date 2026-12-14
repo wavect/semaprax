@@ -194,11 +194,7 @@ pub(crate) fn program_uses_owned_iterator(program: &dyn ProgramSource) -> bool {
                 }
                 _ => {}
             }
-            let mut index = 0;
-            while let Some(child) = expr.child(index) {
-                pending.push(child);
-                index += 1;
-            }
+            expr.for_each_child(|child| pending.push(child));
         }
         false
     }

@@ -684,6 +684,8 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("src/cleanup_plan/replay.rs", "3e89300daede8b284157cb5c24765fec66a76abd37487a89188cf64af66a1702") => Some((30, 1)),
         ("tests/workspace/semantic_change.rs", "6688ff12eaacf1c796fa6dac3245f489465151cbc797eb64f4d77ea7a14e0487") => Some((30, 9)),
         ("tests/workspace/semantic_structural_change.rs", "233ee4d0773afcd7fa3c7d660499ace89985b748cfe68654e08c0c1cd4fa2a0b") => Some((30, 10)),
+        ("src/iterator_ops.rs", "dc67527ee0802e057d0e6469871b46bf721b639b0f083588ec53f0de5cd28fdf") => Some((30, 11)),
+        ("src/stdin_stream_ops.rs", "5047ad6d240b80faa47d8bb4195f6fdf559ec694cf453a2f68a38c395d9bfcfb") => Some((30, 12)),
         ("tests/workspace/semantic_operations.rs", "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863") => Some((30, 2)),
         ("src/workspace_graph/validation.rs", "fdd173857f64d3dd870c5517e32c7eaff9ceb9a29fbf3b284f6ffda23fbb7899") => Some((37, 59)),
         ("src/wasm/aggregate.rs", "6ad42b3019bdc403240721474b3565e3f3fd643ac70c827aa20aad115395ab47") => Some((37, 56)),

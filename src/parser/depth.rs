@@ -36,11 +36,7 @@ pub(super) fn validate_program(program: Program) -> Result<Program, Diagnostic> 
             .at_path(&program.path)
             .with_help("split the expression or block into named helper functions"));
         }
-        let mut index = 0;
-        while let Some(child) = expression.child(index) {
-            pending.push((child, depth + 1));
-            index += 1;
-        }
+        expression.for_each_child(|child| pending.push((child, depth + 1)));
     }
     Ok(program)
 }

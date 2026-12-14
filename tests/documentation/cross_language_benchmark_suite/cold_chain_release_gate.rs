@@ -15,22 +15,7 @@ const TASK: HeldOutTask = HeldOutTask {
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn cold_chain_release_gate_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
-    let directory = scratch("cold-chain-release-correct");
-    TASK.copy_to(&directory);
-    let (result, output) = TASK.run_all_ports(&directory, "cold-chain-release-correct");
-    assert!(
-        result.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(&report, &format!("cold-chain-release-correct::{language}"));
-        assert_eq!(record["status"], "ok", "{record}");
-        assert_eq!(record["public"]["passed"], true, "{record}");
-        assert_eq!(record["hidden"]["passed"], true, "{record}");
-        assert_eq!(record["leak_check"], "ok", "{record}");
-    }
+    TASK.assert_correct("cold-chain-release-correct");
 }
 
 #[test]
@@ -82,17 +67,5 @@ fn release_allowed(core_temperature: i32, seal_pressure: i32) -> i32
         std::fs::write(path, candidate).unwrap();
     }
 
-    let (result, output) = TASK.run_all_ports(&directory, "cold-chain-release-disjunction");
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(
-            &report,
-            &format!("cold-chain-release-disjunction::{language}"),
-        );
-        assert_eq!(record["public"]["passed"], true, "{language}: {record}");
-        assert_eq!(record["hidden"]["passed"], false, "{language}: {record}");
-        assert_eq!(record["leak_check"], "ok", "{language}: {record}");
-        assert_eq!(record["status"], "failed", "{language}: {record}");
-    }
+    TASK.assert_hidden_failure(&directory, "cold-chain-release-disjunction");
 }

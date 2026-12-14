@@ -19,25 +19,7 @@ const TASK: HeldOutTask = HeldOutTask {
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn concurrent_delta_merge_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
-    let directory = scratch("concurrent-delta-merge-correct");
-    TASK.copy_to(&directory);
-    let (result, output) = TASK.run_all_ports(&directory, "concurrent-delta-merge-correct");
-    assert!(
-        result.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(
-            &report,
-            &format!("concurrent-delta-merge-correct::{language}"),
-        );
-        assert_eq!(record["status"], "ok", "{record}");
-        assert_eq!(record["public"]["passed"], true, "{record}");
-        assert_eq!(record["hidden"]["passed"], true, "{record}");
-        assert_eq!(record["leak_check"], "ok", "{record}");
-    }
+    TASK.assert_correct("concurrent-delta-merge-correct");
 }
 
 #[test]
@@ -108,17 +90,5 @@ fn merge_concurrent_deltas(base: i64, delta_a: i64, delta_b: i64) -> i64
         std::fs::write(path, candidate).unwrap();
     }
 
-    let (result, output) = TASK.run_all_ports(&directory, "concurrent-delta-merge-sequential");
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(
-            &report,
-            &format!("concurrent-delta-merge-sequential::{language}"),
-        );
-        assert_eq!(record["public"]["passed"], true, "{language}: {record}");
-        assert_eq!(record["hidden"]["passed"], false, "{language}: {record}");
-        assert_eq!(record["leak_check"], "ok", "{language}: {record}");
-        assert_eq!(record["status"], "failed", "{language}: {record}");
-    }
+    TASK.assert_hidden_failure(&directory, "concurrent-delta-merge-sequential");
 }

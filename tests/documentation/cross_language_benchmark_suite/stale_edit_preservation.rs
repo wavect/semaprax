@@ -19,22 +19,7 @@ const TASK: HeldOutTask = HeldOutTask {
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn stale_edit_preservation_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
-    let directory = scratch("stale-edit-correct");
-    TASK.copy_to(&directory);
-    let (result, output) = TASK.run_all_ports(&directory, "stale-edit-correct");
-    assert!(
-        result.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(&report, &format!("stale-edit-correct::{language}"));
-        assert_eq!(record["status"], "ok", "{record}");
-        assert_eq!(record["public"]["passed"], true, "{record}");
-        assert_eq!(record["hidden"]["passed"], true, "{record}");
-        assert_eq!(record["leak_check"], "ok", "{record}");
-    }
+    TASK.assert_correct("stale-edit-correct");
 }
 
 #[test]
@@ -81,16 +66,7 @@ fn a_missing_zero_floor_repair_passes_public_but_fails_hidden_in_all_ports() {
         semaprax::parse_canonical(&std::fs::read_to_string(&spx_path).unwrap(), &spx_path).unwrap();
     std::fs::write(&spx_path, canonical).unwrap();
 
-    let (result, output) = TASK.run_all_ports(&directory, "stale-edit-missing-clamp");
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(&report, &format!("stale-edit-missing-clamp::{language}"));
-        assert_eq!(record["public"]["passed"], true, "{language}: {record}");
-        assert_eq!(record["hidden"]["passed"], false, "{language}: {record}");
-        assert_eq!(record["leak_check"], "ok", "{language}: {record}");
-        assert_eq!(record["status"], "failed", "{language}: {record}");
-    }
+    TASK.assert_hidden_failure(&directory, "stale-edit-missing-clamp");
 }
 
 #[test]
@@ -121,14 +97,5 @@ fn a_candidate_that_deletes_the_preexisting_stale_helper_passes_public_but_fails
     let (_, canonical) = semaprax::parse_canonical(spx_source, &spx_path).unwrap();
     std::fs::write(&spx_path, canonical).unwrap();
 
-    let (result, output) = TASK.run_all_ports(&directory, "stale-edit-deleted-helper");
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(&report, &format!("stale-edit-deleted-helper::{language}"));
-        assert_eq!(record["public"]["passed"], true, "{language}: {record}");
-        assert_eq!(record["hidden"]["passed"], false, "{language}: {record}");
-        assert_eq!(record["leak_check"], "ok", "{language}: {record}");
-        assert_eq!(record["status"], "failed", "{language}: {record}");
-    }
+    TASK.assert_hidden_failure(&directory, "stale-edit-deleted-helper");
 }

@@ -15,22 +15,7 @@ const TASK: HeldOutTask = HeldOutTask {
 #[test]
 #[cfg_attr(target_os = "windows", ignore = "requires Unix toolchain")]
 fn booking_window_conflict_v1_correct_candidates_pass_public_and_hidden_in_all_ports() {
-    let directory = scratch("booking-window-correct");
-    TASK.copy_to(&directory);
-    let (result, output) = TASK.run_all_ports(&directory, "booking-window-correct");
-    assert!(
-        result.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(&report, &format!("booking-window-correct::{language}"));
-        assert_eq!(record["status"], "ok", "{record}");
-        assert_eq!(record["public"]["passed"], true, "{record}");
-        assert_eq!(record["hidden"]["passed"], true, "{record}");
-        assert_eq!(record["leak_check"], "ok", "{record}");
-    }
+    TASK.assert_correct("booking-window-correct");
 }
 
 #[test]
@@ -65,17 +50,5 @@ fn inclusive_end_booking_candidate_passes_public_but_fails_hidden_in_all_ports()
         std::fs::write(path, source.replacen(expected, replacement, 1)).unwrap();
     }
 
-    let (result, output) = TASK.run_all_ports(&directory, "booking-window-inclusive-end");
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    let report = document(&output);
-    for language in ["rust", "typescript", "semaprax-project"] {
-        let record = result_for(
-            &report,
-            &format!("booking-window-inclusive-end::{language}"),
-        );
-        assert_eq!(record["public"]["passed"], true, "{language}: {record}");
-        assert_eq!(record["hidden"]["passed"], false, "{language}: {record}");
-        assert_eq!(record["leak_check"], "ok", "{language}: {record}");
-        assert_eq!(record["status"], "failed", "{language}: {record}");
-    }
+    TASK.assert_hidden_failure(&directory, "booking-window-inclusive-end");
 }

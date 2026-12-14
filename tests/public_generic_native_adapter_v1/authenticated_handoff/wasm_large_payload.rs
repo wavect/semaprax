@@ -61,15 +61,7 @@ fn interpret(
 
 #[test]
 fn core_wasm_large_input_payloads_match_the_interpreter() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r07-wasm-large-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-wasm-large");
     let mut runs = 0;
     for (label, source) in [
         ("identity", SOURCE.to_owned()),

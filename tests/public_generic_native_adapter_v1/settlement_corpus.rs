@@ -235,7 +235,6 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use semaprax::public_generic_abi::carrier::trace::TraceLabel;
@@ -245,8 +244,6 @@ use semaprax::public_generic_abi::native::binding::NativeProviderBindingV1;
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 use semaprax::public_generic_abi::wasm::binding::WasmProviderBindingV1;
 use semaprax::public_generic_abi::wasm::provider::{WasmPgStatus, WasmProvider};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 const DESCRIPTOR_FIXTURE: &[u8] = settlement_manifest::DESCRIPTOR_FIXTURE;
 
@@ -753,17 +750,8 @@ fn compiler() -> PathBuf {
 /// Mirrors `fixture.rs::run`'s own compile-then-execute pattern exactly.
 fn compile_and_run_native(cases: &[Case], optimization: &str) -> Vec<NativeCaseOutcome> {
     let source_text = render_settlement_corpus_probe(cases);
-    let root = env::temp_dir().join(format!(
-        "semaprax-settlement-corpus-native-{optimization}-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root =
+        crate::native_fixture::evidence_dir(&format!("settlement-corpus-native-{optimization}"));
     eprintln!(
         "retained native settlement-corpus probe evidence: {}",
         root.display()

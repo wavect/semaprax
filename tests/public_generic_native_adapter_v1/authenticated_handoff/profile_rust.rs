@@ -420,15 +420,7 @@ fn generated_rust_moves_allocating_and_nested_moves_callers_admit_before_physica
     // v0.10.1 also changes the bound compiler version; every physical case
     // still runs before the complete generated-consumer byte pin is checked.
     reuse_controls();
-    let root = env::temp_dir().join(format!(
-        "semaprax-r07-profile-rust-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-profile-rust");
     let target = env::var_os("CARGO_TARGET_DIR")
         .map_or_else(
             || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/agent-private"),

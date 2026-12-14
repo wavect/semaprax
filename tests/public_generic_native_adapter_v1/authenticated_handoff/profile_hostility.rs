@@ -203,15 +203,7 @@ pub(super) fn run_profile(
 
 #[test]
 fn moves_and_allocating_profiles_reject_the_hostile_corpus_before_physical_work() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r07-profiles-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-profiles");
     let moves = SOURCE.replace("{ value }", super::checked_moves::BODY);
     let mut processes = run_profile(
         &root,

@@ -25,15 +25,7 @@ fn run(command: &mut Command) -> Vec<Vec<u8>> {
 
 #[test]
 fn checked_identity_native_and_core_wasm_refuse_absent_handles_and_retry_export() {
-    let root = env::temp_dir().join(format!(
-        "semaprax-lifecycle-parity-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("lifecycle-parity");
     eprintln!("physical lifecycle evidence: {}", root.display());
     for guard in [true, false] {
         let directory = root.join(guard.to_string());

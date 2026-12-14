@@ -402,15 +402,7 @@ fn expected(label: &str) -> Vec<String> {
 
 #[test]
 fn native_and_core_wasm_outcomes_are_measured_side_by_side() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r07-wasm-comparison-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-wasm-comparison");
     let allocating = format!(
         "{}\n{}",
         SOURCE.replace("{ value }", super::checked_allocating::BODY),

@@ -45,3 +45,17 @@ pub(crate) fn compile_provider_object(
     assert!(object_path.is_file());
     object_path
 }
+
+/// Reserve a run directory for tests that retain evidence or explicitly
+/// check its removal. Some also use its basename for external build outputs.
+pub(crate) fn evidence_dir(label: &str) -> PathBuf {
+    crate::temp_dir::reserve_in(&env::temp_dir(), &run_label(label))
+}
+
+pub(crate) fn run_label(label: &str) -> String {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("{label}-{stamp}")
+}

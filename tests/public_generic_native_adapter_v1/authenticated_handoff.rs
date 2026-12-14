@@ -186,15 +186,7 @@ fn fixture(guard: bool) -> (String, String) {
 }
 
 fn compile_run(provider: &str, driver: &str, expected_success: bool, label: &str) {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-authenticated-handoff-{}-{}-{label}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir(&format!("authenticated-handoff-{label}"));
     fs::write(root.join("provider.c"), provider).unwrap();
     fs::write(root.join("driver.c"), driver).unwrap();
     let mut rust_driver = String::new();

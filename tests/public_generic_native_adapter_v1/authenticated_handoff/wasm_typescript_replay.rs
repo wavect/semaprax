@@ -29,15 +29,7 @@ process.stdout.write("carrier-replay");
 
 #[test]
 fn generated_typescript_maps_wasm_v2_leaf_path_refusal_like_native() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r07-ts-replay-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-ts-replay");
     let parsed = semaprax::check(SOURCE, Path::new("r07-ts-replay.spx")).unwrap();
     let revision = semaprax::format::canonical(&parsed);
     let program = semaprax::hir::resolve(&parsed).unwrap();

@@ -827,22 +827,9 @@ pub(super) fn execute_all(
     engines: &[Engine],
     control: bool,
 ) -> BTreeMap<(usize, Engine), Vec<Observation>> {
-    let root = env::temp_dir().join(format!(
-        "semaprax-settlement-matrix-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    // Remove the evidence tree on every exit, including a failing receipt.
-    struct Cleanup(PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let _cleanup = Cleanup(root.clone());
+    // Capture must finish before the temporary evidence tree is removed.
+    let root =
+        crate::temp_dir::TempDir::new(&crate::native_fixture::run_label("settlement-matrix"));
     let _capture = super::evidence::Capture::start(&root);
     let mut observed = BTreeMap::new();
     for subject in [Subject::Identity, Subject::Refusing, Subject::Allocating] {

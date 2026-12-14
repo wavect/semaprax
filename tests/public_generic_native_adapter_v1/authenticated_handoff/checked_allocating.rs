@@ -312,15 +312,7 @@ fn run_subject(root: &Path, source: &str, cases: &[Case]) {
 fn generated_c_and_cxx_settle_reserved_allocating_bodies() {
     frozen_runtime();
     admission_controls();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r07-allocating-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-allocating");
     let source = format!("{}\n{HELPERS}", SOURCE.replace("{ value }", BODY));
     let success = Case {
         label: "success",

@@ -293,15 +293,7 @@ fn empty_frames(descriptor: &VerifiedPublicGenericDescriptor) -> (Vec<u8>, Vec<u
 #[test]
 fn generated_c_and_cxx_execute_checked_movement_bodies() {
     admission_controls();
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r07-moves-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-moves");
     for swap in [true, false] {
         for guard in [true, false] {
             let source = SOURCE

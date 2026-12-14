@@ -12,13 +12,10 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::public_generic_abi::native::template::render_reference_provider;
 
 use crate::public_generic_admitted_subject;
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn run(sanitized: bool) {
     let compiler = if sanitized {
@@ -35,17 +32,7 @@ fn run(sanitized: bool) {
     let subject = public_generic_admitted_subject::native_admitted_subject(2);
     let provider_source = render_reference_provider(subject.descriptor_bytes(), subject.binding());
 
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-public-generic-native-adapter-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = crate::native_fixture::evidence_dir("public-generic-native-adapter");
     eprintln!(
         "retained native public generic adapter evidence: {}",
         root.display()
@@ -126,17 +113,7 @@ fn provisioned_native_public_generic_adapter_asan_ubsan() {
 #[test]
 fn header_compiles_standalone_as_c11() {
     let compiler = std::env::var_os("CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-public-generic-native-adapter-header-{}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = crate::native_fixture::evidence_dir("public-generic-native-adapter-header");
     let source = root.join("header_only.c");
     fs::write(
         &source,

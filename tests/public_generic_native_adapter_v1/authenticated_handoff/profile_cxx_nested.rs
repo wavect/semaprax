@@ -114,15 +114,7 @@ fn compile_and_run(root: &Path, opt: &str) {
 /// `profile_rust` already execute.
 #[test]
 fn generated_cxx_executes_the_checked_nested_movement_body() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r292-nested-moves-cxx-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r292-nested-moves-cxx");
     for guard in [true, false] {
         let nested_source = super::super::checked_nested_moves::SOURCE;
         let nested_id = super::super::checked_nested_moves::EXPORT_ID;

@@ -218,9 +218,7 @@ pub(super) fn matrix(matrix: &str) {
 
 #[test]
 fn inventory_is_exact_and_does_not_follow_symlinks_or_keep_builds() {
-    let root =
-        std::env::temp_dir().join(format!("spx-matrix-inventory-test-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("matrix-inventory-test");
     fs::write(root.join("artifact"), b"exact bytes").unwrap();
     let mut files = BTreeMap::new();
     collect(&root, &root, &mut files).unwrap();
@@ -279,8 +277,7 @@ fn provenance_records_effective_cwd_and_explicit_alias_roles_with_failed_version
     relative.current_dir(".");
     let relative_cwd = effective_cwd(&relative).unwrap();
     assert_eq!(relative_cwd, cwd.clone());
-    let root = std::env::temp_dir().join(format!("spx-matrix-provenance-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("matrix-provenance");
     // The tool alias is deliberately named cc, not clang; an explicit role
     // must preserve a failed version query even for wrappers/aliases.
     let mut alias = Command::new(root.join("cc"));

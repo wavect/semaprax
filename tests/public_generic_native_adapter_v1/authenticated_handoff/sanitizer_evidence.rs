@@ -67,15 +67,7 @@ fn identity_hostile_corpus_and_positive_control_under_asan_ubsan() {
 /// already proves correct unsanitized.
 #[test]
 fn moves_allocating_and_nested_moves_hostile_corpus_under_asan_ubsan() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r292-sanitizer-hostility-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r292-sanitizer-hostility");
     let moves = SOURCE.replace("{ value }", super::checked_moves::BODY);
     let mut processes = super::profile_hostility::run_profile(
         &root,
@@ -182,15 +174,7 @@ fn negative_control_one_byte_heap_overflow_is_caught_and_reverted() {
     // on disk to revert.
     assert_ne!(mutated, provider);
 
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-r292-sanitizer-negative-control-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r292-sanitizer-negative-control");
     for opt in ["-O0", "-O2"] {
         let directory = root.join(opt);
         fs::create_dir(&directory).unwrap();

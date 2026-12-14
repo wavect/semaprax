@@ -211,15 +211,7 @@ fn prepare_subject(root: &Path, guard: bool) -> Subject {
 
 #[test]
 fn checked_identity_native_and_core_wasm_share_one_subject() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-same-subject-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("same-subject");
     eprintln!("same-subject physical evidence: {}", root.display());
     for guard in [true, false] {
         let case = root.join(if guard { "true" } else { "false" });

@@ -292,15 +292,7 @@ pub(super) fn run_sanitized(root: &Path, cxx: bool, opt: &str, expected: i32, sa
 /// own LOCAL macOS arm64 ASan/UBSan selector, rather than duplicating this
 /// function's shape/descriptor/provider assembly a second time.
 pub(super) fn run_identity_corpus(sanitized: bool) {
-    let root = env::temp_dir().join(format!(
-        "semaprax-r07-callers-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
+    let root = crate::native_fixture::evidence_dir("r07-callers");
     for guard in [true, false] {
         let source = SOURCE.replace(
             "requires true",

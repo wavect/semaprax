@@ -39,14 +39,7 @@ fn run(command: &mut Command, label: &str) -> Vec<u8> {
 
 #[test]
 fn checked_identity_c_and_rust_share_physical_export_cleanup_receipt() {
-    let root = env::temp_dir().join(format!(
-        "semaprax-physical-callers-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let root = crate::native_fixture::evidence_dir("physical-callers");
     let c_root = root.join("c");
     let rust_root = root.join("rust");
     fs::create_dir_all(&c_root).unwrap();

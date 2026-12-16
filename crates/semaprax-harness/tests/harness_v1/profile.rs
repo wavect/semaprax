@@ -1314,7 +1314,7 @@ fn hp_hpwire_environment_forwards_only_declared_credential_and_marker_vars() {
         },
     );
     cat.save(&home).unwrap();
-    // Process-wide environment: unique names, restored below.
+    // Supplied through a lookup: the process environment is never mutated.
     let set = [
         ("SEMAPRAX_HARNESS_HOME", home.to_str().unwrap()),
         ("HPWIRE_CRED_DECLARED", "declared-value"),
@@ -1323,13 +1323,13 @@ fn hp_hpwire_environment_forwards_only_declared_credential_and_marker_vars() {
         ("SEMAPRAX_HARNESS_COMMAND_VIEW_LINEAGE", "exec:abc"),
         ("SEMAPRAX_HARNESS_EXTERNAL_VIEW_OWNER", "rtk-hook"),
     ];
-    for (k, v) in set {
-        std::env::set_var(k, v);
-    }
-    let e = Environment::from_process();
-    for (k, _) in set {
-        std::env::remove_var(k);
-    }
+    let e = Environment::from_lookup(|key| {
+        let supplied = set
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| (*v).into());
+        supplied.or_else(|| std::env::var_os(key))
+    });
     assert_eq!(
         e.vars.get("HPWIRE_CRED_DECLARED").map(String::as_str),
         Some("declared-value")

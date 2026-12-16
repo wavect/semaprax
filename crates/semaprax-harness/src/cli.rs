@@ -2,6 +2,7 @@
 //! this table only routes, it holds no verb logic.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// Explicit process environment handed to every verb. Verbs read no ambient
@@ -42,28 +43,35 @@ pub fn credential_env_names(home: Option<&std::path::Path>) -> Vec<String> {
 
 impl Environment {
     pub fn from_process() -> Self {
-        let home = std::env::var_os("SEMAPRAX_HARNESS_HOME")
+        Self::from_lookup(|key| std::env::var_os(key))
+    }
+
+    /// Selects the forwarded variables from `lookup` instead of the process
+    /// environment, so a caller can supply variables without mutating state
+    /// that every thread and child process shares. A value that is not valid
+    /// Unicode is not forwarded.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<OsString>) -> Self {
+        let text = |key: &str| lookup(key).and_then(|v| v.into_string().ok());
+        let home = lookup("SEMAPRAX_HARNESS_HOME")
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/semaprax/harness"))
-            });
-        let compiler = std::env::var_os("SEMAPRAX_COMPILER").map(PathBuf::from);
+            .or_else(|| lookup("HOME").map(|h| PathBuf::from(h).join(".config/semaprax/harness")));
+        let compiler = lookup("SEMAPRAX_COMPILER").map(PathBuf::from);
         let mut vars = BTreeMap::new();
         for key in ["HOME", "PATH", "TMPDIR"] {
-            if let Ok(v) = std::env::var(key) {
+            if let Some(v) = text(key) {
                 vars.insert(key.to_string(), v);
             }
         }
         // Host-set recursion/ownership markers cross real process boundaries.
         for key in FORWARDED_MARKERS {
-            if let Ok(v) = std::env::var(key) {
+            if let Some(v) = text(key) {
                 vars.insert(key.to_string(), v);
             }
         }
         // Only variables named by the adopted endpoint catalog's `credential_env`
         // fields are forwarded, never the whole environment.
         for key in credential_env_names(home.as_deref()) {
-            if let Ok(v) = std::env::var(&key) {
+            if let Some(v) = text(&key) {
                 vars.insert(key, v);
             }
         }

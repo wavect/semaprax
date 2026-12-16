@@ -422,9 +422,16 @@ fn external_owner_nested_host_and_wrappers_do_not_double_process() {
     assert!(v["view"]["notes"].to_string().contains("wrapper"), "{v}");
     // A recursive host exec: the outer run takes no second look at the inner view.
     let p = fx.project.to_str().unwrap();
-    let hb = harness_bin();
-    let (_, v) = fx.exec_json(&[], &[hb.to_str().unwrap(), "exec", p, "--", &cmd, "0"]);
-    assert_eq!(v["view"]["route"], "raw");
+    // Reached through a link inside the fixture: argv[0] may not contain
+    // whitespace (SPX-HPH011), and the path of a checkout can.
+    let hb = fx.root.join("bin/semaprax-harness");
+    std::os::unix::fs::symlink(harness_bin(), &hb).unwrap();
+    let (o, v) = fx.exec_json(&[], &[hb.to_str().unwrap(), "exec", p, "--", &cmd, "0"]);
+    assert_eq!(
+        v["view"]["route"], "raw",
+        "exit {}: {}\n{}",
+        o.code, o.stdout, o.stderr
+    );
     assert!(v["view"]["notes"].to_string().contains("host exec"));
     assert_eq!(fx.view_calls(), 0, "provider never consulted");
     assert_eq!(fx.count(), 3, "each command ran once");

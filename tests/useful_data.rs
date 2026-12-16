@@ -68,6 +68,8 @@ mod filesystem_ops_wasm;
 mod filesystem_v2_native;
 #[path = "useful_data/filesystem_v2_wasm.rs"]
 mod filesystem_v2_wasm;
+#[path = "useful_data/host_command_operations.rs"]
+mod host_command_operations;
 #[path = "useful_data/interpreter.rs"]
 mod interpreter;
 #[path = "useful_data/job_service_project.rs"]

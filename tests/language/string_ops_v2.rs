@@ -17,6 +17,7 @@ use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 use serde_json::Value;
 
 use super::string_ops_v1::string_call_nodes;
+use crate::resolved_expr_children::children as hir_children;
 
 /// Success corpus: borrowed v2 reads, a consuming user call after them,
 /// multi-byte content (2-byte `é`, 3-byte snowman, 4-byte emoji), empty
@@ -216,35 +217,6 @@ fn args_of(expression: &hir::ResolvedExpr) -> &[hir::ResolvedExpr] {
     match &expression.kind {
         hir::ResolvedExprKind::Call { args, .. } => args,
         _ => &[],
-    }
-}
-
-fn hir_children(expression: &hir::ResolvedExpr) -> Vec<&hir::ResolvedExpr> {
-    match &expression.kind {
-        hir::ResolvedExprKind::Unary { value, .. } => vec![value.as_ref()],
-        hir::ResolvedExprKind::Binary { left, right, .. } => vec![left.as_ref(), right.as_ref()],
-        hir::ResolvedExprKind::Block { statements, tail }
-        | hir::ResolvedExprKind::VecConstructor {
-            statements, tail, ..
-        } => statements
-            .iter()
-            .map(|statement| statement.value())
-            .chain(std::iter::once(tail.as_ref()))
-            .collect(),
-        hir::ResolvedExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => vec![
-            condition.as_ref(),
-            then_branch.as_ref(),
-            else_branch.as_ref(),
-        ],
-        hir::ResolvedExprKind::Call { args, .. }
-        | hir::ResolvedExprKind::LiteralFormat { args, .. }
-        | hir::ResolvedExprKind::VecFieldRead { args, .. }
-        | hir::ResolvedExprKind::RowLoan { args, .. } => args.iter().collect(),
-        _ => Vec::new(),
     }
 }
 

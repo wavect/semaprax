@@ -10,6 +10,7 @@
 use crate::backend_tools::command_available;
 use std::path::Path;
 
+use crate::resolved_expr_children::children as hir_children;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 use serde_json::Value;
 
@@ -162,35 +163,6 @@ fn resolved_hir_binds_string_operations_to_reserved_identities() {
     assert_eq!(len_calls, 1);
     assert_eq!(concat_calls, 3);
     assert_eq!(is_empty_calls, 1);
-}
-
-fn hir_children(expression: &hir::ResolvedExpr) -> Vec<&hir::ResolvedExpr> {
-    match &expression.kind {
-        hir::ResolvedExprKind::Unary { value, .. } => vec![value.as_ref()],
-        hir::ResolvedExprKind::Binary { left, right, .. } => vec![left.as_ref(), right.as_ref()],
-        hir::ResolvedExprKind::Block { statements, tail }
-        | hir::ResolvedExprKind::VecConstructor {
-            statements, tail, ..
-        } => statements
-            .iter()
-            .map(|statement| statement.value())
-            .chain(std::iter::once(tail.as_ref()))
-            .collect(),
-        hir::ResolvedExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => vec![
-            condition.as_ref(),
-            then_branch.as_ref(),
-            else_branch.as_ref(),
-        ],
-        hir::ResolvedExprKind::Call { args, .. }
-        | hir::ResolvedExprKind::LiteralFormat { args, .. }
-        | hir::ResolvedExprKind::VecFieldRead { args, .. }
-        | hir::ResolvedExprKind::RowLoan { args, .. } => args.iter().collect(),
-        _ => Vec::new(),
-    }
 }
 
 #[test]

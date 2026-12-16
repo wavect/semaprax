@@ -1,5 +1,6 @@
 //! HP-02 profile tests (fixture prefix `hp-hp02`).
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, write};
 use semaprax_harness::cli::{run, Environment};
 use semaprax_harness::contract::CapabilityKind;
@@ -13,10 +14,6 @@ use std::path::{Path, PathBuf};
 
 const CTX: &str = "context.repository";
 const CTX_KIND: CapabilityKind = CapabilityKind::ContextRepository;
-
-fn s(args: &[&str]) -> Vec<String> {
-    args.iter().map(|a| a.to_string()).collect()
-}
 
 fn env(home: &Path, cwd: &Path) -> Environment {
     let mut vars = BTreeMap::new();

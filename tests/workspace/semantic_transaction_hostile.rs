@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use semaprax::{repair, workspace};
-use sha2::{Digest, Sha256};
 
+use crate::report_digest::sha256::sha256_hex as sha256;
 use crate::temp_dir::TempDir;
 
 const ZERO_REVISION: &str =
@@ -125,13 +125,6 @@ fn rename_patch(revision: &str, stable_id: &str, new_name: &str) -> String {
 fn rename_patch_v2(revision: &str, stable_id: &str, new_name: &str) -> String {
     format!(
         "schema semaprax.semantic-patch.v2\nbase {revision}\nrename {stable_id} to {new_name}\n"
-    )
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
     )
 }
 

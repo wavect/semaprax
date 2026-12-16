@@ -20,6 +20,12 @@ mod calculator_project;
 mod core_probe;
 #[path = "wasm/legacy_web.rs"]
 mod legacy_web;
+#[allow(
+    dead_code,
+    reason = "Shared digest helpers; this harness uses only sha256_hex."
+)]
+#[path = "support/sha256.rs"]
+mod sha256;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 

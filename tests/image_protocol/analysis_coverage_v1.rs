@@ -1,4 +1,5 @@
 //! Retained analysis boundaries: authored regressions, intentionally unrun.
+use super::image_rpc::{call, frame, payload};
 use super::temp_dir::TempDir;
 use semaprax::image_transport::{VNextPolicy, VNextSession};
 use semaprax::project::{
@@ -89,18 +90,6 @@ fn area<'a>(report: &'a Value, name: &str) -> &'a Value {
         .collect::<Vec<_>>();
     assert_eq!(rows.len(), 1);
     rows[0]
-}
-fn frame(id: u64, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
-    serde_json::from_slice(&session.handle_frame(&frame(1, method, params)).unwrap()).unwrap()
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! HP-16 conformance kit tests (fixture prefix `hp-hp16b`).
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, repo_root, write};
 use semaprax_harness::cli::{run as cli_run, Environment};
 use semaprax_harness::conformance::{self, Options, Report, Verdict};
@@ -375,10 +376,6 @@ fn hp_hp16b_cli_report_is_deterministic_and_marks_no_support() {
     );
     assert_eq!(r.code, 1);
     assert!(r.stderr.contains("SPX-HPP002"), "{}", r.stderr);
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 fn request(kind: CapabilityKind, op: &str, payload: Value, id: &str, pid: &str) -> RequestEnvelope {

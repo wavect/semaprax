@@ -1,21 +1,15 @@
 //! Opt-in measurements, never executed by ordinary gates. No guessed counters.
 //! Both algorithms pass the same current checked Project/HIR and C emitter.
 use super::{directory, instrument, symbol, SCHEMA};
+use crate::sha256::sha256_hex as sha;
 use semaprax::{codegen, format, hir, parse, project};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::{fmt::Write as _, fs, path::Path, process::Command, time::Instant};
 
 const BASELINE: &str = "fc9e5090daffaada9cdb738a410cd3ae92577785";
 const HISTORICAL_SHA256: &str = "c3ece1ef543c28c39f2615cb77c9fa325f15c16b46e1ed1074b79b8a627fdc67";
 const OLD: &str = "1e9c886b2f34280ea8d37bae60478d59510853ff";
 const LEGACY: &str = include_str!("historical_text.spx");
-fn sha(bytes: &[u8]) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
-}
 fn canonical(text: &str) -> String {
     format::canonical(&parse(text, "paired.spx").unwrap())
 }

@@ -2,6 +2,7 @@
 mod cargo_consumer;
 #[path = "../support/surface_consumer.rs"]
 mod surface_consumer;
+use crate::sha256::sha256_hex as sha256;
 use crate::temp_dir;
 
 use std::fs;
@@ -11,7 +12,6 @@ use std::process::Command;
 use semaprax::codegen::{build_native_callable_bundle, emit_c, preflight_native_callable_bundle};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::parse;
-use sha2::{Digest, Sha256};
 
 const SOURCE: &str = include_str!("../../examples/native_callable.spx");
 const FUNCTION_ID: &str = "example.token.identity";
@@ -53,13 +53,6 @@ fn require_error<T>(result: Result<T, Diagnostic>, context: &str) -> Diagnostic 
         Ok(_) => panic!("{context}"),
         Err(error) => error,
     }
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
 }
 
 fn bundle_files(directory: &Path) -> Vec<(String, Vec<u8>)> {

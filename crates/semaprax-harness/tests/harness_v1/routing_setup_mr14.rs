@@ -12,6 +12,7 @@
 //!
 //! Needs python3 (HARNESS_PYTHON or PATH). Fixture prefix `hp-mr14`.
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, repo_root, write};
 use semaprax_harness::cli::{run, Environment};
 use semaprax_harness::decision::*;
@@ -25,10 +26,6 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 const LAYA: &str = "ai.convai/laya-decision";
 const SENTINEL: &str = "mr14-secret-sentinel-value-0123456789";
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
-}
 
 fn python() -> PathBuf {
     std::env::var_os("HARNESS_PYTHON")

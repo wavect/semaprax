@@ -15,6 +15,12 @@ mod owned_tuple_admission;
 mod owned_utf8_settlement;
 #[path = "native/physical.rs"]
 mod physical;
+#[allow(
+    dead_code,
+    reason = "Shared digest helpers; this harness uses only sha256_hex."
+)]
+#[path = "support/sha256.rs"]
+mod sha256;
 #[path = "native/status_abi.rs"]
 mod status_abi;
 #[path = "native/string_settlement.rs"]

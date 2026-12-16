@@ -4,6 +4,7 @@
 //! the harness) and adopted only through a registry entry, so a future provider
 //! inherits the same lane.
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, repo_root, write};
 use semaprax_harness::bench::routing_matrix::cli::gate_specs_from_json;
 use semaprax_harness::bench::routing_matrix::exec::{
@@ -34,10 +35,6 @@ fn bench_dir() -> PathBuf {
 
 fn read(p: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 fn env(cwd: &Path) -> Environment {

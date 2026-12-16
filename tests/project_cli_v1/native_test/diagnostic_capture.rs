@@ -1,5 +1,6 @@
 //! Explicit test-only capture; no production scratch or deadline changes.
 use super::NativeFixture;
+use crate::sha256::sha256_hex as hash;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -11,12 +12,6 @@ static SERIAL: AtomicU64 = AtomicU64::new(0);
 const MAX_ARTIFACTS: usize = 64;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-fn hash(bytes: &[u8]) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
-}
 fn file_hash(path: &Path) -> String {
     use std::io::Read as _;
     let mut file = fs::File::open(path).unwrap();

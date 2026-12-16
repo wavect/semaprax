@@ -1,4 +1,5 @@
 //! Immutable registry read batches: evidence authored, deliberately unrun.
+use super::image_rpc::{bound_frame, frame};
 use super::project_fixture::ProjectFixture;
 
 use semaprax::image_transport::{VNextPolicy, VNextSession, MAX_REQUEST_BYTES};
@@ -177,15 +178,6 @@ fn policy() -> VNextPolicy {
         diagnostics: true,
         ..Default::default()
     }
-}
-fn frame(id: usize, method: &str, params: Value) -> Vec<u8> {
-    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
-        .to_string()
-        .into_bytes()
-}
-fn bound_frame(session: &VNextSession, id: usize, method: &str, mut params: Value) -> Vec<u8> {
-    params["image_revision"] = json!(session.image_revision());
-    frame(id, method, params)
 }
 fn decode(row: &Option<Vec<u8>>) -> Value {
     serde_json::from_slice(row.as_ref().unwrap()).unwrap()

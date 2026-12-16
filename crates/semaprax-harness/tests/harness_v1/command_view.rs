@@ -1,5 +1,6 @@
 //! HP-08 command-view tests (fixture prefix `hp-hp08`).
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, harness_bin, repo_root, write};
 use semaprax_harness::cli::{run, Environment, Outcome};
 use semaprax_harness::command_view::retention::{Retention, StreamName};
@@ -30,10 +31,6 @@ struct Fx {
     adapter: PathBuf,
     counter: PathBuf,
     env: Environment,
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 fn policy(extra: &str) -> String {

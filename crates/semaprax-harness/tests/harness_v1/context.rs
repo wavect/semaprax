@@ -2,6 +2,7 @@
 //! use `$SEMAPRAX_COMPILER` when set and a deterministic fake otherwise; the
 //! fake never stands in for the comparison against standalone output.
 
+use crate::fixture_fs::copy_tree;
 use crate::support::{fixture_dir, write};
 use semaprax_harness::cli::{run, Environment};
 use semaprax_harness::context::cache::{system_clock, CacheConfig, ResultCache};
@@ -31,18 +32,6 @@ const GI_ID: &str = "org.example/graph-index";
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/context")
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for e in std::fs::read_dir(from).unwrap().flatten() {
-        let (p, q) = (e.path(), to.join(e.file_name()));
-        if p.is_dir() {
-            copy_tree(&p, &q);
-        } else {
-            std::fs::copy(&p, &q).unwrap();
-        }
-    }
 }
 
 fn python() -> String {

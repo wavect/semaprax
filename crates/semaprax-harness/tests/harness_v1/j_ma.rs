@@ -3,6 +3,7 @@
 //! visible terminal-journal failures. A local counted model adapter records
 //! every dispatch in `count`; nothing here calls a paid model.
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, write};
 use semaprax_harness::bridge::inflight::Invoker;
 use semaprax_harness::cli::{run, Environment};
@@ -15,10 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier};
 
 const ID: &str = "org.example/hostile";
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
-}
 
 struct World {
     root: PathBuf,

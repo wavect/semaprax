@@ -1,5 +1,6 @@
 //! HP-14 bridge tests (fixture prefix `hp-hp14`).
 
+use crate::fixture_fs::{copy_tree, s};
 use crate::support::{fixture_dir, harness_bin, write};
 
 #[path = "bridge_lifecycle.rs"]
@@ -27,18 +28,6 @@ fn compiler() -> Option<PathBuf> {
         .or_else(|| Some(PathBuf::from(PREBUILT)).filter(|p| p.exists()))
 }
 
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for e in std::fs::read_dir(from).unwrap().flatten() {
-        let (p, q) = (e.path(), to.join(e.file_name()));
-        if p.is_dir() {
-            copy_tree(&p, &q);
-        } else {
-            std::fs::copy(&p, &q).unwrap();
-        }
-    }
-}
-
 fn world() -> World {
     let root = fixture_dir("hp-hp14").canonicalize().unwrap();
     let project = root.join("project");
@@ -56,10 +45,6 @@ fn world() -> World {
         vars,
     };
     World { home, project, env }
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 fn hello(caps: Value, rewriter: Value) -> Value {

@@ -12,6 +12,7 @@
 //! checkout and `trust` needs no executable.
 
 use super::*;
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, repo_root, write};
 use semaprax_harness::cli::{run, Environment};
 use semaprax_harness::workflow::decision_open::open_decision;
@@ -80,10 +81,6 @@ impl Drop for FakeLaya {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 #[test]

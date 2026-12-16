@@ -7,6 +7,7 @@
 //! from qualifying a choice task. Fixture prefix `hp-mr11`.
 
 use crate::decision_v2::ctx;
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, write};
 use semaprax_harness::cli::{run, Environment};
 use semaprax_harness::contract::{validate_payload, CapabilityKind, Direction, RequestEnvelope};
@@ -106,10 +107,6 @@ fn descriptor(id: &str, versions: &[u32]) -> Value {
 struct World {
     root: PathBuf,
     env: Environment,
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 fn world() -> World {

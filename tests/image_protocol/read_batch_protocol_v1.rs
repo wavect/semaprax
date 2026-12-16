@@ -1,4 +1,5 @@
 //! Optional protocol read batching: regression source authored without execution.
+use super::image_rpc::payload;
 use super::project_fixture::ProjectFixture;
 
 use semaprax::image_transport::{
@@ -25,10 +26,6 @@ fn call(session: &mut VNextSession, method: &str, params: Value) -> Value {
             .unwrap(),
     )
     .unwrap()
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
 }
 fn batch(session: &mut VNextSession, frames: &[String]) -> Value {
     let image = session.image_revision().to_owned();

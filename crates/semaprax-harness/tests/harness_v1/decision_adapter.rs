@@ -6,6 +6,7 @@
 //! prefix `hp-mr15`.
 
 use crate::decision_v2::{catalog, ctx};
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, write};
 use semaprax_harness::cli::{run, Environment};
 use semaprax_harness::decision::*;
@@ -100,10 +101,6 @@ fn descriptor() -> serde_json::Value {
 struct World {
     root: PathBuf,
     env: Environment,
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 /// Adopt and trust the adapter from a temporary out-of-tree directory.

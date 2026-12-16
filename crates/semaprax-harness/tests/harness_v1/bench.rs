@@ -3,6 +3,7 @@
 //! compiler is needed for the cell tests (marked `ignore`, run with
 //! `$SEMAPRAX_COMPILER` set); without one, workflow cells are `untested`.
 
+use crate::fixture_fs::copy_tree;
 use crate::support::{fixture_dir, repo_root};
 use semaprax_harness::bench::adversarial::{run_adversarial, AdvEnv};
 use semaprax_harness::bench::corpus::{tree_digest, Corpus, FAMILIES};
@@ -38,18 +39,6 @@ fn compiler() -> Option<PathBuf> {
 
 fn vars() -> BTreeMap<String, String> {
     BTreeMap::from([("HARNESS_PYTHON".to_string(), python())])
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for e in std::fs::read_dir(from).unwrap().flatten() {
-        let (p, q) = (e.path(), to.join(e.file_name()));
-        if p.is_dir() {
-            copy_tree(&p, &q);
-        } else {
-            std::fs::copy(&p, &q).unwrap();
-        }
-    }
 }
 
 fn matrix(corpus: &Corpus, work: &Path, profiles: &[&str]) -> RunOutput {

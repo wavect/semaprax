@@ -4,6 +4,7 @@
 //! pinned `input-compress` CLI. No network and no live upstream are used.
 //! The paid raw/RTK/Caveman comparison is TC-12's job, not asserted here.
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, repo_root, write};
 use semaprax_harness::cli::{run, Environment};
 use semaprax_harness::command_view::retention::StreamName;
@@ -17,10 +18,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 const ID: &str = "ai.caveman/caveman-command-view";
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
-}
 
 fn python() -> PathBuf {
     if let Some(p) = std::env::var_os("HARNESS_PYTHON") {

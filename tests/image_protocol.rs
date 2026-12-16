@@ -15,6 +15,12 @@
 mod diagnostic;
 #[path = "support/image_project.rs"]
 mod image_project;
+#[path = "support/image_rpc.rs"]
+#[allow(
+    dead_code,
+    reason = "image_rpc is shared with the v5 suites; this harness uses only part of it"
+)]
+mod image_rpc;
 #[path = "image_protocol/project_fixture.rs"]
 mod project_fixture;
 #[path = "support/report_digest.rs"]

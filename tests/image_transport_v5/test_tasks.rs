@@ -1,5 +1,6 @@
 //! Session-scoped cooperative candidate-test task evidence.
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::open_candidate as open;
 use crate::image_rpc::payload;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use semaprax::project::CandidateTestPolicy;
@@ -20,13 +21,6 @@ fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
         params["image_revision"] = json!(session.image_revision());
     }
     crate::image_rpc::send(session, &crate::image_rpc::frame("task", method, params))
-}
-
-fn open(session: &mut VNextSession) -> String {
-    payload(call(session, "candidate/open", json!({})))["candidate_revision"]
-        .as_str()
-        .unwrap()
-        .to_owned()
 }
 
 #[test]

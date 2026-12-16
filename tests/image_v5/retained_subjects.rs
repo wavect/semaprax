@@ -1,5 +1,6 @@
 //! Selected v5 retained-subject lifecycle evidence; authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::open_candidate as open;
 use crate::image_rpc::payload;
 use semaprax::image_transport::{McpSession, VNextSession};
 use serde_json::{json, Value};
@@ -51,12 +52,6 @@ fn inventory(session: &mut VNextSession) -> Value {
         .sum::<u64>();
     assert_eq!(value["retained_report_bytes"], json!(sum));
     value
-}
-fn open(session: &mut VNextSession) -> String {
-    payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
-        .as_str()
-        .unwrap()
-        .to_owned()
 }
 fn changed(session: &mut VNextSession, candidate: &str) -> String {
     payload(bound(

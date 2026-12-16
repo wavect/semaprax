@@ -9,6 +9,15 @@ pub(crate) fn hash_parts(parts: &[&[u8]]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
+/// Lower-case hex SHA-256 of `bytes`, without a prefix.
+#[allow(
+    dead_code,
+    reason = "harnesses that load this file through report_digest never hash raw bytes"
+)]
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    hex_text("", Sha256::digest(bytes).into())
+}
+
 /// Keep the oracle independent of the compiler's digest formatting.
 pub(crate) fn sha256_text(bytes: [u8; 32]) -> String {
     hex_text("sha256:", bytes)

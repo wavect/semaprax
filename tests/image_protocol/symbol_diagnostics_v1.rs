@@ -1,4 +1,5 @@
 //! Exact-symbol rejected-attempt discovery. Authored and intentionally unrun.
+use super::image_rpc::payload;
 use super::project_fixture::ProjectFixture;
 
 use semaprax::image_transport::{VNextPolicy, VNextSession};
@@ -104,10 +105,6 @@ fn call(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     let bytes = json!({"jsonrpc":"2.0","id":"symbol-diagnostics","method":method,"params":params})
         .to_string();
     serde_json::from_slice(&session.handle_frame(bytes.as_bytes()).unwrap()).unwrap()
-}
-fn payload(response: Value) -> Value {
-    assert!(response.get("error").is_none(), "{response}");
-    response["result"]["payload"].clone()
 }
 fn error(response: Value, code: &str) {
     assert!(response.get("error").is_some(), "{response}");

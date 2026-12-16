@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
+use crate::sha256::sha256_hex as sha256;
 use semaprax::{diagnostic::quote_json, graph, hir, parse, verify, wasm};
 use sha2::{Digest, Sha256};
 use wasmparser::{ExternalKind, Parser, Payload, TypeRef, ValType};
@@ -143,13 +144,6 @@ fn package_files(directory: &Path) -> BTreeMap<String, Vec<u8>> {
             )
         })
         .collect()
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
 }
 
 fn expected_function_manifest() -> String {

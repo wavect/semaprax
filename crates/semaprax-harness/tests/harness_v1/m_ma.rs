@@ -1,6 +1,7 @@
 //! MA-01 / MA-02 bridge end-to-end: launch identity and post-dispatch
 //! uncertainty against a real hostile adapter (fixture prefix `hp-ma-m`).
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, harness_bin, write};
 use semaprax_harness::bridge::negotiate::PROTOCOL;
 use semaprax_harness::cli::{run, Environment};
@@ -30,10 +31,6 @@ struct World {
     root: PathBuf,
     home: PathBuf,
     project: PathBuf,
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 /// Adopt and trust a copy of the hostile adapter fixed to `mode`; the project

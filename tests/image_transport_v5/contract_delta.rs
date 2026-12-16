@@ -1,5 +1,6 @@
 //! Whole-candidate contract review transport. Authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::open_candidate as open;
 use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, VNextSession};
 use semaprax::project::SemanticChange;
@@ -18,12 +19,6 @@ fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     call(session, method, params)
 }
 
-fn open(session: &mut VNextSession) -> String {
-    payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
 fn report(session: &mut VNextSession, candidate: &str) -> String {
     let mut report = String::new();
     for _ in 0..8193 {

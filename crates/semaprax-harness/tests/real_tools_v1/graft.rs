@@ -2,6 +2,7 @@
 //! the shared downstream-project rig also used by `graphify.rs` (HP-07).
 //! Requires SEMAPRAX_COMPILER, HARNESS_GRAFT, HARNESS_NODE (see tests/real_tools_v1.rs).
 
+use crate::fixture_fs::copy_tree;
 use crate::support::{fixture_dir, repo_root, required_tool};
 use semaprax_harness::cli::{run, Environment, Outcome};
 use serde_json::Value;
@@ -38,18 +39,6 @@ impl Tool {
             Tool::Graft => "HARNESS_GRAFT",
             Tool::GraftNew => "HARNESS_GRAFT_NEW",
             Tool::Graphify => "HARNESS_GRAPHIFY",
-        }
-    }
-}
-
-pub fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for e in std::fs::read_dir(from).unwrap().flatten() {
-        let (p, q) = (e.path(), to.join(e.file_name()));
-        if p.is_dir() {
-            copy_tree(&p, &q);
-        } else {
-            std::fs::copy(&p, &q).unwrap();
         }
     }
 }

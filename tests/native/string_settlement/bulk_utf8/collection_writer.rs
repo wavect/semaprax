@@ -1,8 +1,8 @@
 //! OPT-737 actual generated CollectionResponse phases; opt-in, never a cost trial.
 use super::{directory, symbol};
+use crate::sha256::sha256_hex as sha;
 use semaprax::{codegen, format, hir, parse, project};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command, time::Instant};
 const SCHEMA: &str = r#"module consumer.schema;
 @id("work.row") record Row {@id("work.row.text") text:string,@id("work.row.number") number:i64,}
@@ -12,12 +12,6 @@ const SCHEMA: &str = r#"module consumer.schema;
 "#;
 fn canonical(text: &str) -> String {
     format::canonical(&parse(text, "collection-work.spx").unwrap())
-}
-fn sha(bytes: &[u8]) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
 }
 fn app() -> String {
     r#"module consumer.app;

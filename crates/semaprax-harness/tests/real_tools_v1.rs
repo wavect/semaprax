@@ -17,6 +17,8 @@ mod decision_local;
 mod endpoints;
 #[path = "real_tools_v1/external_host.rs"]
 mod external_host;
+#[path = "support/fixture_fs.rs"]
+mod fixture_fs;
 #[path = "real_tools_v1/graft.rs"]
 mod graft;
 #[path = "real_tools_v1/graphify.rs"]

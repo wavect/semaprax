@@ -3,8 +3,13 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use semaprax::workspace;
-use sha2::{Digest, Sha256};
 
+#[allow(
+    dead_code,
+    reason = "Shared digest helpers; this harness uses only sha256_hex."
+)]
+#[path = "support/sha256.rs"]
+mod sha256;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 use temp_dir::TempDir;
@@ -36,13 +41,6 @@ fn spawn_lock_holder(root: &Path, mode: &str, ordinal: u64) -> ReadyChild {
 fn canonical(source: &str, path: &str) -> String {
     let program = semaprax::parse(source, path).unwrap();
     semaprax::format::canonical(&program)
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
 }
 
 fn fixture(label: &str) -> (TempDir, PathBuf, String, String) {
@@ -111,7 +109,7 @@ fn phase_a_initializes_authenticates_and_previews_without_raw_source_writes() {
         "sha256:9a7368825342cee138d02a8037248e9a41ed0479d4f7c32a21c7ee7141cf280c"
     );
     assert_eq!(
-        sha256(snapshot.to_json().as_bytes()),
+        sha256::sha256_hex(snapshot.to_json().as_bytes()),
         "3646097c9fb8c47bced51cf2c404b886755f657c73c57afb18d25282574f0b80"
     );
     assert_eq!(snapshot.workspace_revision(), revision);
@@ -153,7 +151,7 @@ fn phase_a_initializes_authenticates_and_previews_without_raw_source_writes() {
     .unwrap();
     let preview = workspace::preview(root.path(), &patch).unwrap();
     assert_eq!(
-        sha256(preview.as_bytes()),
+        sha256::sha256_hex(preview.as_bytes()),
         "a4f1a9467d535aada97e7f253cf51c0d2168b5557a5a400d11692ac6966776b4"
     );
     assert!(preview.contains("\"schema\":\"semaprax.semantic-workspace-preview.v1\""));

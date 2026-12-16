@@ -1,6 +1,7 @@
 //! Candidate deployment-contract v5 transport, authored and intentionally unrun.
 
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::open_candidate as open;
 use crate::image_rpc::payload;
 use semaprax::image_transport::{McpSession, VNextSession};
 use serde_json::{json, Value};
@@ -23,12 +24,6 @@ fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     call(session, method, params)
 }
 
-fn open(session: &mut VNextSession) -> String {
-    payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
 fn declaration(candidate: &str) -> (String, String) {
     let mut value = json!({
         "schema":DECLARATION_SCHEMA,

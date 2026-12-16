@@ -68,6 +68,13 @@ pub(crate) fn bound(session: &mut VNextSession, method: &str, params: Value) -> 
     send(session, &request)
 }
 
+pub(crate) fn open_candidate(session: &mut VNextSession) -> String {
+    payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 pub(crate) fn facet_handle(summary: &Value, view: &str) -> String {
     summary["facets"]
         .as_array()

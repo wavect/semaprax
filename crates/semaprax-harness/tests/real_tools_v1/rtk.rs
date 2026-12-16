@@ -6,6 +6,7 @@
 //! plans (`plan`) and views (`view`) through the real adapter and real rtk, with
 //! no test shim and no payload translation.
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, repo_root, required_tool, write};
 use semaprax_harness::cli::{run, Environment, Outcome};
 use serde_json::Value;
@@ -16,10 +17,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const ID: &str = "ai.rtk/rtk-command-view";
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
-}
 
 struct Fx {
     root: PathBuf,

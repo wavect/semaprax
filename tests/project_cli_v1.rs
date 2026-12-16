@@ -9,6 +9,12 @@ mod native_test;
 
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
+#[allow(
+    dead_code,
+    reason = "Shared digest helpers; this harness uses only sha256_hex."
+)]
+#[path = "support/sha256.rs"]
+mod sha256;
 #[path = "support/standalone_cli.rs"]
 mod standalone_cli;
 #[path = "support/temp_dir.rs"]

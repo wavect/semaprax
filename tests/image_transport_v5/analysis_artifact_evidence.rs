@@ -1,5 +1,6 @@
 //! Build-granted candidate analysis-artifact transport; authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::open_candidate as open;
 use crate::image_rpc::payload;
 use semaprax::image_transport::{ImageHostCapability, ImageSession, McpSession, VNextSession};
 use semaprax::project::{ImageArtifactKind, SemanticChange};
@@ -19,12 +20,6 @@ fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     call(session, method, params)
 }
 
-fn open(session: &mut VNextSession) -> String {
-    payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
 fn sha256(bytes: &[u8]) -> String {
     format!(
         "sha256:{}",

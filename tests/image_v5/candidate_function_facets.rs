@@ -1,5 +1,6 @@
 //! Candidate-bound compact function facets; authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::image_rpc::open_candidate as open;
 use crate::image_rpc::payload;
 use semaprax::image_transport::{McpSession, VNextPolicy, VNextSession};
 use semaprax::project::{ImageFacet, ImageFacetOptions, ProjectCandidate, SemanticChange};
@@ -30,12 +31,6 @@ fn bound(session: &mut VNextSession, method: &str, mut params: Value) -> Value {
     call(session, method, params)
 }
 
-fn open(session: &mut VNextSession) -> String {
-    payload(bound(session, "candidate/open", json!({})))["candidate_revision"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
 fn apply(candidate: &ProjectCandidate, intent: &Value) -> ProjectCandidate {
     candidate
         .apply(

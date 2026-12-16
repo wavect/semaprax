@@ -587,7 +587,9 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e";
+    const ACTUAL_SHA: &str = "55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e";
+    const PRE_BUMP_SHA: &str = "de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e";
+    const PRE_BUMP: &str = include_str!("../../e/de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e");
     const PRE_SERDE_SHA: &str = "da7b3dd5f79d03bc58040b682b209f6fa719a268602fd8d785be7215e85cfd75";
     const PRE_SERDE: &str = include_str!("../../e/da7b3dd5f79d03bc58040b682b209f6fa719a268602fd8d785be7215e85cfd75");
     const PRIOR: &str = include_str!("../../e/1c47ed1ea0c9d9ba7a496cf2256f24d7a2d7656810e1275448718e4fad2a4ef6");
@@ -614,8 +616,18 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(ACTUAL.matches(after).count(), 1);
     let serde_after = r#"serde_json = "=1.0.157""#;
     let serde_before = r#"serde_json = "=1.0.154""#;
-    assert_eq!(ACTUAL.matches(serde_after).count(), 1);
-    assert_eq!(ACTUAL.replacen(serde_after, serde_before, 1), PRE_SERDE);
+    let mut pre_bump = ACTUAL.to_owned();
+    for (after, before) in [
+        (r#"zeroize = "=1.9.2""#, r#"zeroize = "=1.9.1""#),
+        (r#"sigstore-verify = { version = "=0.17.0","#, r#"sigstore-verify = { version = "=0.16.0","#),
+        (r#"webpki-roots = "=1.0.12""#, r#"webpki-roots = "=1.0.11""#),
+    ] {
+        assert_eq!(pre_bump.matches(after).count(), 1);
+        pre_bump = pre_bump.replacen(after, before, 1);
+    }
+    assert_eq!(pre_bump, PRE_BUMP);
+    assert_eq!(PRE_BUMP.matches(serde_after).count(), 1);
+    assert_eq!(PRE_BUMP.replacen(serde_after, serde_before, 1), PRE_SERDE);
     let mut restored = PRE_SERDE.replacen(after, before, 1);
     assert_eq!(restored, PREVIOUS_CURRENT);
     for (lo, hi, after, before) in edits.into_iter().rev() {
@@ -625,6 +637,7 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (PRE_BUMP, PRE_BUMP_SHA),
         (PRE_SERDE, PRE_SERDE_SHA),
         (PREVIOUS_CURRENT, "0bcf9c75e7206b5e2d91cc4b761a28e6b4142ec845dd66c255bb71c2d9d4bf0d"),
     ];

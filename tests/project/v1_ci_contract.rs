@@ -66,7 +66,7 @@ fn project_v1_cross_platform_gate_is_web_only_and_source_locked() {
         "cargo test --locked -p semaprax --all-features --test project_cli_v1 -- --test-threads=1",
         "cargo test --locked -p semaprax --all-features --test project_manifest_v1 -- --test-threads=1",
         "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-        "dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8",
+        "dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31",
     ] {
         assert!(job.contains(required), "project-v1 job is missing `{required}`");
     }

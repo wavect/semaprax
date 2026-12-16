@@ -306,7 +306,7 @@ fn private_ios_swift_hosted_gate_is_mandatory_and_fail_closed() {
         "Private Swift/iOS application + XCFramework runtime",
         "runs-on: macos-26",
         "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7",
-        "dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master",
+        "dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master",
         "toolchain: 1.97.1",
         "targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios",
     ] {

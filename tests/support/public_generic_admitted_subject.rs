@@ -32,6 +32,13 @@ const MAX_OWNED_LEAVES: usize = 256;
 /// `binding` is derived from the independently verified descriptor identity.
 /// Its endpoint stays the native adapter's fixture endpoint; callers must not
 /// describe this helper as generated endpoint code.
+#[cfg_attr(
+    not(unix),
+    allow(
+        dead_code,
+        reason = "only the Unix consumer settlement scenarios read the identity terms"
+    )
+)]
 pub(crate) struct NativeAdmittedSubject {
     descriptor_bytes: Vec<u8>,
     binding: NativeProviderBindingV1,
@@ -42,6 +49,13 @@ pub(crate) struct NativeAdmittedSubject {
     cleanup_plan_digest: String,
 }
 
+#[cfg_attr(
+    not(unix),
+    allow(
+        dead_code,
+        reason = "only the Unix consumer settlement scenarios read the identity terms"
+    )
+)]
 impl NativeAdmittedSubject {
     pub(crate) fn descriptor_bytes(&self) -> &[u8] {
         &self.descriptor_bytes

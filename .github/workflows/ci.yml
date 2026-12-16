@@ -26,6 +26,13 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Registry and package downloads fail transiently. Cargo retries three times
+  # and npm twice by default; these give every fetch, build and `npm ci` step
+  # in every job more attempts without repeating a retry loop per step. They
+  # change nothing for steps that run offline.
+  CARGO_NET_RETRY: "10"
+  NPM_CONFIG_FETCH_RETRIES: "5"
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: "10000"
 
 jobs:
   agent-proposal-clients:

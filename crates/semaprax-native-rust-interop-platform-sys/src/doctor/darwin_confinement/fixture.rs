@@ -31,10 +31,16 @@ fn main() {
                 Err(err) => println!("write-denied:{}", err.raw_os_error().unwrap_or(-1)),
             }
         }
-        Some("escape-network") => match std::net::TcpStream::connect("127.0.0.1:18237") {
-            Ok(_) => println!("connect-permitted"),
-            Err(err) => println!("connect-denied:{}", err.raw_os_error().unwrap_or(-1)),
-        },
+        Some("escape-network") => {
+            let port: u16 = args
+                .next()
+                .and_then(|port| port.parse().ok())
+                .expect("escape-network mode needs a loopback port");
+            match std::net::TcpStream::connect(("127.0.0.1", port)) {
+                Ok(_) => println!("connect-permitted"),
+                Err(err) => println!("connect-denied:{}", err.raw_os_error().unwrap_or(-1)),
+            }
+        }
         _ => std::process::exit(2),
     }
 }

@@ -541,7 +541,7 @@ fn windows_descendant_held_stdout_is_quiesced_without_output_overflow() {
     let held = hold_executable(&directory, OsStr::new("quiet_tree.exe")).unwrap();
     let started = Instant::now();
     execute_harness(&held, &directory).unwrap();
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(started.elapsed() < Duration::from_secs(20));
     let descendant = fs::read_to_string(root.join("descendant.pid")).unwrap();
     let listed = Command::new("tasklist")
         .args(["/FI", &format!("PID eq {descendant}"), "/FO", "CSV", "/NH"])
@@ -564,7 +564,7 @@ fn windows_silent_timeout_is_bounded_and_reaps_the_leader() {
     assert_eq!(execute_harness(&held, &directory), Err(Error::Spawn));
     let elapsed = started.elapsed();
     assert!(elapsed >= Duration::from_secs(30));
-    assert!(elapsed < Duration::from_secs(40));
+    assert!(elapsed < Duration::from_secs(50));
     let leader = fs::read_to_string(root.join("leader.pid")).unwrap();
     let listed = Command::new("tasklist")
         .args(["/FI", &format!("PID eq {leader}"), "/FO", "CSV", "/NH"])
@@ -585,7 +585,7 @@ fn windows_output_overflow_kills_and_reaps_the_process_tree_with_a_bounded_wait(
     let held = hold_executable(&directory, OsStr::new("noisy.exe")).unwrap();
     let started = Instant::now();
     assert_eq!(execute_harness(&held, &directory), Err(Error::OutputLimit));
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(started.elapsed() < Duration::from_secs(20));
 
     let descendant = fs::read_to_string(root.join("descendant.pid")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);

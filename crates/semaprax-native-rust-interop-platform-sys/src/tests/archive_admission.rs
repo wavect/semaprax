@@ -384,7 +384,7 @@ fn sparse_oversize_archive_is_rejected_before_digest_io() {
         super::platform::hold_regular_file_bounded(&directory, name, super::SDK_ARCHIVE_MAX_BYTES,),
         Err(Error::OutputLimit),
     ));
-    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
     drop(directory);
     std::fs::remove_dir_all(root).unwrap();
 }

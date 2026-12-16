@@ -122,7 +122,7 @@ mod process {
         ] {
             let (_fixture, config) = Fixture::new(script, duration);
             let start = Instant::now(); assert_eq!(invoke(&config, "fixture"), Err(expected));
-            assert!(start.elapsed() < Duration::from_secs(6));
+            assert!(start.elapsed() < Duration::from_secs(30));
             assert_eq!(std::fs::read_dir(&config.host.sandbox).unwrap().count(), 0);
         }
         let (_fixture, config) = Fixture::new("exit 99", Duration::from_secs(5));

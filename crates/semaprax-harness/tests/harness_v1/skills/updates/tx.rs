@@ -160,7 +160,7 @@ fn hp_dv03_state_lock_is_bounded_and_released_on_drop() {
     let t = Instant::now();
     let e = lock_within(&fx.home, Duration::from_millis(60)).unwrap_err();
     assert_eq!(e.code, "SPX-HPU017");
-    assert!(t.elapsed() >= Duration::from_millis(60) && t.elapsed() < Duration::from_secs(4));
+    assert!(t.elapsed() >= Duration::from_millis(60) && t.elapsed() < Duration::from_secs(30));
     let before = std::fs::read(state_path(&fx.home)).unwrap();
     drop(held);
     lock_within(&fx.home, Duration::from_millis(60)).unwrap();

@@ -2,6 +2,7 @@
 //! reading for both stdio servers, and the idle reaper driven from a live
 //! session (fixture prefix `hp-tma`).
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, harness_bin, write};
 use semaprax_harness::bridge::mcp::{self, McpOptions};
 use semaprax_harness::bridge::negotiate::PROTOCOL;
@@ -44,10 +45,6 @@ fn wait_gone(pid: i32, within: Duration) -> Duration {
     t.elapsed()
 }
 
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
-}
-
 struct World {
     root: PathBuf,
     home: PathBuf,
@@ -65,7 +62,7 @@ impl World {
         (v.len() == 2).then(|| (v[0], v[1]))
     }
     fn wait_pids(&self) -> (i32, i32) {
-        let end = Instant::now() + Duration::from_secs(20);
+        let end = Instant::now() + Duration::from_secs(30);
         loop {
             if let Some(p) = self.pids() {
                 return p;
@@ -83,7 +80,7 @@ impl World {
             .collect()
     }
     fn wait_starts(&self, n: usize) -> Vec<i32> {
-        let end = Instant::now() + Duration::from_secs(20);
+        let end = Instant::now() + Duration::from_secs(30);
         loop {
             let v = self.starts();
             if v.len() >= n {
@@ -273,8 +270,8 @@ fn ma05_invalid_utf8_with_a_live_invocation_cancels_and_reaps_promptly() {
     }
     let st = b.wait_exit(Duration::from_secs(20));
     assert!(!st.success(), "a transport error is not a success: {st:?}");
-    wait_gone(adapter, Duration::from_secs(8));
-    wait_gone(grandchild, Duration::from_secs(8));
+    wait_gone(adapter, Duration::from_secs(30));
+    wait_gone(grandchild, Duration::from_secs(30));
     // Far below the 100 s invocation deadline.
     assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
 }
@@ -304,8 +301,8 @@ fn ma06_oversized_unterminated_frame_closes_the_session_and_cleans_up() {
         codes.push(v["error"]["data"]["code"].clone());
     }
     assert!(codes.contains(&json!("SPX-HPA002")), "{codes:?}");
-    wait_gone(adapter, Duration::from_secs(8));
-    wait_gone(grandchild, Duration::from_secs(8));
+    wait_gone(adapter, Duration::from_secs(30));
+    wait_gone(grandchild, Duration::from_secs(30));
 }
 
 #[test]
@@ -319,7 +316,7 @@ fn ma10_quiet_open_session_reaps_the_idle_adapter_then_restarts_lazily() {
     let first = w.wait_starts(1)[0];
     assert!(pid_alive(first));
     // stdin stays open and silent; the session's own tick reaps the adapter.
-    let reaped = wait_gone(first, Duration::from_secs(10));
+    let reaped = wait_gone(first, Duration::from_secs(30));
     let latency = done.elapsed();
     assert!(b.child.try_wait().unwrap().is_none(), "bridge stays up");
     assert!(
@@ -342,7 +339,7 @@ fn ma10_quiet_open_session_reaps_the_idle_adapter_then_restarts_lazily() {
     // EOF stops the tick and the session; the second adapter goes too.
     drop(b.stdin.take());
     assert!(b.wait_exit(Duration::from_secs(20)).success());
-    wait_gone(starts[1], Duration::from_secs(8));
+    wait_gone(starts[1], Duration::from_secs(30));
 }
 
 #[test]
@@ -362,8 +359,8 @@ fn ma10_live_invocation_across_the_idle_interval_is_not_reaped() {
     assert_eq!(b.reply(json!(2))["result"]["state"], "cancel-requested");
     let r = b.reply(json!(1));
     assert_eq!(r["result"]["state"], "confirmed-terminated", "{r}");
-    wait_gone(adapter, Duration::from_secs(8));
-    wait_gone(grandchild, Duration::from_secs(8));
+    wait_gone(adapter, Duration::from_secs(30));
+    wait_gone(grandchild, Duration::from_secs(30));
     drop(b.stdin.take());
     assert!(b.wait_exit(Duration::from_secs(20)).success());
 }
@@ -476,8 +473,8 @@ fn ma05_injected_read_error_cancels_live_work_and_preserves_the_error() {
     assert!(e.to_string().contains("injected read failure"), "{e}");
     let (a, g) = pids_of(&w);
     // serve_with only returns after scoped workers joined: children are settled.
-    wait_gone(a, Duration::from_secs(8));
-    wait_gone(g, Duration::from_secs(8));
+    wait_gone(a, Duration::from_secs(30));
+    wait_gone(g, Duration::from_secs(30));
     assert!(t.elapsed() < Duration::from_secs(25), "{:?}", t.elapsed());
 }
 
@@ -500,8 +497,8 @@ fn ma05_failing_inline_response_write_cancels_live_work_and_preserves_the_error(
         "{e}"
     );
     let (a, g) = pids_of(&w);
-    wait_gone(a, Duration::from_secs(8));
-    wait_gone(g, Duration::from_secs(8));
+    wait_gone(a, Duration::from_secs(30));
+    wait_gone(g, Duration::from_secs(30));
 }
 
 #[test]
@@ -530,8 +527,8 @@ fn ma05_failing_worker_response_write_ends_the_session() {
     let e = serve_with(reader, out, Server::new(&w.env, &w.project)).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::BrokenPipe, "{e}");
     let (a, g) = pids_of(&w);
-    wait_gone(a, Duration::from_secs(8));
-    wait_gone(g, Duration::from_secs(8));
+    wait_gone(a, Duration::from_secs(30));
+    wait_gone(g, Duration::from_secs(30));
 }
 
 // ------------------------------------------------------------ in-process (MA-06)

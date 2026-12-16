@@ -118,25 +118,38 @@ fn deliberate_confinement_escape_write_outside_scratch_is_denied_with_eperm() {
 #[test]
 fn deliberate_confinement_escape_network_connect_is_denied_with_eperm() {
     let scratch = fresh_dir("escape-network-scratch");
+    // A port the kernel just handed out and that is closed again: nothing
+    // listens there, and unlike a fixed number no other process owns it.
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+        .to_string();
 
     let baseline = Command::new(fixture_binary())
         .arg("escape-network")
+        .arg(&port)
         .output()
         .unwrap();
     let baseline_stdout = String::from_utf8_lossy(&baseline.stdout).into_owned();
     assert!(
         baseline_stdout.contains("connect-denied:")
             && !baseline_stdout.contains("connect-permitted"),
-        "expected an unconfined ECONNREFUSED-style baseline (nothing listens on the fixed \
-         loopback port), got: {baseline_stdout}"
+        "expected an unconfined ECONNREFUSED-style baseline (nothing listens on the \
+         released loopback port), got: {baseline_stdout}"
     );
     assert!(
         !baseline_stdout.contains(&format!("connect-denied:{}", libc::EPERM)),
         "baseline must fail for a network reason, not already read as EPERM: {baseline_stdout}"
     );
 
-    let confined =
-        confined_spawn(fixture_binary(), &[OsStr::new("escape-network")], &scratch).unwrap();
+    let confined = confined_spawn(
+        fixture_binary(),
+        &[OsStr::new("escape-network"), OsStr::new(&port)],
+        &scratch,
+    )
+    .unwrap();
     let settled = settle(confined, Duration::from_secs(5));
     assert_eq!(settled.status, Settlement::Completed);
     let stdout = String::from_utf8_lossy(&settled.stdout).into_owned();

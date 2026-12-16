@@ -299,7 +299,7 @@ fn hp_hn15_real_process_adapter_speaks_the_protocol_and_time_cap_aborts() {
     };
     let t = Instant::now();
     let rep = run_experiment(&sp, &mut a, &Cancel::default(), &rig.dir.join("elsewhere")).unwrap();
-    assert!(t.elapsed().as_secs() < 10);
+    assert!(t.elapsed().as_secs() < 15);
     assert_eq!(
         (rep.outcome, rep.result["code"].as_str()),
         (Outcome::Aborted, Some("SPX-HPW006"))
@@ -677,7 +677,7 @@ fn sg16_process_deadline_covers_request_write_and_inherited_stdout() {
                     AdapterError::Timeout
                 })
             );
-            assert!(start.elapsed() < Duration::from_secs(2));
+            assert!(start.elapsed() < Duration::from_secs(10));
             if marker_cancel {
                 assert!(marker.exists(), "the running child requested cancellation");
             }

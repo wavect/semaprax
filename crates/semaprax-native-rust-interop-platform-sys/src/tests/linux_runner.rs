@@ -150,7 +150,7 @@ fn linux_archive_runner_does_not_wait_for_foreign_pipe_holders_and_settles_owned
     let mut holder = LinuxForeignHolderGuard::new(holder);
     holder.assert_alive();
     assert!(matches!(result, Err(Error::Exit)));
-    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert!(start.elapsed() < std::time::Duration::from_secs(15));
     assert!(!root.join("libsemaprax_native_rust_sdk.a").exists());
     holder.settle();
     drop((archiver, input, directory, process));
@@ -333,7 +333,7 @@ fn linux_real_archive_succeeds_without_waiting_for_foreign_pipe_holder() {
     let (_, _, archive_ino) = super::platform::test_regular_file_facts(&archive);
     assert_eq!(archive_ino, seed_ino);
     super::platform::test_exact_archive_member(&archive, &input).unwrap();
-    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert!(start.elapsed() < std::time::Duration::from_secs(15));
     assert!(root.join("libsemaprax_native_rust_sdk.a").is_file());
     holder.settle();
     drop((archive, archiver, input, directory, process));

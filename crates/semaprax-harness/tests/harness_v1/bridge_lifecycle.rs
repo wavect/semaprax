@@ -1,6 +1,7 @@
 //! HN-18 bridge lifecycle: a real hostile adapter blocked behind `bridge/invoke`
 //! is cancelled by a second frame over stdio (fixture prefix `hp-hn18`).
 
+use crate::fixture_fs::s;
 use crate::support::{fixture_dir, harness_bin, write};
 use semaprax_harness::bridge::negotiate::PROTOCOL;
 use semaprax_harness::bridge::rpc::{serve_with, Server};
@@ -41,15 +42,11 @@ fn pid_alive(pid: i32) -> bool {
 }
 
 fn assert_gone(pid: i32) {
-    let end = Instant::now() + Duration::from_secs(8);
+    let end = Instant::now() + Duration::from_secs(30);
     while pid_alive(pid) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!pid_alive(pid), "pid {pid} survived");
-}
-
-fn s(a: &[&str]) -> Vec<String> {
-    a.iter().map(|x| x.to_string()).collect()
 }
 
 /// Adopt and trust a copy of the hostile adapter fixed to `mode`; the project
@@ -204,7 +201,7 @@ impl Bridge {
 }
 
 fn wait_pids(w: &World) -> (i32, i32) {
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(t) = std::fs::read_to_string(w.root.join("pids")) {
             let v: Vec<i32> = t

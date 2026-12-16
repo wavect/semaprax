@@ -12,16 +12,7 @@ use semaprax::semantic_service_mcp::{
 };
 use serde_json::{json, Value};
 
-use crate::temp_dir;
-
-#[allow(
-    dead_code,
-    reason = "The workspace MCP tests only use the shared disk fixture."
-)]
-#[path = "../support/image_project.rs"]
-mod image_project;
-
-use image_project::ProjectFixture;
+use crate::image_project::ProjectFixture;
 
 fn manifest_and_sources(fixture: &ProjectFixture) -> (ProjectManifest, Vec<ProjectFrontendSource>) {
     let manifest =

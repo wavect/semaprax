@@ -145,7 +145,7 @@ fn actual_t266_nested_projection_has_one_exact_fully_admitted_field_place_repair
             repair["repair_id"].as_str().unwrap(),
         )
         .unwrap();
-    let ordinary = apply(&base, &intent("repair.inspect", nested(true))).unwrap();
+    let ordinary = apply(&base, intent("repair.inspect", nested(true))).unwrap();
     assert_eq!(selected.to_json(), ordinary.to_json());
     assert_eq!(
         repair["validated_candidate_revision"],
@@ -174,7 +174,7 @@ fn nested_branch_repairs_keep_each_field_selector_and_root_exact() {
     };
     // Projected views retain the source profile's let-bound borrow form.
     let branches = |fixed| json!({"kind":"if","condition":{"kind":"bool","value":true},"then":branch(fixed,"repair.packet.left","left_view"),"else":branch(fixed,"repair.packet.right","right_view")});
-    apply(&base, &intent("repair.inspect", branches(true))).unwrap();
+    apply(&base, intent("repair.inspect", branches(true))).unwrap();
     let failed = intent("repair.inspect", branches(false));
     code(apply(&base, &failed), "SPX-T266");
     let attempt = rejected(&base, &failed);
@@ -305,7 +305,7 @@ fn repair_history_rederives_exact_recovery_and_rejects_tamper_stale_predecessors
     }
     let renamed = apply(
         &base,
-        &json!({"kind":"rename_declaration","target":"repair.public","name":"renamed_public"}),
+        json!({"kind":"rename_declaration","target":"repair.public","name":"renamed_public"}),
     )
     .unwrap();
     code(apply(&renamed, &wire), "SPX-G270");

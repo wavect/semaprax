@@ -1,7 +1,6 @@
 use std::process::{Command, Output};
 
-#[path = "../../tests/support/temp_dir.rs"]
-mod temp_dir;
+use crate::test_temp_dir as temp_dir;
 
 /// Preserve the script's argv order and keep all files alive until Node exits.
 pub(crate) fn run_node(script: &str, modules: impl IntoIterator<Item = Vec<u8>>) -> Output {

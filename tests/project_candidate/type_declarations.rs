@@ -122,7 +122,7 @@ fn explicit_record_fields_preserve_source_order_and_graph_owner_provenance_inclu
         if empty {
             declaration["fields"] = json!([]);
         }
-        let (candidate, change) = apply(&base, &intent("types.public", declaration)).unwrap();
+        let (candidate, change) = apply(&base, intent("types.public", declaration)).unwrap();
         let parsed = semaprax::parse(source(&candidate, "src/core.spx"), "src/core.spx").unwrap();
         let added = parsed
             .types
@@ -184,7 +184,7 @@ fn variant_unit_cases_payloads_and_main_anchor_retain_exact_explicit_identity_or
     let fixture = new_fixture();
     let disk = fixture.file_bytes(&APP_CORE_TEST_FILES);
     let base = fixture.open_candidate();
-    let (candidate, change) = apply(&base, &intent("types.main", variant())).unwrap();
+    let (candidate, change) = apply(&base, intent("types.main", variant())).unwrap();
     let parsed = semaprax::parse(source(&candidate, "src/app.spx"), "src/app.spx").unwrap();
     let added = parsed
         .types
@@ -268,7 +268,7 @@ fn newly_added_types_are_discovered_and_compose_with_nominal_function_signatures
             "types.added",
         ),
     ] {
-        let (added, first) = apply(&base, &intent("types.public", declaration)).unwrap();
+        let (added, first) = apply(&base, intent("types.public", declaration)).unwrap();
         let catalog: Value =
             serde_json::from_str(&added.change_catalog("types.public").unwrap()).unwrap();
         let operation = catalog["operations"]
@@ -294,7 +294,7 @@ fn newly_added_types_are_discovered_and_compose_with_nominal_function_signatures
             .iter()
             .any(|row| row["target"] == selector));
         let function = json!({"id":"types.make-added","name":"make_added","parameters":[],"return_type":{"kind":"nominal","target":"types.added","type_arguments":[]},"effects":[],"requires":[],"ensures":[],"body":constructor});
-        let (candidate, second) = apply(&added, &intent("types.public", function)).unwrap();
+        let (candidate, second) = apply(&added, intent("types.public", function)).unwrap();
         let parsed = semaprax::parse(source(&candidate, "src/core.spx"), "src/core.spx").unwrap();
         let generated = parsed
             .functions
@@ -340,7 +340,7 @@ fn formerly_scalar_only_fields_replay_as_checked_data_declarations() {
     ] {
         let mut declaration = record();
         declaration["fields"][0]["type"] = requested;
-        let (candidate, change) = apply(&base, &intent("types.public", declaration)).unwrap();
+        let (candidate, change) = apply(&base, intent("types.public", declaration)).unwrap();
         let parsed = semaprax::parse(source(&candidate, "src/core.spx"), "src/core.spx").unwrap();
         let added = parsed
             .types
@@ -433,7 +433,7 @@ fn closed_shapes_duplicate_names_and_global_identity_collisions_leave_candidate_
     invalid.push(collision);
     for declaration in invalid {
         diagnostic(
-            apply(&base, &intent("types.public", declaration)),
+            apply(&base, intent("types.public", declaration)),
             "SPX-G225",
         );
         assert_eq!(base.to_json(), before);
@@ -441,7 +441,7 @@ fn closed_shapes_duplicate_names_and_global_identity_collisions_leave_candidate_
     let mut alias_collision = record();
     alias_collision["name"] = json!("Metric");
     diagnostic(
-        apply(&base, &intent("types.main", alias_collision)),
+        apply(&base, intent("types.main", alias_collision)),
         "SPX-G225",
     );
     assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);
@@ -456,16 +456,16 @@ fn bounded_field_and_case_lists_and_stale_requests_fail_before_mutation() {
     let mut record_fields = record();
     record_fields["fields"] = Value::Array(vec![Value::Null; 65]);
     diagnostic(
-        apply(&base, &intent("types.public", record_fields)),
+        apply(&base, intent("types.public", record_fields)),
         "SPX-G226",
     );
     let mut cases = variant();
     cases["cases"] = Value::Array(vec![Value::Null; 65]);
-    diagnostic(apply(&base, &intent("types.public", cases)), "SPX-G226");
+    diagnostic(apply(&base, intent("types.public", cases)), "SPX-G226");
     let mut fields = variant();
     fields["cases"][1]["fields"] = Value::Array(vec![Value::Null; 65]);
-    diagnostic(apply(&base, &intent("types.public", fields)), "SPX-G226");
-    let (candidate, change) = apply(&base, &intent("types.public", record())).unwrap();
+    diagnostic(apply(&base, intent("types.public", fields)), "SPX-G226");
+    let (candidate, change) = apply(&base, intent("types.public", record())).unwrap();
     assert!(candidate.apply(base.candidate_digest(), &change).is_err());
     assert_eq!(base.to_json(), before);
     assert_eq!(fixture.file_bytes(&APP_CORE_TEST_FILES), disk);

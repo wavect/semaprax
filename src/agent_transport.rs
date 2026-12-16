@@ -283,7 +283,7 @@ impl Session {
                 (!notification).then(|| success_envelope(id_json, "{\"ok\":true}"))
             }
             ParsedMethod::Ping => Some(success_envelope(id_json, "{\"pong\":true}")),
-            ParsedMethod::Protocol => Some(success_envelope(id_json, &self.protocol_result())),
+            ParsedMethod::Protocol => Some(success_envelope(id_json, self.protocol_result())),
             ParsedMethod::Graph => Some(match graph::to_json(&self.program) {
                 Ok(payload) => success_envelope(id_json, format_args!("{{\"graph\":{payload}}}")),
                 Err(diagnostics) => application_error(id_json, &diagnostics),

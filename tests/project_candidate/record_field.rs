@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::temp_dir;
+
 #[allow(dead_code)]
 #[path = "../support/project_product.rs"]
 mod support;
@@ -168,7 +170,7 @@ fn existing_binding_order_and_lazy_failure_are_preserved() {
     let parsed = semaprax::parse(&changed, Path::new("src/app.spx")).unwrap();
     std::fs::write(path, semaprax::format::canonical(&parsed)).unwrap();
     let root = fixture.open_candidate();
-    let candidate = apply(&root, &request()).unwrap();
+    let candidate = apply(&root, request()).unwrap();
     assert!(source(&candidate, "src/app.spx")
         .contains("Metric { right: 1 / 0, left: 9223372036854775807 + 1, tag: 9 }"));
     same_outcome(&root, &candidate);
@@ -262,10 +264,10 @@ fn generic_records_reject_while_unused_flat_owned_records_accept_scalar_fields()
 fn merge_replays_field_migration_after_unrelated_rename_and_rejects_competing_shape() {
     let fixture = new_fixture();
     let root = fixture.open_candidate();
-    let left = apply(&root, &request()).unwrap();
+    let left = apply(&root, request()).unwrap();
     let right = apply(
         &root,
-        &json!({"kind":"rename_declaration","target":"field.unrelated","name":"different"}),
+        json!({"kind":"rename_declaration","target":"field.unrelated","name":"different"}),
     )
     .unwrap();
     let merged = left
@@ -441,11 +443,11 @@ fn bytes_default_history_reserves_its_implicit_builtin_spellings() {
         let fixture = new_fixture();
         add_private_owned_field_fixture(&fixture);
         let root = fixture.open_candidate();
-        let candidate = apply(&root, &owning_request("Bytes")).unwrap();
+        let candidate = apply(&root, owning_request("Bytes")).unwrap();
         diagnostic(
             apply(
                 &candidate,
-                &json!({
+                json!({
                     "kind":"rename_declaration",
                     "target":"field.unrelated",
                     "name":name
@@ -461,7 +463,7 @@ fn bytes_default_rebase_rejects_concurrent_implicit_builtin_spelling() {
     let fixture = new_fixture();
     add_private_owned_field_fixture(&fixture);
     let root = fixture.open_candidate();
-    let candidate = apply(&root, &owning_request("Bytes")).unwrap();
+    let candidate = apply(&root, owning_request("Bytes")).unwrap();
     let path = fixture.path().join("src/core.spx");
     // A function named `bytes_copy` is rejected outright by `SPX-S113`, so the
     // concurrent revision binds the reserved spelling with the declaration kind

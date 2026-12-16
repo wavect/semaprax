@@ -4,8 +4,7 @@ use semaprax::hosted_interpreter::{execute_language_command, HostedCommandInput}
 use semaprax::interpreter::CommandEvaluationOutcome;
 use semaprax::{codegen, hir, parse, verify};
 
-#[path = "../support/piped_command.rs"]
-mod piped_command;
+use crate::piped_command;
 
 const SOURCE: &str = r#"
 module test.line_command;

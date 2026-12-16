@@ -719,13 +719,29 @@ fn next_custody_front(
             policy
         );
         let current_pin = format!("const POLICY_SHA256: &str = \"{policy_sha}\";");
-        let prior_pin = archived
-            .lines()
-            .find(|line| line.starts_with("const POLICY_SHA256: &str = "))
-            .unwrap();
         assert_eq!(compiled.matches(&current_pin).count(), 1);
-        predecessor = compiled.replacen(&current_pin, prior_pin, 1);
-        assert_eq!(predecessor, archived, "exact V12 policy-pin inverse");
+        // The custody refresh owns exactly these constants: an admission or
+        // replacement rewrites the member lists and the policy pin together.
+        // Every other byte must still equal the archived root.
+        const REFRESHED: [&str; 4] = [
+            "pub(super) const REPLACEMENTS: &[&str] = ",
+            "pub(super) const ADDITIONS: &[&str] = ",
+            "const POLICY_LENGTH: usize = ",
+            "const POLICY_SHA256: &str = ",
+        ];
+        let only_line = |text: &str, prefix: &str| {
+            let mut lines = text.lines().filter(|line| line.starts_with(prefix));
+            let line = lines.next().unwrap().to_owned();
+            assert!(lines.next().is_none());
+            line
+        };
+        let mut restored = compiled.to_owned();
+        for prefix in REFRESHED {
+            let live = only_line(&restored, prefix);
+            restored = restored.replacen(&live, &only_line(&archived, prefix), 1);
+        }
+        assert_eq!(restored, archived, "exact V12 policy-pin inverse");
+        predecessor = restored;
         predecessor.as_str()
     } else if (owner, source) == PAIRS[3] && digest(compiled) != row["sha256"] {
         let live = "        let source = crate::source_reflows::base_v2_composer_source();\n";

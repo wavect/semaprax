@@ -14,8 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-#[path = "../support/piped_command.rs"]
-mod piped_command;
+use crate::piped_command;
 
 struct Fixture {
     root: super::temp_dir::TempDir,

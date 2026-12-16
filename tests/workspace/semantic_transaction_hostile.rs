@@ -4,9 +4,7 @@ use std::process::Command;
 use semaprax::{repair, workspace};
 use sha2::{Digest, Sha256};
 
-#[path = "../support/temp_dir.rs"]
-mod temp_dir;
-use temp_dir::TempDir;
+use crate::temp_dir::TempDir;
 
 const ZERO_REVISION: &str =
     "sha256:0000000000000000000000000000000000000000000000000000000000000000";

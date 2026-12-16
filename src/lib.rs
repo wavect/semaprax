@@ -27,6 +27,9 @@ mod source_reflows_merge;
 mod test_allocation_observer;
 #[cfg(test)]
 mod test_source;
+#[cfg(test)]
+#[path = "../tests/support/temp_dir.rs"]
+mod test_temp_dir;
 
 pub mod abi_report;
 pub mod agent_definition;

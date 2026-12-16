@@ -16,8 +16,7 @@ mod nested_request;
 mod nested_response;
 #[path = "application_json/owned.rs"]
 mod owned;
-#[path = "../../support/piped_command.rs"]
-mod piped_command;
+use crate::piped_command;
 #[path = "application_json/plan.rs"]
 mod plan;
 #[path = "application_json/retained_receipt.rs"]

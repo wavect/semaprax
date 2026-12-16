@@ -211,7 +211,7 @@ fn string_parameters_results_callees_and_aliases_move_with_exact_argument_order(
     let fixture = Fixture::new();
     let disk = fixture.bytes();
     let base = fixture.candidate();
-    let moved = apply(&base, &movement("relocate.text")).unwrap();
+    let moved = apply(&base, movement("relocate.text")).unwrap();
     let destination = program(&moved, "support");
     let function = destination
         .functions
@@ -282,7 +282,7 @@ fn scalar_signature_byte_work_keeps_compiler_operations_loans_and_cleanup_in_pla
     fixture.write("support","module relocate.support; @id(\"relocate.destination\") fn destination(value:i64)->i64 {value} @id(\"relocate.destination-call\") fn destination_call()->string {\"b\"}");
     let disk = fixture.bytes();
     let base = fixture.candidate();
-    let moved = apply(&base, &movement("relocate.byte-work")).unwrap();
+    let moved = apply(&base, movement("relocate.byte-work")).unwrap();
     let before = checked_function(&base, "core", "relocate.byte-work");
     let after = checked_function(&moved, "support", "relocate.byte-work");
     assert!(!before.loan_plan.loans.is_empty());
@@ -305,7 +305,7 @@ fn scalar_signature_byte_work_keeps_compiler_operations_loans_and_cleanup_in_pla
         semaprax::format::expr(&new.body, 0)
     );
     assert_eq!(calls(&base), calls(&moved));
-    let moved = apply(&moved, &movement("relocate.bytes")).unwrap();
+    let moved = apply(&moved, movement("relocate.bytes")).unwrap();
     let support = program(&moved, "support");
     let bytes = support
         .functions
@@ -335,7 +335,7 @@ fn owned_nominal_imports_move_exactly_while_real_module_cycles_remain_rejected()
         ("relocate.record-match", "relocate.packet"),
         ("relocate.variant-match", "relocate.choice"),
     ] {
-        let moved = apply(&base, &movement(target)).unwrap();
+        let moved = apply(&base, movement(target)).unwrap();
         let destination = program(&moved, "support");
         let import = destination
             .module_uses
@@ -353,12 +353,12 @@ fn owned_nominal_imports_move_exactly_while_real_module_cycles_remain_rejected()
         assert_eq!(base.to_json(), before);
     }
     for target in ["relocate.borrow", "relocate.public", "relocate.main"] {
-        code(apply(&base, &movement(target)), "SPX-G225");
+        code(apply(&base, movement(target)), "SPX-G225");
         assert_eq!(base.to_json(), before);
     }
     // Existing support->core text import plus new core->support byte_work
     // import is a real cycle, even though the relocated signature is scalar.
-    code(apply(&base, &movement("relocate.byte-work")), "SPX-G172");
+    code(apply(&base, movement("relocate.byte-work")), "SPX-G172");
     assert_eq!(base.to_json(), before);
     assert_eq!(fixture.bytes(), disk);
 }
@@ -374,7 +374,7 @@ fn scalar_signature_string_operations_relocate_with_checked_callees_and_cleanup(
     fixture.write("tests", "module relocate.tests; use function @id(\"relocate.public\") from relocate.core as public_value; @id(\"relocate.test\") fn main()->i64 {if public_value(0)==0 {0}else{1}}");
     let disk = fixture.bytes();
     let base = fixture.candidate();
-    let moved = apply(&base, &movement("relocate.string-work")).unwrap();
+    let moved = apply(&base, movement("relocate.string-work")).unwrap();
     let before = checked_function(&base, "core", "relocate.string-work");
     let after = checked_function(&moved, "support", "relocate.string-work");
     let callees = |function: &semaprax::hir::ResolvedFunction| {
@@ -437,7 +437,7 @@ fn scalar_signature_string_operations_relocate_with_checked_callees_and_cleanup(
     let collided = fixture.candidate();
     let disk = fixture.bytes();
     code(
-        apply(&collided, &movement("relocate.string-work")),
+        apply(&collided, movement("relocate.string-work")),
         "SPX-G225",
     );
     assert_eq!(fixture.bytes(), disk);

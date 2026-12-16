@@ -183,8 +183,7 @@ fn unused() -> i64 { helper<i64>(3) }
     let renamed =
         resolved_program(&source.replace("provider.transform", "provider.transform.more"));
     let error = semaprax::wasm::emit_public_generic_wasm_provider_v1(&renamed, &endpoint)
-        .err()
-        .expect("a prefix cannot select the renamed export");
+        .expect_err("a prefix cannot select the renamed export");
     assert_eq!(error.code, "SPX-W110");
     assert_eq!(error.message, "public-generic provider endpoint `provider.transform` is not a resolved monomorphic function");
 }

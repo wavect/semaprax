@@ -28,6 +28,8 @@ mod diagnostic;
 mod installed_envelope;
 #[path = "semantic/patch_fixture.rs"]
 mod patch_fixture;
+#[path = "support/piped_command.rs"]
+mod piped_command;
 #[path = "support/report_digest.rs"]
 mod report_support;
 #[path = "support/temp_dir.rs"]

@@ -351,11 +351,11 @@ fn project_v2_through_v10_reject_before_any_interface_artifact_is_returned() {
         "module utf8wit.app;\n@id(\"utf8wit.greeting\") fn greeting() -> string { \"hello\" }\n@id(\"utf8wit.app.main\") fn main() -> i64 { 0 }\n",
     );
     for project in [&v9, &v10] {
-        let before = exact_files(&project);
+        let before = exact_files(project);
         let revision = retain(&project.join("semaprax.toml"));
         let error = revision.scalar_wit_interface_v1().unwrap_err();
         assert_eq!(diagnostic_code(&error), "SPX-J105");
-        assert_eq!(before, exact_files(&project));
+        assert_eq!(before, exact_files(project));
     }
 }
 

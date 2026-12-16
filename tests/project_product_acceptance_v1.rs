@@ -1,5 +1,7 @@
 #[path = "support/project_product.rs"]
 mod support;
+#[path = "support/temp_dir.rs"]
+mod temp_dir;
 
 use semaprax::{codegen, project, wasm};
 use serde_json::{json, Value};

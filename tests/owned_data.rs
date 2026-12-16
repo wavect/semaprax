@@ -16,6 +16,10 @@ mod full_toolchain;
 mod native_rust_cargo;
 #[path = "support/native_symbols.rs"]
 mod native_symbols;
+#[allow(
+    dead_code,
+    reason = "this harness only publishes; the project harness uses the verification helpers"
+)]
 #[path = "support/owned_npm_publication.rs"]
 mod owned_npm_publication;
 #[path = "support/temp_dir.rs"]

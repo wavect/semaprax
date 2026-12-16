@@ -9,9 +9,7 @@ use semaprax::durable_jobs::{
     JobStoreError, LeaseToken, RetryPolicy,
 };
 
-#[path = "../support/temp_dir.rs"]
-mod temp_dir;
-use temp_dir::TempDir;
+use crate::temp_dir::TempDir;
 #[path = "../support/ready_child.rs"]
 mod ready_child;
 use ready_child::{signal_ready_and_wait, ReadyChild};

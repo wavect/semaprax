@@ -53,7 +53,7 @@ int main(void) {
 "#;
     crate::native_probe::run_native_probe(
         format_args!("{observer}\n{generated}"),
-        &probe,
+        probe,
         "provisional result",
     );
 }

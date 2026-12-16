@@ -60,6 +60,8 @@ mod owned_npm_publication;
 mod owned_result_product;
 #[path = "support/owned_tuple_product.rs"]
 mod owned_tuple_product;
+#[path = "support/piped_command.rs"]
+mod piped_command;
 #[path = "support/refused_connection.rs"]
 mod refused_connection;
 #[path = "support/report_digest.rs"]

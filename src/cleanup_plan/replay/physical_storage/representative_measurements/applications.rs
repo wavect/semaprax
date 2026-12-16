@@ -5,9 +5,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::Instant;
 
-#[path = "../../../../../tests/support/temp_dir.rs"]
-mod temp_dir;
-use temp_dir::TempDir;
+use crate::test_temp_dir::TempDir;
 
 const LABEL: &str = "replay-measure";
 const APPLICATIONS: [(&str, Option<&str>); 3] = [

@@ -2,8 +2,7 @@
 mod cargo_consumer;
 #[path = "../support/surface_consumer.rs"]
 mod surface_consumer;
-#[path = "../support/temp_dir.rs"]
-mod temp_dir;
+use crate::temp_dir;
 
 use std::fs;
 use std::path::{Path, PathBuf};

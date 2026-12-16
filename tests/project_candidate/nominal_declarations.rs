@@ -147,7 +147,7 @@ fn return_only_generic_record_and_variant_instances_are_checked_and_recoverable(
     ] {
         let (candidate, change) = apply(
             &base,
-            &request(
+            request(
                 "nominal.public",
                 vec![],
                 nominal(owner, &["i64"]),
@@ -215,7 +215,7 @@ fn monomorphic_alias_and_authenticated_option_result_signatures_use_visible_spel
         let ty = nominal(owner, &args);
         let (candidate, change) = apply(
             &base,
-            &request(anchor, vec![parameter(ty.clone())], ty, place("value")),
+            request(anchor, vec![parameter(ty.clone())], ty, place("value")),
         )
         .unwrap();
         let parsed = semaprax::parse(source(&candidate, path), path).unwrap();

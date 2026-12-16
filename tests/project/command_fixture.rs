@@ -3,8 +3,7 @@ use crate::image_project::{module_files, ProjectFixture};
 use std::path::Path;
 use std::process::{Command, Output};
 
-#[path = "../support/piped_command.rs"]
-mod piped_command;
+use crate::piped_command;
 
 pub(super) const LANGUAGE: &str = "spxgrep-language-command-project";
 pub(super) const LINES: &str = "spxgrep-lines-project";

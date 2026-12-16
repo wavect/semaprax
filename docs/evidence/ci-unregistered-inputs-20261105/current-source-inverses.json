@@ -701,5 +701,18 @@
         ""
       ]
     ]
+  },
+  "src/hir/declaration_index.rs": {
+    "sha256": "3e9a7eef91fa33aec7b809b7d1a27ff09341570f048bd140087ddf90e32576a1",
+    "length": 60079,
+    "prior": "b791970b98c5003bf4283ef7c86acdd1a1e68e23035ec29fae3991eea412fe9e",
+    "prior_length": 60090,
+    "inverse": [
+      [
+        36747,
+        "        Self::from_verified_with_identity_payer(\n            program,\n            prelude,\n            &mut DeclarationId::unfunded_identity,\n        )\n",
+        "        Self::from_verified_with_identity_payer(program, prelude, &mut |text| {\n            Ok::<_, std::convert::Infallible>(DeclarationId::new(text))\n        })\n"
+      ]
+    ]
   }
 }

@@ -237,7 +237,7 @@ fn rejects_partial_wrong_duplicate_and_existing_identity_mappings() {
     for intent in [partial, wrong, restricted, duplicate, collision] {
         code(apply(&base, &intent), "SPX-G272");
     }
-    let candidate = apply(&base, &request()).unwrap();
+    let candidate = apply(&base, request()).unwrap();
     let mut repeated = request();
     repeated["id"] = json!("iface.second");
     code(apply(&candidate, &repeated), "SPX-G272");
@@ -247,10 +247,10 @@ fn rejects_partial_wrong_duplicate_and_existing_identity_mappings() {
 fn later_changes_preserve_binding_ids_revalidate_members_and_rebase_conservatively() {
     let fixture = new_fixture();
     let base = fixture.open_candidate();
-    let candidate = apply(&base, &request()).unwrap();
+    let candidate = apply(&base, request()).unwrap();
     let renamed = apply(
         &candidate,
-        &json!({"kind":"rename_declaration","target":"iface.read","name":"renamed_read"}),
+        json!({"kind":"rename_declaration","target":"iface.read","name":"renamed_read"}),
     )
     .unwrap();
     let source = renamed
@@ -265,13 +265,13 @@ fn later_changes_preserve_binding_ids_revalidate_members_and_rebase_conservative
     code(
         apply(
             &candidate,
-            &json!({"kind":"add_contract","target":"iface.read","phase":"requires","predicate":{"kind":"bool","value":true}}),
+            json!({"kind":"add_contract","target":"iface.read","phase":"requires","predicate":{"kind":"bool","value":true}}),
         ),
         "SPX-Q107",
     );
     let unrelated = apply(
         &base,
-        &json!({"kind":"rename_declaration","target":"iface.evaluate","name":"evaluate_again"}),
+        json!({"kind":"rename_declaration","target":"iface.evaluate","name":"evaluate_again"}),
     )
     .unwrap();
     let rebased = candidate

@@ -144,7 +144,7 @@ fn rejects_patterns_string_payloads_and_identity_collisions_atomically() {
     let patterned = new_fixture(true);
     let patterned_root = patterned.open_candidate();
     diagnostic(
-        apply(&patterned_root, &request("variant.choice.data", "Data")),
+        apply(&patterned_root, request("variant.choice.data", "Data")),
         "SPX-G516",
     );
 
@@ -155,7 +155,7 @@ fn rejects_patterns_string_payloads_and_identity_collisions_atomically() {
     string["case"]["field"]["type"] = json!("string");
     diagnostic(apply(&root, &string), "SPX-G516");
     diagnostic(
-        apply(&root, &request("variant.choice.empty", "Different")),
+        apply(&root, request("variant.choice.empty", "Different")),
         "SPX-G516",
     );
     assert_eq!(fixture.named_file_bytes(&APP_CORE_TEST_FILES), disk);
@@ -165,10 +165,10 @@ fn rejects_patterns_string_payloads_and_identity_collisions_atomically() {
 fn merge_replays_after_unrelated_change_and_rejects_competing_case_additions() {
     let fixture = new_fixture(false);
     let root = fixture.open_candidate();
-    let left = apply(&root, &request("variant.choice.data", "Data")).unwrap();
+    let left = apply(&root, request("variant.choice.data", "Data")).unwrap();
     let right = apply(
         &root,
-        &json!({"kind":"rename_declaration","target":"variant.unrelated","name":"renamed"}),
+        json!({"kind":"rename_declaration","target":"variant.unrelated","name":"renamed"}),
     )
     .unwrap();
     let merged = left
@@ -176,7 +176,7 @@ fn merge_replays_after_unrelated_change_and_rejects_competing_case_additions() {
         .unwrap();
     assert!(core(merged.candidate()).contains("fn renamed("));
 
-    let competing = apply(&root, &request("variant.choice.other", "Other")).unwrap();
+    let competing = apply(&root, request("variant.choice.other", "Other")).unwrap();
     diagnostic(
         left.merge(
             left.candidate_digest(),

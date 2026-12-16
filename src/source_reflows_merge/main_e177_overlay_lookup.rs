@@ -1,5 +1,7 @@
 pub(crate) fn compiled(source: &str) -> Option<&'static str> {
     match source {
+        "tests/workspace/semantic_change/reporting.rs" => Some(include_str!("../../tests/workspace/semantic_change/reporting.rs")),
+        "tests/workspace/semantic_structural_change/reporting.rs" => Some(include_str!("../../tests/workspace/semantic_structural_change/reporting.rs")),
         "tests/useful_data/byte_slice_for_runtime/nested.rs" => Some(include_str!("../../tests/useful_data/byte_slice_for_runtime/nested.rs")),
         "src/vec_ops/sort_keys.rs" => Some(include_str!("../../src/vec_ops/sort_keys.rs")),
         "src/vec_ops/field_unique.rs" => Some(include_str!("../../src/vec_ops/field_unique.rs")),

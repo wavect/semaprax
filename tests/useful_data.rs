@@ -17,6 +17,8 @@ mod backend_tools;
 mod native_names;
 #[path = "support/native_probe.rs"]
 mod native_probe;
+#[path = "support/piped_command.rs"]
+mod piped_command;
 #[path = "support/refused_connection.rs"]
 mod refused_connection;
 #[path = "support/temp_dir.rs"]

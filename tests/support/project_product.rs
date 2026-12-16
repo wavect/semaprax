@@ -8,9 +8,7 @@ use serde_json::{json, Value};
 #[path = "native_rust_cargo.rs"]
 mod native_rust_cargo;
 
-#[path = "temp_dir.rs"]
-mod temp_dir;
-use temp_dir::TempDir;
+use super::temp_dir::TempDir;
 
 const PROJECT_FILES: &[&str] = &[
     "semaprax.toml",

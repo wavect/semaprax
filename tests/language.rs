@@ -30,6 +30,8 @@ mod plain_graph;
 mod probes;
 #[path = "support/report.rs"]
 mod report_support;
+#[path = "language/resolved_expr_children.rs"]
+mod resolved_expr_children;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 #[path = "support/temp_source.rs"]

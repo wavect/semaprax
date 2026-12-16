@@ -62,6 +62,8 @@ impl Binary {
     }
 }
 
+// Only the Unix filesystem scenarios drive a callback harness.
+#[cfg(unix)]
 pub(super) fn run_callbacks(generated: &str, harness: &str) {
     let binary = Binary::program(
         "filesystem-callbacks",

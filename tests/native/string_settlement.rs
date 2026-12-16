@@ -6,6 +6,7 @@ use crate::physical;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::{codegen, format, graph, hir};
@@ -18,6 +19,8 @@ mod codec_allocation;
 #[path = "../native_string_settlement_v1/contents.rs"]
 mod contents;
 
+// Names the scratch roots of the Unix-only codec allocation scenarios.
+#[cfg(unix)]
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = include_str!("../native_string_settlement_v1/source.spx");
 const OBSERVER: &str = include_str!("../native_owned_utf8_settlement_v1/allocations.c");

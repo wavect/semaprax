@@ -3,6 +3,7 @@ use crate::native_names::declaration as symbol;
 #[cfg(not(windows))]
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::Command;
 
 use semaprax::project::{ProjectExecutionOptions, ProjectExecutionOutcome};

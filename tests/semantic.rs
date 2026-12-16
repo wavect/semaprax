@@ -28,6 +28,17 @@ mod diagnostic;
 mod installed_envelope;
 #[path = "semantic/patch_fixture.rs"]
 mod patch_fixture;
+// Only the durable archive CLI scenarios pipe a child, and they are gated to
+// these targets.
+#[cfg(all(
+    unix,
+    any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple",
+        target_os = "redox"
+    )
+))]
 #[path = "support/piped_command.rs"]
 mod piped_command;
 #[path = "support/report_digest.rs"]

@@ -5,6 +5,7 @@ use semaprax::project::{
     with_authenticated_project, ImageWorkspace, ProjectRevision, ProjectSemanticImage,
 };
 use serde_json::Value;
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::Arc;
 

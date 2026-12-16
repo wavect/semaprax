@@ -1,5 +1,6 @@
 pub(crate) fn compiled(source: &str) -> Option<&'static str> {
     match source {
+        "tests/useful_data/byte_slice_for_runtime/nested.rs" => Some(include_str!("../../tests/useful_data/byte_slice_for_runtime/nested.rs")),
         "src/vec_ops/sort_keys.rs" => Some(include_str!("../../src/vec_ops/sort_keys.rs")),
         "src/vec_ops/field_unique.rs" => Some(include_str!("../../src/vec_ops/field_unique.rs")),
         "src/vec_ops/field_update.rs" => Some(include_str!("../../src/vec_ops/field_update.rs")),

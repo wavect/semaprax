@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 struct Fixture(temp_dir::TempDir, String);
 impl Fixture {
     fn new() -> Self {
-        let root = calculator_project::calculator("graph-workflow").into_canonical();
+        let root = calculator_project::calculator("graph-workflow");
         let paths = root.join("paths.json");
         std::fs::write(
             &paths,

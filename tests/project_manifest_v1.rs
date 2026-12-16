@@ -12,7 +12,7 @@ fn fixture_root() -> PathBuf {
 }
 
 fn copy_fixture(label: &str) -> temp_dir::TempDir {
-    calculator_project::calculator(&format!("project-manifest-v1-{label}")).into_canonical()
+    calculator_project::calculator(&format!("project-manifest-v1-{label}"))
 }
 
 fn diagnostic(root: &Path) -> Vec<semaprax::diagnostic::Diagnostic> {

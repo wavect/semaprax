@@ -1,5 +1,9 @@
 # Scoped ordinary neutral-sequence controls
 
+Status: retained evidence; the recorded scope and qualification below apply.
+
+Audience: compiler contributors, tool authors, and reviewers.
+
 All five existing neutral-sequence selectors passed on arm64 macOS with Rust
 1.98.0 build `88d9e12ae178fab0fb5cc050a94da85685d449ea`. The source owner
 bindings match the clean checkout at `af09c90183514296972b1965c454c0d02b61c3fa`.

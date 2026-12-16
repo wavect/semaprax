@@ -679,6 +679,11 @@ Audience: all documentation readers.
 - [Owned Result Signature Wrap v1](PROJECT-SIGNATURE-OWNED-RESULT-WRAP-V1.md)
 - [v0.4.0 full documentation audit](DOCUMENTATION-AUDIT-0.4.0.md)
 
+- [Application budget experiments](evidence/opt-application-budget-experiments-20261211/README.md)
+- [Scoped ordinary neutral-sequence controls](evidence/opt892-neutral-sequence-20261211/README.md)
+- [Narrower multi-suffix selection](evidence/opt892-neutral-sequence-20261211/successor.md)
+- [Original-cap Project refusals and retained ShiftSim module ownership](evidence/opt903-loan-release-20261113/application-ownership/README.md)
+- [Scoped #904 owning tests](evidence/opt903-loan-release-20261113/opt904-scoped/README.md)
 - [Local settlement evidence supplement](evidence/public-generic-settlement-v2/README.md)
 
 ## Additional bounded contracts and evidence
@@ -913,6 +918,7 @@ Audience: all documentation readers.
 - [DISPOSITION (small-case-review)](evidence/exit-status-directory-reuse/small-case-review/DISPOSITION.md)
 - [review (small-case-review)](evidence/exit-status-directory-reuse/small-case-review/review.md)
 - [Paid expression-fact arena source proposal (OPT813)](evidence/expression-fact-arena/README.md)
+- [Expression-fact arena reachability in authenticated Projects](evidence/expression-fact-arena/opt946/README.md)
 - [OPT799 exact extended declaration components](evidence/extended-components-799/HANDOFF.md)
 - [Private numeric closure memo v1](evidence/factored-closure-index/CONTRACT.md)
 - [Source-only followup disposition](evidence/factored-closure-index/followup/disposition.md)

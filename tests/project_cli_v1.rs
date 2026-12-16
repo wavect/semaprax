@@ -38,7 +38,7 @@ struct Fixture {
 
 fn fixture(label: &str) -> Fixture {
     Fixture {
-        root: calculator_project::calculator(&format!("project-cli-v1-{label}")).into_canonical(),
+        root: calculator_project::calculator(&format!("project-cli-v1-{label}")),
     }
 }
 

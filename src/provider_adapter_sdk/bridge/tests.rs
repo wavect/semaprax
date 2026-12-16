@@ -1,5 +1,6 @@
 use super::*;
 use crate::agent_interaction_schema::compile_agent_interaction_schema;
+use crate::diagnostic::quote_json;
 use crate::live_invocation::fixture::{
     FixtureAuthorizationGate, FixtureBudgetHook, FixtureObserver, FixturePolicy, StepClock,
 };

@@ -12,7 +12,7 @@ const REPORT: &str = "urn:semaprax.project-candidate-repair-catalog.v1";
 struct Fixture(temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = temp_dir::TempDir::new("recursive-repair-client");
+        let root = temp_dir::TempDir::new_canonical("recursive-repair-client");
         std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(
             root.join("semaprax.toml"),

@@ -25,8 +25,6 @@ mod temp_source;
 
 #[path = "owned_data/backend.rs"]
 mod backend;
-#[path = "owned_data/settlement.rs"]
-mod settlement;
 #[path = "owned_data/borrowed_str.rs"]
 mod borrowed_str;
 #[path = "owned_data/borrowed_str_native.rs"]
@@ -89,6 +87,8 @@ mod owned_record_vec_runtime;
 mod projected_bytes_borrowed_call_native;
 #[path = "owned_data/public_utf8_api.rs"]
 mod public_utf8_api;
+#[path = "owned_data/settlement.rs"]
+mod settlement;
 #[path = "owned_data/useful_data_usize.rs"]
 mod useful_data_usize;
 #[path = "owned_data/usize_mul.rs"]

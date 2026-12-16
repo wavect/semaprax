@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use semaprax::{
     codegen, format,
     interpreter::{
-        MAX_STEPS_LIMIT, OwnedDataEvaluationOutcome, OwnedDataValue, evaluate_resolved_owned_data,
+        evaluate_resolved_owned_data, OwnedDataEvaluationOutcome, OwnedDataValue, MAX_STEPS_LIMIT,
     },
     parse, project,
 };

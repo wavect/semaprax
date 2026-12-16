@@ -17,12 +17,9 @@ impl TempDir {
     /// including the Windows verbatim prefix.
     #[allow(dead_code, reason = "only some fixtures require canonical paths")]
     pub fn new_canonical(label: &str) -> Self {
-        Self::new(label).into_canonical()
-    }
-
-    pub fn into_canonical(mut self) -> Self {
-        self.0 = self.0.canonicalize().expect("canonical fixture root");
-        self
+        let mut root = Self::new(label);
+        root.0 = root.0.canonicalize().expect("canonical fixture root");
+        root
     }
 
     pub fn new_in(parent: &Path, label: &str) -> Self {

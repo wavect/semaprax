@@ -1,5 +1,9 @@
 # Expression-fact arena reachability in authenticated Projects
 
+Status: retained evidence; the recorded scope and qualification below apply.
+
+Audience: compiler contributors, tool authors, and reviewers.
+
 On December 11, 2026, the public Project loader reached the expression-fact arena from **two** cleanup replay paths. The lexical path matters to [#946](https://github.com/wavect/semaprax/issues/946) because it grows a separate node vector for each function measured here. An estimate based solely on reusable invocation backing misses those allocations.
 
 | Checked-in Project | All node-vector allocations | All requested bytes | Peak live node-vector bytes | Lexical allocations | Lexical requested bytes |

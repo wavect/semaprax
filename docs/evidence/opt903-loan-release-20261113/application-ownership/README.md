@@ -1,5 +1,9 @@
 # Original-cap Project refusals and retained ShiftSim module ownership
 
+Status: retained evidence; the recorded scope and qualification below apply.
+
+Audience: compiler contributors, tool authors, and reviewers.
+
 The two application owners authenticated their source and entered `derive_json_codec_plan` at 64 MiB. Both returned `SPX-G171` before independent verification. Tracing on and off produced the same full diagnostics.
 
 * **Catalog23.** The forecast admitted 64,840,010 bytes across 18 modules. The live HIR ledger first refused a 40-byte request with eight bytes left and a zero floor. The captured stack runs from `finish_block` through `ExprPath::expression_id_with` to `ExpressionId::from_owned` at `src/hir/ids.rs:447`.

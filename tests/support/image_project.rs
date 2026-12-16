@@ -56,13 +56,10 @@ impl ProjectFixture {
     }
 
     pub(crate) fn new(label: &str) -> Self {
-        let root = TempDir::new(label);
+        // A v5 session refuses a manifest that is not spelled canonically.
+        let root = TempDir::new_canonical(label);
         fs::create_dir(root.join("src")).unwrap();
         Self(root)
-    }
-
-    pub(crate) fn into_canonical(self) -> Self {
-        Self(self.0.into_canonical())
     }
 
     pub(crate) fn path(&self) -> &Path {

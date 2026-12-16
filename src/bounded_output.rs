@@ -607,14 +607,6 @@ impl CappedString {
         self.bytes.capacity()
     }
 
-    pub(crate) fn push_fragments(&mut self, parts: &[&str]) {
-        let length = parts.iter().map(|part| part.len()).sum();
-        if reserve_sink(self.budget.as_ref(), length) {
-            self.bytes.reserve(length);
-            self.bytes.extend(parts.iter().copied());
-        }
-    }
-
     pub(crate) fn push_str(&mut self, value: &str) {
         if reserve_sink(self.budget.as_ref(), value.len()) {
             self.bytes.push_str(value);
@@ -764,29 +756,6 @@ mod tests {
         });
         assert_eq!(over, "");
         assert!(overflowed);
-    }
-
-    #[test]
-    fn string_fragments_share_one_reservation() {
-        let append = |limit| {
-            with_limit_usage_refusal(limit, || {
-                let mut output = CappedString::new();
-                output.push_str(">");
-                output.push_fragments(&["a", "", "é"]);
-                output.into_string()
-            })
-        };
-
-        let (output, refused, used, receipt) = append(4);
-        assert_eq!(
-            (output.as_str(), refused, used, receipt),
-            (">aé", false, 4, None)
-        );
-
-        let (output, refused, used, receipt) = append(3);
-        assert_eq!((output.as_str(), refused, used), (">", true, 1));
-        let receipt = receipt.unwrap();
-        assert_eq!((receipt.requested, receipt.remaining), (3, 2));
     }
 
     #[test]
@@ -1414,6 +1383,7 @@ pub(crate) use canonical_stage_tests::{
 mod loan_inner_stage_tests;
 
 mod checked_string;
+mod fragments;
 pub(crate) use checked_string::CheckedCappedString;
 
 pub(crate) mod invocation_binding;

@@ -1,5 +1,9 @@
 # Scoped #904 owning tests
 
+Status: retained evidence; the recorded scope and qualification below apply.
+
+Audience: compiler contributors, tool authors, and reviewers.
+
 The arm64 macOS run used Rust 1.98.0
 (`88d9e12ae178fab0fb5cc050a94da85685d449ea`), default features and the
 existing locked dev dependencies. The recorded owner hashes match

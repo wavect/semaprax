@@ -28,7 +28,6 @@ impl Fixture {
             "\n",
         );
         std::fs::write(&paths, path_set).unwrap();
-        let project = project.into_canonical();
         semantic_workspace::initialize(project.path(), &paths).unwrap();
         project
     }

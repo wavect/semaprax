@@ -143,7 +143,9 @@ pub(crate) fn project(source: &str, current: &str) -> String {
             )
             .expect("authenticate the complete codec allocation fixture before the fault-probe additions")
         } else {
-            crate::source_reflows_merge::main_e177_final_inputs::value_direct(source, sha256, current)
+            crate::source_reflows_merge::main_e177_final_inputs::value_direct(
+                source, sha256, current,
+            )
         };
         assert_eq!(
             format!(

@@ -82,6 +82,12 @@ fn external_consumer_cannot_reach_private_preparation_build_or_facts() {
     let root = owned_root();
     fs::create_dir(root.join("src")).unwrap();
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Resolve from the workspace lock: a fresh resolution fails once a locked version is yanked.
+    fs::copy(
+        manifest_dir.join("../../Cargo.lock"),
+        root.join("Cargo.lock"),
+    )
+    .unwrap();
     fs::write(
         root.join("Cargo.toml"),
         format!(

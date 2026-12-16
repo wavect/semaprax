@@ -1058,9 +1058,13 @@ fn report947_restore(
 }
 fn report947_checkpoint(source: &str, compiled: &str) -> Option<String> {
     let expected = match source {
-        "src/project/build.rs" => "b8059724421fb616cd19256fc3e99f6994ba066a59ef03564ca81eae72eddc35",
+        "src/project/build.rs" => {
+            "b8059724421fb616cd19256fc3e99f6994ba066a59ef03564ca81eae72eddc35"
+        }
         "src/project/mod.rs" => "a06b82a45a0e566c7e4cb2dc0c4cfd08112b5c28a2b0719a9102ee60776fb088",
-        "src/workspace_graph.rs" => "0480c7daf6ec44e25f637158d4c213c7bc9d8ac8e39bf64e67b44abdc03db070",
+        "src/workspace_graph.rs" => {
+            "0480c7daf6ec44e25f637158d4c213c7bc9d8ac8e39bf64e67b44abdc03db070"
+        }
         _ => return None,
     };
     let authored = super::main_e177_final_inputs::declared_history_inputs::expected_value(

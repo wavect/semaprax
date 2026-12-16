@@ -625,6 +625,12 @@ fn external_consumer_cannot_extract_handles_or_reach_the_sys_quarantine() {
     let root = root("opacity");
     std::fs::create_dir(root.join("src")).unwrap();
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Resolve from the workspace lock: a fresh resolution fails once a locked version is yanked.
+    std::fs::copy(
+        manifest_dir.join("../../Cargo.lock"),
+        root.join("Cargo.lock"),
+    )
+    .unwrap();
     std::fs::write(
         root.join("Cargo.toml"),
         format!(

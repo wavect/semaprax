@@ -26,7 +26,7 @@ pub struct ProjectFixture(TempDir);
 
 impl ProjectFixture {
     pub fn calculator(label: &str) -> Self {
-        let root = TempDir::new(&format!("fixture-{label}"));
+        let root = TempDir::new_canonical(&format!("fixture-{label}"));
         std::fs::create_dir_all(root.join("src")).unwrap();
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
         for relative in PROJECT_FILES {
@@ -130,7 +130,7 @@ pub fn subject(project_revision: &str, workspace_revision: &str) -> Value {
 
 pub fn run_web_carrier(build: &Value, label: &str) -> BTreeMap<String, Vec<u8>> {
     let files = validate_web_carrier(build).unwrap();
-    let root = TempDir::new(&format!("web-{label}"));
+    let root = TempDir::new_canonical(&format!("web-{label}"));
     for (path, bytes) in &files {
         std::fs::write(root.path().join(path), bytes).unwrap();
     }
@@ -282,7 +282,7 @@ assert.deepEqual(runtime.call("calculator.divide", 1n, 0n), {ok:false,status:{sc
 }
 
 pub fn run_native_c(source: &str, label: &str, expected: &str, optimizations: &[&str]) {
-    let root = TempDir::new(&format!("native-{label}"));
+    let root = TempDir::new_canonical(&format!("native-{label}"));
     let source_path = root.join("program.c");
     std::fs::write(&source_path, source).unwrap();
     let clang = std::env::var_os("CLANG").unwrap_or_else(|| "clang".into());
@@ -312,7 +312,7 @@ pub fn run_native_c(source: &str, label: &str, expected: &str, optimizations: &[
 }
 
 pub fn run_core_wasm(bytes: &[u8], label: &str, expected: &str) {
-    let root = TempDir::new(&format!("core-wasm-{label}"));
+    let root = TempDir::new_canonical(&format!("core-wasm-{label}"));
     std::fs::write(root.join("program.wasm"), bytes).unwrap();
     std::fs::write(
         root.join("execute.mjs"),
@@ -361,7 +361,7 @@ pub fn native_rust_sdk_required() -> bool {
 }
 
 pub fn run_project_rust_sdk(fixture: &ProjectFixture, label: &str) -> RustSdkFacts {
-    let root = TempDir::new(&format!("rust-{label}"));
+    let root = TempDir::new_canonical(&format!("rust-{label}"));
     let generated = root.join("generated-project-sdk");
     let consumer = root.join("project-consumer");
     let cargo_target = root.join("target");

@@ -8,7 +8,8 @@ pub(super) const PATHS: [&str; 4] = [
 ];
 
 pub(crate) fn calculator(label: &str) -> TempDir {
-    let root = TempDir::new(label);
+    // Project sessions and publication refuse a root that is not spelled canonically.
+    let root = TempDir::new_canonical(label);
     copy_into(&root);
     root
 }

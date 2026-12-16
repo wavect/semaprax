@@ -17,7 +17,7 @@ const FILES: [&str; 4] = [
 struct Fixture(TempDir);
 impl Fixture {
     fn new(interface: bool) -> Self {
-        let root = TempDir::new("analysis-coverage");
+        let root = TempDir::new_canonical("analysis-coverage");
         std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(
             root.join("semaprax.toml"),

@@ -2148,7 +2148,6 @@ fn bind_artifact(
     Err(vec![invariant_error(mismatch)])
 }
 
-
 fn push_string_array(output: &mut crate::bounded_output::CappedString, values: &[&str]) {
     output.push('[');
     for (index, value) in values.iter().enumerate() {

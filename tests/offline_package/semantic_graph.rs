@@ -83,7 +83,7 @@ impl Fixture {
         Self::build(version, PROVIDER_SOURCE_WITH_FOLLOWS)
     }
     fn build(version: &str, provider_source: &str) -> Self {
-        let root = TempDir::new("package-graph");
+        let root = TempDir::new_canonical("package-graph");
         let project = root.join("project");
         std::fs::create_dir(&project).unwrap();
         crate::calculator_project::copy_into(&project);

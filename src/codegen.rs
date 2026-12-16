@@ -2,6 +2,8 @@
 pub mod checked_final_utf8_preflight;
 #[cfg(test)]
 mod checked_string_allocation;
+mod contract_labels;
+use contract_labels::contract_labels;
 mod native_adapter_abi;
 #[cfg(test)]
 pub(crate) mod native_aggregate;
@@ -95,7 +97,7 @@ pub use native_callable_bundle::{
 
 use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, DeclarationId, ExpressionId, ResolvedProgram};
+use crate::hir::{self, DeclarationId, ResolvedProgram};
 macro_rules! format {
     ($($argument:tt)*) => {
         crate::bounded_output::budgeted_format(format_args!($($argument)*))
@@ -1352,55 +1354,6 @@ fn first_backend_diagnostic(diagnostics: Vec<Diagnostic>) -> Diagnostic {
         .cloned()
         .or_else(|| diagnostics.into_iter().next())
         .unwrap_or_else(|| backend_error("HIR resolution failed without a diagnostic"))
-}
-
-fn contract_labels(program: &Program, resolved: &ResolvedProgram) -> HashMap<ExpressionId, String> {
-    let mut labels = HashMap::new();
-    for function in &resolved.functions {
-        let Some(source) = program
-            .functions
-            .iter()
-            .find(|candidate| candidate.stable_id == function.id.as_str())
-        else {
-            continue;
-        };
-        for (expression, source) in function.requires.iter().zip(&source.requires) {
-            labels.insert(expression.id.clone(), crate::format::expr(source, 0));
-        }
-        for (expression, source) in function.ensures.iter().zip(&source.ensures) {
-            labels.insert(expression.id.clone(), crate::format::expr(source, 0));
-        }
-    }
-    // Record Invariants v1: the synthesized `Name#invariant` preconditions
-    // are the record's own clauses, in declaration order.
-    for declaration in &program.types {
-        let identity = format!("{}#invariant", declaration.stable_id);
-        if let Some(function) = resolved
-            .functions
-            .iter()
-            .find(|function| function.id.as_str() == identity)
-        {
-            for (expression, source) in function.requires.iter().zip(declaration.invariants()) {
-                labels.insert(expression.id.clone(), crate::format::expr(source, 0));
-            }
-        }
-    }
-    for instance in &resolved.function_instances {
-        let Some(source) = program
-            .functions
-            .iter()
-            .find(|candidate| candidate.stable_id == instance.template.as_str())
-        else {
-            continue;
-        };
-        for (expression, source) in instance.function.requires.iter().zip(&source.requires) {
-            labels.insert(expression.id.clone(), crate::format::expr(source, 0));
-        }
-        for (expression, source) in instance.function.ensures.iter().zip(&source.ensures) {
-            labels.insert(expression.id.clone(), crate::format::expr(source, 0));
-        }
-    }
-    labels
 }
 
 fn resource_lowering_gate() -> Diagnostic {

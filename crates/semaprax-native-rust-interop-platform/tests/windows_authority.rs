@@ -613,6 +613,12 @@ fn windows_external_consumer_cannot_extract_handles_or_reach_sys_quarantine() {
     let root = root("opacity");
     fs::create_dir(root.join("src")).unwrap();
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Resolve from the workspace lock: a fresh resolution fails once a locked version is yanked.
+    fs::copy(
+        manifest_dir.join("../../Cargo.lock"),
+        root.join("Cargo.lock"),
+    )
+    .unwrap();
     fs::write(
         root.join("Cargo.toml"),
         format!(

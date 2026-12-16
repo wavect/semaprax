@@ -1,5 +1,9 @@
 # Narrower multi-suffix selection
 
+Status: retained evidence; the recorded scope and qualification below apply.
+
+Audience: compiler contributors, tool authors, and reviewers.
+
 The multi-suffix caller already knows that the prefix count is one and that
 there are at least two suffixes. The successor removes the repeated count
 queries and uses place matches for the suffix enum fields. The selector

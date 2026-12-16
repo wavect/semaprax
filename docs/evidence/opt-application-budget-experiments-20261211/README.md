@@ -1,5 +1,9 @@
 # Application budget experiments
 
+Status: retained evidence; the recorded scope and qualification below apply.
+
+Audience: compiler contributors, tool authors, and reviewers.
+
 Both Git patches apply independently to `17d338d309ab9e824e7a4b3e60648712233dacf4`. From that revision, use `git apply --check` with the patch path to check applicability and `git apply` to try the implementation.
 
 [Catalog borrowed AST](catalog-borrowed-ast.patch) includes the selector, its peak accounting and its source-history update. In the installed Catalog project, the completed mode-six attempt went from 87,046,381 to 86,434,382 charged bytes. An otherwise valid variant with one additional type import exposed a regression. The original implementation completed at exactly 88,668,824 bytes. With the selector, the workspace edge proof requested 48 bytes with 1 left and the build failed. This candidate needs a way to reuse the constructor's ownership decision while preserving fallback admission.

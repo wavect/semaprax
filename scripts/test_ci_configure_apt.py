@@ -78,7 +78,9 @@ class AptConfigurationTests(unittest.TestCase):
         self.assertEqual(after, {Path("apt.conf.d/99-semaprax-ci-network"):
                                 b'Acquire::http::Timeout "30";\n'
                                 b'Acquire::https::Timeout "30";\n'
-                                b'Acquire::Retries "2";\n'
+                                b'Acquire::Retries "6";\n'
+                                b'Acquire::Retries::Delay "true";\n'
+                                b'Acquire::Retries::Delay::Maximum "32";\n'
                                 b'DPkg::Lock::Timeout "120";\n'})
 
 

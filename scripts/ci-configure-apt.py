@@ -9,9 +9,15 @@ import re
 UBUNTU_MIRRORS = re.compile(
     r"\bhttps?://(?:azure\.archive|security)\.ubuntu\.com/ubuntu(?=/|\s|$)"
 )
+# A mirror that is mid-sync serves an index whose size disagrees with its
+# release file for a minute or so. Six attempts with apt's doubling delay
+# (1, 2, 4, ... seconds) wait about a minute before the step gives up; the
+# former two attempts finished within three seconds and failed the job.
 NETWORK_CONFIG = '''Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
-Acquire::Retries "2";
+Acquire::Retries "6";
+Acquire::Retries::Delay "true";
+Acquire::Retries::Delay::Maximum "32";
 DPkg::Lock::Timeout "120";
 '''
 

@@ -883,7 +883,10 @@ jobs:
           # toolchain bump cannot land in one place and not the others.
           toolchain="$(cat proofs/kernel0-lean/lean-toolchain)"
           archive="$RUNNER_TEMP/elan.tar.gz"
+          # The digest check below decides whether the bytes are accepted, so
+          # retrying a failed transfer cannot admit a different archive.
           curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+            --retry 5 --retry-all-errors \
             --location --output "$archive" \
             "https://github.com/leanprover/elan/releases/download/$ELAN_RELEASE/elan-x86_64-unknown-linux-gnu.tar.gz"
           echo "$ELAN_SHA256  $archive" | sha256sum --check --strict

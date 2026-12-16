@@ -116,7 +116,7 @@ $linkExe = Resolve-CanonicalNonReparsePath (Join-Path $vcToolsRoot 'bin/Hostx64/
 $linkVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($linkExe).FileVersion
 $linkVersions = @((Lock 'windows.link.version'), (Lock 'windows.link.alternate-version'), (Lock 'windows.link.additional-version'))
 if ($vcToolsVersion -eq $vcToolsV1452) {
-  $linkVersions = @((Lock 'windows.link.v1452-version'))
+  $linkVersions = @((Lock 'windows.link.v1452-version'), (Lock 'windows.link.v1452-alternate-version'))
 }
 if ($linkVersion -notin $linkVersions) { throw "link.exe identity mismatch: $linkVersion" }
 $linkLines = @(& $linkExe '/?' 2>&1)

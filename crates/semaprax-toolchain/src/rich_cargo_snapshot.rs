@@ -84,8 +84,7 @@ impl Snapshot {
     }
 
     fn file(&mut self, label: &str, path: &Path) -> Result<(), CargoExecutionError> {
-        let metadata =
-            fs::symlink_metadata(path).map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+        let metadata = fs::symlink_metadata(path).map_err(build_inputs_changed)?;
         if !path.is_absolute() || !metadata.file_type().is_file() {
             return Err(CargoExecutionError::BuildInputsChanged);
         }
@@ -99,28 +98,17 @@ impl Snapshot {
         let path_text = path
             .to_str()
             .ok_or(CargoExecutionError::BuildInputsChanged)?;
-        let mut held = File::open(path).map_err(|_| CargoExecutionError::BuildInputsChanged)?;
-        if !same_metadata(
-            &metadata,
-            &held
-                .metadata()
-                .map_err(|_| CargoExecutionError::BuildInputsChanged)?,
-        ) {
+        let mut held = File::open(path).map_err(build_inputs_changed)?;
+        if !same_metadata(&metadata, &held.metadata().map_err(build_inputs_changed)?) {
             return Err(CargoExecutionError::BuildInputsChanged);
         }
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
-        held.read_to_end(&mut bytes)
-            .map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+        held.read_to_end(&mut bytes).map_err(build_inputs_changed)?;
         if bytes.len() as u64 != metadata.len()
+            || !same_metadata(&metadata, &held.metadata().map_err(build_inputs_changed)?)
             || !same_metadata(
                 &metadata,
-                &held
-                    .metadata()
-                    .map_err(|_| CargoExecutionError::BuildInputsChanged)?,
-            )
-            || !same_metadata(
-                &metadata,
-                &fs::symlink_metadata(path).map_err(|_| CargoExecutionError::BuildInputsChanged)?,
+                &fs::symlink_metadata(path).map_err(build_inputs_changed)?,
             )
         {
             return Err(CargoExecutionError::BuildInputsChanged);
@@ -145,8 +133,7 @@ impl Snapshot {
             if self.files > MAX_SNAPSHOT_FILES {
                 return Err(CargoExecutionError::BuildInputsChanged);
             }
-            let metadata = fs::symlink_metadata(&directory)
-                .map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+            let metadata = fs::symlink_metadata(&directory).map_err(build_inputs_changed)?;
             if !metadata.file_type().is_dir() {
                 return Err(CargoExecutionError::BuildInputsChanged);
             }
@@ -156,9 +143,9 @@ impl Snapshot {
             frame(&mut self.hash, label.as_bytes());
             frame(&mut self.hash, relative_text.as_bytes());
             let mut entries = fs::read_dir(&directory)
-                .map_err(|_| CargoExecutionError::BuildInputsChanged)?
+                .map_err(build_inputs_changed)?
                 .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+                .map_err(build_inputs_changed)?;
             entries.sort_by_key(|entry| entry.file_name());
             for entry in entries.into_iter().rev() {
                 let path = entry.path();
@@ -175,9 +162,7 @@ impl Snapshot {
                     return Err(CargoExecutionError::BuildInputsChanged);
                 }
                 let next = relative.join(name);
-                let kind = entry
-                    .file_type()
-                    .map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+                let kind = entry.file_type().map_err(build_inputs_changed)?;
                 if label == "cargo-home"
                     && relative.as_os_str().is_empty()
                     && name == ".package-cache-mutate"
@@ -200,14 +185,17 @@ impl Snapshot {
             }
             if !same_metadata(
                 &metadata,
-                &fs::symlink_metadata(&directory)
-                    .map_err(|_| CargoExecutionError::BuildInputsChanged)?,
+                &fs::symlink_metadata(&directory).map_err(build_inputs_changed)?,
             ) {
                 return Err(CargoExecutionError::BuildInputsChanged);
             }
         }
         Ok(())
     }
+}
+
+pub(crate) fn build_inputs_changed<E>(_: E) -> CargoExecutionError {
+    CargoExecutionError::BuildInputsChanged
 }
 
 fn same_metadata(left: &Metadata, right: &Metadata) -> bool {

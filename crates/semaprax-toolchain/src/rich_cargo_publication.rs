@@ -88,9 +88,9 @@ pub fn publish_locked_cargo_artifacts(
     }
 
     let target = platform::hold_directory(&invocation.target_dir)
-        .map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+        .map_err(crate::rich_cargo_snapshot::build_inputs_changed)?;
     if !platform::same_directory_path(&target, &invocation.target_dir)
-        .map_err(|_| CargoExecutionError::BuildInputsChanged)?
+        .map_err(crate::rich_cargo_snapshot::build_inputs_changed)?
     {
         return Err(CargoExecutionError::BuildInputsChanged);
     }
@@ -114,7 +114,7 @@ pub fn publish_locked_cargo_artifacts(
             let held = {
                 let current = parents.last().unwrap_or(&target);
                 platform::hold_child_directory(current, component)
-                    .map_err(|_| CargoExecutionError::BuildInputsChanged)?
+                    .map_err(crate::rich_cargo_snapshot::build_inputs_changed)?
             };
             parents.push(held);
         }
@@ -129,9 +129,9 @@ pub fn publish_locked_cargo_artifacts(
             return Err(CargoExecutionError::OutputTooLarge);
         }
         let file = platform::hold_regular_file_bounded(current, final_name, size)
-            .map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+            .map_err(crate::rich_cargo_snapshot::build_inputs_changed)?;
         let bytes = platform::read_exact(&file, size)
-            .map_err(|_| CargoExecutionError::BuildInputsChanged)?;
+            .map_err(crate::rich_cargo_snapshot::build_inputs_changed)?;
         if bytes.len() != size || format!("sha256:{}", hex(&Sha256::digest(&bytes))) != entry.digest
         {
             return Err(CargoExecutionError::BuildInputsChanged);

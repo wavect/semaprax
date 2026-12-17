@@ -9,6 +9,10 @@ mod doctor;
 #[path = "cli_doctor_v1/offline_profiles.rs"]
 mod offline_profiles;
 
+#[cfg(unix)]
+#[path = "../../../tests/support/reserve_dir.rs"]
+mod reserve_dir;
+
 use doctor::{DoctorError, DoctorHost, DoctorTarget};
 
 struct FakeHost {
@@ -397,11 +401,9 @@ fn malformed_offline_profile_selectors_are_cli_errors() {
 fn real_cli_requires_offline_profile_without_path_or_home_fallback() {
     use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
     const IMPLEMENTATION: &[u8] = b"#!/bin/sh\n[ \"$#\" = 1 ] && [ \"$1\" = --version ] || exit 91\nprintf '%s\\n' \"${0##*/}\" >> probe-marker\ncase \"${0##*/}\" in\nrustc) printf 'rustc 1.88.0 (fixture)\\n' ;;\nnode) printf 'v22.14.0\\n' ;;\nclang) printf 'clang version 18.1.0\\n' ;;\n*) exit 92 ;;\nesac\n";
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-doctor-no-fallback-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    // A fresh reservation, so a root left by a crashed run cannot collide; the
+    // test removes each entry itself to prove nothing else was written.
+    let root = reserve_dir::reserve_in(&std::env::temp_dir(), "doctor-no-fallback");
     let root_identity = std::fs::symlink_metadata(&root).unwrap();
     for directory in ["control", "probe", "tools", "home-a", "home-b"] {
         std::fs::create_dir(root.join(directory)).unwrap();

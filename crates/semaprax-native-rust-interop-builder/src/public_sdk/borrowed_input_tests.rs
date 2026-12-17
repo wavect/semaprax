@@ -60,12 +60,8 @@ fn borrowed_regex_adapters_execute_physically_at_o0_o2_and_reject_guard_copy_con
     assert!(Path::new(&cargo).is_absolute());
     assert!(REGEX_LOCK.contains("name = \"regex\"\nversion = \"1.13.1\""));
 
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-ri06-borrowed-input-{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new("ri06-borrowed-input");
+    let root = root_scratch.to_path_buf();
     let target_root = private_target_root();
     let _ = fs::remove_dir_all(&target_root);
     require_disk_space(&target_root);

@@ -124,8 +124,8 @@ fn opaque_owner_return_helpers_execute_with_cleanup_failure_controls() {
     let generated = prepare_opaque_owner_native(&program, "owner.run").unwrap();
     let repeated = prepare_opaque_owner_native(&program, "owner.run").unwrap();
     assert_eq!(generated.c_source, repeated.c_source);
-    let root = std::env::temp_dir().join(format!("semaprax-owner-return-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new("owner-return");
+    let root = root_scratch.to_path_buf();
     fs::write(root.join("owner.h"), &generated.header).unwrap();
     let premature = generated
         .c_source

@@ -292,9 +292,8 @@ fn resolved_owner_undersized_workspace_aborts_before_post_drop_marker() {
         return;
     }
 
-    let marker_root =
-        std::env::temp_dir().join(format!("semaprax-resolved-dispose-{}", std::process::id()));
-    std::fs::create_dir(&marker_root).expect("create child marker directory");
+    let marker_root_scratch = crate::test_temp_dir::TempDir::new("resolved-dispose");
+    let marker_root = marker_root_scratch.to_path_buf();
     let output = Command::new(std::env::current_exe().expect("test executable path"))
             .arg("implementation::tests::resolved_disposal::resolved_owner_undersized_workspace_aborts_before_post_drop_marker")
             .arg("--exact")
@@ -477,11 +476,8 @@ fn prebuilt_exact_depth_program_prepares_and_disposes_in_child() {
         std::process::exit(0);
     }
 
-    let marker_root = std::env::temp_dir().join(format!(
-        "semaprax-prebuilt-depth-dispose-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&marker_root).expect("create hosted marker directory");
+    let marker_root_scratch = crate::test_temp_dir::TempDir::new("prebuilt-depth-dispose");
+    let marker_root = marker_root_scratch.to_path_buf();
     for (shape, depth, marker) in [
         ("if", "512", DONE),
         ("if", "513", REJECTED),

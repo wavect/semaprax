@@ -166,8 +166,8 @@ fn owned_string_generated_execution_and_allocation_controls() {
     let clang = std::env::var("CLANG").expect("absolute clang");
     let p = semaprax::check(SOURCE, "native-string.spx").unwrap();
     let generated = prepare_owned_string_native(&p, "text.run").unwrap();
-    let root = std::env::temp_dir().join(format!("semaprax-owned-string-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new("owned-string");
+    let root = root_scratch.to_path_buf();
     fs::write(root.join("owner.h"), &generated.header).unwrap();
     // Inject refusal at the actual fallible bridge-reservation boundary.
     let reserve = generated.rust_adapter.replace(

@@ -837,11 +837,8 @@ mod tests {
         // owner token and returned `str` carry the one borrow lifetime.
         // Compile it as a negative control so a future lifetime weakening is
         // visible even though the private model has no public C ABI yet.
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-ri06-returned-view-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).expect("create private rustc fixture directory");
+        let root_scratch = crate::test_temp_dir::TempDir::new("ri06-returned-view");
+        let root = root_scratch.to_path_buf();
         let source = root.join("returned_view_escape.rs");
         std::fs::write(
             &source,
@@ -890,11 +887,8 @@ pub fn escape_view() -> OwnerView<'static> {
         // Compile the exact higher-ranked callback shape used by
         // `with_borrowed_str`. The returned `&str` must not be able to borrow
         // from the invocation-only argument.
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-ri06-borrow-escape-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).expect("create private rustc fixture directory");
+        let root_scratch = crate::test_temp_dir::TempDir::new("ri06-borrow-escape");
+        let root = root_scratch.to_path_buf();
         let source = root.join("borrow_escape.rs");
         std::fs::write(
             &source,

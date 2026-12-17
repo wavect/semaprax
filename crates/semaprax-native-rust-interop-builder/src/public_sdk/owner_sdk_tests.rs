@@ -76,8 +76,8 @@ fn generated_opaque_owner_source_and_cleanup_execute_physically() {
     let repeated = prepare_opaque_owner_native(&program, "owner.run").unwrap();
     assert_eq!(generated.c_source, repeated.c_source);
     assert_eq!(generated.rust_adapter, repeated.rust_adapter);
-    let root = std::env::temp_dir().join(format!("semaprax-owner-native-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new("owner-native");
+    let root = root_scratch.to_path_buf();
     fs::write(root.join("owner.h"), &generated.header).unwrap();
     for (label, optimization, c, adapter, success) in [
         (

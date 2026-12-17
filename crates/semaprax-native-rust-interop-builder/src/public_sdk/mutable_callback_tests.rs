@@ -33,8 +33,8 @@ fn mutable_callback_renderer_binds_exact_canonical_source_and_refuses_bad_body()
 
 #[test]
 fn mutable_callback_safe_owner_requires_exclusive_borrow_and_same_thread() {
-    let root = std::env::temp_dir().join(format!("spx-mutable-sdk-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new("spx-mutable-sdk");
+    let root = root_scratch.to_path_buf();
     std::fs::write(
         root.join("adapter.rs"),
         include_str!("mutable_callback_rust.template"),
@@ -85,8 +85,8 @@ fn mutable_callback_safe_owner_requires_exclusive_borrow_and_same_thread() {
 
 #[test]
 fn mutable_callback_physical_consumer_preserves_state_on_checked_failures() {
-    let root = std::env::temp_dir().join(format!("spx-mutable-consumer-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new("spx-mutable-consumer");
+    let root = root_scratch.to_path_buf();
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let clang = std::env::var_os("CLANG").unwrap_or_else(|| "clang".into());
     for (label, source, main, optimization, expected) in [

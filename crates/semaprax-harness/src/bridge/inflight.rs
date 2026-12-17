@@ -579,8 +579,8 @@ mod tests {
     /// Settle `out` for `step`, then report whether a restarted invoker would
     /// admit the same step again.
     fn replayable_after(name: &str, out: &Outcome, cancelled: bool) -> (bool, Value) {
-        let root = std::env::temp_dir().join(format!("hp-mf04-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root_scratch = crate::test_temp_dir::TempDir::new(&format!("hp-mf04-{name}"));
+        let root = root_scratch.to_path_buf();
         std::fs::create_dir_all(&root).unwrap();
         let inv = invoker(&root);
         let home = root.join("home");
@@ -641,8 +641,8 @@ mod tests {
 
     #[test]
     fn failed_unsent_terminal_is_surfaced_and_does_not_authorize_retry() {
-        let root = std::env::temp_dir().join(format!("hp-mf04-fault-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root_scratch = crate::test_temp_dir::TempDir::new("hp-mf04-fault");
+        let root = root_scratch.to_path_buf();
         std::fs::create_dir_all(&root).unwrap();
         let home = root.join("home");
         let inv = invoker(&root);

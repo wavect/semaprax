@@ -475,8 +475,8 @@ mod tests {
 
     #[test]
     fn uncertain_and_begun_steps_are_never_replayed() {
-        let dir = std::env::temp_dir().join(format!("hp-hn18-journal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir_scratch = crate::test_temp_dir::TempDir::new("hp-hn18-journal");
+        let dir = dir_scratch.to_path_buf();
         let mut j = Journal::open(&dir, "l").unwrap();
         assert!(j.may_run("gen"));
         j.append("gen", "begin", json!({})).unwrap();
@@ -499,8 +499,8 @@ mod tests {
 
     #[test]
     fn one_writer_wins_a_barrier_race_for_the_same_step() {
-        let dir = std::env::temp_dir().join(format!("hp-ma03-journal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir_scratch = crate::test_temp_dir::TempDir::new("hp-ma03-journal");
+        let dir = dir_scratch.to_path_buf();
         let barrier = Arc::new(std::sync::Barrier::new(8));
         let claims: Vec<bool> = (0..8)
             .map(|_| {
@@ -530,8 +530,8 @@ mod tests {
 
     #[test]
     fn injected_faults_leave_exactly_what_reached_storage() {
-        let dir = std::env::temp_dir().join(format!("hp-ma09-journal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir_scratch = crate::test_temp_dir::TempDir::new("hp-ma09-journal");
+        let dir = dir_scratch.to_path_buf();
         let mut j = Journal::open(&dir, "l").unwrap();
         j.append("s", "begin", json!({})).unwrap();
         j.set_fault(Some(Arc::new(|st| (st == "done").then_some(Fault::Write))));
@@ -591,8 +591,8 @@ mod tests {
         if let Ok(mode) = std::env::var("JMA_CHILD") {
             return child(&mode);
         }
-        let dir = std::env::temp_dir().join(format!("hp-ma03-proc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir_scratch = crate::test_temp_dir::TempDir::new("hp-ma03-proc");
+        let dir = dir_scratch.to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let name = "workflow::journal::tests::two_real_processes_claim_one_step_and_exit_releases_ownership";
         let spawn = |mode: &str, id: &str| {
@@ -632,8 +632,8 @@ mod tests {
         if let Ok(mode) = std::env::var("JMA_CHILD") {
             return child(&mode);
         }
-        let dir = std::env::temp_dir().join(format!("hp-mf02-proc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir_scratch = crate::test_temp_dir::TempDir::new("hp-mf02-proc");
+        let dir = dir_scratch.to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
         let name =
             "workflow::journal::tests::two_real_processes_with_primed_indexes_claim_one_step";
@@ -667,10 +667,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("hp-mf02-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        d
+    /// A fresh scratch directory, removed when the returned guard drops.
+    fn tmp(name: &str) -> crate::test_temp_dir::TempDir {
+        crate::test_temp_dir::TempDir::new(&format!("hp-mf02-{name}"))
     }
 
     fn idx_open(d: &Path, c: &Arc<JournalIndex>) -> HarnessResult<Journal> {

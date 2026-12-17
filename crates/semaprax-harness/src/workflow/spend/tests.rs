@@ -53,10 +53,9 @@ fn priced() -> Billing {
     Billing::Priced("synthetic-v1".into())
 }
 
-fn dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("hp-tc03-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    d
+/// A fresh scratch directory, removed when the returned guard drops.
+fn dir(tag: &str) -> crate::test_temp_dir::TempDir {
+    crate::test_temp_dir::TempDir::new(&format!("hp-tc03-{tag}"))
 }
 
 fn receipt(payload: Value) -> ProposalReceipt {
@@ -821,7 +820,10 @@ fn ten() -> Settlement {
 }
 
 /// Reserve 100/100, then attempt a 10/10 settlement under `fault`.
-fn faulted(tag: &str, fault: super::super::journal::Fault) -> (PathBuf, Journal, SpendBook) {
+fn faulted(
+    tag: &str,
+    fault: super::super::journal::Fault,
+) -> (crate::test_temp_dir::TempDir, Journal, SpendBook) {
     let d = dir(tag);
     let mut j = Journal::open(&d, "l").unwrap();
     let mut b = SpendBook {

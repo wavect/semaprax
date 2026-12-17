@@ -382,8 +382,8 @@ mod tests {
 
     #[test]
     fn v2_grant_binds_helper_files_but_legacy_grant_does_not() {
-        let root = std::env::temp_dir().join(format!("hp-hn19-launch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root_scratch = crate::test_temp_dir::TempDir::new("hp-hn19-launch");
+        let root = root_scratch.to_path_buf();
         let dir = root.join("adapter");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(root.join("project")).unwrap();

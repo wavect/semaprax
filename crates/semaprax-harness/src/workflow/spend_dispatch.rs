@@ -399,8 +399,8 @@ mod router_settlement_tests {
         assert!(none(&priced, 2, &over));
         assert!(none(&rec(Billing::NonBilled("local".into())), 1, &over));
         // Persisted before commit; blocks paid work, also after reopen.
-        let d = std::env::temp_dir().join(format!("hp-dv21-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d_scratch = crate::test_temp_dir::TempDir::new("hp-dv21");
+        let d = d_scratch.to_path_buf();
         let mut j = Journal::open(&d, "l").unwrap();
         let mut b = SpendBook::default();
         b.reserve(&mut j, priced.clone()).unwrap();

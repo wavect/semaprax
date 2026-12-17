@@ -7,6 +7,9 @@
 
 pub mod diag;
 pub mod json;
+#[cfg(test)]
+#[path = "../../../tests/support/temp_dir.rs"]
+mod test_temp_dir;
 
 pub mod assets;
 pub mod bench;

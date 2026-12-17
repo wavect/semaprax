@@ -9,7 +9,6 @@ use std::path::Path;
 use crate::cli_fixture::{cli, Fixture};
 
 use crate::dependency_fixture::{self, digest_hex};
-use semaprax::package_lock_v3;
 use semaprax::project::ProjectManifest;
 use serde_json::Value;
 
@@ -278,9 +277,9 @@ fn lock_bound_fetch_files_only_the_exact_held_subject_set() {
         "examples/calculator.spx",
         &[],
     );
-    let lock = package_lock_v3::generate(
+    let lock = semaprax::package_lock_v3::generate(
         std::slice::from_ref(&meaning),
-        &package_lock_v3::LockOptions::default(),
+        &semaprax::package_lock_v3::LockOptions::default(),
     )
     .expect("exact lock");
     std::fs::create_dir_all(root.join("inbox")).unwrap();

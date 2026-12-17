@@ -1,6 +1,5 @@
 //! Retained two-module HIR identity planning for later modular law proofs.
 use crate::image_project::ProjectFixture;
-use std::path::PathBuf;
 
 use semaprax::assurance_manifest::modular_law::{plan, Refusal};
 use semaprax::project::with_authenticated_project;
@@ -702,7 +701,8 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     let extra = "@id(\"accounting.twice\")\nfn twice(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ value + value + 2 }\n@id(\"accounting.repeat\")\nfn repeat(value: i64) -> i64\n requires value >= 0\n requires value <= 100\n ensures result == value + value + 2\n{ twice(value) }\n";
     let fixture = Fixture::with_repeat("cache", CORE, extra);
     let revision = fixture.project.revision();
-    let path = PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").expect("installed Z3 path"));
+    let path =
+        std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").expect("installed Z3 path"));
     let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").expect("installed Z3 version");
     let cancellation = AgentCancellation::new();
     let tool = InstalledProofTool::open_modular_scalar(

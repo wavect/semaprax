@@ -1202,19 +1202,18 @@ impl DescriptorProjection {
             #[cfg(not(target_os = "ios"))]
             settle_symbol,
             capacities: SettlementBufferCapacities {
-                request: usize::try_from(raw[0])
-                    .map_err(|_| OpenError::InvalidSettlementCapacities)?,
-                execute_response: usize::try_from(raw[1])
-                    .map_err(|_| OpenError::InvalidSettlementCapacities)?,
-                frame: usize::try_from(raw[2])
-                    .map_err(|_| OpenError::InvalidSettlementCapacities)?,
-                decision: usize::try_from(raw[3])
-                    .map_err(|_| OpenError::InvalidSettlementCapacities)?,
-                candidate_receipt: usize::try_from(raw[5])
-                    .map_err(|_| OpenError::InvalidSettlementCapacities)?,
+                request: capacity(raw[0])?,
+                execute_response: capacity(raw[1])?,
+                frame: capacity(raw[2])?,
+                decision: capacity(raw[3])?,
+                candidate_receipt: capacity(raw[5])?,
             },
         })
     }
+}
+
+fn capacity(raw: u32) -> Result<usize, OpenError> {
+    usize::try_from(raw).map_err(|_| OpenError::InvalidSettlementCapacities)
 }
 
 fn descriptor_has_target_and_profile(bytes: &[u8], expected_target: &str, profile: u32) -> bool {

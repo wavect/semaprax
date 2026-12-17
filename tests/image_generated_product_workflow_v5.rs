@@ -1272,7 +1272,11 @@ fn complete_hostile_typescript_artifact(request: &[u8], response: &[u8]) {
     transcript.extend_from_slice(serde_json::to_string(&row).unwrap().as_bytes());
     transcript.push(b'\n');
     observation["artifacts"] = json!([{"path":"hostile-workflow.transcript.ndjson","bytes":transcript.len(),"sha256":sha256(&transcript)}]);
-    let tag = format!("{}.tmp", std::process::id());
+    let serial = {
+        static S: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        S.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    };
+    let tag = format!("{}.{serial}.tmp", std::process::id());
     let transcript_tmp = root.join(format!("hostile-workflow.transcript.ndjson.{tag}"));
     let observation_tmp = root.join(format!("hostile-workflow.observation.json.{tag}"));
     fs::write(&transcript_tmp, transcript).unwrap();

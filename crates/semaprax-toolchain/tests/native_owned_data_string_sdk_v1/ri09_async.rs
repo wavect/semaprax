@@ -97,7 +97,14 @@ fn locked_reqwest_response_enters_checked_semaprax_bytes_export() {
         .unwrap();
     assert!(target.starts_with(checkout.join("target")));
 
-    let root = std::env::temp_dir().join(format!("semaprax-ri09-checked-{}", std::process::id()));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "semaprax-ri09-checked-{}-{nanos}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     let root = root.canonicalize().unwrap();

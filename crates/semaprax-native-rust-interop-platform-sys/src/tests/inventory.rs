@@ -83,7 +83,14 @@ fn prepared_inventory_record_parser_rejects_malformed_and_stale_bytes() {
 fn prepared_inventory_seek_reset_and_authentication_failures_are_bounded() {
     let base = std::fs::canonicalize(std::env::temp_dir())
         .unwrap()
-        .join(format!("semaprax-inventory-failure-{}", std::process::id()));
+        .join(format!(
+            "semaprax-inventory-failure-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
     for (suffix, failures, expected_scans) in [
         ("initial", (true, false, false, false), 0),
         ("reset", (false, true, false, false), 1),
@@ -120,8 +127,12 @@ fn prepared_inventory_rebound_close_failure_is_fail_stop() {
     let root = std::fs::canonicalize(std::env::temp_dir())
         .unwrap()
         .join(format!(
-            "semaprax-inventory-close-failure-{}",
-            std::process::id()
+            "semaprax-inventory-close-failure-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
     let _ = std::fs::remove_dir_all(&root);
     let status = std::process::Command::new(std::env::current_exe().unwrap())

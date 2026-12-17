@@ -355,7 +355,11 @@ fn malformed_workspace_response(fixture: &Fixture) -> String {
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) {
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
+    let serial = {
+        static S: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        S.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    };
+    let temporary = path.with_extension(format!("tmp-{}-{serial}", std::process::id()));
     let mut file = fs::File::create(&temporary).unwrap();
     file.write_all(bytes).unwrap();
     file.sync_all().unwrap();

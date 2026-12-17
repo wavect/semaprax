@@ -878,8 +878,12 @@ fn composed_online_path_mirror_timeout_leaves_the_held_store_unchanged() {
         publishers: &publisher_paths,
         registry: &f.admitted.0,
     };
+    // The server stalls far past the client's read timeout, so finishing well
+    // short of the stall proves the timeout fired; the gap absorbs a loaded
+    // host's store setup and scheduling inside the measured span.
     let timeout = Duration::from_millis(200);
-    let (origin, worker) = spawn_stalling_server(Duration::from_millis(900));
+    let stall = Duration::from_millis(3000);
+    let (origin, worker) = spawn_stalling_server(stall);
     let authority =
         MirrorNetworkAuthority::new(MirrorOrigin::parse(&origin).unwrap(), timeout).unwrap();
     let mut transport = LoopbackMirrorTransport;
@@ -915,7 +919,7 @@ fn composed_online_path_mirror_timeout_leaves_the_held_store_unchanged() {
         "the read timeout must be a genuine elapsed wait, not an instant fake failure: {elapsed:?}"
     );
     assert!(
-        elapsed < Duration::from_millis(900),
+        elapsed < stall - Duration::from_millis(500),
         "the client must not wait for the server's full stall: {elapsed:?}"
     );
     assert_eq!(

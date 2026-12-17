@@ -296,8 +296,11 @@ fn deadline_kills_group_and_respects_the_retry_boundary() {
         let fx = fixture();
         let m = mgr(|_| {});
         let h = m.prepare(PROJECT, hostile(&fx, "ignore_cancel")).unwrap();
+        // The adapter never answers, so the deadline always fires; it must
+        // only leave a loaded host time to spawn, initialize and send the
+        // request, which the retry boundary below depends on.
         let mut r = decide("i1");
-        r.deadline_ms = 400;
+        r.deadline_ms = 2000;
         let out = h.invoke(&r, class, &CancelToken::new());
         let (adapter, grandchild) = wait_pids(&fx);
         assert_gone(adapter);

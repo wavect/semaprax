@@ -201,7 +201,9 @@ fn deadline_elapsing_during_initialize_queues_no_frame() {
                     ("HOSTILE_MODE", "slow_initialize"),
                     ("HOSTILE_INIT_MS", "4000"),
                 ],
-                |_| {},
+                // Admit the slow initialize, so no handshake kill can be
+                // counted as a crash while the test inspects the adapter.
+                |v| v["resources"]["handshake_timeout_ms"] = json!(10_000),
             ),
         )
         .unwrap();
@@ -241,19 +243,25 @@ fn request_expiring_while_another_owns_the_start_gate_queues_no_frame() {
                 &fx,
                 &[
                     ("HOSTILE_MODE", "slow_initialize"),
-                    ("HOSTILE_INIT_MS", "600"),
+                    // The owner must still hold the start gate when the late
+                    // request's 150 ms deadline expires, even on a loaded host;
+                    // the handshake and invoke limits are raised so the owner's
+                    // slow initialize is still admitted and dispatched.
+                    ("HOSTILE_INIT_MS", "3000"),
                 ],
-                |v| v["resources"]["max_concurrency"] = json!(2),
+                |v| {
+                    v["resources"]["max_concurrency"] = json!(2);
+                    v["resources"]["handshake_timeout_ms"] = json!(10_000);
+                    v["resources"]["invoke_timeout_ms"] = json!(20_000);
+                },
             ),
         )
         .unwrap();
     let h2 = h.clone();
     let owner = std::thread::spawn(move || {
-        h2.invoke(
-            &decide("owner"),
-            InvocationClass::SideEffecting,
-            &CancelToken::new(),
-        )
+        let mut req = decide("owner");
+        req.deadline_ms = 20_000;
+        h2.invoke(&req, InvocationClass::SideEffecting, &CancelToken::new())
     });
     // Let the owner take the start gate before the short-deadline request.
     let end = Instant::now() + Duration::from_secs(5);

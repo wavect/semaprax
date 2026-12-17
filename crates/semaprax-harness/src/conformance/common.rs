@@ -517,7 +517,17 @@ fn cancel_group_kill(h: &Target, dec: &(CapabilityKind, &str, Value)) -> Case {
     let pf = pidfile.clone();
     let waiter = std::thread::spawn(move || {
         let end = Instant::now() + Duration::from_secs(10);
-        while !pf.exists() && Instant::now() < end {
+        // The pidfile exists before the adapter has written both pids, so
+        // wait for both: cancelling earlier races the grandchild's spawn.
+        let recorded = || {
+            std::fs::read_to_string(&pf)
+                .unwrap_or_default()
+                .split_whitespace()
+                .filter(|x| x.parse::<i32>().is_ok())
+                .count()
+                >= 2
+        };
+        while !recorded() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
         }
         std::thread::sleep(Duration::from_millis(50));

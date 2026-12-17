@@ -1,8 +1,5 @@
 use super::*;
-use std::{
-    fs,
-    process::{Command, Output},
-};
+use std::{fs, process::Command};
 
 const SOURCE: &str = r#"module demanded.fixture;
 @id("demand.host") interface Host permits { } {
@@ -173,15 +170,8 @@ fn requests() -> Vec<RustDemandSelection> {
         },
     ]
 }
+use super::test_process::success as succeeded;
 use crate::test_temp_dir::TempDir;
-fn succeeded(output: Output) -> Output {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    output
-}
 
 #[test]
 fn demanded_bindings_execute_checked_semaprax_calls_and_map_trait_refusal() {

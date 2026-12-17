@@ -702,6 +702,8 @@ mod owner_borrowed_result_tests;
 mod owner_return_tests;
 #[cfg(test)]
 mod owner_sdk_tests;
+#[cfg(test)]
+mod test_process;
 
 #[cfg(test)]
 mod target_tests;

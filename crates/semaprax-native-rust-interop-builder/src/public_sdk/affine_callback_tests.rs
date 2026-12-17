@@ -1,5 +1,5 @@
 use super::*;
-use std::process::{Command, Output};
+use std::process::Command;
 
 const SOURCE: &str = r#"
 module affine.fixture;
@@ -11,13 +11,7 @@ module affine.fixture;
 @id("app.main") fn main() -> i64 { 0 }
 "#;
 
-fn success(output: Output) {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
+use super::test_process::success;
 use crate::test_temp_dir::TempDir;
 
 #[test]

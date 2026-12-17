@@ -1,8 +1,5 @@
 use super::*;
-use std::{
-    fs,
-    process::{Command, Output},
-};
+use std::{fs, process::Command};
 const SOURCE: &str = r#"
 module ri08.callbacks;
 @id("callback.factory")
@@ -305,15 +302,8 @@ fn authenticated_project_source_route_isolates_m2_from_unified_indexed_imports()
         .adapter_rust
         .contains("pub fn as_fn_mut"));
 }
+use super::test_process::success;
 use crate::test_temp_dir::TempDir;
-fn success(output: Output) -> Output {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    output
-}
 #[test]
 fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
     let generated =

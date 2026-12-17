@@ -1,8 +1,5 @@
 use super::*;
-use std::{
-    fs,
-    process::{Command, Output},
-};
+use std::{fs, process::Command};
 const SOURCE: &str = r#"
 module ri08.registration;
 permit {callback.registry}
@@ -77,14 +74,8 @@ fn main(){
  }
 }
 "#;
+use super::test_process::success;
 use crate::test_temp_dir::TempDir;
-fn success(output: Output) {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 fn selection() -> NativeRegistrySelection {
     NativeRegistrySelection {
         callback: NativeCallbackSelection {

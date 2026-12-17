@@ -1,8 +1,5 @@
 use super::*;
-use std::{
-    fs,
-    process::{Command, Output},
-};
+use std::{fs, process::Command};
 const FIXTURE: &str = include_str!("../../fixtures/callback-trait/callback_fixture.rs");
 const ENVELOPE: &[u8] = include_bytes!("../../fixtures/callback-trait/index-envelope.json");
 const SOURCE: &str = r#"module selected.callback;
@@ -192,14 +189,7 @@ fn indexed_trait_callback_exact_identity_and_shape_refusals() {
         "public, monomorphic",
     );
 }
-fn success(output: Output) {
-    assert!(
-        output.status.success(),
-        "stdout:{}\nstderr:{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
+use super::test_process::success;
 #[test]
 fn indexed_trait_callback_physical_safe_impl_and_retained_state() {
     let index = index(&captured());

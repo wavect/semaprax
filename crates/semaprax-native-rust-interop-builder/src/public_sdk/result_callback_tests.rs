@@ -1,8 +1,5 @@
 use super::*;
-use std::{
-    fs,
-    process::{Command, Output},
-};
+use std::{fs, process::Command};
 const SOURCE: &str = r#"module ri08.result;
 @id("callback.next") fn next(state:i64,value:i64)->Result<i64,i64>
  requires value != -3 ensures value != 13 {
@@ -52,14 +49,7 @@ fn selection() -> NativeResultCallbackSelection {
         error_type: "Error".into(),
     }
 }
-fn success(output: Output) {
-    assert!(
-        output.status.success(),
-        "stdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
+use super::test_process::success;
 #[test]
 fn rich_result_callback_checked_domain_and_physical_failure_channels() {
     let generated =

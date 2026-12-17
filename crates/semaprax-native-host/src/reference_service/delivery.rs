@@ -658,13 +658,7 @@ fn evidence_digest(receipt: &HttpDeliveryReceipt) -> String {
     super::content_digest(receipt.evidence().render().as_bytes())
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
+use crate::hex::hex;
 
 #[cfg(test)]
 mod tests {

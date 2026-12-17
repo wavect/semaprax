@@ -78,6 +78,7 @@ mod desktop_app_harness;
 #[cfg(feature = "unstable-apple-swift-harness")]
 mod ios_swift_harness;
 
+// Desktop/server adapters render digests; the remaining users are tests.
 #[cfg(not(target_os = "ios"))]
 mod authority;
 #[cfg(not(target_os = "ios"))]
@@ -94,6 +95,8 @@ mod descriptor_v2_integration;
 mod descriptor_v3;
 #[cfg(all(test, not(target_os = "ios")))]
 mod descriptor_v3_integration;
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+mod hex;
 #[cfg(feature = "unstable-ios-simulator-harness")]
 mod ios_simulator_harness;
 mod receipt_authority;

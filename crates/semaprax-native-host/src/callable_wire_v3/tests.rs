@@ -978,15 +978,7 @@ fn independent_host_encoders_match_all_six_compiler_known_answers() {
     );
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(value, "{byte:02x}").unwrap();
-    }
-    value
-}
+use crate::hex::hex;
 
 fn build_accepted(
     descriptor: &Descriptor,

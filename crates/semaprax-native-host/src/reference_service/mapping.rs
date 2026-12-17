@@ -557,13 +557,7 @@ fn current_tick() -> Option<u64> {
         .map(|duration| duration.as_secs())
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
+use crate::hex::hex;
 
 fn parse_body(exchange: &HttpExchange, keys: &[&str]) -> Option<Vec<(String, JsonValue)>> {
     if exchange.body.len() > MAX_BODY_BYTES {

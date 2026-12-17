@@ -195,14 +195,7 @@ fn reseal(descriptor: &mut Descriptor) {
     ) = derive_symbols(&descriptor.fingerprints);
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        write!(value, "{byte:02x}").unwrap();
-    }
-    value
-}
+use crate::hex::hex;
 
 #[test]
 fn canonical_metadata_round_trips_and_binds_every_surface() {

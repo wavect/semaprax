@@ -1,4 +1,3 @@
-use std::fmt::Write;
 use std::num::NonZeroU64;
 
 use sha2::{Digest, Sha256};
@@ -151,9 +150,4 @@ fn challenges_bind_every_identity_field() {
     );
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut output, byte| {
-        write!(output, "{byte:02x}").unwrap();
-        output
-    })
-}
+use crate::hex::hex;

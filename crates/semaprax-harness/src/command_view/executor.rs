@@ -151,11 +151,16 @@ fn drain<R: Read + Send + 'static>(
             a.total += n as u64;
             let room = mem_cap.saturating_sub(a.head.len());
             a.head.extend_from_slice(&buf[..n.min(room)]);
-            let stored = a.stored;
-            if let Some(f) = a.file.as_mut() {
-                let take = (max_stream.saturating_sub(stored) as usize).min(n);
-                if take > 0 && f.write_all(&buf[..take]).is_ok() {
-                    a.stored += take as u64;
+            let take = (max_stream.saturating_sub(a.stored) as usize).min(n);
+            if take > 0 {
+                if let Some(f) = a.file.as_mut() {
+                    if f.write_all(&buf[..take]).is_ok() {
+                        a.stored += take as u64;
+                    } else {
+                        // Appending after a failed write would leave a gap, so
+                        // the spill file stops at the last complete chunk.
+                        a.file = None;
+                    }
                 }
             }
         }

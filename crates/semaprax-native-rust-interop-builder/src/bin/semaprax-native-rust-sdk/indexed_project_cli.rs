@@ -428,6 +428,10 @@ pub(super) fn run_prepare(arguments: impl IntoIterator<Item = OsString>) -> Exit
         }
     };
     if file.write_all(index.canonical_json().as_bytes()).is_err() || file.sync_all().is_err() {
+        // This call created the file, so a failed write must not leave a
+        // truncated index at the published path.
+        drop(file);
+        let _ = std::fs::remove_file(&output);
         return refusal("SPX-I233", "prepared index output write failed");
     }
     ExitCode::SUCCESS

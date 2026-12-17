@@ -7,7 +7,8 @@ use semaprax_native_loader::{
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
 
 const GETTER: &str = "spx_descriptor_v3";
 const EXECUTE: &str = "spx_execute_v3";
@@ -18,10 +19,9 @@ const FRAME_BYTES: u32 = 400;
 const DECISION_BYTES: u32 = 172;
 const ACTION_BYTES: u32 = 196;
 const CANDIDATE_BYTES: u32 = 384;
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
 struct Fixture {
-    directory: PathBuf,
+    _directory: temp_dir::TempDir,
     library: PathBuf,
     descriptor: Vec<u8>,
     unload_marker: PathBuf,
@@ -61,17 +61,11 @@ __attribute__((destructor)) static void on_unload(void) {{ FILE *file = fopen({m
         );
         let library = compile_root(&directory, &source, &[]);
         Self {
-            directory,
+            _directory: directory,
             library,
             descriptor,
             unload_marker,
         }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).expect("remove settlement fixture directory");
     }
 }
 
@@ -192,8 +186,6 @@ fn v3_exact_descriptor_binding_rejects_same_capacity_cross_instance_substitution
 
     drop(first);
     drop(second);
-    fs::remove_dir_all(first_directory).expect("remove first binding fixture");
-    fs::remove_dir_all(second_directory).expect("remove second binding fixture");
 }
 
 #[test]
@@ -252,7 +244,6 @@ extern __typeof(shared_entry) {SETTLE} __attribute__((alias("shared_entry"),visi
     // their identical addresses before either provider entry is invoked.
     let error = settlement_error(unsafe { open_admitted_settlement_exact(&library, &descriptor) });
     assert!(matches!(error, OpenError::AliasedSettlementSymbols));
-    fs::remove_dir_all(directory).expect("remove alias fixture");
 }
 
 #[test]
@@ -272,7 +263,6 @@ SPX_API uint32_t {SETTLE}(uint8_t *a,uint32_t b,const uint8_t *c,uint32_t d,uint
     // SAFETY: The root getter/settle ABIs are exact; execute lookup is absent.
     let error = settlement_error(unsafe { open_admitted_settlement_exact(&library, &descriptor) });
     assert!(matches!(error, OpenError::ExecuteLookup(_)));
-    fs::remove_dir_all(directory).expect("remove missing-symbol fixture");
 }
 
 #[test]
@@ -304,7 +294,6 @@ SPX_API uint32_t {SETTLE}(uint8_t *a,uint32_t b,const uint8_t *c,uint32_t d,uint
     // dependency-owned execute address before invocation.
     let error = settlement_error(unsafe { open_admitted_settlement_exact(&library, &descriptor) });
     assert!(matches!(error, OpenError::RootImageProvenanceMismatch));
-    fs::remove_dir_all(directory).expect("remove dependency-symbol fixture");
 }
 
 #[test]
@@ -338,7 +327,6 @@ SPX_API uint32_t {SETTLE}(uint8_t *a,uint32_t b,const uint8_t *c,uint32_t d,uint
     // deliberately belong to the dependency and must fail provenance.
     let error = settlement_error(unsafe { open_admitted_settlement_exact(&library, &descriptor) });
     assert!(matches!(error, OpenError::RootImageProvenanceMismatch));
-    fs::remove_dir_all(directory).expect("remove dependency-descriptor fixture");
 }
 
 fn descriptor(
@@ -439,14 +427,8 @@ fn settlement_error(
     }
 }
 
-fn fixture_directory(label: &str) -> PathBuf {
-    let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!(
-        "semaprax-v3-loader-{label}-{}-{sequence}",
-        std::process::id()
-    ));
-    fs::create_dir(&path).expect("create settlement fixture directory");
-    fs::canonicalize(path).expect("canonical settlement fixture directory")
+fn fixture_directory(label: &str) -> temp_dir::TempDir {
+    temp_dir::TempDir::new_canonical(&format!("semaprax-v3-loader-{label}"))
 }
 
 fn compile_root(directory: &Path, source: &str, extra: &[String]) -> PathBuf {

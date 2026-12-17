@@ -7,7 +7,8 @@ use semaprax_native_loader::{
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
 
 const EXPECTED: &[u8] = b"SPX-native-descriptor-v1";
 const CALLABLE_EXPECTED: &[u8] = &[
@@ -16,23 +17,16 @@ const CALLABLE_EXPECTED: &[u8] = &[
 const CALLABLE_V3_METADATA: &[u8] = &[
     b'S', b'P', b'X', b'N', b'A', b'B', b'I', b'3', 3, 0, 0, 0, 20, 0, 0, 0, 20, 0, 0, 0,
 ];
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
 
 struct Fixture {
-    directory: PathBuf,
+    directory: temp_dir::TempDir,
     library: PathBuf,
     unload_marker: PathBuf,
 }
 
 impl Fixture {
     fn build() -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-native-loader-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory).expect("create isolated fixture directory");
-        let directory = fs::canonicalize(directory).expect("canonical fixture directory");
+        let directory = temp_dir::TempDir::new_canonical("semaprax-native-loader");
         let source = directory.join("provider.c");
         let unload_marker = directory.join("unloaded.marker");
         let library = directory.join(library_filename());
@@ -107,12 +101,6 @@ __attribute__((destructor)) static void spx_on_unload(void) {{
             library,
             unload_marker,
         }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).expect("remove isolated fixture directory");
     }
 }
 
@@ -465,13 +453,7 @@ fn callable_wire_bounds_fail_before_any_invocation() {
 #[cfg(target_os = "linux")]
 #[test]
 fn unix_admission_resolves_dependency_relocations_eagerly() {
-    let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "semaprax-native-loader-eager-{}-{sequence}",
-        std::process::id()
-    ));
-    fs::create_dir(&directory).expect("create eager-resolution fixture directory");
-    let directory = fs::canonicalize(directory).expect("canonical eager fixture directory");
+    let directory = temp_dir::TempDir::new_canonical("semaprax-native-loader-eager");
     let source = directory.join("provider.c");
     let library = directory.join("libprovider-eager.so");
     fs::write(
@@ -511,7 +493,6 @@ int spx_deferred_reference(void) { return spx_missing_dependency(); }
         "lazy dependency resolution incorrectly admitted the fixture",
     );
     assert!(matches!(error, OpenError::LibraryOpen(_)));
-    fs::remove_dir_all(directory).expect("remove eager-resolution fixture directory");
 }
 
 #[test]

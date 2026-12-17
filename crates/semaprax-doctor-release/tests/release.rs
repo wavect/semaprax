@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
 
 use semaprax_doctor_release::{
     create_release, key_information, verify_outputs, verify_release_directory, ReleaseExpectation,
@@ -8,18 +9,10 @@ use semaprax_doctor_release::{
     MANIFEST_SIGNATURE_FILE, PROVISIONER_FILE, REQUEST_FILE, WORKER_FILE,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-doctor-release-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        Self(root)
+        Self(temp_dir::TempDir::new("semaprax-doctor-release"))
     }
     fn file(&self, name: &str, bytes: &[u8], executable: bool) -> PathBuf {
         let path = self.0.join(name);
@@ -37,11 +30,6 @@ impl Fixture {
             .unwrap();
         }
         path
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -81,7 +69,7 @@ fn inputs(fixture: &Fixture, seed: u8) -> ReleaseInputs {
         release_commit: "0123456789abcdef0123456789abcdef01234567".into(),
         target_triple: "x86_64-unknown-linux-musl".into(),
         signing_key: key,
-        output_directory: fixture.0.clone(),
+        output_directory: fixture.0.to_path_buf(),
     }
 }
 

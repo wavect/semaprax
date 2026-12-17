@@ -3,8 +3,9 @@
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt as _};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
 
 use semaprax_doctor_release::{
     activate, create_release, inspect_active, install_from_verified_directory, key_information,
@@ -12,18 +13,10 @@ use semaprax_doctor_release::{
     BUNDLE_FILE, COLLECTOR_FILE, LAUNCHER_FILE, PROVISIONER_FILE, REQUEST_FILE, WORKER_FILE,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct Fixture(PathBuf);
+struct Fixture(temp_dir::TempDir);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-doctor-install-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&root).unwrap();
-        Self(fs::canonicalize(root).unwrap())
+        Self(temp_dir::TempDir::new_canonical("semaprax-doctor-install"))
     }
 
     fn dir(&self, name: &str, mode: u32) -> PathBuf {
@@ -42,12 +35,6 @@ impl Fixture {
         )
         .unwrap();
         path
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

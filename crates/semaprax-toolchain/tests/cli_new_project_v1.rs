@@ -4,7 +4,6 @@ mod application_starter;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(unix)]
 use std::sync::Mutex;
 
@@ -14,29 +13,19 @@ mod new_project;
 #[path = "../../../tests/support/project_directory_link.rs"]
 mod project_directory_link;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
 
 struct Fixture {
+    _dir: temp_dir::TempDir,
     root: PathBuf,
 }
 
 impl Fixture {
     fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-cli-new-project-{label}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        Self {
-            root: root.canonicalize().unwrap(),
-        }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        let dir = temp_dir::TempDir::new_canonical(&format!("semaprax-cli-new-project-{label}"));
+        let root = dir.path().to_path_buf();
+        Self { _dir: dir, root }
     }
 }
 

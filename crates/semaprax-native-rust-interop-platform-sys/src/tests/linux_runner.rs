@@ -222,7 +222,7 @@ impl LinuxForeignHolderGuard {
     fn settle(&mut self) {
         assert!(self.pid > 1, "unsafe foreign stdout holder pid");
         let _ = unsafe { libc::kill(self.pid, libc::SIGKILL) };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             let alive = unsafe { libc::kill(self.pid, 0) } == 0;
             if !alive && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {

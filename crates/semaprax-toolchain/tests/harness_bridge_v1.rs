@@ -1,6 +1,9 @@
 //! HP-04/10/12/16 evidence: harness host bridged to the compiler SDK.
 #![cfg(unix)]
 
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -497,21 +500,18 @@ fn real_ollama_streams_one_generation_with_usage() {
     assert!(events.iter().any(|e| matches!(e, AdapterEvent::Completed)));
 }
 
-fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let p = std::env::temp_dir().join(format!("hpint-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).unwrap();
-    p
+fn scratch_dir(tag: &str) -> temp_dir::TempDir {
+    temp_dir::TempDir::new(&format!("hpint-{tag}"))
 }
 
 #[test]
 fn full_toolchain_harness_status_returns_builtin_fallbacks() {
-    let project = temp_dir("proj");
-    let home = temp_dir("home");
+    let project = scratch_dir("proj");
+    let home = scratch_dir("home");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax-full"))
         .args(["harness", "status", "--json"])
-        .current_dir(&project)
-        .env("SEMAPRAX_HARNESS_HOME", &home)
+        .current_dir(project.path())
+        .env("SEMAPRAX_HARNESS_HOME", home.path())
         .env_remove("SEMAPRAX_COMPILER")
         .output()
         .unwrap();

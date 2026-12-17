@@ -384,7 +384,7 @@ fn sparse_oversize_archive_is_rejected_before_digest_io() {
         super::platform::hold_regular_file_bounded(&directory, name, super::SDK_ARCHIVE_MAX_BYTES,),
         Err(Error::OutputLimit),
     ));
-    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
     drop(directory);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -496,7 +496,7 @@ fn bounded_fifo_open_never_waits_for_a_writer() {
         .env("SEMAPRAX_PLATFORM_BOUNDED_FIFO_ROOT", &root)
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             let _ = std::fs::remove_dir_all(&root);

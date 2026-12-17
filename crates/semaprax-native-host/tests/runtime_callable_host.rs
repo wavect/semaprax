@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
 
 use semaprax::codegen::emit_native_callable_admission;
 use semaprax::conformance::TraceEventKind;
@@ -34,8 +36,6 @@ requires count >= 0
 fn main() -> i64 { 0 }
 "#;
 
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
-
 #[derive(Clone, Copy)]
 enum ProviderBehavior {
     Success,
@@ -52,6 +52,7 @@ struct ProviderOrdinals {
 }
 
 struct Fixture {
+    _temp: temp_dir::TempDir,
     directory: PathBuf,
     library: PathBuf,
     #[cfg(unix)]
@@ -144,13 +145,8 @@ impl Fixture {
         trace_path_certificate: TracePathCertificate,
         provider: String,
     ) -> Self {
-        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-callable-host-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory).expect("create isolated callable fixture directory");
-        let directory = fs::canonicalize(directory).expect("canonical callable fixture directory");
+        let temp = temp_dir::TempDir::new_canonical("semaprax-callable-host");
+        let directory = temp.path().to_path_buf();
         let source = directory.join("provider.c");
         let library = directory.join(library_filename());
         #[cfg(unix)]
@@ -195,6 +191,7 @@ impl Fixture {
         );
         let library = fs::canonicalize(library).expect("canonical callable fixture library");
         Self {
+            _temp: temp,
             directory,
             library,
             #[cfg(unix)]
@@ -220,12 +217,6 @@ impl Fixture {
                 self.trace_path_certificate.clone(),
             )
         }
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).expect("remove isolated callable fixture directory");
     }
 }
 

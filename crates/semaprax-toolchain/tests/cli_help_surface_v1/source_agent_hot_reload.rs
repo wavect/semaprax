@@ -177,7 +177,8 @@ fn config(fixture: &Fixture, name: &str, manifest: &Path) -> PathBuf {
         "task_path": task,
         "task_budget": 1,
         "read_path": read,
-        "deadline_millis": 2_000_000_000_000i64,
+        // The CLI compares this against the wall clock; 2100-01-01, not 2033.
+        "deadline_millis": 4_102_444_800_000i64,
         "ceiling": 3,
         "reservation_units": 1,
         "max_iterations": 2,

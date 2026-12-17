@@ -14,7 +14,6 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 const DEPLOYMENT: &str = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
-const REVISION: &str = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const LIFECYCLE: &str = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 #[derive(Default)]
@@ -109,24 +108,6 @@ fn begin(sink: &mut SourceCheckpointSink<'_>) {
         0,
     )
     .unwrap();
-}
-fn request<'a>(
-    task: &'a LifecycleTask,
-    grammar: &'a OpenCodeGrammar,
-    value: &'a RetainedValue,
-) -> ProposalRequest<'a> {
-    ProposalRequest {
-        turn: 0,
-        attempt: 0,
-        source_revision: REVISION,
-        proposal_schema_digest: &grammar.digest,
-        task,
-        state: value,
-        observation: value,
-        previous_effect: None,
-        previous_rejection: None,
-        remaining_iterations: 1,
-    }
 }
 
 #[test]

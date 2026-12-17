@@ -1,7 +1,7 @@
 //! Checked webhook admission on the explicit signed-timestamp v2 route.
 use super::*;
 use semaprax::project::{derive_project_scaffold_v1_with_layout, ProjectRevision, ScaffoldLayout};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 const STEPS: usize = crate::reference_service::decisions::DECISION_MAX_STEPS;
@@ -97,34 +97,6 @@ fn finish(fixture: &mut Fixture, token: &str, now: u64) -> PendingResponse {
         &exchange("POST", "/v1/jobs/1/complete", "", Some(token)),
         &mut || Some(now),
     )
-}
-
-fn inventory(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut entries: Vec<_> = std::fs::read_dir(root)
-        .unwrap()
-        .map(|entry| {
-            let path = entry.unwrap().path();
-            (
-                path.file_name().unwrap().into(),
-                std::fs::read(path).unwrap(),
-            )
-        })
-        .collect();
-    entries.sort();
-    entries
-}
-
-fn assert_unchanged(
-    fixture: &Fixture,
-    state: &str,
-    digest: &str,
-    state_files: &[(PathBuf, Vec<u8>)],
-    outbound: &[(PathBuf, Vec<u8>)],
-) {
-    assert_eq!(fixture.committed.state.render(), state);
-    assert_eq!(fixture.committed.digest, digest);
-    assert_eq!(inventory(fixture._state.path()), state_files);
-    assert_eq!(inventory(fixture.outbound.path()), outbound);
 }
 
 #[test]

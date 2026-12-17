@@ -16,6 +16,8 @@ use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
 
+use crate::descriptor_v3::is_c_symbol;
+
 pub(crate) const MAGIC: &[u8; 8] = b"SPXNABI2";
 pub(crate) const VERSION: u32 = 2;
 pub(crate) const HEADER_SIZE: u32 = 20;
@@ -808,15 +810,6 @@ fn derive_symbol(domain: &[u8], seed: &[u8; FINGERPRINT_BYTES], suffix: &str) ->
     symbol.push('_');
     symbol.push_str(suffix);
     symbol
-}
-
-fn is_c_symbol(value: &str) -> bool {
-    let mut bytes = value.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    (first == b'_' || first.is_ascii_alphabetic())
-        && bytes.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
 }
 
 fn hash_field(hasher: &mut Sha256, bytes: &[u8]) {

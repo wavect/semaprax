@@ -1659,7 +1659,7 @@ fn capacity_values(capacities: &Capacities) -> [u32; 15] {
     ]
 }
 
-fn is_c_symbol(value: &str) -> bool {
+pub(crate) fn is_c_symbol(value: &str) -> bool {
     let mut bytes = value.bytes();
     let Some(first) = bytes.next() else {
         return false;

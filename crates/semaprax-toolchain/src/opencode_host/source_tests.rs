@@ -7,11 +7,13 @@
 use super::accounting::OpenCodeSourceAccounting;
 use super::source::OpenCodeProposalSource;
 use super::*;
+use semaprax::agent_lifecycle::iterative::driver::ProposalRequest;
 use semaprax::agent_lifecycle::iterative::{
     compile_agent_lifecycle_v2, IterativeBudget, IterativeStatus,
 };
 use semaprax::agent_lifecycle::{AgentReadOperation, AuthorizedRequest, LifecycleTask};
 use semaprax::agent_runtime::AgentCancellation;
+use semaprax::interpreter::retained_call::RetainedValue;
 use semaprax::live_invocation::{CumulativeBudgetLedger, InvocationClock, ModelInvokeCapability};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -27,7 +29,27 @@ mod checkpointed;
 #[path = "durable_source_tests.rs"]
 mod durable_source;
 
+const REVISION: &str = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const HOST_CREDENTIAL_SENTINEL: &str = "credential-sentinel-owned-by-runner";
+
+fn request<'a>(
+    task: &'a LifecycleTask,
+    grammar: &'a OpenCodeGrammar,
+    value: &'a RetainedValue,
+) -> ProposalRequest<'a> {
+    ProposalRequest {
+        turn: 0,
+        attempt: 0,
+        source_revision: REVISION,
+        proposal_schema_digest: &grammar.digest,
+        task,
+        state: value,
+        observation: value,
+        previous_effect: None,
+        previous_rejection: None,
+        remaining_iterations: 1,
+    }
+}
 
 struct Clock(Rc<Cell<i64>>);
 

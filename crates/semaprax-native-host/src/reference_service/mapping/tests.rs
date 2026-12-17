@@ -22,6 +22,7 @@ use crate::reference_service::test_support::TempDir;
 use semaprax::project::with_authenticated_project;
 use semaprax_native_rust_interop_platform as platform;
 use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 const DEPLOYMENT: &str = "reference-service-test-v1";
 
@@ -31,6 +32,34 @@ struct Fixture {
     _secrets: TempDir,
     host: BoundHost<'static, 'static>,
     committed: CommittedState,
+}
+
+fn inventory(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut entries: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            (
+                path.file_name().unwrap().into(),
+                std::fs::read(path).unwrap(),
+            )
+        })
+        .collect();
+    entries.sort();
+    entries
+}
+
+fn assert_unchanged(
+    fixture: &Fixture,
+    state: &str,
+    digest: &str,
+    state_files: &[(PathBuf, Vec<u8>)],
+    outbound: &[(PathBuf, Vec<u8>)],
+) {
+    assert_eq!(fixture.committed.state.render(), state);
+    assert_eq!(fixture.committed.digest, digest);
+    assert_eq!(inventory(fixture._state.path()), state_files);
+    assert_eq!(inventory(fixture.outbound.path()), outbound);
 }
 
 // The revision, directories, and secrets outlive the test body through

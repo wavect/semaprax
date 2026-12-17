@@ -13,6 +13,8 @@ use semaprax::project::ProjectManifest;
 use super::manifest_hint::MISSING_MANIFEST_HELP;
 use super::project::{is_project_manifest, resolve_positional};
 
+pub(crate) mod staged_write;
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum FmtInput {
     Source(PathBuf),
@@ -126,7 +128,7 @@ pub(crate) fn run(options: FmtOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
     }
     for file in &formatted {
         if file.source != file.canonical {
-            std::fs::write(&file.path, &file.canonical).map_err(|error| {
+            staged_write::replace_file(&file.path, file.canonical.as_bytes()).map_err(|error| {
                 eprintln!("cannot write {}: {error}", file.path.display());
                 1
             })?;
@@ -168,7 +170,7 @@ fn format_manifest(
         );
         return Err(1);
     }
-    std::fs::write(path, canonical).map_err(|error| {
+    staged_write::replace_file(path, canonical.as_bytes()).map_err(|error| {
         eprintln!("cannot write {}: {error}", path.display());
         1
     })

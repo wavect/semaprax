@@ -79,10 +79,7 @@ fn write_resolution(
     evidence: &str,
 ) -> Result<String, ResolveCliError> {
     let path = resolution_path(manifest_path, target);
-    let staged = path.with_extension(format!("json.{}.staging", std::process::id()));
-    let write = std::fs::write(&staged, evidence).and_then(|()| std::fs::rename(&staged, &path));
-    if let Err(error) = write {
-        let _ = std::fs::remove_file(&staged);
+    if let Err(error) = super::fmt::staged_write::replace_file(&path, evidence.as_bytes()) {
         return Err(domain(format!(
             "{} could not be written: {error}",
             resolution_file(target)

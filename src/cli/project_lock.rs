@@ -223,13 +223,7 @@ fn read_descriptor(path: &Path) -> Result<String, Vec<Diagnostic>> {
 }
 
 fn write_lock(path: &Path, lock: &str) -> Result<(), Vec<Diagnostic>> {
-    let staged = path.with_file_name(format!(
-        "{PROJECT_LOCK_FILE}.{}.staging",
-        std::process::id()
-    ));
-    let write = std::fs::write(&staged, lock).and_then(|()| std::fs::rename(&staged, path));
-    if let Err(error) = write {
-        let _ = std::fs::remove_file(&staged);
+    if let Err(error) = super::fmt::staged_write::replace_file(path, lock.as_bytes()) {
         return Err(vec![Diagnostic::io(
             CODE_WRITE,
             format!("{PROJECT_LOCK_FILE} could not be written: {error}"),

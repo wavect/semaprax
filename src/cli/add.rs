@@ -66,7 +66,7 @@ pub(crate) fn run(options: &AddOptions, report: impl Fn(&[Diagnostic]) -> u8) ->
     let rewritten = manifest
         .with_dependency(&options.package, &options.range)
         .map_err(|errors| report(&errors))?;
-    std::fs::write(path, &rewritten).map_err(|error| {
+    super::fmt::staged_write::replace_file(path, rewritten.as_bytes()).map_err(|error| {
         report(&[Diagnostic::io(
             "SPX-I001",
             format!("cannot write {}: {error}", path.display()),

@@ -156,14 +156,21 @@ impl Retention {
         let io = |e: std::io::Error| fail("SPX-HPH031", format!("cannot retain output: {e}"));
         fs::rename(&spill.stdout, self.dir.join(format!("{handle}.stdout"))).map_err(io)?;
         fs::rename(&spill.stderr, self.dir.join(format!("{handle}.stderr"))).map_err(io)?;
-        let mut f = fs::OpenOptions::new()
+        let n = TMP.fetch_add(1, Ordering::SeqCst);
+        let tmp = self
+            .dir
+            .join(format!(".tmp-{}-{n}.json", std::process::id()));
+        let written = fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
-            .open(self.dir.join(format!("{handle}.json")))
-            .map_err(io)?;
-        std::io::Write::write_all(&mut f, &meta_bytes).map_err(io)?;
+            .open(&tmp)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, &meta_bytes))
+            .and_then(|()| fs::rename(&tmp, self.dir.join(format!("{handle}.json"))));
+        if let Err(e) = written {
+            let _ = fs::remove_file(&tmp);
+            return Err(io(e));
+        }
         Ok(true)
     }
 

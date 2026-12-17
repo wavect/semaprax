@@ -716,6 +716,7 @@ def main(argv=None):
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=120,
             )
             if result.returncode != 0:
                 problems.append(
@@ -735,6 +736,7 @@ def main(argv=None):
                     capture_output=True,
                     text=True,
                     check=False,
+                    timeout=120,
                 )
                 if result.returncode != 0:
                     problems.append(

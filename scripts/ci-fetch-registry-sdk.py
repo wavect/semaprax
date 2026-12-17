@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ('[package]\nname="ri06-url-owner"\nversion="0.1.0"\nedition="2021"\npublish=false\n'
@@ -28,7 +29,14 @@ def main():
         command = [os.environ.get("CARGO", "cargo"), "fetch", "--locked"]
         if arguments.offline:
             command.append("--offline")
-        subprocess.run(command, cwd=fixture, check=True)
+        for attempt in range(3):
+            try:
+                subprocess.run(command, cwd=fixture, check=True)
+                break
+            except subprocess.CalledProcessError:
+                if attempt == 2:
+                    raise
+                time.sleep(15)
         if (fixture / "Cargo.lock").read_bytes() != lock:
             raise RuntimeError("registry SDK provisioning changed the frozen lock")
 

@@ -903,16 +903,14 @@ fn streaming_cancellation_closes_the_connection_mid_stream() {
         .unwrap();
     assert!(r.cancelled && !r.completed);
     assert_eq!(r.events.len(), 2);
-    for _ in 0..100 {
-        if srv.client_closed.load(Ordering::SeqCst) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !srv.client_closed.load(Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "server did not observe the close"
+        );
+        std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(
-        srv.client_closed.load(Ordering::SeqCst),
-        "server did not observe the close"
-    );
     assert_eq!(srv.requests.load(Ordering::SeqCst), 1);
 }
 

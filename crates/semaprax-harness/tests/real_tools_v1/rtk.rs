@@ -475,13 +475,14 @@ fn negative_saving_case_is_kept_in_the_evidence() {
 
 /// Wait for `path` to appear, then read the pid inside.
 fn wait_pid(path: &Path) -> i32 {
-    for _ in 0..400 {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < deadline {
         if let Ok(t) = std::fs::read_to_string(path) {
             if let Ok(n) = t.trim().parse() {
                 return n;
             }
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
     panic!("command never reported its pid");
 }

@@ -114,10 +114,8 @@ fn additive_loan_and_renewal_schemas_round_trip_through_workspace_manifest() {
     assert_eq!(render_manifest(&facts).unwrap(), manifest);
 }
 
+use crate::test_temp_dir::TempDir;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 fn canonical_source(path: &str, source: &str) -> SemanticWorkspaceSource {
     let program = crate::parse(source, Path::new(path)).expect("semantic fixture must parse");
@@ -575,28 +573,8 @@ fn per_file_graph_v10_through_v17_facts_replay_exactly() {
     );
 }
 
-struct TempRoot(PathBuf);
-
-impl TempRoot {
-    fn new() -> Self {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-semantic-workspace-ordinary-preservation-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for TempRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 struct SemanticFixture {
-    root: TempRoot,
+    root: TempDir,
     path_set: PathBuf,
     sources: Vec<SemanticWorkspaceSource>,
     path_set_bytes: String,
@@ -604,15 +582,15 @@ struct SemanticFixture {
 
 impl SemanticFixture {
     fn new() -> Self {
-        let root = TempRoot::new();
+        let root = TempDir::new("semantic-workspace-ordinary-preservation");
         let sources = importing_sources();
         for source in &sources {
-            let destination = root.0.join(&source.path);
+            let destination = root.join(&source.path);
             std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
             std::fs::write(destination, &source.source).unwrap();
         }
         let path_set_bytes = path_set(&["a/provider.spx", "z/app.spx"]);
-        let path_set = root.0.join("semantic-paths.json");
+        let path_set = root.join("semantic-paths.json");
         std::fs::write(&path_set, &path_set_bytes).unwrap();
         Self {
             root,
@@ -623,7 +601,7 @@ impl SemanticFixture {
     }
 
     fn control(&self) -> PathBuf {
-        self.root.0.join(".semaprax-workspace")
+        self.root.join(".semaprax-workspace")
     }
 
     fn active(&self) -> PathBuf {
@@ -657,7 +635,7 @@ impl SemanticFixture {
         );
         for source in &self.sources {
             assert_eq!(
-                std::fs::read_to_string(self.root.0.join(&source.path)).unwrap(),
+                std::fs::read_to_string(self.root.join(&source.path)).unwrap(),
                 source.source
             );
         }
@@ -684,7 +662,7 @@ fn replace_with_same_bytes(path: &Path) {
 fn semantic_initialize_publishes_exact_generation_and_all_six_edge_families() {
     let first = SemanticFixture::new();
     let expected = first.expected_preflight();
-    let revision = initialize_from_preflight(&first.root.0, &first.path_set).unwrap();
+    let revision = initialize_from_preflight(first.root.path(), &first.path_set).unwrap();
     assert_eq!(revision, expected.workspace_revision());
     assert_eq!(
         std::fs::read_to_string(first.active()).unwrap(),
@@ -703,7 +681,7 @@ fn semantic_initialize_publishes_exact_generation_and_all_six_edge_families() {
     }
     first.assert_inputs_unchanged();
 
-    let graph = crate::workspace_graph::snapshot(&first.root.0, "semantic.app").unwrap();
+    let graph = crate::workspace_graph::snapshot(first.root.path(), "semantic.app").unwrap();
     assert_eq!(graph.workspace_revision(), revision);
     let kinds = graph
         .edges()
@@ -724,8 +702,9 @@ fn semantic_initialize_publishes_exact_generation_and_all_six_edge_families() {
     assert_lock_reacquirable(&first);
 
     let second = SemanticFixture::new();
-    let replayed = initialize_from_preflight(&second.root.0, &second.path_set).unwrap();
-    let replayed_graph = crate::workspace_graph::snapshot(&second.root.0, "semantic.app").unwrap();
+    let replayed = initialize_from_preflight(second.root.path(), &second.path_set).unwrap();
+    let replayed_graph =
+        crate::workspace_graph::snapshot(second.root.path(), "semantic.app").unwrap();
     assert_eq!(replayed, revision);
     assert_eq!(replayed_graph.to_json(), graph.to_json());
     assert_lock_reacquirable(&second);
@@ -735,22 +714,22 @@ fn semantic_initialize_publishes_exact_generation_and_all_six_edge_families() {
 fn semantic_preflight_failures_and_post_preflight_input_replacement_publish_no_control() {
     let malformed = SemanticFixture::new();
     std::fs::write(
-        malformed.root.0.join("z/app.spx"),
+        malformed.root.join("z/app.spx"),
         "module semantic.app; this is not source\n",
     )
     .unwrap();
-    assert!(initialize_from_preflight(&malformed.root.0, &malformed.path_set).is_err());
+    assert!(initialize_from_preflight(malformed.root.path(), &malformed.path_set).is_err());
     assert!(!malformed.control().exists());
 
     for target in ["source", "path-set"] {
         let fixture = SemanticFixture::new();
         let path = if target == "source" {
-            fixture.root.0.join("z/app.spx")
+            fixture.root.join("z/app.spx")
         } else {
             fixture.path_set.clone()
         };
         let error =
-            initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
+            initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
                 if matches!(point, SemanticInitializePoint::SemanticPreflightComplete) {
                     replace_with_same_bytes(&path);
                 }
@@ -762,16 +741,17 @@ fn semantic_preflight_failures_and_post_preflight_input_replacement_publish_no_c
     }
 
     let fixture = SemanticFixture::new();
-    let source = fixture.root.0.join("z/app.spx");
-    let donor = fixture.root.0.join("source-donor.spx");
+    let source = fixture.root.join("z/app.spx");
+    let donor = fixture.root.join("source-donor.spx");
     std::fs::write(&donor, std::fs::read(&source).unwrap()).unwrap();
-    let error = initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
-        if matches!(point, SemanticInitializePoint::SemanticPreflightComplete) {
-            std::fs::remove_file(&source).unwrap();
-            std::fs::hard_link(&donor, &source).unwrap();
-        }
-    })
-    .unwrap_err();
+    let error =
+        initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
+            if matches!(point, SemanticInitializePoint::SemanticPreflightComplete) {
+                std::fs::remove_file(&source).unwrap();
+                std::fs::hard_link(&donor, &source).unwrap();
+            }
+        })
+        .unwrap_err();
     assert_eq!(error.len(), 1);
     assert_eq!(error[0].code, "SPX-G153");
     assert!(!fixture.control().exists());
@@ -792,7 +772,7 @@ fn semantic_initializer_preserves_foreign_control_generation_active_and_staging(
             std::fs::create_dir(&control).unwrap();
             std::fs::write(control.join("foreign"), "preserve\n").unwrap();
         }
-        let error = initialize_from_preflight(&fixture.root.0, &fixture.path_set).unwrap_err();
+        let error = initialize_from_preflight(fixture.root.path(), &fixture.path_set).unwrap_err();
         assert_eq!(error[0].code, "SPX-I209");
         if kind == "file" {
             assert_eq!(
@@ -810,12 +790,13 @@ fn semantic_initializer_preserves_foreign_control_generation_active_and_staging(
     let fixture = SemanticFixture::new();
     let revision = fixture.expected_preflight().workspace_revision().to_owned();
     let generation = fixture.generation(&revision);
-    let error = initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
-        if matches!(point, SemanticInitializePoint::GenerationDestinationChecked) {
-            std::fs::write(&generation, "foreign-generation\n").unwrap();
-        }
-    })
-    .unwrap_err();
+    let error =
+        initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
+            if matches!(point, SemanticInitializePoint::GenerationDestinationChecked) {
+                std::fs::write(&generation, "foreign-generation\n").unwrap();
+            }
+        })
+        .unwrap_err();
     assert_eq!(error[0].code, "SPX-I211");
     assert_eq!(
         std::fs::read_to_string(&generation).unwrap(),
@@ -826,12 +807,13 @@ fn semantic_initializer_preserves_foreign_control_generation_active_and_staging(
 
     let fixture = SemanticFixture::new();
     let active = fixture.active();
-    let error = initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
-        if matches!(point, SemanticInitializePoint::ActiveDestinationChecked) {
-            std::fs::write(&active, "foreign-active\n").unwrap();
-        }
-    })
-    .unwrap_err();
+    let error =
+        initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
+            if matches!(point, SemanticInitializePoint::ActiveDestinationChecked) {
+                std::fs::write(&active, "foreign-active\n").unwrap();
+            }
+        })
+        .unwrap_err();
     assert_eq!(error[0].code, "SPX-G153");
     assert_eq!(
         std::fs::read_to_string(&active).unwrap(),
@@ -841,13 +823,14 @@ fn semantic_initializer_preserves_foreign_control_generation_active_and_staging(
 
     let fixture = SemanticFixture::new();
     let foreign_slot = fixture.control().join("staging/31");
-    let error = initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
-        if matches!(point, SemanticInitializePoint::GenerationBeforeRename) {
-            std::fs::create_dir(&foreign_slot).unwrap();
-            std::fs::write(foreign_slot.join("foreign"), "preserve\n").unwrap();
-        }
-    })
-    .unwrap_err();
+    let error =
+        initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
+            if matches!(point, SemanticInitializePoint::GenerationBeforeRename) {
+                std::fs::create_dir(&foreign_slot).unwrap();
+                std::fs::write(foreign_slot.join("foreign"), "preserve\n").unwrap();
+            }
+        })
+        .unwrap_err();
     assert_eq!(error[0].code, "SPX-G153");
     assert_eq!(
         std::fs::read_to_string(foreign_slot.join("foreign")).unwrap(),
@@ -861,13 +844,14 @@ fn semantic_initializer_preserves_foreign_control_generation_active_and_staging(
 fn semantic_staging_slot_zero_race_and_all_slots_exhaustion_fail_closed() {
     let fixture = SemanticFixture::new();
     let slot_zero = fixture.control().join("staging/0");
-    let error = initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
-        if matches!(point, SemanticInitializePoint::SemanticStagingReady) {
-            std::fs::create_dir(&slot_zero).unwrap();
-            std::fs::write(slot_zero.join("foreign"), "slot-zero\n").unwrap();
-        }
-    })
-    .unwrap_err();
+    let error =
+        initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
+            if matches!(point, SemanticInitializePoint::SemanticStagingReady) {
+                std::fs::create_dir(&slot_zero).unwrap();
+                std::fs::write(slot_zero.join("foreign"), "slot-zero\n").unwrap();
+            }
+        })
+        .unwrap_err();
     assert_eq!(error.len(), 1);
     assert_eq!(error[0].code, "SPX-G153");
     assert_eq!(
@@ -879,16 +863,17 @@ fn semantic_staging_slot_zero_race_and_all_slots_exhaustion_fail_closed() {
 
     let fixture = SemanticFixture::new();
     let staging = fixture.control().join("staging");
-    let error = initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
-        if matches!(point, SemanticInitializePoint::SemanticStagingReady) {
-            for ordinal in 0..32 {
-                let slot = staging.join(ordinal.to_string());
-                std::fs::create_dir(&slot).unwrap();
-                std::fs::write(slot.join("foreign"), ordinal.to_string()).unwrap();
+    let error =
+        initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
+            if matches!(point, SemanticInitializePoint::SemanticStagingReady) {
+                for ordinal in 0..32 {
+                    let slot = staging.join(ordinal.to_string());
+                    std::fs::create_dir(&slot).unwrap();
+                    std::fs::write(slot.join("foreign"), ordinal.to_string()).unwrap();
+                }
             }
-        }
-    })
-    .unwrap_err();
+        })
+        .unwrap_err();
     assert_eq!(error.len(), 1);
     assert_eq!(error[0].code, "SPX-G175");
     assert_eq!(
@@ -917,13 +902,13 @@ fn semantic_final_boundary_rechecks_sources_paths_control_generation_and_active_
         let fixture = SemanticFixture::new();
         let revision = fixture.expected_preflight().workspace_revision().to_owned();
         let error =
-            initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
+            initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
                 if !matches!(point, SemanticInitializePoint::ActiveBeforeRename) {
                     return;
                 }
                 match target {
                     "source" => {
-                        replace_with_same_bytes(&fixture.root.0.join("z/app.spx"));
+                        replace_with_same_bytes(&fixture.root.join("z/app.spx"));
                     }
                     "path-set" => replace_with_same_bytes(&fixture.path_set),
                     "control" => {
@@ -950,7 +935,7 @@ fn semantic_post_pivot_drift_is_i212_and_releases_the_lock() {
         let fixture = SemanticFixture::new();
         let revision = fixture.expected_preflight().workspace_revision().to_owned();
         let result =
-            initialize_from_preflight_with_hook(&fixture.root.0, &fixture.path_set, |point| {
+            initialize_from_preflight_with_hook(fixture.root.path(), &fixture.path_set, |point| {
                 if matches!(point, SemanticInitializePoint::ActiveRelocated) {
                     if target == "active" {
                         replace_with_same_bytes(&fixture.active());
@@ -979,26 +964,26 @@ fn semantic_and_ordinary_initializers_reject_the_other_control_schema() {
     let semantic = SemanticFixture::new();
     let ordinary_bytes = "{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"z/app.spx\"}]}\n";
     std::fs::write(&semantic.path_set, ordinary_bytes).unwrap();
-    let error = initialize_from_preflight(&semantic.root.0, &semantic.path_set).unwrap_err();
+    let error = initialize_from_preflight(semantic.root.path(), &semantic.path_set).unwrap_err();
     assert_eq!(error[0].code, "SPX-G174");
     assert!(!semantic.control().exists());
 
     let ordinary = SemanticFixture::new();
-    let error = crate::workspace::initialize(&ordinary.root.0, &ordinary.path_set).unwrap_err();
+    let error = crate::workspace::initialize(ordinary.root.path(), &ordinary.path_set).unwrap_err();
     assert_eq!(error[0].code, "SPX-G150");
     assert!(!ordinary.control().exists());
 }
 
 #[test]
 fn ordinary_workspace_initializer_still_rejects_imports_without_control_writes() {
-    let root = TempRoot::new();
+    let root = TempDir::new("semantic-workspace-ordinary-preservation");
     let sources = importing_sources();
     for source in &sources {
-        let destination = root.0.join(&source.path);
+        let destination = root.join(&source.path);
         std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
         std::fs::write(destination, &source.source).unwrap();
     }
-    let ordinary_path_set = root.0.join("paths.json");
+    let ordinary_path_set = root.join("paths.json");
     let path_set_bytes = "{\"schema\":\"semaprax.workspace-path-set.v1\",\"files\":[{\"path\":\"a/provider.spx\"},{\"path\":\"z/app.spx\"}]}\n";
     std::fs::write(&ordinary_path_set, path_set_bytes).unwrap();
     let before = sources
@@ -1006,19 +991,19 @@ fn ordinary_workspace_initializer_still_rejects_imports_without_control_writes()
         .map(|source| {
             (
                 source.path.clone(),
-                std::fs::read(root.0.join(&source.path)).unwrap(),
+                std::fs::read(root.join(&source.path)).unwrap(),
             )
         })
         .collect::<Vec<_>>();
 
-    let error = crate::workspace::initialize(&root.0, &ordinary_path_set).unwrap_err();
+    let error = crate::workspace::initialize(root.path(), &ordinary_path_set).unwrap_err();
     assert_eq!(error.len(), 1);
     assert_eq!(error[0].code, "SPX-G172");
     assert_eq!(
         error[0].message,
         "source module imports require Workspace Semantic Graph resolution"
     );
-    assert!(!root.0.join(".semaprax-workspace").exists());
+    assert!(!root.join(".semaprax-workspace").exists());
     assert_eq!(
         std::fs::read_to_string(&ordinary_path_set).unwrap(),
         path_set_bytes
@@ -1029,7 +1014,7 @@ fn ordinary_workspace_initializer_still_rejects_imports_without_control_writes()
             .iter()
             .map(|source| (
                 source.path.clone(),
-                std::fs::read(root.0.join(&source.path)).unwrap()
+                std::fs::read(root.join(&source.path)).unwrap()
             ))
             .collect::<Vec<_>>()
     );

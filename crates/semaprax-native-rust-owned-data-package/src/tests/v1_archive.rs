@@ -1,20 +1,11 @@
 //! Real archive/package comparison against the immutable pre-RI05 renderer.
 use super::*;
-use std::{fs, path::PathBuf, process::Command};
-
-struct Scratch(PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
+use std::{fs, process::Command};
 
 #[test]
 fn owned_v1_historical_archive_bytes_and_linked_copy() {
-    let root = std::env::temp_dir().join(format!("semaprax-v1-archive-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let root = root.canonicalize().unwrap();
-    let _scratch = Scratch(root.clone());
+    let root = TempDir::new_canonical("v1-archive");
     let rustc = std::env::var("RUSTC").expect("configured rustc");
     let original = include_bytes!("fixtures/owned_v1_archive_provider.c");
     let baseline = include_str!("fixtures/owned_v1_archive_baseline_digests.txt");

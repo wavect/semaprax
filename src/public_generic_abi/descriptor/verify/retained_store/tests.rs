@@ -5,30 +5,14 @@
 //! genuinely exists — each proven against a real filesystem-backed store,
 //! never a fixture standing in for one.
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use super::*;
 use crate::hir;
 use crate::parse;
 use crate::public_generic_abi::descriptor::producer;
+use crate::test_temp_dir::TempDir;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-fn temp_root() -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "semaprax-retained-program-store-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-struct TempDir(PathBuf);
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn temp_root() -> TempDir {
+    TempDir::new("retained-program-store")
 }
 
 /// One generic export (`retained.take`, `Pair<Leaf, i64>` in and out),
@@ -104,8 +88,8 @@ fn descriptor_bytes_for(source: &str, revision: &str) -> Vec<u8> {
 
 #[test]
 fn missing_retained_subject_fails_closed_before_any_candidate_byte_is_touched() {
-    let dir = TempDir(temp_root());
-    let store = RetainedProgramStore::open(&dir.0).unwrap();
+    let dir = temp_root();
+    let store = RetainedProgramStore::open(dir.path()).unwrap();
     // Deliberately not valid descriptor bytes at all (not even valid UTF-8
     // framing): if the store's lookup ran *after* candidate parsing, this
     // would fail with a parse-phase code instead of the retained-subject
@@ -124,8 +108,8 @@ fn missing_retained_subject_fails_closed_before_any_candidate_byte_is_touched() 
 
 #[test]
 fn a_freshly_published_current_subject_verifies_through_the_store() {
-    let dir = TempDir(temp_root());
-    let store = RetainedProgramStore::open(&dir.0).unwrap();
+    let dir = temp_root();
+    let store = RetainedProgramStore::open(dir.path()).unwrap();
     let digest = store.publish_current(V1, "rev-1").unwrap();
     let candidate = descriptor_bytes_for(V1, "rev-1");
 
@@ -144,9 +128,9 @@ fn a_freshly_published_current_subject_verifies_through_the_store() {
 
 #[test]
 fn process_restart_recovers_the_identical_trusted_subject() {
-    let dir = TempDir(temp_root());
+    let dir = temp_root();
     let digest = {
-        let store = RetainedProgramStore::open(&dir.0).unwrap();
+        let store = RetainedProgramStore::open(dir.path()).unwrap();
         store.publish_current(V1, "rev-1").unwrap()
         // `store` dropped here: no in-process state survives.
     };
@@ -156,7 +140,7 @@ fn process_restart_recovers_the_identical_trusted_subject() {
     // process memory with the one that published the entry above -- the
     // closest thing to an actual process restart a single test binary can
     // exercise.
-    let restarted_store = RetainedProgramStore::open(&dir.0).unwrap();
+    let restarted_store = RetainedProgramStore::open(dir.path()).unwrap();
     let verified = verify_public_generic_descriptor_against_store(
         &restarted_store,
         &digest,
@@ -171,8 +155,8 @@ fn process_restart_recovers_the_identical_trusted_subject() {
 
 #[test]
 fn a_historical_entry_is_refused_under_current_head_options() {
-    let dir = TempDir(temp_root());
-    let store = RetainedProgramStore::open(&dir.0).unwrap();
+    let dir = temp_root();
+    let store = RetainedProgramStore::open(dir.path()).unwrap();
     let historical_digest = store.publish_current(V1, "rev-1").unwrap();
     // Publishing V2 as the new current head demotes V1's entry: it remains
     // resolvable, but is no longer current.
@@ -193,8 +177,8 @@ fn a_historical_entry_is_refused_under_current_head_options() {
 
 #[test]
 fn a_historical_entry_verifies_under_explicit_historical_mode() {
-    let dir = TempDir(temp_root());
-    let store = RetainedProgramStore::open(&dir.0).unwrap();
+    let dir = temp_root();
+    let store = RetainedProgramStore::open(dir.path()).unwrap();
     let historical_digest = store.publish_current(V1, "rev-1").unwrap();
     store.publish_current(V2, "rev-2").unwrap();
 
@@ -216,8 +200,8 @@ fn the_current_head_never_needs_historical_mode_even_after_being_republished() {
     // Negative control for the two tests above: current-head verification
     // must not spuriously start requiring `historical_mode` merely because
     // this store has *some* historical entries on file.
-    let dir = TempDir(temp_root());
-    let store = RetainedProgramStore::open(&dir.0).unwrap();
+    let dir = temp_root();
+    let store = RetainedProgramStore::open(dir.path()).unwrap();
     store.publish_current(V1, "rev-1").unwrap();
     let current_digest = store.publish_current(V2, "rev-2").unwrap();
 
@@ -238,8 +222,8 @@ fn retain_historical_entries_are_available_only_under_historical_mode() {
     // `retain_historical` never touches the CURRENT pointer at all, unlike
     // `publish_current`: an entry it adds is never current, even in a
     // store with no current entry yet.
-    let dir = TempDir(temp_root());
-    let store = RetainedProgramStore::open(&dir.0).unwrap();
+    let dir = temp_root();
+    let store = RetainedProgramStore::open(dir.path()).unwrap();
     let digest = store.retain_historical(V1, "rev-0").unwrap();
     let candidate = descriptor_bytes_for(V1, "rev-0");
 
@@ -266,14 +250,14 @@ fn retain_historical_entries_are_available_only_under_historical_mode() {
 
 #[test]
 fn a_tampered_retained_entry_fails_closed_rather_than_adopting_mismatched_content() {
-    let dir = TempDir(temp_root());
-    let store = RetainedProgramStore::open(&dir.0).unwrap();
+    let dir = temp_root();
+    let store = RetainedProgramStore::open(dir.path()).unwrap();
     let digest = store.publish_current(V1, "rev-1").unwrap();
     // Overwrite the persisted entry's content with a different, otherwise
     // well-formed source, without updating the filename it is filed under:
     // the on-disk analogue of a corrupted or hand-edited entry.
     std::fs::write(
-        dir.0.join("entries").join(&digest),
+        dir.join("entries").join(&digest),
         serde_json::json!({"source": V2, "source_revision": "rev-1"}).to_string(),
     )
     .unwrap();

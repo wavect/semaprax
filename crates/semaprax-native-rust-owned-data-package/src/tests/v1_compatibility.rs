@@ -1,5 +1,5 @@
 use super::*;
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, process::Command};
 
 const BASELINE: &str = "4dd73795021564dcc6d90ac6505b2814c1818cd1";
 
@@ -66,16 +66,7 @@ fn owned_v1_frozen_bytes_and_physical_output_copy() {
         frozen_rows(),
         include_str!("fixtures/owned_v1_baseline_digests.txt")
     );
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-v1-frozen-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let root = crate::test_temp_dir::TempDir::new("v1-frozen");
     let rustc = std::env::var("RUSTC").expect("configured rustc is required");
     assert!(std::path::Path::new(&rustc).is_absolute());
     for (kind, result, normalize) in [
@@ -106,13 +97,5 @@ fn owned_v1_frozen_bytes_and_physical_output_copy() {
             if expected { assert_eq!(ran.stdout, b"owned-v1-copy-ok\n"); }
             else { assert!(String::from_utf8_lossy(&ran.stderr).contains("copy-call-count")); }
         }
-    }
-}
-
-struct Scratch(PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        // This fresh, uniquely named directory contains only files made here.
-        let _ = fs::remove_dir_all(&self.0);
     }
 }

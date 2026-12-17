@@ -240,30 +240,10 @@ mod tests {
         tests::host_fixture, MirrorMetadataPaths, MirrorPublisherPath,
     };
     use std::collections::VecDeque;
-    use std::os::unix::fs::{symlink, PermissionsExt};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::os::unix::fs::symlink;
     use std::time::Duration;
 
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-    struct Temp(std::path::PathBuf);
-    impl Temp {
-        fn new() -> Self {
-            let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
-                "semaprax-registry-v3-online-cache-{}-{}",
-                std::process::id(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir(&path).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-            Self(path)
-        }
-    }
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::package_registry::trust::host::tests::private_dir;
 
     struct ScriptedMirror {
         replies: VecDeque<MirrorResponse>,
@@ -317,9 +297,9 @@ mod tests {
         String,
     ) {
         let (root_bytes, timestamp, snapshot, publishers, admitted) = host_fixture(false, 1);
-        let source = Temp::new();
+        let source = private_dir();
         let pin = crate::audit_capsule::sha256_digest(root_bytes.as_bytes());
-        let mut store = HeldTrustStore::install(&source.0, &root_bytes, &pin, 90).unwrap();
+        let mut store = HeldTrustStore::install(source.path(), &root_bytes, &pin, 90).unwrap();
         let before = store.receipt().generation_digest;
         let metadata_digests = [
             crate::audit_capsule::sha256_digest(timestamp.as_bytes()),
@@ -445,10 +425,10 @@ mod tests {
 
     #[test]
     fn cache_path_refusal_after_mirror_commit_is_partial_without_outside_effects() {
-        let destination = Temp::new();
-        let outside = Temp::new();
-        let cache = destination.0.join("cache");
-        symlink(&outside.0, &cache).unwrap();
+        let destination = private_dir();
+        let outside = private_dir();
+        let cache = destination.join("cache");
+        symlink(outside.path(), &cache).unwrap();
         let (result, calls, before) = run(&cache, "wasm32");
         match result {
             Err(MirrorCacheFlowError::CachePartial {
@@ -472,14 +452,14 @@ mod tests {
             Ok(_) => panic!("symlink cache path unexpectedly returned a receipt"),
         }
         assert_eq!(calls, 6);
-        assert_eq!(std::fs::read_dir(&outside.0).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 
     #[test]
     fn post_cache_resolution_failure_retains_cache_receipt_without_outside_effects() {
-        let destination = Temp::new();
-        let outside = Temp::new();
-        let cache = destination.0.join("cache");
+        let destination = private_dir();
+        let outside = private_dir();
+        let cache = destination.join("cache");
         let (result, calls, before) = run(&cache, "unknown-target");
         match result {
             Err(MirrorCacheFlowError::Resolution {
@@ -507,6 +487,6 @@ mod tests {
         }
         assert_eq!(calls, 6);
         assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 2);
-        assert_eq!(std::fs::read_dir(&outside.0).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 }

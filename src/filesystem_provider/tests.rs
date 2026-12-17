@@ -193,38 +193,20 @@ fn checked_atomic_fixture_reports_explicit_phase_outcomes_without_source_forgery
 #[cfg(unix)]
 mod physical {
     use super::*;
+    use crate::test_temp_dir::TempDir;
     #[cfg(target_os = "linux")]
     use std::ffi::OsStr;
     #[cfg(target_os = "linux")]
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    struct Scratch(std::path::PathBuf);
-    impl Scratch {
-        fn new() -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "semaprax-file-provider-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir(&path).unwrap();
-            Self(path)
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn checked_physical_replace_and_precommit_refusals_preserve_inventory() {
-        let root = Scratch::new();
-        std::fs::write(root.0.join("target"), b"old").unwrap();
-        std::fs::create_dir(root.0.join("directory")).unwrap();
-        symlink("target", root.0.join("link")).unwrap();
-        let mut provider = ScopedFileProvider::open(&root.0, FileAccess::ReadWrite).unwrap();
+        let root = TempDir::new("file-provider");
+        std::fs::write(root.join("target"), b"old").unwrap();
+        std::fs::create_dir(root.join("directory")).unwrap();
+        symlink("target", root.join("link")).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         assert_eq!(
             provider.write_atomic_checked(b"target", b"new"),
             Ok(CheckedAtomicWriteOutcome::Published)
@@ -240,20 +222,20 @@ mod physical {
                 Ok(CheckedAtomicWriteOutcome::NotPublished)
             );
         }
-        let mut readonly = ScopedFileProvider::open(&root.0, FileAccess::ReadOnly).unwrap();
+        let mut readonly = ScopedFileProvider::open(root.path(), FileAccess::ReadOnly).unwrap();
         assert_eq!(
             readonly.write_atomic_checked(b"target", b"denied"),
             Ok(CheckedAtomicWriteOutcome::NotPublished)
         );
-        assert_eq!(std::fs::read(root.0.join("target")).unwrap(), b"new");
-        assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 3);
+        assert_eq!(std::fs::read(root.join("target")).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 3);
     }
 
     #[test]
     fn physical_roundtrip_zero_capacity_and_no_overwrite() {
-        let root = Scratch::new();
-        std::fs::create_dir(root.0.join("nested")).unwrap();
-        let mut provider = ScopedFileProvider::open(&root.0, FileAccess::ReadWrite).unwrap();
+        let root = TempDir::new("file-provider");
+        std::fs::create_dir(root.join("nested")).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         assert_eq!(provider.write_new(b"nested/file", &[0, 255, 10]), Ok(3));
         assert_eq!(provider.read(b"nested/file", 3), Ok(vec![0, 255, 10]));
         assert_eq!(
@@ -265,18 +247,18 @@ mod physical {
             Err(FileFailure::AlreadyExists)
         );
         assert_eq!(
-            std::fs::read(root.0.join("nested/file")).unwrap(),
+            std::fs::read(root.join("nested/file")).unwrap(),
             [0, 255, 10]
         );
         assert_eq!(provider.write_new(b"empty", &[]), Ok(0));
         assert_eq!(provider.read(b"empty", 0), Ok(vec![]));
-        let mut readonly = ScopedFileProvider::open(&root.0, FileAccess::ReadOnly).unwrap();
+        let mut readonly = ScopedFileProvider::open(root.path(), FileAccess::ReadOnly).unwrap();
         assert_eq!(
             readonly.write_new(b"denied", b"x"),
             Err(FileFailure::AuthorityDenied)
         );
-        assert!(!root.0.join("denied").exists());
-        let mut writeonly = ScopedFileProvider::open(&root.0, FileAccess::WriteOnly).unwrap();
+        assert!(!root.join("denied").exists());
+        let mut writeonly = ScopedFileProvider::open(root.path(), FileAccess::WriteOnly).unwrap();
         assert_eq!(
             writeonly.read(b"empty", 0),
             Err(FileFailure::AuthorityDenied)
@@ -285,12 +267,12 @@ mod physical {
 
     #[test]
     fn symlinks_directories_and_traversal_cannot_escape_authority() {
-        let root = Scratch::new();
-        let outside = Scratch::new();
-        std::fs::write(outside.0.join("secret"), b"outside").unwrap();
-        symlink(&outside.0, root.0.join("redirect")).unwrap();
-        symlink(outside.0.join("secret"), root.0.join("leaf")).unwrap();
-        let mut provider = ScopedFileProvider::open(&root.0, FileAccess::ReadWrite).unwrap();
+        let root = TempDir::new("file-provider");
+        let outside = TempDir::new("file-provider");
+        std::fs::write(outside.join("secret"), b"outside").unwrap();
+        symlink(outside.path(), root.join("redirect")).unwrap();
+        symlink(outside.join("secret"), root.join("leaf")).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         assert_eq!(
             provider.read(b"redirect/secret", 20),
             Err(FileFailure::InvalidFileType)
@@ -311,9 +293,9 @@ mod physical {
             provider.read(b"../secret", 20),
             Err(FileFailure::InvalidPath)
         );
-        assert!(!outside.0.join("new").exists());
-        assert_eq!(std::fs::read(outside.0.join("secret")).unwrap(), b"outside");
-        std::fs::create_dir(root.0.join("directory")).unwrap();
+        assert!(!outside.join("new").exists());
+        assert_eq!(std::fs::read(outside.join("secret")).unwrap(), b"outside");
+        std::fs::create_dir(root.join("directory")).unwrap();
         assert_eq!(
             provider.read(b"directory", 20),
             Err(FileFailure::InvalidFileType)
@@ -322,9 +304,9 @@ mod physical {
 
     #[test]
     fn retained_root_descriptor_survives_path_replacement() {
-        let outer = Scratch::new();
-        let original = outer.0.join("root");
-        let moved = outer.0.join("retained");
+        let outer = TempDir::new("file-provider");
+        let original = outer.join("root");
+        let moved = outer.join("retained");
         std::fs::create_dir(&original).unwrap();
         std::fs::write(original.join("file"), b"original").unwrap();
         let mut provider = ScopedFileProvider::open(&original, FileAccess::ReadWrite).unwrap();
@@ -339,18 +321,18 @@ mod physical {
 
     #[test]
     fn physical_v2_metadata_listing_directories_removal_and_atomic_replacement() {
-        let root = Scratch::new();
-        std::fs::create_dir(root.0.join("tree")).unwrap();
-        std::fs::write(root.0.join("z"), b"z").unwrap();
-        std::fs::write(root.0.join("tree/a"), b"a").unwrap();
+        let root = TempDir::new("file-provider");
+        std::fs::create_dir(root.join("tree")).unwrap();
+        std::fs::write(root.join("z"), b"z").unwrap();
+        std::fs::write(root.join("tree/a"), b"a").unwrap();
         // macOS filesystems reject arbitrary non-UTF-8 names. The fixture
         // test above covers raw bytes on every platform; retain that physical
         // assertion where the host filesystem admits the byte name.
         #[cfg(target_os = "linux")]
-        std::fs::write(root.0.join("tree").join(OsStr::from_bytes(&[255])), b"x").unwrap();
+        std::fs::write(root.join("tree").join(OsStr::from_bytes(&[255])), b"x").unwrap();
         #[cfg(not(target_os = "linux"))]
-        std::fs::write(root.0.join("tree/b"), b"x").unwrap();
-        let mut provider = ScopedFileProvider::open(&root.0, FileAccess::ReadWrite).unwrap();
+        std::fs::write(root.join("tree/b"), b"x").unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         assert_eq!(
             provider.stat(b""),
             Ok(FileMetadata {
@@ -384,12 +366,12 @@ mod physical {
 
     #[test]
     fn physical_v2_never_follows_or_replaces_symlinks_and_invalid_inputs_do_not_mutate() {
-        let root = Scratch::new();
-        let outside = Scratch::new();
-        std::fs::write(root.0.join("keep"), b"old").unwrap();
-        std::fs::write(outside.0.join("target"), b"outside").unwrap();
-        symlink(outside.0.join("target"), root.0.join("link")).unwrap();
-        let mut provider = ScopedFileProvider::open(&root.0, FileAccess::ReadWrite).unwrap();
+        let root = TempDir::new("file-provider");
+        let outside = TempDir::new("file-provider");
+        std::fs::write(root.join("keep"), b"old").unwrap();
+        std::fs::write(outside.join("target"), b"outside").unwrap();
+        symlink(outside.join("target"), root.join("link")).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         assert_eq!(provider.stat(b"link"), Err(FileFailure::InvalidFileType));
         assert_eq!(provider.remove(b"link"), Err(FileFailure::InvalidFileType));
         assert_eq!(
@@ -407,26 +389,26 @@ mod physical {
             Err(FileFailure::CapacityExceeded)
         );
         assert_eq!(provider.read(b"keep", 3), Ok(b"old".to_vec()));
-        assert!(root.0.join("link").is_symlink());
-        assert_eq!(std::fs::read(outside.0.join("target")).unwrap(), b"outside");
+        assert!(root.join("link").is_symlink());
+        assert_eq!(std::fs::read(outside.join("target")).unwrap(), b"outside");
     }
 
     #[test]
     fn physical_atomic_write_missing_parent_refuses_before_staging_or_publication() {
-        let root = Scratch::new();
-        std::fs::write(root.0.join("keep"), b"old").unwrap();
-        let before: std::collections::BTreeSet<_> = std::fs::read_dir(&root.0)
+        let root = TempDir::new("file-provider");
+        std::fs::write(root.join("keep"), b"old").unwrap();
+        let before: std::collections::BTreeSet<_> = std::fs::read_dir(root.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
-        let mut provider = ScopedFileProvider::open(&root.0, FileAccess::ReadWrite).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadWrite).unwrap();
         assert_eq!(
             provider.write_atomic(b"missing/target", b"new"),
             Err(FileFailure::NotFound)
         );
-        assert_eq!(std::fs::read(root.0.join("keep")).unwrap(), b"old");
-        assert!(!root.0.join("missing").exists());
-        let after: std::collections::BTreeSet<_> = std::fs::read_dir(&root.0)
+        assert_eq!(std::fs::read(root.join("keep")).unwrap(), b"old");
+        assert!(!root.join("missing").exists());
+        let after: std::collections::BTreeSet<_> = std::fs::read_dir(root.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();

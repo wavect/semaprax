@@ -312,30 +312,9 @@ mod tests {
     use crate::package_registry::trust::registry_v3::tests::{host_fixture, host_fixture_until};
     use crate::package_resolver_v2 as resolver;
     use std::collections::VecDeque;
-    use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
 
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-    struct Temp(std::path::PathBuf);
-    impl Temp {
-        fn new() -> Self {
-            let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
-                "semaprax-registry-v3-online-{}-{}",
-                std::process::id(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir(&path).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-            Self(path)
-        }
-    }
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::package_registry::trust::host::tests::private_dir;
 
     struct ScriptedMirror {
         replies: VecDeque<MirrorResponse>,
@@ -397,12 +376,12 @@ mod tests {
             1,
             100 + crate::package_registry::trust::registry_v3::MAX_MIRROR_OFFLINE_SECONDS + 100,
         );
-        let temp = Temp::new();
+        let temp = private_dir();
         let pin = crate::audit_capsule::sha256_digest(root_bytes.as_bytes());
-        let mut store = HeldTrustStore::install(&temp.0, &root_bytes, &pin, 90).unwrap();
-        let bootstrap_active = std::fs::read_to_string(temp.0.join("ACTIVE")).unwrap();
+        let mut store = HeldTrustStore::install(temp.path(), &root_bytes, &pin, 90).unwrap();
+        let bootstrap_active = std::fs::read_to_string(temp.join("ACTIVE")).unwrap();
         let bootstrap: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(temp.0.join(bootstrap_active)).unwrap()).unwrap();
+            serde_json::from_slice(&std::fs::read(temp.join(bootstrap_active)).unwrap()).unwrap();
         assert_eq!(bootstrap["schema"], "semaprax.registry-trust-generation.v2");
         let before = store.receipt().generation_digest;
         let metadata_digests = [
@@ -481,11 +460,11 @@ mod tests {
             publishers: &publishers_paths,
             registry: &admitted.0,
         };
-        let fault_temp = Temp::new();
+        let fault_temp = private_dir();
         let mut fault_store =
-            HeldTrustStore::install(&fault_temp.0, &root_bytes, &pin, 90).unwrap();
-        let old_active = std::fs::read(fault_temp.0.join("ACTIVE")).unwrap();
-        let fault_directory = fault_temp.0.clone();
+            HeldTrustStore::install(fault_temp.path(), &root_bytes, &pin, 90).unwrap();
+        let old_active = std::fs::read(fault_temp.join("ACTIVE")).unwrap();
+        let fault_directory = fault_temp.to_path_buf();
         super::super::read::BEFORE_RELEASE.with(|hook| {
             *hook.borrow_mut() = Some(Box::new(move || {
                 std::fs::write(fault_directory.join("ACTIVE"), old_active).unwrap();
@@ -544,11 +523,11 @@ mod tests {
             other => panic!("post-commit read fault failed through wrong path: {other:?}"),
         }
         assert_eq!(fault_mirror.calls, 6);
-        let pivot_temp = Temp::new();
+        let pivot_temp = private_dir();
         let mut pivot_store =
-            HeldTrustStore::install(&pivot_temp.0, &root_bytes, &pin, 90).unwrap();
-        let pivot_old_active = std::fs::read(pivot_temp.0.join("ACTIVE")).unwrap();
-        let pivot_directory = pivot_temp.0.clone();
+            HeldTrustStore::install(pivot_temp.path(), &root_bytes, &pin, 90).unwrap();
+        let pivot_old_active = std::fs::read(pivot_temp.join("ACTIVE")).unwrap();
+        let pivot_directory = pivot_temp.to_path_buf();
         super::super::store::AFTER_MIRROR_PIVOT.with(|hook| {
             *hook.borrow_mut() = Some(Box::new(move || {
                 std::fs::write(pivot_directory.join("ACTIVE"), pivot_old_active).unwrap();
@@ -607,9 +586,9 @@ mod tests {
             other => panic!("post-pivot mirror recheck fault had wrong outcome: {other:?}"),
         }
         assert_eq!(pivot_mirror.calls, 6);
-        let uncertain_temp = Temp::new();
+        let uncertain_temp = private_dir();
         let mut uncertain_store =
-            HeldTrustStore::install(&uncertain_temp.0, &root_bytes, &pin, 90).unwrap();
+            HeldTrustStore::install(uncertain_temp.path(), &root_bytes, &pin, 90).unwrap();
         super::super::super::unix::FAIL.with(|fail| {
             fail.set(Some(super::super::super::unix::Point::AfterActive));
         });
@@ -902,7 +881,7 @@ mod tests {
         assert_eq!(ordinary_error.code, "SPX-PKR626");
         assert_eq!(store.receipt().generation_digest, refresh_generation);
         drop(store);
-        let mut store = HeldTrustStore::open(&temp.0, &pin).unwrap();
+        let mut store = HeldTrustStore::open(temp.path(), &pin).unwrap();
         assert_eq!(store.receipt().generation_digest, refresh_generation);
         assert!(matches!(
             store.mirror_checkpoint().unwrap().anchor(),
@@ -956,9 +935,9 @@ mod tests {
     #[test]
     fn unselected_artifact_refuses_before_network_or_held_generation_effects() {
         let (root_bytes, timestamp, snapshot, publishers, admitted) = host_fixture(false, 1);
-        let temp = Temp::new();
+        let temp = private_dir();
         let pin = crate::audit_capsule::sha256_digest(root_bytes.as_bytes());
-        let mut store = HeldTrustStore::install(&temp.0, &root_bytes, &pin, 90).unwrap();
+        let mut store = HeldTrustStore::install(temp.path(), &root_bytes, &pin, 90).unwrap();
         let before = store.receipt().generation_digest;
         let paths = MirrorMetadataPaths {
             timestamp_path: "/metadata/timestamp.json",
@@ -1041,10 +1020,10 @@ mod tests {
     #[test]
     fn acquired_mirror_generation_populates_explicit_cache_then_replays_root_leaf_lock() {
         let (root_bytes, timestamp, snapshot, publishers, admitted) = host_fixture(false, 1);
-        let temp = Temp::new();
-        let destination = Temp::new();
+        let temp = private_dir();
+        let destination = private_dir();
         let pin = crate::audit_capsule::sha256_digest(root_bytes.as_bytes());
-        let mut store = HeldTrustStore::install(&temp.0, &root_bytes, &pin, 90).unwrap();
+        let mut store = HeldTrustStore::install(temp.path(), &root_bytes, &pin, 90).unwrap();
         let before = store.receipt().generation_digest;
         let metadata_digests = [
             crate::audit_capsule::sha256_digest(timestamp.as_bytes()),
@@ -1122,7 +1101,7 @@ mod tests {
             publishers: &publisher_paths,
             registry: &admitted.0,
         };
-        let cache = destination.0.join("cache");
+        let cache = destination.join("cache");
         let mut mirror = ScriptedMirror {
             replies: VecDeque::from([
                 response("/metadata/timestamp.json", timestamp.as_bytes()),
@@ -1204,7 +1183,7 @@ mod tests {
                     update_time: 101,
                     read_time: 101,
                 },
-                cache_path: &destination.0.join("later-cache"),
+                cache_path: &destination.join("later-cache"),
                 cache_time: 100,
                 resolution: MirrorResolutionTemplate {
                     requirements: &[],
@@ -1224,6 +1203,6 @@ mod tests {
         ));
         assert_eq!(refused_mirror.calls, 0);
         assert_eq!(store.receipt().generation_digest, before_preflight);
-        assert!(!destination.0.join("later-cache").exists());
+        assert!(!destination.join("later-cache").exists());
     }
 }

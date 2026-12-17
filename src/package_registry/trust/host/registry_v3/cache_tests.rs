@@ -10,7 +10,7 @@ fn request<'a>(f: &'a Fixture, digest: &'a str) -> CacheFill<'a, 'a> {
     }
 }
 fn setup(f: &Fixture, temp: &Temp) -> (HeldTrustStore, String) {
-    let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+    let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
     let digest = store
         .commit_update(&f.update(&f.publishers(), &f.artifacts()))
         .unwrap()
@@ -28,9 +28,9 @@ fn name(bytes: &str) -> String {
 #[test]
 fn signed_cache_bridge_feeds_real_resolver_reproducing_exact_root_leaf_lock() {
     let f = Fixture::new(false, 1);
-    let source = Temp::new();
-    let destination = Temp::new();
-    let cache = destination.0.join("cache");
+    let source = private_dir();
+    let destination = private_dir();
+    let cache = destination.join("cache");
     let (store, digest) = setup(&f, &source);
     let before = inventory(&source);
     let receipt = store
@@ -83,13 +83,13 @@ fn signed_cache_bridge_feeds_real_resolver_reproducing_exact_root_leaf_lock() {
 #[test]
 fn extracted_cli_route_retains_exact_receipt_bytes_and_operand_order() {
     let f = Fixture::new(false, 1);
-    let destination = Temp::new();
-    let cache = destination.0.join("cache");
-    let lock = destination.0.join("lock.json");
+    let destination = private_dir();
+    let cache = destination.join("cache");
+    let lock = destination.join("lock.json");
     std::fs::write(&lock, &f.admitted.2).unwrap();
     let mut paths = Vec::new();
     for (i, bytes) in f.admitted.1.iter().enumerate() {
-        let path = destination.0.join(format!("subject{i}.json"));
+        let path = destination.join(format!("subject{i}.json"));
         std::fs::write(&path, bytes).unwrap();
         paths.push(path);
     }
@@ -119,11 +119,11 @@ fn extracted_cli_route_retains_exact_receipt_bytes_and_operand_order() {
 fn wrong_generation_lock_registry_and_time_fail_before_cache_creation() {
     let f = Fixture::new(false, 1);
     let yanked = Fixture::new(true, 1);
-    let source = Temp::new();
-    let destination = Temp::new();
+    let source = private_dir();
+    let destination = private_dir();
     let (store, digest) = setup(&f, &source);
     for mode in 0..5 {
-        let cache = destination.0.join(format!("cache{mode}"));
+        let cache = destination.join(format!("cache{mode}"));
         let mut input = request(&f, &digest);
         match mode {
             0 => input.expected_generation_digest = "sha256:wrong",
@@ -140,14 +140,14 @@ fn wrong_generation_lock_registry_and_time_fail_before_cache_creation() {
 #[test]
 fn cache_collision_symlink_and_unsettled_stage_are_never_repaired() {
     let f = Fixture::new(false, 1);
-    let source = Temp::new();
+    let source = private_dir();
     let (store, digest) = setup(&f, &source);
     for mode in 0..3 {
-        let destination = Temp::new();
-        let cache = destination.0.join("cache");
-        let outside = Temp::new();
+        let destination = private_dir();
+        let cache = destination.join("cache");
+        let outside = private_dir();
         if mode == 1 {
-            symlink(&outside.0, &cache).unwrap();
+            symlink(outside.path(), &cache).unwrap();
         } else {
             std::fs::create_dir(&cache).unwrap();
             std::fs::write(
@@ -160,11 +160,14 @@ fn cache_collision_symlink_and_unsettled_stage_are_never_repaired() {
             )
             .unwrap();
         }
-        let before = std::fs::read_dir(&destination.0).unwrap().count();
+        let before = std::fs::read_dir(destination.path()).unwrap().count();
         assert!(store
             .populate_resolver_cache(&cache, &request(&f, &digest))
             .is_err());
-        assert_eq!(std::fs::read_dir(&destination.0).unwrap().count(), before);
+        assert_eq!(
+            std::fs::read_dir(destination.path()).unwrap().count(),
+            before
+        );
         assert!(inventory(&outside).is_empty());
         if mode != 1 {
             assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
@@ -175,11 +178,11 @@ fn cache_collision_symlink_and_unsettled_stage_are_never_repaired() {
 #[test]
 fn source_change_before_staging_never_returns_a_cache_receipt() {
     let f = Fixture::new(false, 1);
-    let source = Temp::new();
-    let destination = Temp::new();
-    let cache = destination.0.join("cache");
+    let source = private_dir();
+    let destination = private_dir();
+    let cache = destination.join("cache");
     let (store, digest) = setup(&f, &source);
-    let source_path = source.0.clone();
+    let source_path = source.to_path_buf();
     let mut count = 0;
     super::super::cache::HOOK.with(|hook| {
         *hook.borrow_mut() = Some(Box::new(move || {
@@ -199,11 +202,11 @@ fn source_change_before_staging_never_returns_a_cache_receipt() {
 #[test]
 fn source_change_after_first_publish_retains_prefix_without_receipt() {
     let f = Fixture::new(false, 1);
-    let source = Temp::new();
-    let destination = Temp::new();
-    let cache = destination.0.join("cache");
+    let source = private_dir();
+    let destination = private_dir();
+    let cache = destination.join("cache");
     let (store, digest) = setup(&f, &source);
-    let source_path = source.0.clone();
+    let source_path = source.to_path_buf();
     let cache_path = cache.clone();
     let mut changed = false;
     super::super::cache::HOOK.with(|hook| {

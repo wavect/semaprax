@@ -15,10 +15,10 @@ fn request<'a>(f: &'a Fixture, digest: &'a str) -> ArtifactRead<'a, 'a> {
 #[test]
 fn read_returns_exact_root_leaf_bytes_and_bound_evidence_without_writes() {
     let f = Fixture::new(false, 1);
-    let temp = Temp::new();
+    let temp = private_dir();
     let publishers = f.publishers();
     let artifacts = f.artifacts();
-    let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+    let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
     let digest = store
         .commit_update(&f.update(&publishers, &artifacts))
         .unwrap()
@@ -45,10 +45,10 @@ fn read_returns_exact_root_leaf_bytes_and_bound_evidence_without_writes() {
 fn wrong_generation_lock_coordinate_path_registry_and_stale_time_refuse() {
     let f = Fixture::new(false, 1);
     let yanked = Fixture::new(true, 1);
-    let temp = Temp::new();
+    let temp = private_dir();
     let publishers = f.publishers();
     let artifacts = f.artifacts();
-    let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+    let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
     let digest = store
         .commit_update(&f.update(&publishers, &artifacts))
         .unwrap()
@@ -84,18 +84,18 @@ fn stored_byte_tamper_and_active_symlink_never_return_bytes() {
     let publishers = f.publishers();
     let artifacts = f.artifacts();
     for mode in 0..2 {
-        let temp = Temp::new();
-        let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+        let temp = private_dir();
+        let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
         let digest = store
             .commit_update(&f.update(&publishers, &artifacts))
             .unwrap()
             .generation_digest;
-        let active = std::fs::read_to_string(temp.0.join("ACTIVE")).unwrap();
+        let active = std::fs::read_to_string(temp.join("ACTIVE")).unwrap();
         if mode == 0 {
-            std::fs::write(temp.0.join(active), b"tampered").unwrap();
+            std::fs::write(temp.join(active), b"tampered").unwrap();
         } else {
-            std::fs::remove_file(temp.0.join("ACTIVE")).unwrap();
-            symlink(active, temp.0.join("ACTIVE")).unwrap();
+            std::fs::remove_file(temp.join("ACTIVE")).unwrap();
+            symlink(active, temp.join("ACTIVE")).unwrap();
         }
         assert!(store.read_artifact(&request(&f, &digest)).is_err());
     }
@@ -107,15 +107,15 @@ fn final_active_and_generation_recheck_precedes_any_returned_bytes() {
     let publishers = f.publishers();
     let artifacts = f.artifacts();
     for tamper_generation in [false, true] {
-        let temp = Temp::new();
-        let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
-        let old_active = std::fs::read(temp.0.join("ACTIVE")).unwrap();
+        let temp = private_dir();
+        let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
+        let old_active = std::fs::read(temp.join("ACTIVE")).unwrap();
         let digest = store
             .commit_update(&f.update(&publishers, &artifacts))
             .unwrap()
             .generation_digest;
-        let active = std::fs::read_to_string(temp.0.join("ACTIVE")).unwrap();
-        let directory = temp.0.clone();
+        let active = std::fs::read_to_string(temp.join("ACTIVE")).unwrap();
+        let directory = temp.to_path_buf();
         super::super::read::BEFORE_RELEASE.with(|hook| {
             *hook.borrow_mut() = Some(Box::new(move || {
                 if tamper_generation {
@@ -132,8 +132,8 @@ fn final_active_and_generation_recheck_precedes_any_returned_bytes() {
 #[test]
 fn current_rotated_root_replays_and_old_generation_pin_is_revoked() {
     let mut f = Fixture::new(false, 1);
-    let temp = Temp::new();
-    let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+    let temp = private_dir();
+    let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
     let old = store
         .commit_update(&f.update(&f.publishers(), &f.artifacts()))
         .unwrap()
@@ -158,8 +158,8 @@ fn current_rotated_root_replays_and_old_generation_pin_is_revoked() {
 #[test]
 fn bootstrap_and_interrupted_update_do_not_grant_reads() {
     let f = Fixture::new(false, 1);
-    let temp = Temp::new();
-    let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+    let temp = private_dir();
+    let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
     assert!(store
         .read_artifact(&request(&f, &store.receipt().generation_digest))
         .is_err());

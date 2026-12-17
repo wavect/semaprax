@@ -176,8 +176,8 @@ fn corrupt_signature(metadata: &str) -> String {
 }
 
 fn install(f: &Fixture) -> (Temp, HeldTrustStore) {
-    let temp = Temp::new();
-    let store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+    let temp = private_dir();
+    let store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
     (temp, store)
 }
 
@@ -383,9 +383,9 @@ fn online_cache_run(f: &Fixture) -> (String, Vec<u8>) {
         publishers: &publisher_paths,
         registry: &f.admitted.0,
     };
-    let store_temp = Temp::new();
-    let cache_temp = Temp::new();
-    let mut store = HeldTrustStore::install(&store_temp.0, &f.root, &f.pin, 90).unwrap();
+    let store_temp = private_dir();
+    let cache_temp = private_dir();
+    let mut store = HeldTrustStore::install(store_temp.path(), &f.root, &f.pin, 90).unwrap();
     let (origin, worker) = spawn_route_server(m.routes.clone(), 6);
     let authority = MirrorNetworkAuthority::new(
         MirrorOrigin::parse(&origin).unwrap(),
@@ -412,7 +412,7 @@ fn online_cache_run(f: &Fixture) -> (String, Vec<u8>) {
                 update_time: 100,
                 read_time: 100,
             },
-            cache_path: &cache_temp.0.join("cache"),
+            cache_path: &cache_temp.join("cache"),
             cache_time: 100,
             resolution: MirrorResolutionTemplate {
                 requirements: &[resolver::Requirement {
@@ -436,8 +436,9 @@ fn composed_online_path_reproduces_clean_offline_lock_and_artifact_bytes() {
 
     // Clean offline consumption: an ordinary signed commit with no network
     // participation at all.
-    let offline_temp = Temp::new();
-    let mut offline_store = HeldTrustStore::install(&offline_temp.0, &f.root, &f.pin, 90).unwrap();
+    let offline_temp = private_dir();
+    let mut offline_store =
+        HeldTrustStore::install(offline_temp.path(), &f.root, &f.pin, 90).unwrap();
     let publishers = f.publishers();
     let artifacts = f.artifacts();
     let offline_receipt = offline_store
@@ -610,8 +611,8 @@ fn composed_online_path_refuses_a_stale_timestamp_after_the_offline_window() {
     let (root, timestamp, snapshot, publishers, admitted) =
         host_fixture_until(false, 1, long_expiry);
     let pin = hash(root.as_bytes());
-    let temp = Temp::new();
-    let mut store = HeldTrustStore::install(&temp.0, &root, &pin, 90).unwrap();
+    let temp = private_dir();
+    let mut store = HeldTrustStore::install(temp.path(), &root, &pin, 90).unwrap();
     let m = material(&timestamp, &snapshot, &publishers, &admitted.3, &admitted.4);
     let metadata = standard_metadata_objects(&m);
     let artifacts = standard_artifacts(&m);
@@ -932,8 +933,8 @@ fn composed_online_path_mirror_timeout_leaves_the_held_store_unchanged() {
 #[test]
 fn committed_generation_refuses_a_lock_paired_with_different_bytes() {
     let f = Fixture::new(false, 1);
-    let temp = Temp::new();
-    let mut store = HeldTrustStore::install(&temp.0, &f.root, &f.pin, 90).unwrap();
+    let temp = private_dir();
+    let mut store = HeldTrustStore::install(temp.path(), &f.root, &f.pin, 90).unwrap();
     let publishers = f.publishers();
     let artifacts = f.artifacts();
     let receipt = store

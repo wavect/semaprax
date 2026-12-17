@@ -585,6 +585,9 @@ impl<T: AsRef<[u8]>> std::fmt::LowerHex for LowerHex<T> {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/support/temp_dir.rs"]
+mod test_temp_dir;
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

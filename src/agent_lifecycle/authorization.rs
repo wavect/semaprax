@@ -70,7 +70,7 @@ pub use wasm_executor::WasmStageHost;
 static SUBPROCESS_TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
-pub(in crate::agent_lifecycle) fn subprocess_test_serial() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn subprocess_test_serial() -> std::sync::MutexGuard<'static, ()> {
     SUBPROCESS_TEST_SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

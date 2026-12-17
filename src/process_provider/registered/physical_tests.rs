@@ -1,7 +1,15 @@
 //! Local physical provider evidence; these tests grant only their held fixture tool.
 use super::*;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{MutexGuard, OnceLock};
+
+/// The provider quarantine is process-global and every settlement deadline is
+/// fixed, so concurrent subprocess tests would both compete for CPU and observe
+/// each other's quarantined children. Each test holds the lock the other
+/// registered-process tests use for its whole body.
+fn serial() -> MutexGuard<'static, ()> {
+    crate::agent_lifecycle::authorization::subprocess_test_serial()
+}
 
 fn fixture() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -69,6 +77,7 @@ fn request(args: &[&[u8]], input: &[u8], timeout: u64, out: usize, err: usize) -
 }
 #[test]
 fn physical_registered_process_explicit_authority_and_nonzero_exit() {
+    let _serial = serial();
     let mut host = provider(|args| args == [b"inspect".to_vec()]);
     let output = host.run(&request(&[b"inspect"], b"", 3000, 8, 5)).unwrap();
     assert_eq!(
@@ -85,6 +94,7 @@ fn physical_registered_process_explicit_authority_and_nonzero_exit() {
 }
 #[test]
 fn physical_registered_process_simultaneous_pipes_raw_arguments_and_signal() {
+    let _serial = serial();
     let mut host = provider(|_| true);
     let input = vec![0xab; 24_000];
     let output = host
@@ -105,6 +115,7 @@ fn physical_registered_process_simultaneous_pipes_raw_arguments_and_signal() {
 }
 #[test]
 fn physical_registered_process_timeout_overflow_and_recovery() {
+    let _serial = serial();
     let mut host = provider(|_| true);
     assert_eq!(
         host.run(&request(&[b"timeout"], b"", 50, 0, 0)),
@@ -125,6 +136,7 @@ fn physical_registered_process_timeout_overflow_and_recovery() {
 }
 #[test]
 fn physical_registered_process_invalid_executable_is_launch_failure() {
+    let _serial = serial();
     let root = fixture();
     let tool = HeldProcessTool::new(
         File::open(root.join("fixture.c")).unwrap(),
@@ -145,6 +157,7 @@ fn physical_registered_process_invalid_executable_is_launch_failure() {
 #[test]
 #[cfg(target_os = "linux")]
 fn physical_registered_process_refuses_a_held_shebang_script() {
+    let _serial = serial();
     use std::os::unix::fs::PermissionsExt;
 
     let root = fixture();
@@ -170,6 +183,7 @@ fn physical_registered_process_refuses_a_held_shebang_script() {
 
 #[test]
 fn physical_registered_process_uses_held_executable_after_path_replacement() {
+    let _serial = serial();
     let root = fixture();
     let executable_path = root.join("replaceable-tool");
     let renamed_path = root.join("held-tool");

@@ -40,33 +40,16 @@ fn indexed_real_url_project_executes_receiver_tied_view_and_cleanup() {
 "#,
         "src/app.spx",
     );
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-indexed-real-url project-{}",
-            std::process::id()
-        ));
-    struct Cleanup {
-        root: std::path::PathBuf,
-        target: std::path::PathBuf,
-    }
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
-            let _ = std::fs::remove_dir_all(&self.target);
-        }
-    }
-    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .unwrap()
-        .join("target")
-        .join(format!("ri06-registry-project-{}", std::process::id()));
-    let _cleanup = Cleanup {
-        root: root.clone(),
-        target: target.clone(),
-    };
-    let _ = std::fs::remove_dir_all(&root);
+    // The space keeps argument quoting under test.
+    let root = crate::test_temp_dir::TempDir::new_canonical("indexed-real-url project");
+    let target = crate::test_temp_dir::TempDir::new_in(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .unwrap()
+            .join("target"),
+        "ri06-registry-project",
+    );
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/app.spx"), &source).unwrap();
     std::fs::write(
@@ -241,7 +224,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
     let run = Command::new(&cargo)
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target.path())
         .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_INCREMENTAL", "0")
         .env("CARGO_PROFILE_DEV_DEBUG", "0")
@@ -264,7 +247,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
     ] {
         std::fs::write(sdk.join("src/main.rs"), format!("fn refuse(c:u64,o:ri06_url_owner::SpxOwner){{{body}}}fn main(){{}}\n")).unwrap();
         let negative = Command::new(&cargo).args(["check", "--locked", "--offline", "--quiet"])
-            .current_dir(&sdk).env("CARGO_TARGET_DIR", &target)
+            .current_dir(&sdk).env("CARGO_TARGET_DIR", target.path())
             .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
             .env("CARGO_INCREMENTAL", "0").env("CARGO_PROFILE_DEV_DEBUG", "0")
             .env("CARGO_BUILD_JOBS", "1").output().unwrap();
@@ -284,7 +267,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
         let failed = Command::new(&cargo)
             .args(["run", "--locked", "--offline", "--quiet"])
             .current_dir(&sdk)
-            .env("CARGO_TARGET_DIR", &target)
+            .env("CARGO_TARGET_DIR", target.path())
             .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
             .env("CARGO_INCREMENTAL", "0")
             .env("CARGO_PROFILE_DEV_DEBUG", "0")
@@ -339,7 +322,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
     let changed_run = Command::new(&cargo)
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target.path())
         .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_BUILD_JOBS", "1")
         .env("CARGO_INCREMENTAL", "0")
@@ -382,7 +365,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
     let domain_run = Command::new(&cargo)
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target.path())
         .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_BUILD_JOBS", "1")
         .env("CARGO_INCREMENTAL", "0")
@@ -428,7 +411,7 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
     let mutant = Command::new(&cargo)
         .args(["run", "--locked", "--offline", "--quiet"])
         .current_dir(&sdk)
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target.path())
         .env("CARGO_ENCODED_RUSTFLAGS", &link_object_flag)
         .env("CARGO_BUILD_JOBS", "1")
         .env("CARGO_INCREMENTAL", "0")
@@ -495,8 +478,8 @@ int32_t ri06_url_callback_relay(uint64_t context, relay_owner owner, void *state
     assert!(
         prepare_indexed_url_project_package(&root.join("semaprax.toml"), &selected, lock,).is_err()
     );
-    std::fs::remove_dir_all(root).unwrap();
-    std::fs::remove_dir_all(target).unwrap();
+    root.close().unwrap();
+    target.close().unwrap();
 }
 
 #[path = "url_loan_tests.rs"]

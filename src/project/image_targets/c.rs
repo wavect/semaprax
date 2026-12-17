@@ -716,12 +716,7 @@ fn artifact(
             "C artifact encoding exceeds the carrier limit",
         ));
     }
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut hex = String::with_capacity(text.len() * 2);
-    for byte in text.bytes() {
-        hex.push(char::from(HEX[usize::from(byte >> 4)]));
-        hex.push(char::from(HEX[usize::from(byte & 15)]));
-    }
+    let hex = crate::digest_hex::encode_bytes(text.as_bytes());
     Ok(
         json!({"path":path,"role":role,"source_path":source,"bytes":text.len(),"sha256":sha(text.as_bytes()),"hex":hex}),
     )

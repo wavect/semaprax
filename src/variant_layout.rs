@@ -11,8 +11,6 @@
 //! the nested record can never itself carry an owned leaf.
 
 use std::collections::{BTreeMap, BTreeSet};
-#[cfg(test)]
-use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
@@ -254,11 +252,7 @@ impl VariantLayout {
 
     #[cfg(test)]
     fn digest_hex(&self) -> String {
-        let mut output = String::with_capacity(64);
-        for byte in self.digest {
-            write!(output, "{byte:02x}").expect("writing to String cannot fail");
-        }
-        output
+        crate::digest_hex::encode_bytes(&self.digest)
     }
 }
 

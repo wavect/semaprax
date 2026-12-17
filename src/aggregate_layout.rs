@@ -158,12 +158,7 @@ impl AggregateLayout {
 
     #[cfg(test)]
     fn digest_hex(&self) -> String {
-        let mut output = String::with_capacity(64);
-        for byte in self.digest {
-            use std::fmt::Write as _;
-            write!(&mut output, "{byte:02x}").expect("writing to String cannot fail");
-        }
-        output
+        crate::digest_hex::encode_bytes(&self.digest)
     }
 }
 

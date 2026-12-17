@@ -232,16 +232,11 @@ fn hygiene_error(code: &'static str, message: String, span: Span) -> Diagnostic 
 /// stable ID, as eight lowercase hex characters.
 #[must_use]
 pub fn identity_digest_hex(stable_id: &str) -> String {
-    use std::fmt::Write as _;
     let mut hasher = Sha256::new();
     hasher.update(NAME_DIGEST_DOMAIN);
     hasher.update(stable_id.as_bytes());
     let digest = hasher.finalize();
-    let mut output = String::with_capacity(8);
-    for byte in &digest[..4] {
-        let _ = write!(output, "{byte:02x}");
-    }
-    output
+    crate::digest_hex::encode_bytes(&digest[..4])
 }
 
 /// Derive the reserved-prefix default-constructor name for one record.

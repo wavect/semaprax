@@ -769,10 +769,7 @@ fn exact_symbol(seed: &[u8; 32], domain: &[u8], suffix: &str) -> String {
     hasher.update(domain);
     hash_field(&mut hasher, seed);
     let digest = hasher.finalize();
-    let mut symbol = String::from("spx_");
-    for byte in &digest[..24] {
-        write!(symbol, "{byte:02x}").expect("writing to a string cannot fail");
-    }
+    let mut symbol = crate::digest_hex::encode_prefixed_bytes("spx_", &digest[..24]);
     write!(symbol, "_{suffix}").expect("writing to a string cannot fail");
     symbol
 }

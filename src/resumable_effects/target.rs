@@ -355,10 +355,10 @@ fn native_entry_symbol(
     plan_identity: &ResumablePlanIdentity,
     site: &ResumableProjectionSite,
 ) -> String {
-    let mut symbol = String::from("spx_resumable_projection_");
-    for byte in plan_identity.as_bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
+    let mut symbol = crate::digest_hex::encode_prefixed_bytes(
+        "spx_resumable_projection_",
+        plan_identity.as_bytes(),
+    );
     match site {
         ResumableProjectionSite::Start => symbol.push_str("_start"),
         ResumableProjectionSite::Resume { suspension_index } => {
@@ -369,11 +369,7 @@ fn native_entry_symbol(
 }
 
 fn native_source_symbol(function_id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in function_id.bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
-    symbol
+    crate::digest_hex::encode_prefixed_bytes("spx_decl_", function_id.as_bytes())
 }
 
 fn artifact(

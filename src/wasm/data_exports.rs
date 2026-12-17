@@ -750,14 +750,7 @@ fn validate_selection(ids: &[String]) -> Result<(), Diagnostic> {
 }
 
 pub(super) fn raw_symbol(stable_id: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut symbol = String::with_capacity(9 + stable_id.len() * 2);
-    symbol.push_str("spx_data_");
-    for byte in stable_id.bytes() {
-        symbol.push(HEX[(byte >> 4) as usize] as char);
-        symbol.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    symbol
+    crate::digest_hex::encode_prefixed_bytes("spx_data_", stable_id.as_bytes())
 }
 
 fn emit_boundary_return(body: &mut impl ByteOutput, status_global: u32, result: DataResultType) {

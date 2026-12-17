@@ -4,10 +4,7 @@ use super::*;
 use crate::wasm::internal_strings::InternalStringModule;
 
 fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::digest_hex::encode_bytes(&Sha256::digest(bytes))
 }
 
 fn source(id: &str) -> String {

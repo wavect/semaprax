@@ -35,7 +35,7 @@ fn owned_wait_ordinary_state_borrowed_projection_is_exact_frozen_wire() {
         (vec![0], i64::MIN, i64::MAX),
         (vec![0, 171, 255], i64::MAX, i64::MIN),
     ] {
-        let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let hex = crate::digest_hex::encode_bytes(&bytes);
         let state = json!({"declaration":"fixture.agent.type.state","fields":[
             {"identity":"fixture.agent.type.state.objective","value":{"kind":"bytes","hex":hex}},
             {"identity":"fixture.agent.type.state.budget","value":{"tag":"i64","value":budget}},

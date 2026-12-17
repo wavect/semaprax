@@ -209,9 +209,7 @@ pub fn generate_with_options(
     schema.push_str("// Source: ");
     schema.push_str(&file_name);
     schema.push_str(" sha256:");
-    for byte in digest.iter() {
-        schema.push_str(&format!("{byte:02x}"));
-    }
+    schema.push_str(&crate::digest_hex::encode_bytes(&digest[..]));
     schema.push('\n');
     schema.push_str(&body);
     let mut files = vec![("schema.js".to_owned(), schema)];

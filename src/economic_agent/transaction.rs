@@ -829,10 +829,7 @@ pub(super) fn transaction_id(rail: EconomicRail, signed: &[u8]) -> Option<String
     match rail {
         EconomicRail::Evm => Some(format!(
             "0x{}",
-            keccak256(signed)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
+            crate::digest_hex::encode_bytes(&keccak256(signed))
         )),
         EconomicRail::Solana => {
             (signed.len() >= 65 && signed[0] == 1).then(|| encode_base58(&signed[1..65]))

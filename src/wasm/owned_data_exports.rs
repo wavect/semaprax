@@ -728,12 +728,7 @@ fn store_i32(body: &mut Vec<u8>, pointer: u32, offset: u32, value: u32) {
 }
 
 fn raw_symbol(stable_id: &str) -> String {
-    let mut result = String::from("spx_owned_v1_");
-    for byte in stable_id.bytes() {
-        use std::fmt::Write as _;
-        let _ = write!(result, "{byte:02x}");
-    }
-    result
+    crate::digest_hex::encode_prefixed_bytes("spx_owned_v1_", stable_id.as_bytes())
 }
 
 fn boundary_return(body: &mut Vec<u8>) {

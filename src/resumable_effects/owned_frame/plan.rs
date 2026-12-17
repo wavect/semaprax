@@ -102,11 +102,7 @@ pub(crate) fn compile_owned_frame_plan(
     hash.update(function.as_str().as_bytes());
     hash.update(graph.as_bytes());
     hash.update(crate::graph_cleanup::cleanup_plan_json(&entry.cleanup_plan).as_bytes());
-    let mut binding = String::from("sha256:");
-    for byte in hash.finalize() {
-        use std::fmt::Write;
-        write!(binding, "{byte:02x}").unwrap();
-    }
+    let binding = crate::digest_hex::encode_prefixed_bytes("sha256:", &hash.finalize());
     Ok(CheckedOwnedFramePlan {
         program: Arc::new(program.clone()),
         function: function.clone(),

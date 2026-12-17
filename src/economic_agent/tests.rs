@@ -410,17 +410,12 @@ fn solana_fee_conversion_and_v0_shape_are_exact() {
 fn keccak_and_rail_transaction_id_vectors_are_pinned() {
     let empty = keccak256(b"");
     assert_eq!(
-        empty
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>(),
+        crate::digest_hex::encode_bytes(&empty),
         "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
     );
     let abc = keccak256(b"abc");
     assert_eq!(
-        abc.iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>(),
+        crate::digest_hex::encode_bytes(&abc),
         "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
     );
     let mut solana = vec![1];
@@ -1669,9 +1664,7 @@ fn thirteen_document_x402_raw_sha_and_domain_digest_ledger_is_pinned() {
             let raw = Sha256::digest(source.as_bytes());
             format!(
                 "{name}|{}|{}|{}",
-                raw.iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>(),
+                crate::digest_hex::encode_bytes(&raw),
                 digest(domain, source.as_bytes()),
                 source.len()
             )

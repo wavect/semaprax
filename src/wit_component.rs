@@ -983,12 +983,7 @@ export async function instantiatePrivateCheckedComponentV2(candidate) {
 "#;
 
 fn hex_digest(digest: &[u8; 32]) -> String {
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-    }
-    output
+    crate::digest_hex::encode_bytes(digest)
 }
 
 fn validate_generated_scalar_core_v2(

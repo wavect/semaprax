@@ -101,11 +101,7 @@ fn cleanup_dir(path: &Path) {
 /// because the emitter's own helper is a private implementation detail one
 /// codegen module deep; the naming convention is the stable, external part.
 fn c_symbol(id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in id.bytes() {
-        write!(symbol, "{byte:02x}").expect("writing to a string cannot fail");
-    }
-    symbol
+    crate::digest_hex::encode_prefixed_bytes("spx_decl_", id.as_bytes())
 }
 
 /// A sample argument rendered as a C11 literal. `i64::MIN` needs the

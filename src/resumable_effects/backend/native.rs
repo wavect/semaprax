@@ -239,11 +239,7 @@ fn c_type(ty: &ResolvedType) -> Result<&'static str, Diagnostic> {
 }
 
 fn symbol(prefix: &str, id: &str) -> String {
-    let mut symbol = String::from(prefix);
-    for byte in id.bytes() {
-        symbol.push_str(&format!("{byte:02x}"));
-    }
-    symbol
+    crate::digest_hex::encode_prefixed_bytes(prefix, id.as_bytes())
 }
 
 fn bounded_stderr(bytes: &[u8]) -> String {

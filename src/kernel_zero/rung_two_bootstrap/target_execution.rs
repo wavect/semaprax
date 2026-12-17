@@ -50,10 +50,7 @@ impl Scratch {
         for _ in 0..8 {
             let mut entropy = [0_u8; 16];
             getrandom::fill(&mut entropy).map_err(|_| TargetFailure::Io)?;
-            let suffix = entropy
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+            let suffix = crate::digest_hex::encode_bytes(&entropy);
             let path = std::env::temp_dir().join(format!("semaprax-rung-two-target-{suffix}"));
             match std::fs::create_dir(&path) {
                 Ok(()) => return Ok(Self(path)),
@@ -190,11 +187,7 @@ fn tool_available(name: &str) -> bool {
 }
 
 fn c_symbol(id: &str) -> String {
-    let mut symbol = String::from("spx_decl_");
-    for byte in id.bytes() {
-        write!(symbol, "{byte:02x}").expect("writing a C symbol cannot fail");
-    }
-    symbol
+    crate::digest_hex::encode_prefixed_bytes("spx_decl_", id.as_bytes())
 }
 
 fn rows(definition: &ComponentDef) -> Vec<Row> {

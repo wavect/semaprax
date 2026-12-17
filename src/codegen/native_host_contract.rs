@@ -560,11 +560,7 @@ fn template_fingerprint(template: &NativeHostContractTemplate) -> String {
         }
     }
     let digest = hasher.finalize();
-    let mut encoded = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        write!(encoded, "{byte:02x}").expect("writing to a string cannot fail");
-    }
-    encoded
+    crate::digest_hex::encode_bytes(&digest)
 }
 
 fn module_abi_fingerprint(program: &ResolvedProgram, abi: &NativeResourceAbi) -> String {

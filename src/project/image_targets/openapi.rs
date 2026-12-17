@@ -164,12 +164,7 @@ fn generate(revision: &ProjectRevision, max_bytes: usize) -> Result<String, Vec<
                 "OpenAPI artifact encoding exceeds the carrier limit",
             ));
         }
-        let mut hex = String::with_capacity(hex_bytes);
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        for byte in text.bytes() {
-            hex.push(char::from(HEX[usize::from(byte >> 4)]));
-            hex.push(char::from(HEX[usize::from(byte & 15)]));
-        }
+        let hex = crate::digest_hex::encode_bytes(text.as_bytes());
         artifacts.push(json!({"path":artifact_path,"source_path":path,"source_revision":source.source_revision(),"source_digest":source.source_digest(),"schema":crate::openapi::SCHEMA,"document_digest":envelope["sha256"],"bytes":text.len(),"sha256":sha(text.as_bytes()),"hex":hex}));
     }
     let manifest = revision.manifest().to_canonical_toml();

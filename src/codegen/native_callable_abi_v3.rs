@@ -1163,13 +1163,7 @@ mod tests {
     use super::*;
 
     fn hex(bytes: &[u8]) -> String {
-        bytes.iter().fold(
-            String::with_capacity(bytes.len() * 2),
-            |mut output, byte| {
-                write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-                output
-            },
-        )
+        crate::digest_hex::encode_bytes(bytes)
     }
 
     fn read_u32(bytes: &[u8], offset: usize) -> u32 {

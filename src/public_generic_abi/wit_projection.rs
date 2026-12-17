@@ -154,14 +154,7 @@ fn malformed(subject: &str) -> Diagnostic {
 /// distinct byte strings hex to two distinct names, so no display name,
 /// punctuation, or length can make two identities collide.
 fn legal_name(identity: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut name = String::with_capacity(4 + identity.len() * 2);
-    name.push_str("spx-");
-    for byte in identity.bytes() {
-        name.push(HEX[(byte >> 4) as usize] as char);
-        name.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    name
+    crate::digest_hex::encode_prefixed_bytes("spx-", identity.as_bytes())
 }
 
 /// One field of one projected WIT record.

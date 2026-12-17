@@ -155,10 +155,5 @@ fn hex_digest(domain: &[u8], bytes: &[u8]) -> String {
     hash.update(domain);
     hash.update([0]);
     hash.update(bytes);
-    let mut result = String::from("sha256:");
-    for byte in hash.finalize() {
-        use std::fmt::Write as _;
-        write!(result, "{byte:02x}").expect("String formatting");
-    }
-    result
+    crate::digest_hex::encode_prefixed_bytes("sha256:", &hash.finalize())
 }

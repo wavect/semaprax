@@ -559,14 +559,7 @@ fn extract_native_signature(
 
 /// Mirror of the portable lane's injective raw export symbol convention.
 fn raw_wasm_export(stable_id: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut symbol = String::with_capacity("spx_scalar_".len() + stable_id.len() * 2);
-    symbol.push_str("spx_scalar_");
-    for byte in stable_id.bytes() {
-        symbol.push(HEX[(byte >> 4) as usize] as char);
-        symbol.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    symbol
+    crate::digest_hex::encode_prefixed_bytes("spx_scalar_", stable_id.as_bytes())
 }
 
 fn source_digest(source: &str) -> String {

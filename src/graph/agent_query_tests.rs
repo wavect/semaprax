@@ -32,12 +32,7 @@ fn render<T: std::fmt::Debug>(result: Result<Option<String>, T>) -> String {
 }
 
 fn digest(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .fold(String::new(), |mut output, byte| {
-            write!(output, "{byte:02x}").unwrap();
-            output
-        })
+    crate::digest_hex::encode_bytes(&Sha256::digest(text.as_bytes()))
 }
 
 fn v1(depth: usize, max_bytes: usize, max_nodes: usize) -> AgentContextOptions {

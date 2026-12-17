@@ -212,13 +212,7 @@ fn expected_webhook_signature(secret: [u8; 32], port: u16, body: &[u8]) -> Strin
         mac.update(bytes);
     }
     fn lower_hex(bytes: &[u8]) -> String {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut rendered = String::with_capacity(bytes.len() * 2);
-        for byte in bytes {
-            rendered.push(HEX[(byte >> 4) as usize] as char);
-            rendered.push(HEX[(byte & 0x0f) as usize] as char);
-        }
-        rendered
+        crate::digest_hex::encode_bytes(bytes)
     }
 
     let origin = format!("https://localhost:{port}");

@@ -530,11 +530,7 @@ fn effect_facts(
     let field = |id: &hir::DeclarationId, value: &Value| -> Option<serde_json::Value> {
         let value = match value {
             Value::Bytes(bytes) => {
-                let mut hex = String::with_capacity(bytes.bytes.len() * 2);
-                use std::fmt::Write;
-                for byte in bytes.bytes.iter() {
-                    write!(hex, "{byte:02x}").ok()?;
-                }
+                let hex = crate::digest_hex::encode_bytes(&bytes.bytes);
                 serde_json::json!({"kind":"bytes","hex":hex})
             }
             Value::Int(value) => serde_json::json!({"tag":"i64","value":value}),

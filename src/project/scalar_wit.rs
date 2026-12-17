@@ -428,14 +428,7 @@ fn widened_mapping_rows(exports: &[ScalarWitExportV1]) -> String {
 }
 
 fn wit_function_name(stable_id: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut name = String::with_capacity(4 + stable_id.len() * 2);
-    name.push_str("spx-");
-    for byte in stable_id.bytes() {
-        name.push(HEX[(byte >> 4) as usize] as char);
-        name.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    name
+    crate::digest_hex::encode_prefixed_bytes("spx-", stable_id.as_bytes())
 }
 
 fn render_wit(exports: &[ScalarWitExportV1]) -> String {

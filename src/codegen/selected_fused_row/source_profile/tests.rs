@@ -7,10 +7,7 @@ const ORIGINAL: &str = include_str!("../../../../tests/fixtures/record-traversal
 const PREFIX: &str = include_str!("../probe_prefix.c");
 
 fn source_digest(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::digest_hex::encode_bytes(&Sha256::digest(text.as_bytes()))
 }
 
 fn source(text: &str, limit: usize) -> String {

@@ -350,10 +350,7 @@ permit { process.args.read, process.stderr.write, process.stdin.read, process.st
     assert!(emitted.contains("spx_stdin_stream"));
     let run_symbol = format!(
         "spx_decl_{}",
-        "stream.run"
-            .bytes()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
+        crate::digest_hex::encode_bytes(b"stream.run")
     );
     let run_signature = emitted
         .find(&format!(

@@ -11,9 +11,9 @@ use super::model::{
     GenerationId, InstallReceipt, RecoveryReceipt, StoreExpectation, MAX_GENERATIONS_LIMIT,
 };
 use crate::{
-    directory::verify_release_bytes, ReleaseExpectation, BUNDLE_FILE, CAPSULE_FILE, COLLECTOR_FILE,
-    LAUNCHER_FILE, MANIFEST_FILE, MANIFEST_SIGNATURE_FILE, PROVISIONER_FILE, REQUEST_FILE,
-    WORKER_FILE,
+    directory::verify_release_bytes, hex, ReleaseExpectation, BUNDLE_FILE, CAPSULE_FILE,
+    COLLECTOR_FILE, LAUNCHER_FILE, MANIFEST_FILE, MANIFEST_SIGNATURE_FILE, PROVISIONER_FILE,
+    REQUEST_FILE, WORKER_FILE,
 };
 
 const ACTIVE: &str = "ACTIVE";
@@ -564,16 +564,6 @@ fn generation_id(files: &[(&'static str, Vec<u8>, bool)]) -> GenerationId {
         hash.update(bytes);
     }
     GenerationId(hex(&hash.finalize()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        value.push(DIGITS[(byte >> 4) as usize] as char);
-        value.push(DIGITS[(byte & 15) as usize] as char);
-    }
-    value
 }
 
 fn write_file(parent: &OwnedFd, name: &str, bytes: &[u8], executable: bool) -> Result<(), String> {

@@ -41,16 +41,12 @@ fn unhex(text: &str) -> Result<Vec<u8>, SourceCheckpointError> {
         .collect()
 }
 
-fn hex32(bytes: &[u8; 32]) -> String {
-    format!("{:x}", crate::digest_hex::LowerHex(bytes))
-}
-
 fn signature_json(signature: &SourceEffectSignature) -> Value {
     json!({
         "plan": "control-owned",
         "request_shape": signature.request_shape(),
         "answer_shape": signature.answer_shape(),
-        "plan_identity": format!("sha256:{}", hex32(signature.plan_identity())),
+        "plan_identity": format!("sha256:{}", hex(signature.plan_identity())),
         "yield_count": signature.yield_count(),
     })
 }
@@ -70,7 +66,7 @@ fn control_owned_signature(
 fn continuation_json(continuation: &ControlContinuation) -> Value {
     json!({
         "state": continuation.state().as_str(),
-        "binding": hex32(continuation.binding().as_bytes()),
+        "binding": hex(continuation.binding().as_bytes()),
         "request": scalar_json(continuation.request()),
         "history": continuation.history().iter().map(|record| json!({
             "site": record.site().as_str(),

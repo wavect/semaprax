@@ -212,7 +212,7 @@ fn signature_json(signature: &SourceEffectSignature) -> Value {
     json!({
         "request_shape": signature.request_shape(),
         "answer_shape": signature.answer_shape(),
-        "plan_identity": format!("sha256:{:x}", crate::digest_hex::LowerHex(signature.plan_identity())),
+        "plan_identity": format!("sha256:{}", crate::digest_hex::encode_bytes(signature.plan_identity())),
         "yield_count": signature.yield_count(),
     })
 }

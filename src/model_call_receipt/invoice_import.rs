@@ -10,10 +10,7 @@
 
 use std::collections::BTreeSet;
 
-use sha2::{Digest as _, Sha256};
-
 use crate::diagnostic::quote_json;
-use crate::digest_hex::LowerHex;
 
 use super::reconciliation::{
     BillingReconciler, ProviderInvoiceRow, ProviderReportedSource, ReconciliationOutcome,
@@ -664,10 +661,7 @@ pub fn raw_invoice_digest(raw_bytes: &[u8]) -> String {
 }
 
 fn canonical_digest(domain: &[u8], bytes: impl AsRef<[u8]>) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    hash.update(bytes.as_ref());
-    format!("sha256:{:x}", LowerHex(hash.finalize()))
+    crate::digest_hex::domain_digest(domain, bytes.as_ref())
 }
 
 fn validate_label(field: &'static str, value: &str) -> Result<(), InvoiceImportError> {

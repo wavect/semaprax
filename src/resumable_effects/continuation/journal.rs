@@ -141,9 +141,7 @@ pub(super) fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-pub(super) fn hex(bytes: &[u8; 32]) -> String {
-    format!("{:x}", crate::digest_hex::LowerHex(bytes))
-}
+pub(super) use crate::digest_hex::encode_bytes as hex;
 
 fn unhex(text: &str) -> Option<[u8; 32]> {
     if text.len() != 64 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {

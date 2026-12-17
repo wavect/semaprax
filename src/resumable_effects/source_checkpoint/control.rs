@@ -20,9 +20,7 @@ use serde_json::{json, Value};
 /// Schema of the control-dependent continuation envelope.
 pub const SOURCE_RESUMABLE_CHECKPOINT_SCHEMA_V3: &str = "semaprax.source-resumable-checkpoint.v3";
 
-fn hex(bytes: &[u8; 32]) -> String {
-    format!("{:x}", crate::digest_hex::LowerHex(bytes))
-}
+use crate::digest_hex::encode_bytes as hex;
 
 fn signature_json(signature: &SourceEffectSignature) -> Value {
     json!({

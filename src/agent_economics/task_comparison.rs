@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::digest_hex::payload_digest as domain_digest;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -564,12 +563,7 @@ fn render(value: &Value, maximum: usize) -> Result<String> {
     Ok(output)
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
-}
+use crate::audit_capsule::sha256_digest as sha256;
 
 fn invalid(message: &str) -> Vec<Diagnostic> {
     vec![Diagnostic::error(

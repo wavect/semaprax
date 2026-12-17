@@ -4,11 +4,8 @@
 //! store, populate a resolver cache, or execute an artifact.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::io::Read as _;
 use std::time::Duration;
-
-use sha2::{Digest as _, Sha256};
 
 pub const MAX_MIRROR_ORIGIN_BYTES: usize = 2_048;
 pub const MAX_MIRROR_PATH_BYTES: usize = 2_048;
@@ -377,15 +374,7 @@ fn valid_digest(digest: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut rendered = String::with_capacity(71);
-    rendered.push_str("sha256:");
-    for byte in digest.as_slice() {
-        write!(&mut rendered, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    rendered
-}
+use crate::audit_capsule::sha256_digest as sha256;
 
 #[cfg(test)]
 mod tests {

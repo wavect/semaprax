@@ -81,9 +81,7 @@ fn actual_core_wasm_host_rejects_foreign_stale_ranges_and_settles_one_backing() 
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let stem = format!("semaprax-private-fused-host-{}", std::process::id());
-    let directory = std::env::temp_dir().join(stem);
-    std::fs::create_dir(&directory).unwrap();
+    let directory = crate::test_temp_dir::TempDir::new("private-fused-host");
     let wasm = directory.join("probe.wasm");
     let script = directory.join("probe.mjs");
     std::fs::write(&wasm, bytes).unwrap();
@@ -96,7 +94,7 @@ fn actual_core_wasm_host_rejects_foreign_stale_ranges_and_settles_one_backing() 
         .arg(descriptor.width().to_string())
         .output()
         .expect("Node required by existing Core-Wasm owning gate");
-    std::fs::remove_dir_all(directory).unwrap();
+    directory.close().unwrap();
     assert!(
         output.status.success(),
         "private Core-Wasm boundary failed: {}",

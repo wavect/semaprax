@@ -4,7 +4,6 @@
 //! candidate provider-source join. It discovers no ambient consumers.
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::package_lock_v2::Coordinate;
@@ -477,10 +476,7 @@ fn array<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>> {
 }
 
 fn sha256(bytes: &str) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(bytes.as_bytes()))
-    )
+    crate::audit_capsule::sha256_digest(bytes.as_bytes())
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

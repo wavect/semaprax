@@ -1813,11 +1813,7 @@ fn economic_process_kill_markers_never_repeat_sign_or_broadcast() {
         "odd",
         "even",
     ] {
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-economic-kill-{}-{stage}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&directory).unwrap();
+        let directory = crate::test_temp_dir::TempDir::new(&format!("economic-kill-{stage}"));
         let mut child = std::process::Command::new(&executable)
                 .args([
                     "economic_agent::tests::economic_process_kill_markers_never_repeat_sign_or_broadcast",
@@ -1825,7 +1821,7 @@ fn economic_process_kill_markers_never_repeat_sign_or_broadcast() {
                     "--nocapture",
                 ])
                 .env(ROLE, "child")
-                .env(DIRECTORY, &directory)
+                .env(DIRECTORY, directory.path())
                 .env(STAGE, stage)
                 .spawn()
                 .unwrap();
@@ -1844,7 +1840,7 @@ fn economic_process_kill_markers_never_repeat_sign_or_broadcast() {
                     "--nocapture",
                 ])
                 .env(ROLE, "resume")
-                .env(DIRECTORY, &directory)
+                .env(DIRECTORY, directory.path())
                 .status()
                 .unwrap();
         assert!(status.success(), "resume failed at {stage}");
@@ -1875,7 +1871,7 @@ fn economic_process_kill_markers_never_repeat_sign_or_broadcast() {
                 std::fs::remove_file(path).unwrap();
             }
         }
-        std::fs::remove_dir(directory).unwrap();
+        directory.close_empty().unwrap();
     }
 }
 

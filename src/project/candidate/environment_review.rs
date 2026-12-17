@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -264,10 +263,7 @@ fn validate_changed_sources(candidate: &ProjectCandidate, value: &Value) -> Resu
 }
 
 fn sha256(bytes: &str) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(bytes.as_bytes()))
-    )
+    crate::audit_capsule::sha256_digest(bytes.as_bytes())
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

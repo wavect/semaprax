@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use super::{
     ProjectCandidate, MAX_PROJECT_CANDIDATE_ANALYSIS_BOUNDARY_BUNDLE_REPORT_BYTES,
@@ -290,12 +289,7 @@ fn render(value: &mut Value) -> Result<String> {
     .ok_or_else(|| capacity("analysis coverage change report exceeds its byte bound"))
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
-}
+use crate::audit_capsule::sha256_digest as sha256;
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-G492", message)]

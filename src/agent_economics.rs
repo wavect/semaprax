@@ -5,10 +5,7 @@
 //! emitted function-node counts.
 
 use std::collections::BTreeSet;
-use std::fmt::Write;
 use std::path::{Component, Path, PathBuf};
-
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::graph::{self, AgentContextFilter, AgentContextOptions};
@@ -536,14 +533,7 @@ fn gcd(mut left: usize, mut right: usize) -> usize {
     left.max(1)
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::from("sha256:");
-    for byte in digest {
-        write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-    }
-    output
-}
+use crate::audit_capsule::sha256_digest as sha256;
 
 fn benchmark_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::error("SPX-G005", message.into(), crate::ast::Span::default())

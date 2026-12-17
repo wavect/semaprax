@@ -16,13 +16,7 @@ fn artifact() -> PrivateOptionPropagationCoreArtifactV10 {
 }
 
 fn hex(value: [u8; 32]) -> String {
-    use std::fmt::Write as _;
-
-    let mut encoded = String::with_capacity(64);
-    for byte in value {
-        write!(&mut encoded, "{byte:02x}").unwrap();
-    }
-    encoded
+    crate::digest_hex::encode_bytes(&value)
 }
 
 fn adversarial_core(kind: u8) -> Vec<u8> {

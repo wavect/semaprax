@@ -2,16 +2,9 @@
 use super::{emit_profile, hex_identity, program_uses_byte_range};
 use crate::cleanup_plan::{StatusProducer, CLEANUP_PLAN_SCHEMA_V4};
 use crate::hir::{self, DeclarationId};
+use crate::test_temp_dir::TempDir;
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
 use std::process::Command;
-
-struct Fixture(PathBuf);
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 #[test]
 fn ranges_under_record_and_variant_match_preserve_status_output_and_reentry() {
@@ -57,8 +50,7 @@ fn ranges_under_record_and_variant_match_preserve_status_output_and_reentry() {
         assert_eq!(bytes, emit_profile(&resolved, true, false).unwrap());
         wasmparser::Validator::new().validate_all(&bytes).unwrap();
 
-        let root = Fixture(std::env::temp_dir().join(format!("spx-range-match-{}-{kind}", std::process::id())));
-        std::fs::create_dir(&root.0).unwrap();
+        let root = TempDir::new(&format!("range-match-{kind}"));
         let symbol = hex_identity(&DeclarationId::new("range.window"));
         let generated = crate::codegen::emit_c(&program).unwrap();
         let probe = format!(r#"
@@ -89,17 +81,17 @@ int main(void) {{
     return 0;
 }}
 "#);
-        let c_path = root.0.join("probe.c");
+        let c_path = root.join("probe.c");
         std::fs::write(&c_path, format!("{generated}\n{probe}")).unwrap();
         for optimization in ["-O0", "-O2"] {
-            let executable = root.0.join(format!("probe{optimization}{}", std::env::consts::EXE_SUFFIX));
+            let executable = root.join(format!("probe{optimization}{}", std::env::consts::EXE_SUFFIX));
             let compiled = Command::new("clang").args(["-std=c11",optimization,"-Wall","-Wextra","-Werror","-DSPX_NO_ENTRY_WRAPPER"]).arg(&c_path).arg("-o").arg(&executable).output().unwrap();
             assert!(compiled.status.success(), "{kind}/{optimization}: {}", String::from_utf8_lossy(&compiled.stderr));
             let output = Command::new(&executable).output().unwrap();
             assert!(output.status.success(), "{kind}/{optimization}: {output:?}");
         }
 
-        let web = root.0.join("web");
+        let web = root.join("web");
         crate::wasm::build_web(&program, &web).unwrap();
         // Render the real byte host against the exact private test artifact.
         // The ordinary package stays untouched; this is not a public ABI claim.

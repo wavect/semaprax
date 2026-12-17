@@ -237,9 +237,7 @@ fn exact_replay(
     Ok(expected)
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    format!("{:x}", LowerHex(Sha256::digest(bytes)))
-}
+use crate::digest_hex::sha256_hex as sha256;
 fn domain_digest(bytes: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(DIGEST_DOMAIN);

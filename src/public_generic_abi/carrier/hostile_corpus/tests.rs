@@ -14,18 +14,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sha2::{Digest as _, Sha256};
-
 use super::*;
 use crate::public_generic_abi::carrier::frame::{parse_bounded, CarrierFrameBinding};
 use crate::public_generic_abi::carrier::reference_decoder::CarrierRefusal;
 
-fn sha256(bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
-}
+use crate::audit_capsule::sha256_digest as sha256;
 
 /// The production-side trusted binding for the fixture plan. Built through
 /// the public [`CarrierFrameBinding::new`] constructor so it derives its own

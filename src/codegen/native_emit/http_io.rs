@@ -1141,7 +1141,19 @@ fn run() -> bool uses {{ network.http, process.stdout.write }} {{
             .current_dir(&fixture.0)
             .spawn()
             .unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        // Wait for the listener itself; a fixed pause races a loaded runner.
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(
+                server.try_wait().unwrap().is_none(),
+                "openssl s_server exited before listening"
+            );
+            assert!(
+                std::time::Instant::now() < deadline,
+                "openssl s_server did not listen on port {port}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
 
         let source = source_for(&format!("https://localhost:{port}/data"));
         let ast = crate::parse(&source, Path::new("native-https-loopback.spx")).unwrap();

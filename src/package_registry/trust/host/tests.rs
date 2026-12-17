@@ -11,7 +11,7 @@ pub(super) fn private_dir() -> Temp {
     dir
 }
 
-fn code<T>(result: Result<T>, expected: &str) {
+pub(super) fn code<T>(result: Result<T>, expected: &str) {
     match result {
         Ok(_) => panic!("unexpected acceptance"),
         Err(error) => assert_eq!(error.code, expected),

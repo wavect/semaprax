@@ -1503,11 +1503,7 @@ fn valid_sha256(value: &str) -> bool {
         })
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(bytes);
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
-}
+use crate::audit_capsule::sha256_digest as sha256;
 
 #[cfg(all(test, not(any(target_arch = "wasm32", target_arch = "wasm64"))))]
 mod native_delivery_tests;

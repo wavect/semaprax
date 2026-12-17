@@ -13,13 +13,7 @@ mod cache_tests;
 mod mirror_acceptance_tests;
 #[path = "read_tests.rs"]
 mod read_tests;
-use crate::package_registry::trust::host::tests::{private_dir, Temp};
-fn code<T>(result: Result<T>, expected: &str) {
-    match result {
-        Ok(_) => panic!("unexpected acceptance"),
-        Err(error) => assert_eq!(error.code, expected),
-    }
-}
+use crate::package_registry::trust::host::tests::{code, private_dir, Temp};
 struct Fixture {
     root: String,
     pin: String,

@@ -102,9 +102,7 @@ mod tests {
 
     #[test]
     fn failed_later_write_cleans_owned_files_and_same_destination_is_retryable() {
-        let root =
-            std::env::temp_dir().join(format!("semaprax-web-write-retry-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let root = crate::test_temp_dir::TempDir::new("web-write-retry");
         let output = root.join("out");
         let wasm = (
             "app.wasm",
@@ -128,6 +126,6 @@ mod tests {
 
         publish(&output, &[wasm]).unwrap();
         assert_eq!(fs::read(output.join("app.wasm")).unwrap(), b"wasm bytes");
-        fs::remove_dir_all(root).unwrap();
+        root.close().unwrap();
     }
 }

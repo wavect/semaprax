@@ -72,10 +72,4 @@ pub(super) fn prepare(
     }))
 }
 
-fn sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(bytes))
-    )
-}
+use crate::audit_capsule::sha256_digest as sha256;

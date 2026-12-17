@@ -10,8 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sha2::{Digest, Sha256};
-
 use crate::ast::Program;
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::graph;
@@ -666,9 +664,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Diagnostic> {
     })
 }
 
-fn digest_hex(bytes: &[u8]) -> String {
-    format!("{:x}", crate::digest_hex::LowerHex(Sha256::digest(bytes)))
-}
+use crate::digest_hex::sha256_hex as digest_hex;
 
 use crate::digest_hex::encode_bytes as hex;
 

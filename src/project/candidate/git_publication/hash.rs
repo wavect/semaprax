@@ -19,9 +19,7 @@ pub(super) fn object_oid(
         GitObjectFormat::Sha1 => hex(&sha1(&[header.as_bytes(), bytes])),
     }
 }
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+use crate::digest_hex::encode_bytes as hex;
 fn sha1(parts: &[&[u8]]) -> [u8; 20] {
     let mut state = [
         0x67452301u32,

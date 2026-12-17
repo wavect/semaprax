@@ -2041,14 +2041,7 @@ fn fingerprint(domain: &[u8], bytes: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use fmt::Write as _;
-        write!(output, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    output
-}
+use crate::digest_hex::encode_bytes as hex;
 
 #[cfg(test)]
 #[path = "native_settlement/tests.rs"]

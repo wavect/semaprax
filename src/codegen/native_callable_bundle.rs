@@ -670,14 +670,7 @@ fn digest_hex(bytes: &[u8]) -> String {
     format!("{:x}", crate::digest_hex::LowerHex(Sha256::digest(bytes)))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-    }
-    output
-}
+use crate::digest_hex::encode_bytes as hex;
 
 fn bundle_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io("SPX-B105", message)

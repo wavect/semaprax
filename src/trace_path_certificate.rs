@@ -728,15 +728,7 @@ fn outcome_json(outcome: &TracePathOutcome) -> String {
     }
 }
 
-fn hex(bytes: &[u8; 32]) -> String {
-    use std::fmt::Write as _;
-
-    let mut output = String::with_capacity(64);
-    for byte in bytes {
-        write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-    }
-    output
-}
+use crate::digest_hex::encode_bytes as hex;
 
 fn certificate_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::io(

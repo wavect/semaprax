@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::num::NonZeroU64;
 use std::path::Path;
 
@@ -401,12 +400,7 @@ fn exact_member_and_hostile_cleanup_plans_fail_before_derivation() {
     );
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut output, byte| {
-        write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-        output
-    })
-}
+use crate::digest_hex::encode_bytes as hex;
 
 fn outcome_path(derivation: &NativeSettlementDerivation, outcome: SettlementOutcome) -> String {
     let certificate = derivation.certificate();

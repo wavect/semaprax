@@ -32,9 +32,7 @@ pub struct Handoff {
     pub tool_results: Vec<String>,
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
+pub(crate) use crate::digest_hex::encode_bytes as hex;
 
 pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     if text.len() % 2 != 0 {

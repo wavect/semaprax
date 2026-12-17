@@ -1,19 +1,10 @@
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 use crate::owned_resource_corpus::build_owned_resource_corpus_v1;
 
 use super::*;
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(
-        String::with_capacity(bytes.len() * 2),
-        |mut output, byte| {
-            write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-            output
-        },
-    )
-}
+use crate::digest_hex::encode_bytes as hex;
 
 #[test]
 fn all_fourteen_corpus_cases_derive_identical_bounded_bytes() {

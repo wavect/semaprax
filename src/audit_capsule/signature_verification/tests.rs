@@ -103,13 +103,7 @@ fn signature(role: &str, identity: &str, algorithm: &str, signature: &str) -> Si
     }
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
+use crate::digest_hex::encode_bytes as hex_encode;
 
 // ---------------------------------------------------------------------
 // Reproduction: with no trust roster configured, a garbage `signature`

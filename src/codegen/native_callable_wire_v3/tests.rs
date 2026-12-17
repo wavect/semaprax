@@ -1,5 +1,3 @@
-use std::fmt::Write as _;
-
 use super::*;
 
 fn binding() -> ProviderBinding {
@@ -13,15 +11,7 @@ fn binding() -> ProviderBinding {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(
-        String::with_capacity(bytes.len() * 2),
-        |mut output, byte| {
-            write!(output, "{byte:02x}").expect("writing to a string cannot fail");
-            output
-        },
-    )
-}
+use crate::digest_hex::encode_bytes as hex;
 
 #[test]
 fn all_six_wires_have_exact_lengths_and_stable_digests() {

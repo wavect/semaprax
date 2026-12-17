@@ -320,15 +320,7 @@ fn nibble(byte: u8) -> u8 {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(&mut output, "{byte:02x}").expect("writing into String cannot fail");
-    }
-    output
-}
+use crate::digest_hex::encode_bytes as hex;
 
 fn trim_ows(input: &[u8]) -> &[u8] {
     let start = input

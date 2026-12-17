@@ -283,12 +283,4 @@ fn render(projection: &CompactProjection, encoding: &str) -> Result<Value> {
     }))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut text = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        text.push(HEX[(byte >> 4) as usize] as char);
-        text.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    text
-}
+use crate::digest_hex::encode_bytes as hex;

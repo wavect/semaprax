@@ -583,13 +583,7 @@ fn write_trust_objects(objects_dir: &std::path::Path) {
     .unwrap();
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
+use crate::digest_hex::encode_bytes as hex_encode;
 
 /// One genuinely signed `ed25519-entry-v2` entry over the trust fixture
 /// capsule for `revision`. The per-entry preimage

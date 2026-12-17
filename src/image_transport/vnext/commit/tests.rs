@@ -4,8 +4,6 @@ use crate::project::{with_authenticated_project, SemanticChange};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 struct Git {
     objects: BTreeMap<String, (CandidateGitObjectKind, Vec<u8>)>,
     current: String,
@@ -74,16 +72,13 @@ struct Fixture {
     root: PathBuf,
     candidate: Arc<ProjectCandidate>,
     authority: Authority,
+    _guard: crate::test_temp_dir::TempDir,
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "spx-commit-host-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
+        let guard = crate::test_temp_dir::TempDir::new_canonical("spx-commit-host");
+        let root = guard.path().to_path_buf();
         std::fs::create_dir_all(root.join("src")).unwrap();
-        let root = root.canonicalize().unwrap();
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
         for path in [
             "semaprax.toml",
@@ -138,6 +133,7 @@ impl Fixture {
             root,
             candidate,
             authority: Authority(Rc::new(RefCell::new(git))),
+            _guard: guard,
         }
     }
     fn manifest(&self) -> PathBuf {
@@ -170,11 +166,6 @@ impl Fixture {
             .as_object()
             .unwrap()
             .clone()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 fn object(git: &mut Git, kind: CandidateGitObjectKind, bytes: &[u8]) -> String {

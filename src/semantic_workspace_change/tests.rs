@@ -2,19 +2,18 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use fs2::FileExt;
 
 use super::*;
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const DIGEST: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
 pub(super) struct Fixture {
     pub(super) root: PathBuf,
     revision: String,
+    _guard: crate::test_temp_dir::TempDir,
 }
 
 impl Fixture {
@@ -27,12 +26,9 @@ impl Fixture {
     }
 
     fn build(label: &str, island: bool) -> Self {
-        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-semantic-workspace-change-{label}-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let guard =
+            crate::test_temp_dir::TempDir::new(&format!("semantic-workspace-change-{label}"));
+        let root = guard.path().to_path_buf();
         write_source(&root, "a/provider.spx", provider_base());
         write_source(&root, "m/consumer.spx", consumer_source());
         if island {
@@ -50,7 +46,11 @@ impl Fixture {
             )
             .unwrap();
         let revision = crate::semantic_workspace::initialize(&root, &path_set).unwrap();
-        Self { root, revision }
+        Self {
+            root,
+            revision,
+            _guard: guard,
+        }
     }
 
     fn authenticated_sources(&self) -> Vec<workspace::WorkspaceSemanticSource> {
@@ -122,12 +122,6 @@ impl Fixture {
             .unwrap();
         lock.try_lock_exclusive().unwrap();
         FileExt::unlock(&lock).unwrap();
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

@@ -1,24 +1,17 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use super::*;
-
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     root: std::path::PathBuf,
     patch: std::path::PathBuf,
     evidence: std::path::PathBuf,
     managed_source: std::path::PathBuf,
+    _guard: crate::test_temp_dir::TempDir,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let serial = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "semaprax-workspace-evidence-unit-{}-{serial}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let guard = crate::test_temp_dir::TempDir::new("workspace-evidence-unit");
+        let root = guard.path().to_path_buf();
         let mut child_patches = Vec::new();
         for (index, stem) in ["alpha", "beta"].into_iter().enumerate() {
             let logical = format!("{stem}.spx");
@@ -65,6 +58,7 @@ impl Fixture {
             patch,
             evidence,
             managed_source,
+            _guard: guard,
         }
     }
 
@@ -95,12 +89,6 @@ fn directory_names(path: &Path) -> Vec<String> {
         .collect::<Vec<_>>();
     names.sort();
     names
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
 }
 
 #[test]

@@ -625,7 +625,9 @@ mod backpressure {
             let t = s.spawn(|| serve_with(reader(&r), writer(&r), server));
             r.gate.wait_entered();
             settle_at(&r, MAX_IN_FLIGHT + 1);
-            std::thread::sleep(Duration::from_millis(800)); // several maintenance ticks
+            // Detection needs the 200ms allowance plus one 250ms idle tick; eight
+            // ticks of slack keep a descheduled runner from releasing the gate first.
+            std::thread::sleep(Duration::from_millis(2000));
             r.gate.release();
             t.join().unwrap()
         });

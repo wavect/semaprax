@@ -1674,6 +1674,16 @@ jobs:
         run: cargo fetch --locked --manifest-path scripts/fixtures/generated-rust-consumer/Cargo.toml
       - name: Fetch the frozen registry SDK dependency closure
         run: python3 scripts/ci-fetch-registry-sdk.py
+      - name: Reserve compile headroom for the Linux library test build
+        # Several steps below build the `--lib` test binary. Without swap and
+        # smaller codegen units rustc's peak allocation evicts the hosted
+        # runner mid-compile ("The runner has received a shutdown signal").
+        # The unit shards reserve the same headroom; the optimization level
+        # stays at 1 because some library tests need optimized stack frames.
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci-linux-build-swap.sh
+          echo "CARGO_PROFILE_TEST_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
       - name: Require nested generic-owned relay and forwarding on every internal backend
         if: runner.os == 'Linux'
         shell: bash

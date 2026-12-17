@@ -157,8 +157,11 @@ class AuthorityCheckTests(unittest.TestCase):
                             'replacements': [], 'additions': []})
         self.put(CUSTODY.PAGE, page)
         self.put(CUSTODY.POLICY, policy)
+        archive = 'e/' + digest(self.overlay_bytes)
+        self.put(archive, self.overlay_bytes)
         row = {'source': self.overlay_source, 'current': {
-            'length': len(self.overlay_bytes), 'sha256': digest(self.overlay_bytes)}}
+            'length': len(self.overlay_bytes), 'sha256': digest(self.overlay_bytes),
+            'archive': archive}}
         packet = {'rows': [row]}
         self.overlay_guard = {
             'packet_before_overlay': lambda: packet,
@@ -350,6 +353,44 @@ class AuthorityCheckTests(unittest.TestCase):
             self.assertIn(f'{CUSTODY.AUTHORITY_DIR}/{name}.json', output)
         self.assertNotIn(CUSTODY.DOMAINS, output,
                          'restoring a manifest pin must preserve already-correct domain hashes')
+
+
+class OverlayArchiveGapTests(unittest.TestCase):
+    def test_reports_absent_and_foreign_archives_by_source_view_and_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'e').mkdir()
+            held, foreign = b'held\n', b'foreign\n'
+
+            def pin(data, **extra):
+                return dict(length=len(data), sha256=digest(data), archive='e/' + digest(data), **extra)
+
+            (root / pin(held)['archive']).write_bytes(held)
+            (root / pin(foreign)['archive']).write_bytes(b'other\n')
+            absent = pin(b'never archived\n', name='lost')
+            rows = [
+                dict(source='a.rs', current=pin(held), views=[pin(held, name='kept'), absent]),
+                dict(source='b.rs', current=pin(held), views=[], fragments=[
+                    dict(source='b/child.rs', current=pin(foreign), views=[dict(
+                        name='unbound', length=0, sha256=digest(b''))]),
+                ]),
+            ]
+            gaps = list(CUSTODY.overlay_archive_gaps(CUSTODY.Repo(root, True), rows))
+        self.assertEqual(gaps, [
+            ('a.rs', 'lost', absent['archive'], 'missing'),
+            ('b/child.rs', 'current', pin(foreign)['archive'], 'length or digest'),
+            ('b/child.rs', 'unbound', None, 'no archive'),
+        ])
+
+    def test_every_committed_overlay_pin_has_its_archive(self):
+        repo = CUSTODY.Repo(Path(__file__).resolve().parents[1], True)
+        guard = CUSTODY.load_guard(repo)
+        overlay = guard['_OVERLAY_NS']
+        composed = overlay['compose_values'](
+            guard['packet_before_overlay'](),
+            overlay['parse'](repo.raw(CUSTODY.POLICY)),
+            overlay['parse'](repo.raw(CUSTODY.PAGE)))
+        self.assertEqual(list(CUSTODY.overlay_archive_gaps(repo, composed['rows'])), [])
 
 
 class V20IngressRefreshTests(unittest.TestCase):

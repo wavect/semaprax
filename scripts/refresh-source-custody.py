@@ -720,6 +720,43 @@ def overlay_row_drift(repo, rows):
                 yield source, data, pin
 
 
+def overlay_archive_gaps(repo, rows):
+    """Yield each overlay pin whose retained archive is absent or holds other bytes.
+
+    A refresh archives every pinned source under `e/<sha256>`. A pin whose
+    archive never reached the repository fails the Rust view gate with a bare
+    `missing`, long after the refresh that lost it, so report it here by name.
+    """
+    verdicts = {}
+
+    def verdict(pin):
+        archive = pin.get('archive')
+        if not isinstance(archive, str):
+            return 'no archive'
+        key = (archive, pin['length'], pin['sha256'])
+        if key not in verdicts:
+            path = repo.root / archive
+            if not path.is_file() or path.is_symlink():
+                verdicts[key] = 'missing'
+            else:
+                data = repo.raw(archive)
+                held = len(data) == pin['length'] and sha(data) == pin['sha256']
+                verdicts[key] = None if held else 'length or digest'
+        return verdicts[key]
+
+    def walk(row):
+        pins = [('current', row['current'])] if 'current' in row else []
+        for name, pin in pins + [(view.get('name'), view) for view in row.get('views', ())]:
+            reason = verdict(pin)
+            if reason:
+                yield row['source'], name, pin.get('archive'), reason
+        for child in row.get('fragments', ()):
+            yield from walk(child)
+
+    for row in rows:
+        yield from walk(row)
+
+
 def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admit, attach_fragments=None):
     """Refresh the V21 transport while keeping both historical input sets."""
     ov = guard['_OVERLAY_NS']
@@ -892,6 +929,10 @@ def refresh_overlay(repo, label, admit=()):
     compressed = wire_schema in ov['COMPRESSED_SCHEMAS']
     assert compressed or wire_schema in (ov['V11_SCHEMA'], ov['V12_SCHEMA'], ov['V13_SCHEMA']), 'known packed wire'
     composed = ov['compose_values'](before, policy, wire)
+    gaps = list(overlay_archive_gaps(repo, composed['rows']))
+    if gaps:
+        raise SystemExit('overlay pins without their retained archive:\n' + '\n'.join(
+            f'  {source}: {name}: {archive}: {reason}' for source, name, archive, reason in gaps))
     if repo.dry:
         drifted = [source for source, _, _ in overlay_row_drift(repo, composed['rows'])]
         sources = {row['source'] for row in composed['rows']}

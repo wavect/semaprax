@@ -2,15 +2,7 @@ use super::*;
 
 #[test]
 fn interrupted_staged_executable_cleanup_requires_matching_held_bytes() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-opencode-cleanup-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-cleanup");
     let staged = root.join(super::STAGED_EXECUTABLE);
     std::fs::write(&staged, b"foreign").unwrap();
     assert!(!super::cleanup_interrupted_staged_executable(
@@ -22,7 +14,7 @@ fn interrupted_staged_executable_cleanup_requires_matching_held_bytes() {
         &root, b"owned"
     ));
     assert!(!staged.exists());
-    std::fs::remove_dir(&root).unwrap();
+    root.close_empty().unwrap();
 }
 use std::path::PathBuf;
 use std::time::Duration;
@@ -114,13 +106,7 @@ fn staged_executable_releases_its_writer_before_dispatch() {
 #[cfg(unix)]
 #[test]
 fn maximum_frozen_snapshot_stages_with_fixed_reauthentication_memory() {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-opencode-maximum-snapshot-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-maximum-snapshot");
     let executable = root.join("executable");
     std::fs::File::create(&executable)
         .unwrap()
@@ -167,7 +153,7 @@ fn maximum_frozen_snapshot_stages_with_fixed_reauthentication_memory() {
     .is_err());
 
     drop(config);
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -350,9 +336,7 @@ fn main() -> i64 { 0 }
 #[test]
 fn process_runner_uses_a_local_stub_without_provider_access() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("semaprax-opencode-stub-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-stub");
     let stub = root.join("stub");
     std::fs::write(&stub, "#!/bin/sh\nprintf 'stub-output'\n").unwrap();
     let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
@@ -392,16 +376,14 @@ fn process_runner_uses_a_local_stub_without_provider_access() {
     assert_eq!(policy["compaction"]["prune"], false);
     assert_eq!(policy["agent"][OPENCODE_AGENT]["permission"]["*"], "deny");
     assert!(config.sandbox.join(environment::PRIVATE).is_dir());
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn process_runner_cleans_owned_policy_for_the_same_scratch_on_resume() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("semaprax-opencode-reuse-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-reuse");
     let stub = root.join("stub");
     std::fs::write(&stub, "#!/bin/sh\nprintf 'stub-output'\n").unwrap();
     let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
@@ -452,18 +434,13 @@ fn process_runner_cleans_owned_policy_for_the_same_scratch_on_resume() {
         b"stub-output"
     );
     assert!(sandbox.read_dir().unwrap().next().is_none());
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn host_config_refuses_and_preserves_unauthenticated_staged_executable() {
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-opencode-foreign-stage-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-foreign-stage");
     let sandbox = root.join("sandbox");
     std::fs::create_dir(&sandbox).unwrap();
     let staged = sandbox.join(super::STAGED_EXECUTABLE);
@@ -480,17 +457,14 @@ fn host_config_refuses_and_preserves_unauthenticated_staged_executable() {
     )
     .is_err());
     assert_eq!(std::fs::read(staged).unwrap(), b"foreign");
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn malformed_run_events_abandon_the_owned_session_before_return() {
     use std::os::unix::fs::PermissionsExt;
-    let root =
-        std::env::temp_dir().join(format!("semaprax-opencode-abandon-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-abandon");
     let stub = root.join("stub");
     std::fs::write(&stub, "#!/bin/sh\nprintf 'malformed-events'\n").unwrap();
     let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
@@ -513,16 +487,14 @@ fn malformed_run_events_abandon_the_owned_session_before_return() {
         .invoke_prompt("prompt", MAX_EVENTS_BYTES);
     assert!(matches!(outcome, ModelInvocationOutcome::Failed { .. }));
     assert!(sandbox.read_dir().unwrap().next().is_none());
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn process_runner_refuses_executable_bytes_drift_after_binding() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("semaprax-opencode-drift-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-drift");
     let stub = root.join("stub");
     std::fs::write(&stub, "#!/bin/sh\nprintf 'stub-output'\n").unwrap();
     let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
@@ -546,16 +518,14 @@ fn process_runner_refuses_executable_bytes_drift_after_binding() {
         ProcessOpenCodeRunner.run(&config, "drift"),
         Err(OpenCodeRunnerFailure::Refused)
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn process_runner_refuses_and_retains_unexpected_scratch_output() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("semaprax-opencode-taint-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-taint");
     let stub = root.join("stub");
     std::fs::write(
         &stub,
@@ -591,7 +561,7 @@ fn process_runner_refuses_and_retains_unexpected_scratch_output() {
         ProcessOpenCodeRunner.run(&config, "must not redispatch"),
         Err(OpenCodeRunnerFailure::Refused)
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -616,21 +586,22 @@ fn export_rejects_user_or_assistant_session_substitution() {
 #[test]
 fn process_runner_reaps_an_overflowing_local_stub_without_waiting_for_deadline() {
     use std::os::unix::fs::PermissionsExt;
-    let root =
-        std::env::temp_dir().join(format!("semaprax-opencode-overflow-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-overflow");
     let stub = root.join("stub");
-    std::fs::write(&stub, "#!/bin/sh\nhead -c 1024 /dev/zero\nsleep 5\n").unwrap();
+    std::fs::write(&stub, "#!/bin/sh\nhead -c 1024 /dev/zero\nsleep 60\n").unwrap();
     let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
     permissions.set_mode(0o700);
     std::fs::set_permissions(&stub, permissions).unwrap();
     let sandbox = root.join("sandbox");
     std::fs::create_dir(&sandbox).unwrap();
+    // The stub overflows the 8-byte bound at once and would then sleep past
+    // the deadline. Finishing well inside the deadline proves the overflow,
+    // not the deadline, reaped it; the margin absorbs a loaded host.
+    let deadline = Duration::from_secs(30);
     let config = OpenCodeHostConfig::new(
         stub,
         sandbox,
-        Duration::from_secs(2),
+        deadline,
         OpenCodeGrammar {
             digest: "g".into(),
             canonical_schema: "{}".into(),
@@ -643,29 +614,28 @@ fn process_runner_reaps_an_overflowing_local_stub_without_waiting_for_deadline()
         ProcessOpenCodeRunner::capture(&config, &[], 8),
         Err(OpenCodeRunnerFailure::Malformed)
     );
-    assert!(started.elapsed() < Duration::from_secs(1));
-    std::fs::remove_dir_all(root).unwrap();
+    assert!(started.elapsed() < deadline / 3);
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn process_runner_cancels_and_reaps_a_sleeping_local_stub() {
     use std::os::unix::fs::PermissionsExt;
-    let root =
-        std::env::temp_dir().join(format!("semaprax-opencode-cancel-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-cancel");
     let stub = root.join("stub");
-    std::fs::write(&stub, "#!/bin/sh\nsleep 5\n").unwrap();
+    std::fs::write(&stub, "#!/bin/sh\nsleep 60\n").unwrap();
     let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
     permissions.set_mode(0o700);
     std::fs::set_permissions(&stub, permissions).unwrap();
+    // A deadline far past the cancellation keeps a slow host from reporting
+    // the deadline instead of the cancellation under test.
     let sandbox = root.join("sandbox");
     std::fs::create_dir(&sandbox).unwrap();
     let config = OpenCodeHostConfig::new(
         stub,
         sandbox,
-        Duration::from_secs(2),
+        Duration::from_secs(30),
         OpenCodeGrammar {
             digest: "g".into(),
             canonical_schema: "{}".into(),
@@ -682,7 +652,7 @@ fn process_runner_cancels_and_reaps_a_sleeping_local_stub() {
         ProcessOpenCodeRunner::capture(&config, &[], 8),
         Err(OpenCodeRunnerFailure::Cancelled)
     );
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[test]
@@ -717,10 +687,7 @@ fn handler_refuses_before_dispatch_when_compiler_guidance_digest_does_not_match_
 #[test]
 fn host_config_rejects_a_sandbox_symlink() {
     use std::os::unix::fs::symlink;
-    let root =
-        std::env::temp_dir().join(format!("semaprax-opencode-symlink-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-symlink");
     let actual = root.join("actual");
     std::fs::create_dir(&actual).unwrap();
     let linked = root.join("linked");
@@ -736,30 +703,28 @@ fn host_config_rejects_a_sandbox_symlink() {
         }
     )
     .is_err());
-    std::fs::remove_dir_all(root).unwrap();
+    root.close().unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn process_runner_kills_a_pipe_inheriting_descendant_before_joining_reader() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-opencode-pipe-holder-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("opencode-pipe-holder");
     let stub = root.join("stub");
-    std::fs::write(&stub, "#!/bin/sh\n(sleep 5) &\nexit 0\n").unwrap();
+    std::fs::write(&stub, "#!/bin/sh\n(sleep 60) &\nexit 0\n").unwrap();
     let mut permissions = std::fs::metadata(&stub).unwrap().permissions();
     permissions.set_mode(0o700);
     std::fs::set_permissions(&stub, permissions).unwrap();
+    // Finishing well inside the deadline proves the descendant was killed,
+    // not waited for; the margin absorbs a loaded host.
+    let deadline = Duration::from_secs(30);
     let sandbox = root.join("sandbox");
     std::fs::create_dir(&sandbox).unwrap();
     let config = OpenCodeHostConfig::new(
         stub,
         sandbox,
-        Duration::from_secs(2),
+        deadline,
         OpenCodeGrammar {
             digest: "g".into(),
             canonical_schema: "{}".into(),
@@ -772,8 +737,8 @@ fn process_runner_kills_a_pipe_inheriting_descendant_before_joining_reader() {
         ProcessOpenCodeRunner::capture(&config, &[], 8),
         Err(OpenCodeRunnerFailure::Provider)
     );
-    assert!(started.elapsed() < Duration::from_secs(1));
-    std::fs::remove_dir_all(root).unwrap();
+    assert!(started.elapsed() < deadline / 3);
+    root.close().unwrap();
 }
 
 #[test]

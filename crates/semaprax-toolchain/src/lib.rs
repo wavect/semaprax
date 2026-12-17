@@ -16,6 +16,10 @@
 
 use std::path::Path;
 
+#[cfg(test)]
+#[path = "../../../tests/support/temp_dir.rs"]
+mod test_temp_dir;
+
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::ProjectSnapshot;
 

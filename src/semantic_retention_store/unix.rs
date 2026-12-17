@@ -8,6 +8,8 @@ use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, RenameFlags, Stat, CWD};
 
+use crate::semantic_cache_store::canonical_hex;
+
 use super::{
     binding, capacity, invalid, io, pair_name, post_pivot, Result,
     MAX_RETENTION_METADATA_ENVELOPE_BYTES, MAX_RETENTION_METADATA_STORE_ENTRIES,
@@ -270,13 +272,6 @@ fn valid_pair_stem(value: &str) -> bool {
         && value.as_bytes()[64] == b'-'
         && canonical_hex(&value[..64])
         && canonical_hex(&value[65..])
-}
-
-fn canonical_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn unchanged(root: &Root, expected: &Inventory) -> Result<()> {

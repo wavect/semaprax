@@ -8,6 +8,7 @@ use crate::project::{
     ProjectCandidate, ProjectCandidateArchive, ProjectCandidateDraft, ProjectCandidateDraftArchive,
     MAX_PROJECT_CANDIDATE_ARCHIVE_BYTES, MAX_PROJECT_CANDIDATE_DRAFT_ARCHIVE_BYTES,
 };
+use crate::semantic_cache_store::canonical_hex;
 use crate::semantic_retention::{
     self, RetentionCheckpoint, RetentionObservation, RetentionPolicy, RetentionSubject,
     RetentionTransition,
@@ -607,12 +608,6 @@ fn digest_hex(value: &str) -> Result<&str> {
         ));
     }
     Ok(hex)
-}
-fn canonical_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 fn invalid(message: impl Into<String>) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-G300", message)]

@@ -427,7 +427,7 @@ fn digest_hex(value: &str) -> Result<&str> {
     }
     Ok(hex)
 }
-fn canonical_hex(text: &str) -> bool {
+pub(crate) fn canonical_hex(text: &str) -> bool {
     text.len() == 64
         && text
             .bytes()

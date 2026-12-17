@@ -414,11 +414,7 @@ fn digest_hex(value: &str) -> Result<&str> {
     let hex = value
         .strip_prefix("sha256:")
         .ok_or_else(|| invalid("retention metadata selector requires sha256 syntax"))?;
-    if hex.len() != 64
-        || !hex
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::semantic_cache_store::canonical_hex(hex) {
         return Err(invalid(
             "retention metadata selector is not canonical lowercase SHA-256",
         ));

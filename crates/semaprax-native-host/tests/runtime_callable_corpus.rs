@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use semaprax::codegen::{emit_native_callable_admission, NativeCallableAdmissionArtifact};
 use semaprax::conformance::{NormalizedStatus, TraceEvent, TraceOutcome, TraceResult};
@@ -17,7 +16,9 @@ use semaprax_native_host::{
     NativeCallableExecution, NativeCallableHost, NativeOwner, RejectedCall, ResultKind, ScalarValue,
 };
 
-static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(1);
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
+use temp_dir::TempDir;
 const REQUIRED_SANITIZERS_ENV: &str = "SEMAPRAX_REQUIRE_CALLABLE_HOST_SANITIZERS";
 const REQUIRED_RUST_HOST_ASAN_ENV: &str = "SEMAPRAX_REQUIRE_RUST_HOST_ASAN";
 
@@ -191,7 +192,7 @@ struct Observation {
 }
 
 struct Fixture {
-    directory: PathBuf,
+    _directory: TempDir,
     library: PathBuf,
     descriptor: Vec<u8>,
     getter_symbol: String,
@@ -202,14 +203,8 @@ struct Fixture {
 
 impl Fixture {
     fn compile(artifact: &NativeCallableAdmissionArtifact, optimization: Optimization) -> Self {
-        let ordinal = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "semaprax-callable-corpus-{}-{}-{ordinal}",
-            std::process::id(),
-            optimization.label(),
-        ));
-        fs::create_dir(&directory).expect("create isolated callable-corpus directory");
-        let directory = fs::canonicalize(directory).expect("canonical callable-corpus directory");
+        let directory =
+            TempDir::new_canonical(&format!("callable-corpus-{}", optimization.label()));
         let source = directory.join("provider.c");
         let library = directory.join(library_filename());
         fs::write(&source, artifact.provider_source())
@@ -274,7 +269,7 @@ impl Fixture {
         let library = fs::canonicalize(library).expect("canonical callable-corpus library");
         assert_sanitizer_instrumentation(&library, required_sanitizers);
         Self {
-            directory,
+            _directory: directory,
             library,
             descriptor: artifact.descriptor().to_vec(),
             getter_symbol: artifact.getter_symbol().to_owned(),
@@ -299,19 +294,6 @@ impl Fixture {
             )
         }
         .expect("admit compiler-generated callable-corpus provider")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let Ok(metadata) = fs::symlink_metadata(&self.directory) else {
-            return;
-        };
-        if metadata.file_type().is_symlink() || metadata.is_file() {
-            let _ = fs::remove_file(&self.directory);
-        } else if metadata.is_dir() {
-            let _ = fs::remove_dir_all(&self.directory);
-        }
     }
 }
 

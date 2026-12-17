@@ -2,6 +2,8 @@
 
 #[path = "runtime_host/reference_service_acceptance.rs"]
 mod reference_service_acceptance;
+#[path = "../../../tests/support/temp_dir.rs"]
+mod temp_dir;
 
 use std::fs;
 use std::path::{Path, PathBuf};

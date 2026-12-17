@@ -7,7 +7,6 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -79,31 +78,18 @@ const TLS_ARGS: &[&str] = &[
 /// serving never grants outbound provider trust.
 const TELEMETRY_ROOT_ARGS: &[&str] = &["--telemetry-root-certificate-secret", "telemetry.root"];
 
-static NEXT_WORKDIR: AtomicU64 = AtomicU64::new(0);
-
 struct Workdir {
-    root: PathBuf,
+    root: crate::temp_dir::TempDir,
 }
 
 impl Workdir {
     fn create(label: &str) -> Self {
-        let root = std::env::temp_dir()
-            .canonicalize()
-            .expect("canonicalize test temp root");
-        for _ in 0..32 {
-            let nonce = NEXT_WORKDIR.fetch_add(1, Ordering::Relaxed);
-            let path = root.join(format!(
-                "semaprax-reference-acceptance-{label}-{}-{nonce}",
-                std::process::id()
-            ));
-            if std::fs::create_dir(&path).is_ok() {
-                for name in ["state", "outbound", "secrets", "bundle"] {
-                    std::fs::create_dir(path.join(name)).unwrap();
-                }
-                return Self { root: path };
-            }
+        let root =
+            crate::temp_dir::TempDir::new_canonical(&format!("reference-acceptance-{label}"));
+        for name in ["state", "outbound", "secrets", "bundle"] {
+            std::fs::create_dir(root.path().join(name)).unwrap();
         }
-        panic!("could not allocate a unique workdir");
+        Self { root }
     }
 
     fn write_inputs(&self) {
@@ -189,12 +175,6 @@ impl Workdir {
             .collect();
         entries.sort();
         entries
-    }
-}
-
-impl Drop for Workdir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

@@ -201,15 +201,7 @@ fn decode(bytes: &[u8], identity_key: &str, key: &[u8; 32]) -> Option<HttpIntent
     Some(facts)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut result = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        result.push(DIGITS[usize::from(byte >> 4)] as char);
-        result.push(DIGITS[usize::from(byte & 15)] as char);
-    }
-    result
-}
+use crate::hex::hex;
 
 fn decode_tag(text: &str) -> Option<[u8; 32]> {
     fn digit(byte: u8) -> Option<u8> {

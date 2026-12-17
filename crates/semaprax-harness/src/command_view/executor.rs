@@ -105,9 +105,7 @@ struct Acc {
 
 type Shared = Arc<Mutex<Acc>>;
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
+use crate::updates::sha1::hex;
 
 fn lock(a: &Shared) -> std::sync::MutexGuard<'_, Acc> {
     a.lock().unwrap_or_else(|p| p.into_inner())

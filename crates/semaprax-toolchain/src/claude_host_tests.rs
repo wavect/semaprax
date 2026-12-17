@@ -60,38 +60,25 @@ fn native_claude_refuses_wrong_model_auxiliary_calls_and_malformed_usage() {
 #[cfg(unix)]
 mod process {
     use super::*;
+    use crate::test_temp_dir::TempDir;
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    struct Fixture(PathBuf);
-    impl Fixture {
-        fn new(script: &str, deadline: Duration) -> (Self, Config) {
-            let root = std::env::temp_dir().join(format!(
-                "semaprax-claude-host-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir(&root).unwrap();
-            let executable = root.join("fixture");
-            std::fs::write(&executable, format!("#!/bin/sh\n{script}\n")).unwrap();
-            std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
-            let scratch = root.join("scratch");
-            std::fs::create_dir(&scratch).unwrap();
-            let config = Config::new(executable, scratch, deadline).unwrap();
-            (Self(root), config)
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+
+    fn fixture(script: &str, deadline: Duration) -> (TempDir, Config) {
+        let root = TempDir::new("claude-host");
+        let executable = root.join("fixture");
+        std::fs::write(&executable, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let scratch = root.join("scratch");
+        std::fs::create_dir(&scratch).unwrap();
+        let config = Config::new(executable, scratch, deadline).unwrap();
+        (root, config)
     }
     #[test]
     fn claude_capture_drains_more_than_pipe_capacity_before_child_exit() {
         let mut value = envelope("unchanged\n");
         value["padding"] = json!("x".repeat(200_000));
         let script = format!("test \"$1\" = --print || exit 91\ntest \"$4\" = --tools || exit 92\ntest -z \"$5\" || exit 93\ntest -z \"${{ANTHROPIC_API_KEY+x}}\" || exit 94\ntest -n \"$USER\" || exit 95\ntest \"$LOGNAME\" = \"$USER\" || exit 96\nprintf '%s' '{}'", value);
-        let (_fixture, config) = Fixture::new(&script, Duration::from_secs(5));
+        let (_fixture, config) = fixture(&script, Duration::from_secs(5));
         let bytes = invoke(&config, "bounded fixture prompt").unwrap();
         assert!(bytes.len() > 200_000);
         assert_eq!(parse(&bytes, 1024).unwrap().response_bytes, b"unchanged\n");
@@ -105,7 +92,7 @@ mod process {
             Duration::from_millis(12_345)
         );
         assert_eq!(deadline_for_remaining(0), Duration::from_millis(1));
-        let (_fixture, config) = Fixture::new("printf bounded", deadline_for_remaining(180_000));
+        let (_fixture, config) = fixture("printf bounded", deadline_for_remaining(180_000));
         assert_eq!(config.deadline, Duration::from_secs(90));
         assert_eq!(invoke(&config, "fixture").unwrap(), b"bounded");
         for deadline in [Duration::ZERO, Duration::from_millis(90_001)] {
@@ -120,18 +107,18 @@ mod process {
             ("sleep 60", Duration::from_millis(80), ModelFailure::Timeout),
             ("while :; do printf '0123456789012345678901234567890123456789012345678901234567890123456789'; done", Duration::from_secs(5), ModelFailure::MalformedResponse),
         ] {
-            let (_fixture, config) = Fixture::new(script, duration);
+            let (_fixture, config) = fixture(script, duration);
             let start = Instant::now(); assert_eq!(invoke(&config, "fixture"), Err(expected));
             assert!(start.elapsed() < Duration::from_secs(30));
             assert_eq!(std::fs::read_dir(&config.host.sandbox).unwrap().count(), 0);
         }
-        let (_fixture, config) = Fixture::new("exit 99", Duration::from_secs(5));
+        let (_fixture, config) = fixture("exit 99", Duration::from_secs(5));
         config.host.cancellation().cancel();
         assert_eq!(invoke(&config, "fixture"), Err(ModelFailure::Cancelled));
     }
     #[test]
     fn claude_identity_drift_and_second_start_refuse() {
-        let (_fixture, config) = Fixture::new("printf bad", Duration::from_secs(2));
+        let (_fixture, config) = fixture("printf bad", Duration::from_secs(2));
         let identity = config.identity().adapter_identity;
         std::fs::write(&config.host.executable, b"changed").unwrap();
         assert_eq!(invoke(&config, "fixture"), Err(ModelFailure::Refused));

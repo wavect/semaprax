@@ -12,13 +12,13 @@ fn envelope(document: &str) -> String {
 
 #[test]
 fn repair_v3_native_claude_wire_runs_checked_feedback_and_zero_dispatch_resume() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let source = APP
         .replace("fake.local", "anthropic")
         .replace("fake-basic", crate::claude_host::MODEL);
     let manifest = write_project(&fixture, &source).canonicalize().unwrap();
     let digest = schema_digest(&source);
-    let task_path = fixture.0.join("task.txt");
+    let task_path = fixture.join("task.txt");
     fs::write(&task_path, b"repair the checked candidate").unwrap();
     let v1 = write_config(
         &fixture,
@@ -28,16 +28,16 @@ fn repair_v3_native_claude_wire_runs_checked_feedback_and_zero_dispatch_resume()
     let mut value: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
     value["schema"] = json!(CONFIG_SCHEMA_V3);
     fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
-    let executable = fixture.0.join("claude-fixture");
-    let count = fixture.0.join("calls");
+    let executable = fixture.join("claude-fixture");
+    let count = fixture.join("calls");
     let framed_digest = format!(r#"\"proposal_schema_digest\":\"{digest}\""#);
     let script = format!("#!/bin/sh\ncase \"${{17}}\" in *'{framed_digest}'*) ;; *) exit 43 ;; esac\nprintf 'call\\n' >> '{}'\nfor arg; do prompt=\"$arg\"; done\ncase \"$prompt\" in\n *'\"turn\":0,'*) printf '%s' '{}' ;;\n *'\"turn\":1,'*) printf '%s' '{}' ;;\n *) exit 42 ;;\nesac\n", count.display(), envelope(&proposal(&digest, "0", "0")), envelope(&proposal(&digest, "7", "1")));
     fs::write(&executable, script).unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-    let checkpoint = fixture.0.join("checkpoint");
-    let before = project_tree(&fixture.0.join("project"));
+    let checkpoint = fixture.join("checkpoint");
+    let before = project_tree(&fixture.join("project"));
     let command = |verb: &str| {
         Command::parse(&[
             verb.into(),
@@ -83,7 +83,7 @@ fn repair_v3_native_claude_wire_runs_checked_feedback_and_zero_dispatch_resume()
         fs::read(checkpoint.join("checkpoint.json")).unwrap(),
         journal
     );
-    assert_eq!(project_tree(&fixture.0.join("project")), before);
+    assert_eq!(project_tree(&fixture.join("project")), before);
     // The old V2 schema cannot silently select this transport.
     value["schema"] = json!(CONFIG_SCHEMA_V2);
     fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();

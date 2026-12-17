@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn opencode_repair_configuration_requires_explicit_host_provider_operands() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair.opencode-denial.v1");
     let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
     value["schema"] = serde_json::json!("semaprax.source-live-cli.repair-config.v2");

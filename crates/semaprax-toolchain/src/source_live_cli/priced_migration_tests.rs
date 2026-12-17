@@ -10,29 +10,29 @@ fn price(path: &std::path::Path, ceiling: i64) {
 #[test]
 fn priced_migration_carries_unknown_exposure_and_narrowed_ceiling_without_refund() {
     for (ceiling, destination_calls, reserved) in [(7, 0, 7), (14, 1, 14), (15, 1, 14)] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let suspend_source = source_fixture::SOURCE.replace(
             "Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }",
             "Step::Suspend { objective: state.objective, budget: state.budget, epoch: state.epoch }",
         );
         assert_ne!(suspend_source, source_fixture::SOURCE);
         let old_manifest = source_project(
-            &fixture.0.join("project-a"),
+            &fixture.join("project-a"),
             &suspend_source,
             "fixture.agent.type.state",
         );
         let config = source_config(&fixture, &old_manifest);
         price(&config, 21);
-        let old_config = fixture.0.join("config-a.json");
+        let old_config = fixture.join("config-a.json");
         fs::rename(config, &old_config).unwrap();
-        let old_checkpoint = fixture.0.join("checkpoint-a");
+        let old_checkpoint = fixture.join("checkpoint-a");
         let old_calls = Rc::new(Cell::new(0));
         let suspended = super::super::run::execute_with_runner(
             run_command(
                 "run",
                 &old_config,
                 &old_checkpoint,
-                &fixture.0.join("scratch-a"),
+                &fixture.join("scratch-a"),
             ),
             runner(recorded_answer(&old_manifest), &old_calls),
         )
@@ -43,13 +43,13 @@ fn priced_migration_carries_unknown_exposure_and_narrowed_ceiling_without_refund
         assert_eq!(old_calls.get(), 1);
 
         let new_manifest = source_project(
-            &fixture.0.join("project-b"),
+            &fixture.join("project-b"),
             &successor_source(),
             "fixture.agent.type.state_b",
         );
         let new_config = source_config(&fixture, &new_manifest);
         price(&new_config, ceiling);
-        let new_checkpoint = fixture.0.join("checkpoint-b");
+        let new_checkpoint = fixture.join("checkpoint-b");
         let new_calls = Rc::new(Cell::new(0));
         let answer = recorded_answer(&new_manifest);
         let result = super::super::run::execute_with_runner(
@@ -58,7 +58,7 @@ fn priced_migration_carries_unknown_exposure_and_narrowed_ceiling_without_refund
                 &old_checkpoint,
                 &new_config,
                 &new_checkpoint,
-                &fixture.0.join("scratch-b"),
+                &fixture.join("scratch-b"),
             ),
             runner(answer.clone(), &new_calls),
         );
@@ -87,7 +87,7 @@ fn priced_migration_carries_unknown_exposure_and_narrowed_ceiling_without_refund
                 &old_checkpoint,
                 &new_config,
                 &new_checkpoint,
-                &fixture.0.join("scratch-c"),
+                &fixture.join("scratch-c"),
             ),
             runner(answer, &new_calls),
         )

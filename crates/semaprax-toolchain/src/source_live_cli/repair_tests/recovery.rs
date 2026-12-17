@@ -10,7 +10,7 @@ use super::*;
 #[test]
 fn repair_v1_terminal_resume_skips_fixture_target_and_diagnostic_derivation() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair.fixture-preflight.v1");
     run_repair("run", &config, &checkpoint).unwrap();
     let checkpoint_document = checkpoint.join("checkpoint.json");
@@ -68,9 +68,9 @@ fn repair_v2_hostile_resume_inputs_have_stable_pre_replay_refusals() {
             "repair V2 checkpoint binding is stale or mismatched",
         ),
     ] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let (config, checkpoint, digest) = setup_v2(&fixture, &format!("test.repair.v2.{case}.v1"));
-        let scratch = fixture.0.join("scratch");
+        let scratch = fixture.join("scratch");
         fs::create_dir(&scratch).unwrap();
         let calls = Rc::new(Cell::new(0));
         let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -101,7 +101,7 @@ fn repair_v2_hostile_resume_inputs_have_stable_pre_replay_refusals() {
         assert_eq!(candidate_calls.get(), 1, "{case}: fresh candidate count");
         assert_eq!(test_effect_handler_calls(), 2, "{case}: fresh effect count");
         let checkpoint_document = checkpoint.join("checkpoint.json");
-        let source_path = fixture.0.join("project/src/app.spx");
+        let source_path = fixture.join("project/src/app.spx");
         let config_value: serde_json::Value =
             serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
         let task_path = PathBuf::from(config_value["task_path"].as_str().unwrap());

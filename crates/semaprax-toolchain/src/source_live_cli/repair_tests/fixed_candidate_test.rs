@@ -9,9 +9,9 @@ use crate::source_live_cli::candidate_test::{
 #[test]
 fn fixed_candidate_test_profile_runs_the_real_candidate_test_and_replays_it() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair-tested.success.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -102,7 +102,7 @@ fn fixed_candidate_test_profile_runs_the_real_candidate_test_and_replays_it() {
 
 #[test]
 fn repair_tested_refuses_a_scripted_configuration_before_a_checkpoint_exists() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair-tested.refusal.v1");
     let error = crate::source_live_cli::run_repair_tested(&[
         "run".to_owned(),
@@ -121,10 +121,10 @@ fn repair_tested_refuses_a_scripted_configuration_before_a_checkpoint_exists() {
 fn interrupted_resume_reports_live_candidate_test_then_terminal_replay() {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair-tested.interrupted.v1");
-    let before = project_tree(&fixture.0.join("project"));
-    let scratch = fixture.0.join("scratch");
+    let before = project_tree(&fixture.join("project"));
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -233,5 +233,5 @@ fn interrupted_resume_reports_live_candidate_test_then_terminal_replay() {
         fs::read(checkpoint.join("checkpoint.json")).unwrap(),
         completed
     );
-    assert_eq!(project_tree(&fixture.0.join("project")), before);
+    assert_eq!(project_tree(&fixture.join("project")), before);
 }

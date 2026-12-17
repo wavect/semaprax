@@ -55,18 +55,18 @@ fn io_rows(checkpoint: &std::path::Path) -> serde_json::Value {
 #[test]
 fn io_response_reservation_is_exact_or_refuses_the_retry_before_transport() {
     for (total_response, expected_calls, complete) in [(8192, 2, true), (8191, 1, false)] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let manifest = source_project(
-            &fixture.0.join("project"),
+            &fixture.join("project"),
             source_fixture::SOURCE,
             "fixture.agent.type.state",
         );
         let config = source_config(&fixture, &manifest);
         io_config(&config, 65_536, 131_072, total_response);
-        let checkpoint = fixture.0.join("checkpoint");
+        let checkpoint = fixture.join("checkpoint");
         let calls = Rc::new(Cell::new(0));
         let result = crate::source_live_cli::run::execute_with_runner(
-            run_command("run", &config, &checkpoint, &fixture.0.join("scratch")),
+            run_command("run", &config, &checkpoint, &fixture.join("scratch")),
             SequenceRunner {
                 answers: vec!["not-json\n".into(), recorded_answer(&manifest)],
                 next: 0,
@@ -102,19 +102,19 @@ fn io_response_reservation_is_exact_or_refuses_the_retry_before_transport() {
 
 #[test]
 fn io_request_cap_zero_exact_resume_and_binding_drift_do_not_dispatch() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = source_project(
-        &fixture.0.join("project"),
+        &fixture.join("project"),
         source_fixture::SOURCE,
         "fixture.agent.type.state",
     );
     let config = source_config(&fixture, &manifest);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
 
     io_config(&config, 0, 65_536, 4096);
     let zero_calls = Rc::new(Cell::new(0));
     assert!(crate::source_live_cli::run::execute_with_runner(
-        run_command("run", &config, &checkpoint, &fixture.0.join("zero")),
+        run_command("run", &config, &checkpoint, &fixture.join("zero")),
         runner(recorded_answer(&manifest), &zero_calls),
     )
     .is_err());
@@ -127,15 +127,15 @@ fn io_request_cap_zero_exact_resume_and_binding_drift_do_not_dispatch() {
         .all(|row| row["kind"] != "priced_attempt_intent"));
     // The failed run has an acknowledged initialization/terminal history;
     // the independent exact-cap run gets its own empty store.
-    let checkpoint = fixture.0.join("exact-checkpoint");
+    let checkpoint = fixture.join("exact-checkpoint");
 
     // A wide, independent run reveals the exact canonical prompt debit. The
     // subsequent fresh checkpoint admits precisely that one request.
-    let probe_checkpoint = fixture.0.join("probe-checkpoint");
+    let probe_checkpoint = fixture.join("probe-checkpoint");
     io_config(&config, 65_536, 65_536, 4096);
     let probe_calls = Rc::new(Cell::new(0));
     crate::source_live_cli::run::execute_with_runner(
-        run_command("run", &config, &probe_checkpoint, &fixture.0.join("probe")),
+        run_command("run", &config, &probe_checkpoint, &fixture.join("probe")),
         runner(recorded_answer(&manifest), &probe_calls),
     )
     .unwrap();
@@ -157,14 +157,14 @@ fn io_request_cap_zero_exact_resume_and_binding_drift_do_not_dispatch() {
         ),
     ] {
         io_config(&config, request, total, 4096);
-        let refused_checkpoint = fixture.0.join(name);
+        let refused_checkpoint = fixture.join(name);
         let calls = Rc::new(Cell::new(0));
         let error = crate::source_live_cli::run::execute_with_runner(
             run_command(
                 "run",
                 &config,
                 &refused_checkpoint,
-                &fixture.0.join(format!("{name}-scratch")),
+                &fixture.join(format!("{name}-scratch")),
             ),
             runner(recorded_answer(&manifest), &calls),
         )
@@ -184,7 +184,7 @@ fn io_request_cap_zero_exact_resume_and_binding_drift_do_not_dispatch() {
     io_config(&config, prompt_bytes as usize, prompt_bytes, 4096);
     let calls = Rc::new(Cell::new(0));
     let first = crate::source_live_cli::run::execute_with_runner(
-        run_command("run", &config, &checkpoint, &fixture.0.join("exact")),
+        run_command("run", &config, &checkpoint, &fixture.join("exact")),
         runner(recorded_answer(&manifest), &calls),
     )
     .unwrap();
@@ -193,7 +193,7 @@ fn io_request_cap_zero_exact_resume_and_binding_drift_do_not_dispatch() {
     assert_eq!(calls.get(), 1);
     let before = fs::read(checkpoint.join("checkpoint.json")).unwrap();
     let resumed = crate::source_live_cli::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("resume")),
+        run_command("resume", &config, &checkpoint, &fixture.join("resume")),
         runner(recorded_answer(&manifest), &calls),
     )
     .unwrap();
@@ -205,7 +205,7 @@ fn io_request_cap_zero_exact_resume_and_binding_drift_do_not_dispatch() {
 
     io_config(&config, prompt_bytes as usize + 1, prompt_bytes + 1, 4096);
     assert!(crate::source_live_cli::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("drift")),
+        run_command("resume", &config, &checkpoint, &fixture.join("drift")),
         runner(recorded_answer(&manifest), &calls),
     )
     .is_err());
@@ -218,29 +218,29 @@ fn io_request_cap_zero_exact_resume_and_binding_drift_do_not_dispatch() {
 
 #[test]
 fn io_migration_carries_reservations_and_replay_does_not_dispatch() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let suspended_source = source_fixture::SOURCE.replace(
         "Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }",
         "Step::Suspend { objective: state.objective, budget: state.budget, epoch: state.epoch }",
     );
     let old_manifest = source_project(
-        &fixture.0.join("project-a"),
+        &fixture.join("project-a"),
         &suspended_source,
         "fixture.agent.type.state",
     );
     let old_config = source_config(&fixture, &old_manifest);
     io_config(&old_config, 65_536, 131_072, 8192);
-    let saved_old_config = fixture.0.join("config-a.json");
+    let saved_old_config = fixture.join("config-a.json");
     fs::rename(&old_config, &saved_old_config).unwrap();
     let old_config = saved_old_config;
-    let old_checkpoint = fixture.0.join("checkpoint-a");
+    let old_checkpoint = fixture.join("checkpoint-a");
     let old_calls = Rc::new(Cell::new(0));
     let first = crate::source_live_cli::run::execute_with_runner(
         run_command(
             "run",
             &old_config,
             &old_checkpoint,
-            &fixture.0.join("scratch-a"),
+            &fixture.join("scratch-a"),
         ),
         runner(recorded_answer(&old_manifest), &old_calls),
     )
@@ -251,13 +251,13 @@ fn io_migration_carries_reservations_and_replay_does_not_dispatch() {
     assert_eq!(old_calls.get(), 1);
 
     let new_manifest = source_project(
-        &fixture.0.join("project-b"),
+        &fixture.join("project-b"),
         &successor_source(),
         "fixture.agent.type.state_b",
     );
     let new_config = source_config(&fixture, &new_manifest);
     io_config(&new_config, 65_536, 131_072, 8192);
-    let new_checkpoint = fixture.0.join("checkpoint-b");
+    let new_checkpoint = fixture.join("checkpoint-b");
     let new_calls = Rc::new(Cell::new(0));
     let answer = recorded_answer(&new_manifest);
     let migrated = crate::source_live_cli::run::execute_with_runner(
@@ -266,7 +266,7 @@ fn io_migration_carries_reservations_and_replay_does_not_dispatch() {
             &old_checkpoint,
             &new_config,
             &new_checkpoint,
-            &fixture.0.join("scratch-b"),
+            &fixture.join("scratch-b"),
         ),
         runner(answer.clone(), &new_calls),
     )
@@ -282,7 +282,7 @@ fn io_migration_carries_reservations_and_replay_does_not_dispatch() {
             &old_checkpoint,
             &new_config,
             &new_checkpoint,
-            &fixture.0.join("scratch-c"),
+            &fixture.join("scratch-c"),
         ),
         runner(answer, &new_calls),
     )

@@ -1,29 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::opencode_host::{OpenCodeHostConfig, OpenCodeRunner, OpenCodeRunnerFailure};
-static NEXT: AtomicU64 = AtomicU64::new(0);
+type Fixture = crate::test_temp_dir::TempDir;
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let parent = std::env::temp_dir().canonicalize().unwrap();
-        let path = parent.join(format!(
-            "spx-source-live-repair-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(path.join("project/src")).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn new_fixture() -> Fixture {
+    let fixture = Fixture::new("source-live-repair-test");
+    fs::create_dir_all(fixture.join("project/src")).unwrap();
+    fixture
 }
 
 #[path = "repair_tests/windows.rs"]
@@ -59,7 +45,7 @@ const TESTS_SPX: &str = include_str!("../../../../examples/offline-repair-projec
 /// to a single compiled-in manifest path: it is driven entirely off the
 /// operand config, same as any other host-selected `.spx` Project.
 fn write_project(fixture: &Fixture, app_source: &str) -> PathBuf {
-    let root = fixture.0.join("project");
+    let root = fixture.join("project");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("semaprax.toml"), MANIFEST).unwrap();
     fs::write(root.join("src/app.spx"), app_source).unwrap();
@@ -174,7 +160,7 @@ fn repair_config_value(
 }
 
 fn write_config(fixture: &Fixture, value: &serde_json::Value) -> PathBuf {
-    let path = fixture.0.join("config.json");
+    let path = fixture.join("config.json");
     fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
     path
 }
@@ -478,7 +464,7 @@ fn v2_config(fixture: &Fixture, config: &Path) -> PathBuf {
         .and_then(|duration| i64::try_from(duration.as_millis()).ok())
         .expect("bounded V2 deadline");
     value["deadline_millis"] = serde_json::json!(deadline);
-    let path = fixture.0.join("config-v2.json");
+    let path = fixture.join("config-v2.json");
     fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
     path
 }
@@ -525,14 +511,14 @@ fn setup_v2(fixture: &Fixture, migration_id: &str) -> (PathBuf, PathBuf, String)
     let app_source = opencode_app_source();
     let manifest = write_project(fixture, &app_source).canonicalize().unwrap();
     let digest = schema_digest(&app_source);
-    let task_path = fixture.0.join("task.txt");
+    let task_path = fixture.join("task.txt");
     fs::write(&task_path, b"repair the checked candidate").unwrap();
     let v1_config = write_config(
         fixture,
         &repair_config_value(&manifest, &task_path, &digest, migration_id),
     );
     let config = v2_config(fixture, &v1_config);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     (config, checkpoint, digest)
 }
 
@@ -549,7 +535,7 @@ fn setup_v2_with_feedback_turn(
     assert!(app_source.contains(r#"\"max_tool_calls\":3"#));
     let manifest = write_project(fixture, &app_source).canonicalize().unwrap();
     let digest = schema_digest(&app_source);
-    let task_path = fixture.0.join("task.txt");
+    let task_path = fixture.join("task.txt");
     fs::write(&task_path, b"repair the checked candidate").unwrap();
     let v1_config = write_config(
         fixture,
@@ -560,18 +546,18 @@ fn setup_v2_with_feedback_turn(
     value["ceiling"] = serde_json::json!(3);
     value["effect_budget"]["max_calls"] = serde_json::json!(3);
     fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     (config, checkpoint, digest)
 }
 
 fn setup(fixture: &Fixture, migration_id: &str) -> (PathBuf, PathBuf) {
     let manifest = write_project(fixture, APP).canonicalize().unwrap();
     let digest = schema_digest(APP);
-    let task_path = fixture.0.join("task.txt");
+    let task_path = fixture.join("task.txt");
     fs::write(&task_path, b"repair the checked candidate").unwrap();
     let config_value = repair_config_value(&manifest, &task_path, &digest, migration_id);
     let config = write_config(fixture, &config_value);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     (config, checkpoint)
 }
 
@@ -584,7 +570,7 @@ fn setup(fixture: &Fixture, migration_id: &str) -> (PathBuf, PathBuf) {
 #[test]
 fn repair_run_generalizes_candidate_preview_for_a_host_selected_project() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair.run.v1");
 
     let rendered = run_repair("run", &config, &checkpoint).unwrap();
@@ -636,7 +622,7 @@ fn repair_run_generalizes_candidate_preview_for_a_host_selected_project() {
 #[test]
 fn repair_resume_replays_terminal_checkpoint_without_redispatch_or_refabricated_evidence() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair.resume.v1");
 
     let first = run_repair("run", &config, &checkpoint).unwrap();
@@ -664,7 +650,7 @@ fn repair_resume_replays_terminal_checkpoint_without_redispatch_or_refabricated_
 #[test]
 fn repair_v1_terminal_resume_does_not_prederive_fixture_diagnostics() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair.fixture-replay.v1");
     run_repair("run", &config, &checkpoint).unwrap();
     let checkpoint_document = checkpoint.join("checkpoint.json");
@@ -694,10 +680,10 @@ fn repair_v1_terminal_resume_does_not_prederive_fixture_diagnostics() {
 #[test]
 fn repair_v2_settled_wire_terminal_resume_is_zero_dispatch_and_nonpublishing() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.v2-terminal.v1");
-    let scratch = fixture.0.join("scratch");
-    let source_path = fixture.0.join("project/src/app.spx");
+    let scratch = fixture.join("scratch");
+    let source_path = fixture.join("project/src/app.spx");
     let source_before = fs::read(&source_path).unwrap();
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
@@ -913,10 +899,10 @@ fn repair_v2_settled_wire_terminal_resume_is_zero_dispatch_and_nonpublishing() {
 #[test]
 fn repair_v2_tampered_settled_wire_refuses_resume_without_redispatch() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.v2-tamper.v1");
-    let scratch = fixture.0.join("scratch");
-    let source_path = fixture.0.join("project/src/app.spx");
+    let scratch = fixture.join("scratch");
+    let source_path = fixture.join("project/src/app.spx");
     let source_before = fs::read(&source_path).unwrap();
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
@@ -979,9 +965,9 @@ mod recovery;
 #[test]
 fn v2_failed_candidate_test_is_bound_feedback_and_terminal_resume_never_redispatches_it() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.v2-test-failure.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -997,9 +983,9 @@ fn v2_failed_candidate_test_is_bound_feedback_and_terminal_resume_never_redispat
     };
     let capability = CandidateTestCapability::host_selected("test.candidate.v1").unwrap();
     let mut host = CandidateTestHost::new(capability, &mut observer);
-    let source_path = fixture.0.join("project/src/app.spx");
+    let source_path = fixture.join("project/src/app.spx");
     let source_before = fs::read(&source_path).unwrap();
-    let project_before = project_tree(&fixture.0.join("project"));
+    let project_before = project_tree(&fixture.join("project"));
     let first = execute_with_runner_and_candidate_test(
         v2_command("run", config.clone(), checkpoint.clone(), scratch.clone()),
         RecordedOpenCodeRunner {
@@ -1035,7 +1021,7 @@ fn v2_failed_candidate_test_is_bound_feedback_and_terminal_resume_never_redispat
     assert!(subject.source_revision.starts_with("sha256:"));
     assert!(subject.candidate_source.contains("\n    7\n"));
     assert_eq!(fs::read(&source_path).unwrap(), source_before);
-    assert_eq!(project_tree(&fixture.0.join("project")), project_before);
+    assert_eq!(project_tree(&fixture.join("project")), project_before);
     let checkpoint_before = fs::read(checkpoint.join("checkpoint.json")).unwrap();
 
     let resumed = execute_with_runner_and_candidate_test(
@@ -1069,7 +1055,7 @@ fn v2_failed_candidate_test_is_bound_feedback_and_terminal_resume_never_redispat
         checkpoint_before
     );
     assert_eq!(fs::read(&source_path).unwrap(), source_before);
-    assert_eq!(project_tree(&fixture.0.join("project")), project_before);
+    assert_eq!(project_tree(&fixture.join("project")), project_before);
 }
 #[path = "repair_tests/candidate_test_observation.rs"]
 mod candidate_test_observation;
@@ -1111,11 +1097,11 @@ fn v2_candidate_test_observation_refuses_foreign_bindings_and_noncanonical_field
         CandidateTestReply::ExtraNewline,
     ];
     for reply in replies {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let (config, checkpoint, digest) =
             setup_v2(&fixture, "test.repair.v2-test-binding-fields.v1");
-        let project_before = project_tree(&fixture.0.join("project"));
-        let scratch = fixture.0.join("scratch");
+        let project_before = project_tree(&fixture.join("project"));
+        let scratch = fixture.join("scratch");
         fs::create_dir(&scratch).unwrap();
         let calls = Rc::new(Cell::new(0));
         let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -1142,15 +1128,15 @@ fn v2_candidate_test_observation_refuses_foreign_bindings_and_noncanonical_field
         )
         .is_err());
         assert_eq!(test_calls.get(), 1);
-        assert_eq!(project_tree(&fixture.0.join("project")), project_before);
+        assert_eq!(project_tree(&fixture.join("project")), project_before);
     }
 }
 #[test]
 fn v2_candidate_test_capability_drift_refuses_resume_before_provider_or_test_dispatch() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.v2-test-binding.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -1216,14 +1202,14 @@ fn v2_candidate_test_capability_drift_refuses_resume_before_provider_or_test_dis
 /// candidate creation can be reached without it.
 #[test]
 fn repair_run_acquires_project_authority_before_creating_the_checkpoint_store() {
-    let fixture = Fixture::new();
-    let manifest = fixture.0.join("missing-project/semaprax.toml");
-    let task_path = fixture.0.join("task.txt");
+    let fixture = new_fixture();
+    let manifest = fixture.join("missing-project/semaprax.toml");
+    let task_path = fixture.join("task.txt");
     fs::write(&task_path, b"objective").unwrap();
     let digest = schema_digest(APP);
     let config_value = repair_config_value(&manifest, &task_path, &digest, "test.repair.auth.v1");
     let config = write_config(&fixture, &config_value);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
 
     assert!(run_repair("run", &config, &checkpoint).is_err());
     assert!(!checkpoint.exists());
@@ -1235,9 +1221,9 @@ fn repair_run_acquires_project_authority_before_creating_the_checkpoint_store() 
 /// checkpoint behind.
 #[test]
 fn repair_run_refuses_source_changed_after_project_authentication() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair.entry-source-drift.v1");
-    let source_path = fixture.0.join("project/src/app.spx");
+    let source_path = fixture.join("project/src/app.spx");
     let changed = format!("{APP}\n").into_bytes();
     set_test_source_snapshot_hook(move || fs::write(source_path, changed).unwrap());
 
@@ -1260,11 +1246,11 @@ fn repair_run_refuses_source_changed_after_project_authentication() {
 #[test]
 fn repair_v2_refuses_source_changed_during_provider_run() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.exit-source-drift.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
-    let source_path = fixture.0.join("project/src/app.spx");
+    let source_path = fixture.join("project/src/app.spx");
     let changed = opencode_app_source()
         .replacen("\n    0\n", "\n    9\n", 1)
         .into_bytes();
@@ -1313,7 +1299,7 @@ fn repair_v2_refuses_source_changed_during_provider_run() {
 #[test]
 fn repair_resume_refuses_when_source_drifts_between_preview_and_resume() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint) = setup(&fixture, "test.repair.drift.v1");
 
     let first = run_repair("run", &config, &checkpoint).unwrap();
@@ -1364,16 +1350,16 @@ fn repair_resume_refuses_when_source_drifts_between_preview_and_resume() {
 #[test]
 fn repair_run_fails_when_the_required_prior_feedback_observation_is_withheld() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = write_project(&fixture, APP).canonicalize().unwrap();
     let digest = schema_digest(APP);
-    let task_path = fixture.0.join("task.txt");
+    let task_path = fixture.join("task.txt");
     fs::write(&task_path, b"repair the checked candidate").unwrap();
     let mut config_value =
         repair_config_value(&manifest, &task_path, &digest, "test.repair.withheld.v1");
     config_value["turns"][0]["requires_prior_feedback"] = serde_json::json!(true);
     let config = write_config(&fixture, &config_value);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
 
     let result = run_repair("run", &config, &checkpoint);
     let error = result.expect_err(

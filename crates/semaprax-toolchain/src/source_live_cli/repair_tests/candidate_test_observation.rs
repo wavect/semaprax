@@ -5,11 +5,11 @@ use super::*;
 #[test]
 fn v2_failed_candidate_test_feedback_reaches_the_next_real_provider_prompt() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) =
         setup_v2_with_feedback_turn(&fixture, "test.repair.v2-test-feedback.v1");
-    let project_before = project_tree(&fixture.0.join("project"));
-    let scratch = fixture.0.join("scratch");
+    let project_before = project_tree(&fixture.join("project"));
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -62,7 +62,7 @@ fn v2_failed_candidate_test_feedback_reaches_the_next_real_provider_prompt() {
         code < 0,
         "the actual failed test must feed a negative result"
     );
-    assert_eq!(project_tree(&fixture.0.join("project")), project_before);
+    assert_eq!(project_tree(&fixture.join("project")), project_before);
 }
 #[test]
 fn v2_candidate_test_observation_refuses_malformed_oversized_and_withheld_output() {
@@ -72,9 +72,9 @@ fn v2_candidate_test_observation_refuses_malformed_oversized_and_withheld_output
         b"{not canonical}".to_vec(),
         vec![b'x'; MAX_CANDIDATE_TEST_OBSERVATION_BYTES + 1],
     ] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.v2-test-hostile.v1");
-        let scratch = fixture.0.join("scratch");
+        let scratch = fixture.join("scratch");
         fs::create_dir(&scratch).unwrap();
         let calls = Rc::new(Cell::new(0));
         let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -87,9 +87,9 @@ fn v2_candidate_test_observation_refuses_malformed_oversized_and_withheld_output
         };
         let capability = CandidateTestCapability::host_selected("test.hostile.v1").unwrap();
         let mut host = CandidateTestHost::new(capability, &mut observer);
-        let source_path = fixture.0.join("project/src/app.spx");
+        let source_path = fixture.join("project/src/app.spx");
         let source_before = fs::read(&source_path).unwrap();
-        let project_before = project_tree(&fixture.0.join("project"));
+        let project_before = project_tree(&fixture.join("project"));
         assert!(execute_with_runner_and_candidate_test(
             v2_command("run", config.clone(), checkpoint.clone(), scratch.clone()),
             RecordedOpenCodeRunner {
@@ -104,7 +104,7 @@ fn v2_candidate_test_observation_refuses_malformed_oversized_and_withheld_output
         assert_eq!(calls.get(), 2);
         assert_eq!(test_calls.get(), 1);
         assert_eq!(fs::read(&source_path).unwrap(), source_before);
-        assert_eq!(project_tree(&fixture.0.join("project")), project_before);
+        assert_eq!(project_tree(&fixture.join("project")), project_before);
         let refused = execute_with_runner_and_candidate_test(
             v2_command("resume", config, checkpoint, scratch),
             RecordedOpenCodeRunner {
@@ -126,6 +126,6 @@ fn v2_candidate_test_observation_refuses_malformed_oversized_and_withheld_output
         );
         assert_eq!(test_calls.get(), 1);
         assert_eq!(fs::read(&source_path).unwrap(), source_before);
-        assert_eq!(project_tree(&fixture.0.join("project")), project_before);
+        assert_eq!(project_tree(&fixture.join("project")), project_before);
     }
 }

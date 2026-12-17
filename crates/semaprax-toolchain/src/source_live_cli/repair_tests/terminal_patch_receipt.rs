@@ -5,9 +5,9 @@ use super::*;
 #[test]
 fn repair_v2_terminal_resume_reuses_exact_retained_patch_receipt_without_dispatch() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.patch-receipt.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -118,9 +118,9 @@ fn repair_v2_terminal_resume_reuses_exact_retained_patch_receipt_without_dispatc
 #[test]
 fn repair_v2_terminal_resume_refuses_patch_receipt_with_foreign_journal_binding() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.patch-receipt-hostile.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -178,10 +178,10 @@ fn repair_v2_terminal_resume_refuses_patch_receipt_with_foreign_journal_binding(
 #[test]
 fn repair_v2_terminal_resume_refuses_receipt_sidecar_mutation_against_commitment() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) =
         setup_v2(&fixture, "test.repair.patch-receipt-commitment.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));

@@ -46,9 +46,9 @@ fn post_settled_pause_is_an_ordered_explicit_opencode_operand() {
 #[test]
 fn repair_v2_post_settled_barrier_precedes_effect_and_resume_never_redispatches_it() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.v2.post-settled.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -176,9 +176,9 @@ fn repair_v2_post_settled_barrier_precedes_effect_and_resume_never_redispatches_
 #[test]
 fn repair_v2_post_settled_resume_preserves_a_forged_marker() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.v2.post-settled.forged.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -300,13 +300,13 @@ fn physical_post_settled_pause_survives_unpark() {
             let _ = self.0.wait();
         }
     }
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let mut child = KillChild(ProcessCommand::new(std::env::current_exe().unwrap())
         .args(["--exact", "source_live_cli::repair::tests::post_settled_barrier::physical_post_settled_pause_survives_unpark", "--nocapture"])
-        .env(CHILD_ROOT, &fixture.0)
+        .env(CHILD_ROOT, fixture.path())
         .stdout(Stdio::null()).stderr(Stdio::inherit()).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !fixture.0.join("unparks-finished").exists() {
+    while !fixture.join("unparks-finished").exists() {
         assert!(
             child.0.try_wait().unwrap().is_none(),
             "pause child exited before wake attempts completed"
@@ -318,16 +318,15 @@ fn physical_post_settled_pause_survives_unpark() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(fixture
-        .0
         .join("scratch/.semaprax-repair-post-settled-pause.json")
         .is_file());
-    assert!(fixture.0.join("checkpoint/checkpoint.json").is_file());
+    assert!(fixture.join("checkpoint/checkpoint.json").is_file());
     assert!(
         child.0.try_wait().unwrap().is_none(),
         "physical pause returned after unpark"
     );
     assert!(
-        !fixture.0.join("escaped-pause").exists(),
+        !fixture.join("escaped-pause").exists(),
         "pause cannot authorize subsequent work"
     );
 }

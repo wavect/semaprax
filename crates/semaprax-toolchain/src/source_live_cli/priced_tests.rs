@@ -2,9 +2,9 @@ use super::*;
 
 #[test]
 fn priced_cli_run_and_resume_preserve_unknown_charge_without_redispatch() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = source_project(
-        &fixture.0.join("project"),
+        &fixture.join("project"),
         source_fixture::SOURCE,
         "fixture.agent.type.state",
     );
@@ -14,10 +14,10 @@ fn priced_cli_run_and_resume_preserve_unknown_charge_without_redispatch() {
     value["pricing"] = serde_json::json!({"currency":"USD", "minor_unit_exponent":6, "price_per_work_unit_minor":7, "money_ceiling_minor":7});
     fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();
     let answer = recorded_answer(&manifest);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let calls = Rc::new(Cell::new(0));
     let first = super::super::run::execute_with_runner(
-        run_command("run", &config, &checkpoint, &fixture.0.join("scratch-1")),
+        run_command("run", &config, &checkpoint, &fixture.join("scratch-1")),
         runner(answer.clone(), &calls),
     )
     .unwrap();
@@ -36,7 +36,7 @@ fn priced_cli_run_and_resume_preserve_unknown_charge_without_redispatch() {
     assert_eq!(calls.get(), 1);
     let before = fs::read(checkpoint.join("checkpoint.json")).unwrap();
     let resumed = super::super::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("scratch-2")),
+        run_command("resume", &config, &checkpoint, &fixture.join("scratch-2")),
         runner(answer.clone(), &calls),
     )
     .unwrap();
@@ -53,7 +53,7 @@ fn priced_cli_run_and_resume_preserve_unknown_charge_without_redispatch() {
     value["pricing"]["price_per_work_unit_minor"] = serde_json::json!(8);
     fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();
     assert!(super::super::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("scratch-3")),
+        run_command("resume", &config, &checkpoint, &fixture.join("scratch-3")),
         runner(answer, &calls),
     )
     .is_err());
@@ -66,9 +66,9 @@ fn priced_cli_run_and_resume_preserve_unknown_charge_without_redispatch() {
 
 #[test]
 fn malformed_priced_cli_attempt_retains_charge_in_failure_and_terminal_resume() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = source_project(
-        &fixture.0.join("project"),
+        &fixture.join("project"),
         source_fixture::SOURCE,
         "fixture.agent.type.state",
     );
@@ -77,10 +77,10 @@ fn malformed_priced_cli_attempt_retains_charge_in_failure_and_terminal_resume() 
     value["schema"] = serde_json::json!("semaprax.source-live-cli.config.v2");
     value["pricing"] = serde_json::json!({"currency":"USD", "minor_unit_exponent":6, "price_per_work_unit_minor":7, "money_ceiling_minor":7});
     fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let calls = Rc::new(Cell::new(0));
     let failed = super::super::run::execute_with_runner(
-        run_command("run", &config, &checkpoint, &fixture.0.join("scratch-1")),
+        run_command("run", &config, &checkpoint, &fixture.join("scratch-1")),
         runner("not-json".into(), &calls),
     )
     .unwrap_err();
@@ -97,7 +97,7 @@ fn malformed_priced_cli_attempt_retains_charge_in_failure_and_terminal_resume() 
     assert_eq!(calls.get(), 1);
     let before = fs::read(checkpoint.join("checkpoint.json")).unwrap();
     let resumed = super::super::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("scratch-2")),
+        run_command("resume", &config, &checkpoint, &fixture.join("scratch-2")),
         runner("not-json".into(), &calls),
     )
     .unwrap();

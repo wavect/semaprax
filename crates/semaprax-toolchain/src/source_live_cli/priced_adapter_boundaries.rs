@@ -62,20 +62,20 @@ fn price_config(
 
 #[test]
 fn priced_adapter_binds_canonical_context_prompt_and_recorded_response() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = source_project(
-        &fixture.0.join("project"),
+        &fixture.join("project"),
         source_fixture::SOURCE,
         "fixture.agent.type.state",
     );
     let config = source_config(&fixture, &manifest);
     price_config(&config, serde_json::json!(7), serde_json::json!(7), "USD");
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
     let answer = recorded_answer(&manifest);
     let receipt = super::super::run::execute_with_runner(
-        run_command("run", &config, &checkpoint, &fixture.0.join("scratch")),
+        run_command("run", &config, &checkpoint, &fixture.join("scratch")),
         SequencedRecordedRunner {
             answers: vec![answer],
             next: 0,
@@ -104,20 +104,20 @@ fn priced_adapter_binds_canonical_context_prompt_and_recorded_response() {
 
 #[test]
 fn priced_adapter_malformed_response_retries_with_two_durable_quotes() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = source_project(
-        &fixture.0.join("project"),
+        &fixture.join("project"),
         source_fixture::SOURCE,
         "fixture.agent.type.state",
     );
     let config = source_config(&fixture, &manifest);
     price_config(&config, serde_json::json!(7), serde_json::json!(14), "USD");
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
     let answers = vec!["not-json\n".to_owned(), recorded_answer(&manifest)];
     let receipt = super::super::run::execute_with_runner(
-        run_command("run", &config, &checkpoint, &fixture.0.join("scratch")),
+        run_command("run", &config, &checkpoint, &fixture.join("scratch")),
         SequencedRecordedRunner {
             answers: answers.clone(),
             next: 0,
@@ -179,7 +179,7 @@ fn priced_adapter_malformed_response_retries_with_two_durable_quotes() {
             "resume",
             &config,
             &checkpoint,
-            &fixture.0.join("resume-scratch"),
+            &fixture.join("resume-scratch"),
         ),
         runner(recorded_answer(&manifest), &calls),
     )
@@ -206,9 +206,9 @@ fn invalid_or_overflow_priced_quote_refuses_before_store_or_transport() {
             2,
         ),
     ] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let manifest = source_project(
-            &fixture.0.join("project"),
+            &fixture.join("project"),
             source_fixture::SOURCE,
             "fixture.agent.type.state",
         );
@@ -218,10 +218,10 @@ fn invalid_or_overflow_priced_quote_refuses_before_store_or_transport() {
             serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
         value["reservation_units"] = serde_json::json!(reservation_units);
         fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();
-        let checkpoint = fixture.0.join("checkpoint");
+        let checkpoint = fixture.join("checkpoint");
         let calls = Rc::new(Cell::new(0));
         assert!(super::super::run::execute_with_runner(
-            run_command("run", &config, &checkpoint, &fixture.0.join("scratch")),
+            run_command("run", &config, &checkpoint, &fixture.join("scratch")),
             runner(recorded_answer(&manifest), &calls),
         )
         .is_err());

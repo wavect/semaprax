@@ -45,24 +45,24 @@ fn physical_migration_reservation_and_handoff_claim_faults_block_successor_dispa
         ("claim-write", Fault::ClaimWrite),
         ("claim-sync", Fault::ClaimSync),
     ] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let a_source = source_fixture::SOURCE.replace(
             "Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }",
             "Step::Suspend { objective: state.objective, budget: state.budget, epoch: state.epoch }",
         );
-        let project = fixture.0.join("project");
+        let project = fixture.join("project");
         let manifest = source_project(&project, &a_source, "fixture.agent.type.state");
         let a_config = source_config(&fixture, &manifest);
-        let saved_a_config = fixture.0.join("config-a.json");
+        let saved_a_config = fixture.join("config-a.json");
         fs::rename(a_config, &saved_a_config).unwrap();
-        let a_checkpoint = fixture.0.join("checkpoint-a");
+        let a_checkpoint = fixture.join("checkpoint-a");
         let a_calls = Rc::new(Cell::new(0));
         super::super::run::execute_with_runner(
             run_command(
                 "run",
                 &saved_a_config,
                 &a_checkpoint,
-                &fixture.0.join("scratch-a"),
+                &fixture.join("scratch-a"),
             ),
             runner(recorded_answer(&manifest), &a_calls),
         )
@@ -74,7 +74,7 @@ fn physical_migration_reservation_and_handoff_claim_faults_block_successor_dispa
 
         let manifest = source_project(&project, &successor_source(), "fixture.agent.type.state_b");
         let b_config = source_config(&fixture, &manifest);
-        let saved_b_config = fixture.0.join("config-b.json");
+        let saved_b_config = fixture.join("config-b.json");
         fs::rename(b_config, &saved_b_config).unwrap();
         let b_project =
             with_authenticated_project(&manifest, |snapshot| Ok(snapshot.retain_revision()))
@@ -90,14 +90,14 @@ fn physical_migration_reservation_and_handoff_claim_faults_block_successor_dispa
             plan.decision(),
             HotReloadDecision::EligibleSourceAgentCheckpointHandoff
         );
-        let b_checkpoint = fixture.0.join("checkpoint-b");
+        let b_checkpoint = fixture.join("checkpoint-b");
         let arguments = migration_arguments(
             &saved_a_config,
             &a_checkpoint,
             &saved_b_config,
             &b_checkpoint,
             "fixture.agent.fn.migrate_b",
-            &fixture.0.join(format!("scratch-b-{name}")),
+            &fixture.join(format!("scratch-b-{name}")),
         );
         let b_calls = Rc::new(Cell::new(0));
         match fault {

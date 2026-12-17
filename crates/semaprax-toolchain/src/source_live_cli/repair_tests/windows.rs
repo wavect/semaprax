@@ -1,11 +1,11 @@
 use super::*;
 
 pub(super) fn assert_checkpoint_host_refusal() {
-    let fixture = Fixture::new();
-    let checkpoint = fixture.0.join("checkpoint");
+    let fixture = new_fixture();
+    let checkpoint = fixture.join("checkpoint");
     for attempt in [
-        CheckpointDir::fresh(&checkpoint, &fixture.0),
-        CheckpointDir::existing(&checkpoint, &fixture.0),
+        CheckpointDir::fresh(&checkpoint, fixture.path()),
+        CheckpointDir::existing(&checkpoint, fixture.path()),
     ] {
         let error = attempt.err().expect("Windows checkpoint host must refuse");
         assert_eq!(

@@ -1,29 +1,13 @@
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::checkpoint::bounded_read;
 use super::options::{Command, SessionConfig};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
+type Fixture = crate::test_temp_dir::TempDir;
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new() -> Self {
-        let parent = std::env::temp_dir().canonicalize().unwrap();
-        let path = parent.join(format!(
-            "spx-source-live-cli-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn new_fixture() -> Fixture {
+    Fixture::new("source-live-cli-test")
 }
 
 #[test]
@@ -108,8 +92,8 @@ fn valid_config() -> serde_json::Value {
 
 #[test]
 fn exact_config_refuses_duplicate_unknown_negative_and_oversized_capacity() {
-    let fixture = Fixture::new();
-    let path = fixture.0.join("config.json");
+    let fixture = new_fixture();
+    let path = fixture.join("config.json");
     let value = valid_config();
     fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
     assert!(SessionConfig::load(&path).is_ok());
@@ -147,11 +131,11 @@ fn held_checkpoint_fd_survives_rename_and_second_writer_is_refused() {
 
     use super::checkpoint::CheckpointDir;
 
-    let fixture = Fixture::new();
-    let project = fixture.0.join("project");
+    let fixture = new_fixture();
+    let project = fixture.join("project");
     fs::create_dir(&project).unwrap();
-    let original = fixture.0.join("checkpoint");
-    let moved = fixture.0.join("checkpoint-moved");
+    let original = fixture.join("checkpoint");
+    let moved = fixture.join("checkpoint-moved");
     let mut first = CheckpointDir::fresh(&original, &project).unwrap();
     assert!(CheckpointDir::existing(&original, &project).is_err());
     fs::rename(&original, &moved).unwrap();
@@ -172,10 +156,10 @@ fn failed_checkpoint_rename_poisoned_writer_requires_fresh_latest_recovery() {
 
     use super::checkpoint::CheckpointDir;
 
-    let fixture = Fixture::new();
-    let project = fixture.0.join("project");
+    let fixture = new_fixture();
+    let project = fixture.join("project");
     fs::create_dir(&project).unwrap();
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let mut writer = CheckpointDir::fresh(&checkpoint, &project).unwrap();
     fs::create_dir(checkpoint.join("checkpoint.json")).unwrap();
     assert!(writer.commit(1, "candidate\n").is_err());
@@ -193,12 +177,12 @@ fn symlinked_latest_checkpoint_is_refused_not_treated_as_absent() {
 
     use super::checkpoint::CheckpointDir;
 
-    let fixture = Fixture::new();
-    let project = fixture.0.join("project");
+    let fixture = new_fixture();
+    let project = fixture.join("project");
     fs::create_dir(&project).unwrap();
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let writer = CheckpointDir::fresh(&checkpoint, &project).unwrap();
-    let outside = fixture.0.join("outside");
+    let outside = fixture.join("outside");
     fs::write(&outside, b"forged").unwrap();
     symlink(&outside, checkpoint.join("checkpoint.json")).unwrap();
     assert!(writer.latest().is_err());
@@ -209,14 +193,14 @@ fn symlinked_latest_checkpoint_is_refused_not_treated_as_absent() {
 fn bounded_input_rejects_symlink_and_fifo_without_blocking() {
     use std::os::unix::fs::symlink;
 
-    let fixture = Fixture::new();
-    let ordinary = fixture.0.join("ordinary");
+    let fixture = new_fixture();
+    let ordinary = fixture.join("ordinary");
     fs::write(&ordinary, b"ok").unwrap();
     assert_eq!(bounded_read(&ordinary, 2).unwrap(), b"ok");
-    let link = fixture.0.join("link");
+    let link = fixture.join("link");
     symlink(&ordinary, &link).unwrap();
     assert!(bounded_read(&link, 2).is_err());
-    let fifo = fixture.0.join("fifo");
+    let fifo = fixture.join("fifo");
     assert!(std::process::Command::new("mkfifo")
         .arg(&fifo)
         .status()
@@ -354,15 +338,15 @@ fn source_project(root: &std::path::Path, source: &str, state_role: &str) -> Pat
 }
 
 fn source_config(fixture: &Fixture, manifest: &std::path::Path) -> PathBuf {
-    let task = fixture.0.join("task.txt");
-    let read = fixture.0.join("read.txt");
+    let task = fixture.join("task.txt");
+    let read = fixture.join("read.txt");
     fs::write(&task, b"alpha").unwrap();
     fs::write(&read, b"observed").unwrap();
     let mut config = valid_config();
     config["manifest"] = serde_json::json!(manifest);
     config["task_path"] = serde_json::json!(task);
     config["read_path"] = serde_json::json!(read);
-    let path = fixture.0.join("config.json");
+    let path = fixture.join("config.json");
     fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
     path
 }
@@ -416,19 +400,19 @@ fn runner(answer: String, calls: &Rc<Cell<usize>>) -> RecordedRunner {
 #[cfg(unix)]
 #[test]
 fn retained_project_run_and_terminal_resume_reject_changed_inputs_without_dispatch() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = source_project(
-        &fixture.0.join("project"),
+        &fixture.join("project"),
         source_fixture::SOURCE,
         "fixture.agent.type.state",
     );
     let config = source_config(&fixture, &manifest);
     let answer = recorded_answer(&manifest);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let source_before = fs::read(manifest.parent().unwrap().join("src/app.spx")).unwrap();
     let calls = Rc::new(Cell::new(0));
     let first = super::run::execute_with_runner(
-        run_command("run", &config, &checkpoint, &fixture.0.join("scratch-1")),
+        run_command("run", &config, &checkpoint, &fixture.join("scratch-1")),
         runner(answer.clone(), &calls),
     )
     .unwrap();
@@ -456,7 +440,7 @@ fn retained_project_run_and_terminal_resume_reject_changed_inputs_without_dispat
     let journal_before = fs::read(checkpoint.join("checkpoint.json")).unwrap();
 
     let resumed = super::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("scratch-2")),
+        run_command("resume", &config, &checkpoint, &fixture.join("scratch-2")),
         runner(answer.clone(), &calls),
     )
     .unwrap();
@@ -474,18 +458,18 @@ fn retained_project_run_and_terminal_resume_reject_changed_inputs_without_dispat
         journal_before
     );
 
-    let read_path = fixture.0.join("read.txt");
+    let read_path = fixture.join("read.txt");
     fs::write(&read_path, b"changed observation").unwrap();
     assert!(super::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("scratch-3")),
+        run_command("resume", &config, &checkpoint, &fixture.join("scratch-3")),
         runner(answer.clone(), &calls),
     )
     .is_err());
     fs::write(&read_path, b"observed").unwrap();
-    let task_path = fixture.0.join("task.txt");
+    let task_path = fixture.join("task.txt");
     fs::write(&task_path, b"changed task").unwrap();
     assert!(super::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("scratch-4")),
+        run_command("resume", &config, &checkpoint, &fixture.join("scratch-4")),
         runner(answer.clone(), &calls),
     )
     .is_err());
@@ -497,7 +481,7 @@ fn retained_project_run_and_terminal_resume_reject_changed_inputs_without_dispat
     changed["max_total_steps"] = serde_json::json!(4999);
     fs::write(&config, serde_json::to_vec(&changed).unwrap()).unwrap();
     assert!(super::run::execute_with_runner(
-        run_command("resume", &config, &checkpoint, &fixture.0.join("scratch-5")),
+        run_command("resume", &config, &checkpoint, &fixture.join("scratch-5")),
         runner(answer, &calls),
     )
     .is_err());
@@ -507,15 +491,15 @@ fn retained_project_run_and_terminal_resume_reject_changed_inputs_without_dispat
 #[cfg(unix)]
 #[test]
 fn empty_fresh_store_refuses_run_and_resume_with_zero_dispatch() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let manifest = source_project(
-        &fixture.0.join("project"),
+        &fixture.join("project"),
         source_fixture::SOURCE,
         "fixture.agent.type.state",
     );
     let config = source_config(&fixture, &manifest);
     let answer = recorded_answer(&manifest);
-    let checkpoint = fixture.0.join("checkpoint");
+    let checkpoint = fixture.join("checkpoint");
     let store =
         super::checkpoint::CheckpointDir::fresh(&checkpoint, manifest.parent().unwrap()).unwrap();
     drop(store);
@@ -526,7 +510,7 @@ fn empty_fresh_store_refuses_run_and_resume_with_zero_dispatch() {
                 verb,
                 &config,
                 &checkpoint,
-                &fixture.0.join(format!("scratch-{verb}"))
+                &fixture.join(format!("scratch-{verb}"))
             ),
             runner(answer.clone(), &calls),
         )
@@ -641,21 +625,21 @@ fn migrate_command_with_function(
 #[cfg(unix)]
 #[test]
 fn suspended_retained_project_migrates_once_and_recovers_destination_without_dispatch() {
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let suspend_source = source_fixture::SOURCE.replace(
         "Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }",
         "Step::Suspend { objective: state.objective, budget: state.budget, epoch: state.epoch }",
     );
     assert_ne!(suspend_source, source_fixture::SOURCE);
     let old_manifest = source_project(
-        &fixture.0.join("project-a"),
+        &fixture.join("project-a"),
         &suspend_source,
         "fixture.agent.type.state",
     );
     let old_config = source_config(&fixture, &old_manifest);
-    let renamed_old_config = fixture.0.join("config-a.json");
+    let renamed_old_config = fixture.join("config-a.json");
     fs::rename(&old_config, &renamed_old_config).unwrap();
-    let old_checkpoint = fixture.0.join("checkpoint-a");
+    let old_checkpoint = fixture.join("checkpoint-a");
     let old_answer = recorded_answer(&old_manifest);
     let old_calls = Rc::new(Cell::new(0));
     let suspended = super::run::execute_with_runner(
@@ -663,7 +647,7 @@ fn suspended_retained_project_migrates_once_and_recovers_destination_without_dis
             "run",
             &renamed_old_config,
             &old_checkpoint,
-            &fixture.0.join("scratch-a"),
+            &fixture.join("scratch-a"),
         ),
         runner(old_answer, &old_calls),
     )
@@ -673,13 +657,13 @@ fn suspended_retained_project_migrates_once_and_recovers_destination_without_dis
     assert_eq!(old_calls.get(), 1);
 
     let new_manifest = source_project(
-        &fixture.0.join("project-b"),
+        &fixture.join("project-b"),
         &successor_source(),
         "fixture.agent.type.state_b",
     );
     let new_config = source_config(&fixture, &new_manifest);
     let new_answer = recorded_answer(&new_manifest);
-    let new_checkpoint = fixture.0.join("checkpoint-b");
+    let new_checkpoint = fixture.join("checkpoint-b");
     let new_calls = Rc::new(Cell::new(0));
     let migrated = super::run::execute_with_runner(
         migrate_command(
@@ -687,7 +671,7 @@ fn suspended_retained_project_migrates_once_and_recovers_destination_without_dis
             &old_checkpoint,
             &new_config,
             &new_checkpoint,
-            &fixture.0.join("scratch-b"),
+            &fixture.join("scratch-b"),
         ),
         runner(new_answer.clone(), &new_calls),
     )
@@ -705,7 +689,7 @@ fn suspended_retained_project_migrates_once_and_recovers_destination_without_dis
             &old_checkpoint,
             &new_config,
             &new_checkpoint,
-            &fixture.0.join("scratch-c"),
+            &fixture.join("scratch-c"),
         ),
         runner(new_answer.clone(), &new_calls),
     )
@@ -720,14 +704,14 @@ fn suspended_retained_project_migrates_once_and_recovers_destination_without_dis
         journal
     );
 
-    let other_destination = fixture.0.join("checkpoint-c");
+    let other_destination = fixture.join("checkpoint-c");
     assert!(super::run::execute_with_runner(
         migrate_command(
             &renamed_old_config,
             &old_checkpoint,
             &new_config,
             &other_destination,
-            &fixture.0.join("scratch-d")
+            &fixture.join("scratch-d")
         ),
         runner(new_answer, &new_calls),
     )
@@ -743,20 +727,20 @@ fn headless_hot_reload_agent_bridge_migrates_retained_a_to_b_with_recorded_provi
         PreparedProjectInterpreterOptions,
     };
 
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let suspended_source = source_fixture::SOURCE.replace(
         "Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }",
         "Step::Suspend { objective: state.objective, budget: state.budget, epoch: state.epoch }",
     );
     let old_manifest = source_project(
-        &fixture.0.join("project-a"),
+        &fixture.join("project-a"),
         &suspended_source,
         "fixture.agent.type.state",
     );
     let old_config = source_config(&fixture, &old_manifest);
-    let saved_old_config = fixture.0.join("config-a.json");
+    let saved_old_config = fixture.join("config-a.json");
     fs::rename(&old_config, &saved_old_config).unwrap();
-    let old_checkpoint = fixture.0.join("checkpoint-a");
+    let old_checkpoint = fixture.join("checkpoint-a");
     let old_calls = Rc::new(Cell::new(0));
     let old_answer = recorded_answer(&old_manifest);
     let first = super::run::execute_with_runner(
@@ -764,7 +748,7 @@ fn headless_hot_reload_agent_bridge_migrates_retained_a_to_b_with_recorded_provi
             "run",
             &saved_old_config,
             &old_checkpoint,
-            &fixture.0.join("scratch-a"),
+            &fixture.join("scratch-a"),
         ),
         runner(old_answer, &old_calls),
     )
@@ -798,8 +782,8 @@ fn headless_hot_reload_agent_bridge_migrates_retained_a_to_b_with_recorded_provi
         HotReloadDecision::EligibleSourceAgentCheckpointHandoff
     );
 
-    let new_checkpoint = fixture.0.join("checkpoint-b");
-    let scratch = fixture.0.join("scratch-b");
+    let new_checkpoint = fixture.join("checkpoint-b");
+    let scratch = fixture.join("scratch-b");
     fs::create_dir(&scratch).unwrap();
     let arguments = vec![
         "migrate".into(),

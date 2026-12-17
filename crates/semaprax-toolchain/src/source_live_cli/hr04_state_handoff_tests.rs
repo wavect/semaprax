@@ -39,7 +39,7 @@ fn chain_config(fixture: &Fixture, manifest: &std::path::Path, name: &str) -> st
     value["max_iterations"] = serde_json::json!(3);
     value["max_stages"] = serde_json::json!(64);
     value["max_total_steps"] = serde_json::json!(20_000);
-    let saved = fixture.0.join(name);
+    let saved = fixture.join(name);
     fs::write(&saved, serde_json::to_vec(&value).unwrap()).unwrap();
     saved
 }
@@ -55,23 +55,23 @@ fn retained_a_to_b_to_c_handoff_carries_state_without_initialize_or_redispatch()
         PreparedProjectInterpreterOptions,
     };
 
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     super::super::run::reset_read_calls();
-    let project = fixture.0.join("project");
+    let project = fixture.join("project");
     let a_source = source_fixture::SOURCE.replace(
         "Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }",
         "Step::Suspend { objective: state.objective, budget: state.budget, epoch: state.epoch }",
     );
     let manifest = source_project(&project, &a_source, "fixture.agent.type.state");
     let saved_a_config = chain_config(&fixture, &manifest, "config-a.json");
-    let a_checkpoint = fixture.0.join("checkpoint-a");
+    let a_checkpoint = fixture.join("checkpoint-a");
     let a_calls = Rc::new(Cell::new(0));
     let a = super::super::run::execute_with_runner(
         run_command(
             "run",
             &saved_a_config,
             &a_checkpoint,
-            &fixture.0.join("scratch-a"),
+            &fixture.join("scratch-a"),
         ),
         runner(recorded_answer(&manifest), &a_calls),
     )
@@ -100,7 +100,7 @@ fn retained_a_to_b_to_c_handoff_carries_state_without_initialize_or_redispatch()
         b_plan.decision(),
         HotReloadDecision::EligibleSourceAgentCheckpointHandoff
     );
-    let b_checkpoint = fixture.0.join("checkpoint-b");
+    let b_checkpoint = fixture.join("checkpoint-b");
     let b_calls = Rc::new(Cell::new(0));
     let b_outcome = super::super::run::execute_hot_reload_migration_with_runner(
         &mut supervisor,
@@ -111,7 +111,7 @@ fn retained_a_to_b_to_c_handoff_carries_state_without_initialize_or_redispatch()
             &saved_b_config,
             &b_checkpoint,
             "fixture.agent.fn.migrate_b",
-            &fixture.0.join("scratch-b"),
+            &fixture.join("scratch-b"),
         ),
         runner(b_answer, &b_calls),
     )
@@ -151,7 +151,7 @@ fn retained_a_to_b_to_c_handoff_carries_state_without_initialize_or_redispatch()
         c_plan.decision(),
         HotReloadDecision::EligibleSourceAgentCheckpointHandoff
     );
-    let c_checkpoint = fixture.0.join("checkpoint-c");
+    let c_checkpoint = fixture.join("checkpoint-c");
     let c_calls = Rc::new(Cell::new(0));
     let c_outcome = super::super::run::execute_hot_reload_migration_with_runner(
         &mut supervisor,
@@ -162,7 +162,7 @@ fn retained_a_to_b_to_c_handoff_carries_state_without_initialize_or_redispatch()
             &saved_c_config,
             &c_checkpoint,
             "fixture.agent.fn.migrate_c",
-            &fixture.0.join("scratch-c"),
+            &fixture.join("scratch-c"),
         ),
         runner(c_answer, &c_calls),
     )
@@ -240,27 +240,27 @@ fn physical_journal_ack_loss_and_unknown_effect_outcome_keep_source_handoff_term
             Some("\"effect_intent\""),
         ),
     ] {
-        let fixture = Fixture::new();
+        let fixture = new_fixture();
         let a_source = source_fixture::SOURCE.replace(
             "Step::Complete { summary: state.objective, budget: state.budget, status: state.epoch }",
             "Step::Suspend { objective: state.objective, budget: state.budget, epoch: state.epoch }",
         );
         let a_manifest = source_project(
-            &fixture.0.join("project-a"),
+            &fixture.join("project-a"),
             &a_source,
             "fixture.agent.type.state",
         );
         let a_config = source_config(&fixture, &a_manifest);
-        let saved_a_config = fixture.0.join("config-a.json");
+        let saved_a_config = fixture.join("config-a.json");
         fs::rename(a_config, &saved_a_config).unwrap();
-        let a_checkpoint = fixture.0.join("checkpoint-a");
+        let a_checkpoint = fixture.join("checkpoint-a");
         let a_calls = Rc::new(Cell::new(0));
         super::super::run::execute_with_runner(
             run_command(
                 "run",
                 &saved_a_config,
                 &a_checkpoint,
-                &fixture.0.join("scratch-a"),
+                &fixture.join("scratch-a"),
             ),
             runner(recorded_answer(&a_manifest), &a_calls),
         )
@@ -276,7 +276,7 @@ fn physical_journal_ack_loss_and_unknown_effect_outcome_keep_source_handoff_term
             "fixture.agent.type.state_b",
         );
         let b_config = source_config(&fixture, &b_manifest);
-        let saved_b_config = fixture.0.join("config-b.json");
+        let saved_b_config = fixture.join("config-b.json");
         fs::rename(b_config, &saved_b_config).unwrap();
         let b_project =
             with_authenticated_project(&b_manifest, |snapshot| Ok(snapshot.retain_revision()))
@@ -293,8 +293,8 @@ fn physical_journal_ack_loss_and_unknown_effect_outcome_keep_source_handoff_term
             HotReloadDecision::EligibleSourceAgentCheckpointHandoff
         );
 
-        let b_checkpoint = fixture.0.join("checkpoint-b");
-        let b_scratch = fixture.0.join("scratch-b");
+        let b_checkpoint = fixture.join("checkpoint-b");
+        let b_scratch = fixture.join("scratch-b");
         fs::create_dir(&b_scratch).unwrap();
         let arguments = vec![
             "migrate".into(),
@@ -369,14 +369,14 @@ fn physical_journal_ack_loss_and_unknown_effect_outcome_keep_source_handoff_term
         }
 
         let c_manifest = source_project(
-            &fixture.0.join("project-c"),
+            &fixture.join("project-c"),
             &successor_c_source(),
             "fixture.agent.type.state_b",
         );
         let c_config = source_config(&fixture, &c_manifest);
-        let saved_c_config = fixture.0.join("config-c.json");
+        let saved_c_config = fixture.join("config-c.json");
         fs::rename(c_config, &saved_c_config).unwrap();
-        let c_checkpoint = fixture.0.join("checkpoint-c");
+        let c_checkpoint = fixture.join("checkpoint-c");
         let c_calls = Rc::new(Cell::new(0));
         assert!(super::super::run::execute_with_runner(
             migrate_command_with_function(
@@ -385,7 +385,7 @@ fn physical_journal_ack_loss_and_unknown_effect_outcome_keep_source_handoff_term
                 &saved_c_config,
                 &c_checkpoint,
                 "fixture.agent.fn.migrate_c",
-                &fixture.0.join(format!("scratch-c-{name}")),
+                &fixture.join(format!("scratch-c-{name}")),
             ),
             runner(recorded_answer(&c_manifest), &c_calls),
         )

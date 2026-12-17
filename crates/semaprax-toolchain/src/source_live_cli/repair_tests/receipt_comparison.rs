@@ -5,9 +5,9 @@ use super::*;
 #[test]
 fn repair_route_with_rejected_attempt_compares_final_candidates() {
     unix_checkpoint_host!();
-    let fixture = Fixture::new();
+    let fixture = new_fixture();
     let (config, checkpoint, digest) = setup_v2(&fixture, "test.repair.receipt-comparison.v1");
-    let scratch = fixture.0.join("scratch");
+    let scratch = fixture.join("scratch");
     fs::create_dir(&scratch).unwrap();
     let calls = Rc::new(Cell::new(0));
     let prompts = Rc::new(RefCell::new(Vec::new()));
@@ -50,11 +50,10 @@ fn repair_route_with_rejected_attempt_compares_final_candidates() {
         "the repair report projects the retained final candidate receipt"
     );
 
-    let revision =
-        with_authenticated_project(&fixture.0.join("project/semaprax.toml"), |snapshot| {
-            Ok(snapshot.retain_revision())
-        })
-        .unwrap();
+    let revision = with_authenticated_project(&fixture.join("project/semaprax.toml"), |snapshot| {
+        Ok(snapshot.retain_revision())
+    })
+    .unwrap();
     let envelope = OfflineRepairEnvelope::new(revision, "fixture.repair.value").unwrap();
     let repaired = envelope.preview(7, false).unwrap();
     let alternative = envelope.preview(8, false).unwrap();

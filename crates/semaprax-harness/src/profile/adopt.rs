@@ -77,8 +77,8 @@ pub fn run_probe(
     ));
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create probe directory: {e}"))?;
     let result = (|| {
-        let mut child = Command::new(exe)
-            .args(argv)
+        let mut cmd = Command::new(exe);
+        cmd.args(argv)
             .env_clear()
             // Interpreter-shebang upstreams (`#!/usr/bin/env node`) need their
             // runtime: only the directories of the explicitly named runtimes.
@@ -94,9 +94,19 @@ pub fn run_probe(
             .current_dir(&dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("cannot start the identity probe: {e}"))?;
+            .stderr(Stdio::piped());
+        // ETXTBSY: another thread forked while this executable was still open
+        // for writing; the window closes within milliseconds, so retry briefly.
+        let spawn_deadline = Instant::now() + Duration::from_secs(2);
+        let mut child = loop {
+            match cmd.spawn() {
+                Ok(c) => break c,
+                Err(e) if e.raw_os_error() == Some(26) && Instant::now() < spawn_deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => return Err(format!("cannot start the identity probe: {e}")),
+            }
+        };
         let out = read_capped(child.stdout.take().expect("piped"));
         let err = read_capped(child.stderr.take().expect("piped"));
         let deadline = Instant::now() + PROBE_TIMEOUT;

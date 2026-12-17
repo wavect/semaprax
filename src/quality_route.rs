@@ -1,8 +1,10 @@
 //! Fail-closed, repository-aware local quality routing.
 
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 const SCHEMA: &str = "semaprax.quality-route.v2";
 type PathRow = (String, &'static str, &'static str);
@@ -352,12 +354,8 @@ fn resolve_base(root: &Path, explicit: Option<&str>) -> Result<String, String> {
     if verified != base {
         return Err("quality base must be the exact canonical commit object ID".to_owned());
     }
-    let ancestor = Command::new("git")
-        .args(["merge-base", "--is-ancestor", &base, "HEAD"])
-        .current_dir(root)
-        .status()
-        .map_err(|error| format!("cannot execute Git: {error}"))?;
-    if !ancestor.success() {
+    let ancestor = run_git(root, &["merge-base", "--is-ancestor", &base, "HEAD"])?;
+    if !ancestor.status.success() {
         return Err("quality base must be an ancestor of HEAD".to_owned());
     }
     Ok(base)
@@ -396,21 +394,13 @@ fn validate_object_id(base: &str) -> Result<(), String> {
 }
 
 fn tracked_in_index_head_or_base(root: &Path, base: &str, path: &str) -> Result<bool, String> {
-    let index = Command::new("git")
-        .args(["ls-files", "--error-unmatch", "--", path])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("cannot execute Git: {error}"))?;
+    let index = run_git(root, &["ls-files", "--error-unmatch", "--", path])?;
     if index.status.success() {
         return Ok(true);
     }
     for revision in ["HEAD", base] {
         let object = format!("{revision}:{path}");
-        let tracked = Command::new("git")
-            .args(["cat-file", "-e", &object])
-            .current_dir(root)
-            .output()
-            .map_err(|error| format!("cannot execute Git: {error}"))?;
+        let tracked = run_git(root, &["cat-file", "-e", &object])?;
         if tracked.status.success() {
             return Ok(true);
         }
@@ -511,12 +501,57 @@ fn gates(profile: &str) -> &'static [&'static str] {
     }
 }
 
-fn git(root: &Path, arguments: &[&str]) -> Result<Output, String> {
-    let output = Command::new("git")
+const GIT_DEADLINE: Duration = Duration::from_secs(120);
+
+/// Runs Git with no stdin and no credential prompt, killing it at the deadline.
+fn run_git(root: &Path, arguments: &[&str]) -> Result<Output, String> {
+    let mut child = Command::new("git")
         .args(arguments)
         .current_dir(root)
-        .output()
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| format!("cannot execute Git: {error}"))?;
+    fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    }
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let deadline = Instant::now() + GIT_DEADLINE;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "Git did not finish within {} seconds",
+                    GIT_DEADLINE.as_secs()
+                ));
+            }
+            Err(error) => return Err(format!("cannot execute Git: {error}")),
+        }
+    };
+    Ok(Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
+}
+
+fn git(root: &Path, arguments: &[&str]) -> Result<Output, String> {
+    let output = run_git(root, arguments)?;
     if !output.status.success() {
         return Err(format!(
             "Git command failed: {}",

@@ -257,7 +257,13 @@ impl GenerationStore {
         loop {
             match std::fs::create_dir(&lock) {
                 Ok(()) => {
-                    let _ = std::fs::write(lock.join("owner"), std::process::id().to_string());
+                    // An unattributed lock can never be reclaimed from a dead holder.
+                    if let Err(e) =
+                        std::fs::write(lock.join("owner"), std::process::id().to_string())
+                    {
+                        let _ = std::fs::remove_dir_all(&lock);
+                        return Err(io(e));
+                    }
                     return Ok(RefreshLock { dir: lock });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {

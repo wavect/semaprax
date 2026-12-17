@@ -11,8 +11,12 @@ use crate::diag::HarnessResult;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::time::Instant;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+/// Longest wait for one adapter reply (matches the pilot's HTTP read timeout).
+const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RouteOutcome {
@@ -29,7 +33,7 @@ pub struct RouteOutcome {
 pub struct AdapterInvoker {
     child: Child,
     stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    replies: Receiver<String>,
     pub request_bytes: u64,
 }
 
@@ -62,11 +66,18 @@ impl AdapterInvoker {
             .spawn()
             .map_err(|e| q(format!("spawn router adapter: {e}")))?;
         let stdin = child.stdin.take().expect("piped");
-        let stdout = BufReader::new(child.stdout.take().expect("piped"));
+        let mut stdout = BufReader::new(child.stdout.take().expect("piped"));
+        let (tx, replies) = mpsc::channel();
+        std::thread::spawn(move || loop {
+            let mut line = String::new();
+            if !matches!(stdout.read_line(&mut line), Ok(n) if n > 0) || tx.send(line).is_err() {
+                break;
+            }
+        });
         let mut me = Self {
             child,
             stdin,
-            stdout,
+            replies,
             request_bytes: 0,
         };
         let init = json!({"jsonrpc": "2.0", "id": 1, "method": "harness/initialize", "params": {
@@ -83,8 +94,10 @@ impl AdapterInvoker {
     fn rpc(&mut self, msg: &Value) -> Option<Value> {
         writeln!(self.stdin, "{msg}").ok()?;
         self.stdin.flush().ok()?;
-        let mut line = String::new();
-        self.stdout.read_line(&mut line).ok()?;
+        let Ok(line) = self.replies.recv_timeout(REPLY_TIMEOUT) else {
+            let _ = self.child.kill();
+            return None;
+        };
         serde_json::from_str(&line).ok()
     }
 }
@@ -123,6 +136,12 @@ impl Drop for AdapterInvoker {
             r#"{{"jsonrpc":"2.0","id":9,"method":"harness/shutdown"}}"#
         );
         let _ = self.stdin.flush();
+        // Let a cooperative adapter exit on shutdown; a hung one is killed.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }

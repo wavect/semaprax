@@ -425,6 +425,7 @@ jobs:
           toolchain: 1.97.1
       - name: Provision the diagnostic host debugger before compilation
         run: |
+          sudo python3 scripts/ci-configure-apt.py
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends gdb
       - name: Check the existing debugger and exact checkout

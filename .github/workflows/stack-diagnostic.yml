@@ -40,6 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! command -v gdb >/dev/null; then
+            sudo python3 scripts/ci-configure-apt.py
             sudo apt-get update
             sudo apt-get install --yes --no-install-recommends gdb
           fi

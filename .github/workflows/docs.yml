@@ -21,6 +21,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Registry downloads fail transiently; mirror ci.yml.
+  CARGO_NET_RETRY: "10"
   MDBOOK_VERSION: 0.5.4
 
 jobs:

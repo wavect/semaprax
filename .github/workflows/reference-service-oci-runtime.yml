@@ -78,6 +78,7 @@ jobs:
       - name: Provision only the selected local runtime and linker
         run: |
           set -euo pipefail
+          sudo python3 scripts/ci-configure-apt.py
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl-tools podman
           runtime_os="$(podman info --format '{{.Host.OS}}')"

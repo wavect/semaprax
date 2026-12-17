@@ -164,7 +164,9 @@ jobs:
             name="${rest%%:*}"; exe="${rest##*:}"
             rm -rf "$dist"; mkdir -p "$dist/clang/bin"
             url="https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/$name.tar.xz"
-            curl -fsSL "$url" | tar -xJ -C "$dist/clang/bin" --strip-components=2 \
+            curl -fsSL --retry 5 --retry-all-errors -o "$dist/llvm.tar.xz" "$url" \
+              || { echo "llvm-$ver: unavailable"; continue; }
+            tar -xJf "$dist/llvm.tar.xz" -C "$dist/clang/bin" --strip-components=2 \
               --wildcards "*/bin/$exe" || { echo "llvm-$ver: unavailable"; continue; }
             mv "$dist/clang/bin/$exe" "$dist/clang/bin/clang"
             chmod 755 "$dist/clang/bin/clang"
@@ -219,8 +221,8 @@ jobs:
             ver="${spec%%:*}"; name="${spec#*:}"
             url="https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/$name.tar.xz"
             rm -rf "llvm-$ver"; mkdir -p "llvm-$ver"
-            curl -fsSL "$url" \
-              | tar -xJ -C "llvm-$ver" --strip-components=2 \
+            curl -fsSL --retry 5 --retry-all-errors -o "llvm-$ver.tar.xz" "$url" \
+              && tar -xJf "llvm-$ver.tar.xz" -C "llvm-$ver" --strip-components=2 \
                   --wildcards "*/bin/clang-*" 2>/dev/null \
               || { echo "llvm-$ver: download or extract failed"; continue; }
             bin="$(find "llvm-$ver" -maxdepth 1 -type f -name 'clang-*' | head -1)"

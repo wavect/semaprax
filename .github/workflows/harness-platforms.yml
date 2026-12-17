@@ -50,6 +50,7 @@ jobs:
           node-version: 22
       - name: Install bubblewrap and report tool versions
         run: |
+          sudo python3 scripts/ci-configure-apt.py
           sudo apt-get update
           sudo apt-get install -y bubblewrap
           # Ubuntu 24.04 runners block unprivileged user namespaces through AppArmor, which

@@ -139,11 +139,8 @@ fn indexed_scalar_adapter_executes_and_rejects_flipped_rust_result() {
     assert!(expected_adapter.contains(&plan.physical_symbol));
     assert!(expected_adapter.contains("let target:fn(i64,i64)->i64=fixture_math::add"));
 
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!("semaprax-ri04-scalar-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("ri04-scalar");
+    let root = root_scratch.to_path_buf();
     let output = root.join("bundle");
     for (label, rejected_package) in [
         (

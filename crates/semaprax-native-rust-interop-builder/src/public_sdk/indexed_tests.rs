@@ -261,11 +261,8 @@ fn indexed_scalar_sdk_publishes_compiled_adapter_and_refuses_signature_drift() {
     .unwrap();
     assert_eq!(roundtrip_plan, selected_plan);
     assert_eq!(semaprax::graph::to_json(&roundtrip).unwrap(), graph);
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!("semaprax-ri04-indexed-sdk-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("ri04-indexed-sdk");
+    let root = root_scratch.to_path_buf();
     let output = root.join("sdk");
     reset_build_observer();
     let bundle = build_indexed_scalar_native_rust_sdk(
@@ -518,14 +515,8 @@ fn indexed_shared_method_executes_and_refuses_inaccessible_or_unsupported_receiv
     assert_eq!(domain_result_failure[0].code, "SPX-B145");
     assert!(domain_result_failure[0].span.is_some());
 
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-ri04-indexed-method-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("ri04-indexed-method");
+    let root = root_scratch.to_path_buf();
     let interpreter_source = root.join("selected.spx");
     std::fs::write(&interpreter_source, &source).unwrap();
     let interpreter_failure = semaprax::interpreter::interpret(
@@ -774,11 +765,8 @@ permit { host.math }
         imports: vec!["host.divide".into()],
         capabilities: vec!["host.math".into()],
     };
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!("semaprax-ri04-result-sdk-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("ri04-result-sdk");
+    let root = root_scratch.to_path_buf();
     let output = root.join("sdk");
     build_indexed_scalar_native_rust_sdk(
         source,

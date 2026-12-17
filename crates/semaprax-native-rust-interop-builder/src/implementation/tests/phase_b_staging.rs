@@ -45,14 +45,10 @@ fn phase_b_created_directory_auth_disagreement_attempts_one_discard_and_stops() 
         CreateAuthDisagreement::Substituted,
     ] {
         let (program, spec) = fixture();
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-native-rust-auth-disagreement-{}-{mode:?}",
-                std::process::id()
-            ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir(&root).unwrap();
+        let root_scratch = crate::test_temp_dir::TempDir::new_canonical(&format!(
+            "native-rust-auth-disagreement-{mode:?}"
+        ));
+        let root = root_scratch.to_path_buf();
         CREATE_AUTH_DISCARD_ATTEMPTS.with(|attempts| attempts.set(0));
         CREATE_AUTH_DISAGREEMENT.with(|injection| injection.set(Some(mode)));
         let mut hooks = 0usize;
@@ -116,14 +112,10 @@ fn phase_b_all_local_failures_move_exact_prebuilt_carrier_and_settle_without_lat
     ];
     for (index, kind) in kinds.into_iter().enumerate() {
         let (program, spec) = fixture();
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-native-rust-local-carrier-{}-{index}",
-                std::process::id()
-            ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir(&root).unwrap();
+        let root_scratch = crate::test_temp_dir::TempDir::new_canonical(&format!(
+            "native-rust-local-carrier-{index}"
+        ));
+        let root = root_scratch.to_path_buf();
         PHASE_B_DISCARD_ATTEMPTS.with(|attempts| attempts.set(0));
         PHASE_B_BUILD_INVOCATION_PLANS.with(|count| count.set(0));
         PHASE_B_BUILD_INVOCATION_CONSUMPTIONS.with(|count| count.set(0));
@@ -170,14 +162,9 @@ fn phase_b_all_local_failures_move_exact_prebuilt_carrier_and_settle_without_lat
 #[test]
 fn phase_b_real_oversize_manifest_uses_exact_manifest_carrier_and_settles() {
     let (program, spec) = fixture();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-oversize-manifest-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-oversize-manifest");
+    let root = root_scratch.to_path_buf();
     PHASE_B_DISCARD_ATTEMPTS.with(|attempts| attempts.set(0));
     reset_phase_b_object_authority_observer();
     reset_phase_b_manifest_authority_observer();
@@ -252,14 +239,9 @@ fn phase_b_real_oversize_manifest_uses_exact_manifest_carrier_and_settles() {
 #[test]
 fn phase_b_manifest_capacity_minus_one_fails_before_any_effect() {
     let (program, spec) = fixture();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-manifest-capacity-minus-one-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-manifest-capacity-minus-one");
+    let root = root_scratch.to_path_buf();
     reset_phase_b_manifest_authority_observer();
     PHASE_B_OUTPUT_PROBES.with(|count| count.set(0));
     PHASE_B_TOOL_HOLDS.with(|count| count.set(0));
@@ -318,14 +300,8 @@ fn phase_b_manifest_capacity_minus_one_fails_before_any_effect() {
 #[test]
 fn phase_b_primary_failure_is_sticky_over_mid_cleanup_failure_without_materialization() {
     let (program, spec) = fixture();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-sticky-cleanup-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-sticky-cleanup");
+    let root = root_scratch.to_path_buf();
     PHASE_B_DISCARD_ATTEMPTS.with(|attempts| attempts.set(0));
     PHASE_B_DISCARD_FAILURE_AFTER_DELETE.with(|failure| failure.set(Some(0)));
     PHASE_B_LOCAL_FAILURE_INJECTION
@@ -376,14 +352,9 @@ fn phase_b_primary_failure_is_sticky_over_mid_cleanup_failure_without_materializ
 #[test]
 fn phase_b_fixed_discard_plans_remove_every_partial_prefix_without_growth() {
     fn exercise<const N: usize>(label: &str, names: [&'static str; N]) {
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-native-rust-prefix-{label}-{}",
-                std::process::id()
-            ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir(&root).unwrap();
+        let root_scratch =
+            crate::test_temp_dir::TempDir::new_canonical(&format!("native-rust-prefix-{label}"));
+        let root = root_scratch.to_path_buf();
         let parent = platform::hold_directory(&root).unwrap();
         for prefix in 0..=N {
             let stage_name = format!("s{prefix}");
@@ -449,14 +420,9 @@ fn phase_b_prepared_file_names_reject_invalid_duplicate_and_wrong_order_before_c
         );
     }
 
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-prepared-file-order-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-prepared-file-order");
+    let root = root_scratch.to_path_buf();
     let directory = platform::hold_directory(&root).unwrap();
     let mut inventory =
         platform::prepare_discard_inventory([OsStr::new("first"), OsStr::new("second")]).unwrap();
@@ -510,14 +476,9 @@ fn phase_b_prepared_file_names_reject_invalid_duplicate_and_wrong_order_before_c
 
 #[test]
 fn phase_b_prepared_link_copy_binds_tracked_source_and_exact_next_destination() {
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-prepared-link-copy-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-prepared-link-copy");
+    let root = root_scratch.to_path_buf();
     let directory = platform::hold_directory(&root).unwrap();
     let mut source = platform::prepare_discard_inventory([OsStr::new("source")]).unwrap();
     let mut destination =
@@ -624,14 +585,9 @@ fn phase_b_prepared_link_copy_binds_tracked_source_and_exact_next_destination() 
 #[test]
 fn phase_b_post_link_pre_auth_failure_is_sticky_and_preserves_inert_stage() {
     let (program, spec) = fixture();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-post-link-pre-auth-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-post-link-pre-auth");
+    let root = root_scratch.to_path_buf();
     let output = root.join("bundle");
     let mut run_stage = None;
     let mut hooks = 0_usize;

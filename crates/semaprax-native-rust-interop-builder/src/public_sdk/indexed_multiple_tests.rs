@@ -168,14 +168,8 @@ fn indexed_multiple_sdk_executes_two_versions_keyword_alias_and_negative_control
     let selections = [first.selection("host.add"), second.selection("host.add2")];
     let source = source();
     let path = Path::new("indexed-multiple.spx");
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-ri04-indexed-multiple-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("ri04-indexed-multiple");
+    let root = root_scratch.to_path_buf();
     let output = root.join("sdk");
     reset_build_observer();
     build_indexed_scalars_native_rust_sdk(

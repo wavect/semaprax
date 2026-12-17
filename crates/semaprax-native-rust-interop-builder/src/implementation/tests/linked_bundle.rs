@@ -119,14 +119,8 @@ fn rich_fixture_preserves_canonical_source_and_selected_stable_id_facts() {
 fn private_b_builds_exact_static_inventory_without_clobber() {
     let (program, spec) = fixture();
     let prepared = prepare_native_rust_interop(&program, spec.as_bytes()).unwrap();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-interop-test-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-interop-test");
+    let root = root_scratch.to_path_buf();
     std::fs::write(
         root.join("semaprax_native_rust_interop.h"),
         &prepared.generated_header,
@@ -308,14 +302,8 @@ fn private_b_builds_exact_static_inventory_without_clobber() {
 fn held_file_matching_rejects_symlink_identity_and_permission_drift() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-held-file-test-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-held-file-test");
+    let root = root_scratch.to_path_buf();
     let target = root.join("target");
     let link = root.join("link");
     std::fs::write(&target, b"authenticated-bytes").unwrap();
@@ -346,14 +334,8 @@ fn held_file_matching_rejects_symlink_identity_and_permission_drift() {
 #[cfg(unix)]
 #[test]
 fn held_stage_rejects_same_path_directory_and_reparse_substitution() {
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-held-stage-test-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-held-stage-test");
+    let root = root_scratch.to_path_buf();
 
     let parent = hold_stage(root.clone()).unwrap();
     let slot = StageSlot::new(&root, "sha256:held-stage", "identity").unwrap();
@@ -396,14 +378,8 @@ fn linked_bridge_round_trips_rust_to_semaprax_to_rust_and_closes_failures() {
     let parsed_spec = parse_spec(&program, spec.as_bytes()).unwrap();
     let export = &prepared.exports[0];
     let import = &prepared.imports[0];
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-roundtrip-test-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-roundtrip-test");
+    let root = root_scratch.to_path_buf();
     let output = root.join("bundle");
     build_native_rust_interop_bundle(&program, spec.as_bytes(), &output).unwrap();
 
@@ -787,14 +763,8 @@ fn generated_rich_fixture_adapter_round_trips_without_a_handwritten_host() {
     assert!(canonical_plan.contains(RICH_BINDING_PLAN_SCHEMA));
     assert!(canonical_plan.contains("\"rust_path\":\"fixture_math::add\""));
     assert!(canonical_plan.contains("\"rust_path\":\"fixture_math::checked_div\""));
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-rich-fixture-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-rich-fixture");
+    let root = root_scratch.to_path_buf();
     let output = root.join("bundle");
     build_native_rust_interop_bundle(&program, spec.as_bytes(), &output).unwrap();
 
@@ -923,14 +893,8 @@ fn main() -> i64
     let parsed_spec = parse_spec(&program, spec.as_bytes()).unwrap();
     let export = &prepared.exports[0];
     let import = &prepared.imports[0];
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-bool-test-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-bool-test");
+    let root = root_scratch.to_path_buf();
     let output = root.join("bundle");
     build_native_rust_interop_bundle(&program, spec.as_bytes(), &output).unwrap();
     let rustc = configured_tool("RUSTC").unwrap();

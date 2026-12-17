@@ -29,14 +29,9 @@ fn build_race_hooks_reject_each_pre_effect_mutation_and_preserve_foreign_bytes()
     ];
     let (program, spec) = fixture();
     for (index, selected) in points.into_iter().enumerate() {
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-native-rust-race-hook-{}-{index}",
-                std::process::id()
-            ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir(&root).unwrap();
+        let root_scratch =
+            crate::test_temp_dir::TempDir::new_canonical(&format!("native-rust-race-hook-{index}"));
+        let root = root_scratch.to_path_buf();
         let output = root.join("bundle");
         let mut fired = false;
         let mut observed = Vec::with_capacity(complete_order.len());
@@ -266,14 +261,10 @@ fn build_race_hooks_reject_each_pre_effect_mutation_and_preserve_foreign_bytes()
 fn phase_b_prepared_publish_open_information_and_rename_failures_are_sticky() {
     let (program, spec) = fixture();
     for point in [1_u8, 2, 4] {
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-native-rust-publish-failure-{}-{point}",
-                std::process::id()
-            ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir(&root).unwrap();
+        let root_scratch = crate::test_temp_dir::TempDir::new_canonical(&format!(
+            "native-rust-publish-failure-{point}"
+        ));
+        let root = root_scratch.to_path_buf();
         let output = root.join("bundle");
         PHASE_B_PUBLISH_FAILURE.with(|selected| selected.set(point));
         PHASE_B_DISCARD_ATTEMPTS.with(|count| count.set(0));
@@ -346,14 +337,8 @@ fn phase_b_prepared_publish_close_failure_child() {
 #[cfg(debug_assertions)]
 #[test]
 fn phase_b_prepared_publish_close_uncertainty_is_fail_stop() {
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-publish-close-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-publish-close");
+    let root = root_scratch.to_path_buf();
     let status = Command::new(std::env::current_exe().unwrap())
         .arg("--exact")
         .arg("implementation::tests::phase_b_publication::phase_b_prepared_publish_close_failure_child")
@@ -422,14 +407,8 @@ fn phase_b_inventory_exact_rejects_every_missing_and_substituted_slot_and_extra(
         (directory, inventory, prepared)
     }
 
-    let base = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-inventory-exact-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir(&base).unwrap();
+    let base_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-inventory-exact");
+    let base = base_scratch.to_path_buf();
 
     for (index, name) in NAMES.iter().enumerate() {
         let root = base.join(format!("missing-{index}"));
@@ -487,14 +466,9 @@ fn phase_b_inventory_exact_is_bound_to_one_inventory_and_exactly_two_scans() {
         "module.o",
         "semaprax.native-rust-interop.json",
     ];
-    let base = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-inventory-binding-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir(&base).unwrap();
+    let base_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-inventory-binding");
+    let base = base_scratch.to_path_buf();
     let mut fixtures = Vec::with_capacity(2);
     for suffix in ["a", "b"] {
         let root = base.join(suffix);
@@ -592,14 +566,8 @@ fn phase_b_inventory_exact_is_bound_to_one_inventory_and_exactly_two_scans() {
 
 #[test]
 fn phase_b_nonce_exists_retries_reuse_native_stage_name_arena_without_materialization() {
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-nonce-retry-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-nonce-retry");
+    let root = root_scratch.to_path_buf();
     let parent = hold_stage(root.clone()).unwrap();
     let digest = "sha256:nonce-retry";
     reset_phase_b_native_stage_arena_observer();
@@ -670,14 +638,10 @@ fn phase_b_nonce_exists_retries_reuse_native_stage_name_arena_without_materializ
 fn phase_b_every_mid_discard_failure_moves_prebuilt_i232_without_materialization() {
     const NAMES: [&str; 3] = ["first", "second", "third"];
     for failure_after_delete in 0..=NAMES.len() {
-        let root = std::fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "semaprax-native-rust-mid-discard-{}-{failure_after_delete}",
-                std::process::id()
-            ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir(&root).unwrap();
+        let root_scratch = crate::test_temp_dir::TempDir::new_canonical(&format!(
+            "native-rust-mid-discard-{failure_after_delete}"
+        ));
+        let root = root_scratch.to_path_buf();
         let parent = hold_stage(root.clone()).unwrap();
         let mut inventory = platform::prepare_discard_inventory(NAMES.map(OsStr::new)).unwrap();
         let slot = StageSlot::new(&root, "sha256:mid-discard", "discard").unwrap();

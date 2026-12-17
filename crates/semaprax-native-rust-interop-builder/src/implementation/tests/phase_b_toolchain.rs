@@ -87,14 +87,8 @@ fn phase_b_windows_absolute_precarrier_topology_is_cumulatively_bounded() {
         });
     assert!(!synthetic_overflowed);
 
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-precarrier-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch = crate::test_temp_dir::TempDir::new_canonical("native-rust-precarrier");
+    let root = root_scratch.to_path_buf();
     let output = root.join("bundle");
     PHASE_B_PREPARED_CARRIER_IDENTITIES.with(|identities| identities.set([0; 7]));
 
@@ -217,14 +211,9 @@ fn phase_b_rejects_non_component_output_before_build_hooks() {
 #[test]
 fn phase_b_output_exists_precedes_invalid_tool_environment_without_tool_activity() {
     let (program, spec) = fixture();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-output-precedes-tools-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-output-precedes-tools");
+    let root = root_scratch.to_path_buf();
     let output = root.join("bundle");
     std::fs::create_dir(&output).unwrap();
     std::fs::write(output.join("sentinel"), b"foreign").unwrap();
@@ -263,14 +252,9 @@ fn phase_b_output_exists_precedes_invalid_tool_environment_without_tool_activity
 #[test]
 fn phase_b_invalid_frozen_tool_environment_fails_after_stages_before_hold_or_spawn() {
     let (program, spec) = fixture();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-invalid-frozen-tools-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-invalid-frozen-tools");
+    let root = root_scratch.to_path_buf();
     PHASE_B_DISCARD_ATTEMPTS.with(|attempts| attempts.set(0));
     PHASE_B_OUTPUT_PROBES.with(|count| count.set(0));
     PHASE_B_TOOL_HOLDS.with(|count| count.set(0));
@@ -308,14 +292,9 @@ fn phase_b_invalid_frozen_tool_environment_fails_after_stages_before_hold_or_spa
 #[test]
 fn phase_b_direct_rustc_fixed_point_mismatch_is_b110_before_artifact_processes() {
     let (program, spec) = fixture();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-direct-fixed-point-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-direct-fixed-point");
+    let root = root_scratch.to_path_buf();
     PHASE_B_DISCARD_ATTEMPTS.with(|attempts| attempts.set(0));
     PHASE_B_TOOL_PROCESSES.with(|count| count.set(0));
     PHASE_B_BUILD_INVOCATION_CONSUMPTIONS.with(|count| count.set(0));
@@ -763,14 +742,9 @@ fn phase_b_all_eight_build_invocations_are_prepared_bounded_and_consumed_once() 
     }
     drop((copies, publish, run));
 
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-prepared-build-plans-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-prepared-build-plans");
+    let root = root_scratch.to_path_buf();
     PHASE_B_BUILD_INVOCATION_PLANS.with(|count| count.set(0));
     PHASE_B_BUILD_INVOCATION_CONSUMPTIONS.with(|count| count.set(0));
     PHASE_B_LINK_COPY_PLANS.with(|count| count.set(0));
@@ -837,14 +811,9 @@ fn phase_b_prepared_tool_resolver_covers_path_positions_symlink_and_capacity_min
     let real = configured_tool("CLANG").unwrap().path;
     let canonical = std::fs::canonicalize(&real).unwrap();
     let canonical_text = canonical.to_str().unwrap();
-    let root = std::fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(format!(
-            "semaprax-native-rust-prepared-tool-resolver-{}",
-            std::process::id()
-        ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir(&root).unwrap();
+    let root_scratch =
+        crate::test_temp_dir::TempDir::new_canonical("native-rust-prepared-tool-resolver");
+    let root = root_scratch.to_path_buf();
     let directories = [root.join("first"), root.join("middle"), root.join("last")];
     for directory in &directories {
         std::fs::create_dir(directory).unwrap();

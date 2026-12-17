@@ -186,6 +186,24 @@ runs before `actions/checkout`; the setting has to exist before the clone, not
 after it. Keep new evidence paths short enough that this remains a safety net
 rather than a requirement.
 
+### Linting the Windows target from Unix
+
+CI lints Windows with the ordinary workspace Clippy command. An import, helper
+or field that only `cfg(unix)` code uses is unused there and on no other host,
+so it otherwise surfaces one crate at a time, a full CI run apart. After
+changing test code, run the same lint for `x86_64-pc-windows-msvc` from Linux
+or macOS:
+
+```sh
+rustup target add x86_64-pc-windows-msvc
+scripts/lint-windows-target.sh
+```
+
+The script type-checks and links nothing: it stubs the C compiler, archiver
+and assembler that a few dependency build scripts invoke. A clean result means
+the Rust code lints for Windows. It builds no Windows artifact and runs no
+test, so it is not Windows test evidence.
+
 ## Verification
 
 The standalone `semaprax` registry package has no private-host dependency.

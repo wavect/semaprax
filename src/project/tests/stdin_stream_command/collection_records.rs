@@ -207,6 +207,7 @@ fn v31_nested_collection_record_executes_project_routes_and_native_command() {
         let cases = snapshot.execute_test(&ProjectExecutionOptions::default())?;
         assert!(cases.command_succeeded());
         assert_eq!(cases.cases().len(), 1);
+        let _worker_guard = crate::project::prepared_interpreter::prepared_worker_test_guard();
         let prepared = snapshot
             .retain_revision()
             .prepare_interpreter(PreparedProjectInterpreterOptions::default())?;

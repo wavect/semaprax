@@ -96,6 +96,7 @@ fn v25_collections_transport_executes_retained_and_native_routes() {
         assert!(matches!(cancelled,
             super::super::super::super::execution::CancellableProjectExecution::Completed(test)
             if test.command_succeeded()));
+        let _worker_guard = crate::project::prepared_interpreter::prepared_worker_test_guard();
         let prepared = revision.prepare_interpreter(PreparedProjectInterpreterOptions::default())?;
         let result = prepared.execute_test(
             &PreparedProjectExecutionOptions::default(),

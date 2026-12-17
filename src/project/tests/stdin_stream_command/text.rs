@@ -189,6 +189,7 @@ use function @id("text.cut") from stream.input as cut;
         let revision = snapshot.retain_revision();
         let cancelled = revision.execute_test_cancellable(&options, &ProjectExecutionCancellation::new())?;
         assert!(matches!(cancelled, super::super::super::execution::CancellableProjectExecution::Completed(test) if test.command_succeeded()));
+        let _worker_guard = crate::project::prepared_interpreter::prepared_worker_test_guard();
         let prepared = revision.prepare_interpreter(PreparedProjectInterpreterOptions::default())?;
         let result = prepared.execute_test(&PreparedProjectExecutionOptions::default(), &ProjectExecutionCancellation::new())?;
         assert_eq!(result.outcome(), &ProjectPreparedExecutionOutcome::Returned(0));

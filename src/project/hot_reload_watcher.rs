@@ -501,14 +501,13 @@ mod tests {
     use crate::project::HotReloadDecision;
     use std::sync::{
         atomic::{AtomicU64, AtomicUsize, Ordering},
-        Mutex, MutexGuard,
+        MutexGuard,
     };
     static SERIAL: AtomicU64 = AtomicU64::new(0);
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    // Shares the prepared-worker lock: these sessions spawn real workers, and
+    // the hot-reload tests assert the process-wide worker count.
     fn test_guard() -> MutexGuard<'static, ()> {
-        TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::project::prepared_interpreter::prepared_worker_test_guard()
     }
     struct Fixture(PathBuf);
     impl Fixture {

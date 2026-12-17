@@ -90,6 +90,7 @@ fn v29_records_execute_pure_prepared_tests_and_streamed_native_command() {
         let tests = snapshot.execute_test(&options)?;
         assert!(tests.command_succeeded());
         assert_eq!(tests.cases().len(), 1);
+        let _worker_guard = crate::project::prepared_interpreter::prepared_worker_test_guard();
         let prepared = snapshot
             .retain_revision()
             .prepare_interpreter(PreparedProjectInterpreterOptions::default())?;

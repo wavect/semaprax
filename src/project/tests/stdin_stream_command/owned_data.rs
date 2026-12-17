@@ -92,6 +92,7 @@ fn v30_owned_collections_execute_project_tests_prepared_and_native_stream_comman
         let cases = snapshot.execute_test(&ProjectExecutionOptions::default())?;
         assert!(cases.command_succeeded());
         assert_eq!(cases.cases().len(), 1);
+        let _worker_guard = crate::project::prepared_interpreter::prepared_worker_test_guard();
         let prepared = snapshot
             .retain_revision()
             .prepare_interpreter(PreparedProjectInterpreterOptions::default())?;
@@ -176,6 +177,7 @@ fn v30_owned_leaf_command_example_executes_entry_tests_prepared_and_native_comma
         let cases = snapshot.execute_test(&ProjectExecutionOptions::default())?;
         assert!(cases.command_succeeded());
         assert_eq!(cases.cases().len(), 1);
+        let _worker_guard = crate::project::prepared_interpreter::prepared_worker_test_guard();
         let prepared = snapshot
             .retain_revision()
             .prepare_interpreter(PreparedProjectInterpreterOptions::default())?;

@@ -689,6 +689,8 @@ mod tests;
 #[cfg(test)]
 mod borrowed_input_tests;
 #[cfg(test)]
+mod fixture_lock;
+#[cfg(test)]
 mod future_bridge_tests;
 #[cfg(test)]
 mod indexed_tests;

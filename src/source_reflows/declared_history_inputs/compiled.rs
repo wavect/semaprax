@@ -688,6 +688,7 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("tests/workspace/semantic_change/reporting.rs", "e92ac9e412d628e6f6f385487b747a7088b5f1ec7d8d5b75bd897846d424ff34") => Some((30, 13)),
         ("tests/workspace/semantic_structural_change/reporting.rs", "789fafed65a250974ab9036efececdfd33ffa11f40c231de20e970580776b118") => Some((30, 14)),
         ("src/ast.rs", "21fde894857274971ff965964224db7a1e726e9d20d3dd883308117ddb7808e5") => Some((30, 15)),
+        ("src/prelude.rs", "52209b9f9b29f53a7a98aa8c05fe46637265ae1431930666809611b7d692c9e2") => Some((30, 16)),
         ("src/iterator_ops.rs", "dc67527ee0802e057d0e6469871b46bf721b639b0f083588ec53f0de5cd28fdf") => Some((30, 11)),
         ("src/stdin_stream_ops.rs", "5047ad6d240b80faa47d8bb4195f6fdf559ec694cf453a2f68a38c395d9bfcfb") => Some((30, 12)),
         ("tests/workspace/semantic_operations.rs", "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863") => Some((30, 2)),

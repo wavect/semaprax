@@ -61,13 +61,7 @@ fn pinned_regex_result_owner_executes_without_adapter_copies() {
     )
     .unwrap();
     fs::write(root.join("src/lib.rs"), harness(&carrier)).unwrap();
-    let locked = Command::new(&cargo)
-        .args(["generate-lockfile", "--offline"])
-        .current_dir(&root)
-        .env("CARGO_BUILD_JOBS", "1")
-        .env("CARGO_INCREMENTAL", "0")
-        .output()
-        .unwrap();
+    let locked = super::fixture_lock::resolve_offline(&cargo, &root);
     assert!(
         locked.status.success(),
         "{}",

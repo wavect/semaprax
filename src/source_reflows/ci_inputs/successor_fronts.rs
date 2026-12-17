@@ -511,7 +511,18 @@ pub(in super::super) fn next_custody_before(owner: &str, source: &str, supplied:
             Some(archive)
         })
         .or_else(|| next_emission_before(owner, source, supplied, compiled))
-        .or_else(|| next_custody_front(owner, source, supplied, compiled, row));
+        .or_else(|| next_custody_front(owner, source, supplied, compiled, row))
+        .or_else(|| {
+            // A source edited after this packet was sealed keeps the packet's
+            // complete current bytes in declared history. The length and
+            // digest checks below authenticate the restored text.
+            use crate::source_reflows_merge::main_e177_final_inputs::declared_history_inputs as history;
+            if supplied != compiled {
+                return None;
+            }
+            let (part, index) = history::slot(source, row["current_sha256"].as_str().unwrap())?;
+            Some(history::restore(source, &history::records(part)[index]))
+        });
     if acquired.is_none() && !interface_predecessor && !registry_archive {
         assert_eq!(supplied, compiled, "complete compiled source channel");
     }

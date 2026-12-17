@@ -257,7 +257,7 @@ fn eight_consumer_constructor_frontiers_keep_shared_and_independent_storage() {
         (
             "cleanup plan",
             include_str!("../../../cleanup_plan/build/finish_call.rs"),
-            "callee: callee.clone()",
+            "StatusProducer::PropagatedCall { callee }",
         ),
         (
             "retained call edges",
@@ -269,7 +269,8 @@ fn eight_consumer_constructor_frontiers_keep_shared_and_independent_storage() {
     for (family, whole, constructor) in families {
         assert!(whole.contains(constructor), "{family}");
     }
-    assert!(include_str!("../../../graph.rs").contains("calls.insert(callee.as_str().to_owned())"));
+    // The graph borrows each callee identity for its call set.
+    assert!(include_str!("../../../graph.rs").contains("calls.insert(callee.as_str());"));
     assert!(include_str!("../../source_callables.rs")
         .contains("synthetic_builder_bytes(program, &authored, &programs)"));
 }

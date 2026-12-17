@@ -70,11 +70,7 @@ fn borrowed_callback_real_url_view_iterator_scope_and_negative_controls() {
     fs::write(root.join("Cargo.toml"),"[package]\nname=\"borrowed-callback-fixture\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[dependencies]\nurl_alias={package=\"url\",version=\"=2.5.8\"}\n[workspace]\n").unwrap();
     fs::write(root.join("build.rs"),"fn main(){println!(\"cargo:rustc-link-arg={}\",std::path::Path::new(&std::env::var(\"CARGO_MANIFEST_DIR\").unwrap()).join(\"module.o\").display());}\n").unwrap();
     fs::write(root.join("src/main.rs"), "fn main(){}\n").unwrap();
-    let lock = Command::new(&cargo)
-        .current_dir(&root)
-        .args(["generate-lockfile", "--offline"])
-        .output()
-        .unwrap();
+    let lock = super::fixture_lock::resolve_offline(&cargo, &root);
     assert!(
         lock.status.success(),
         "{}",

@@ -36,11 +36,7 @@ fn borrowed_view_generated_regex_url_scope_and_negative_controls() {
     fs::create_dir(root.join("src")).unwrap();
     fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
     fs::write(root.join("Cargo.toml"), "[package]\nname = \"semaprax-ri06-scoped-view\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nregex_alias = { package = \"regex\", version = \"=1.13.1\" }\nurl_alias = { package = \"url\", version = \"=2.5.8\" }\n[workspace]\n").unwrap();
-    let lock = Command::new(&cargo)
-        .args(["generate-lockfile", "--offline"])
-        .current_dir(&root)
-        .output()
-        .unwrap();
+    let lock = crate::public_sdk::fixture_lock::resolve_offline(&cargo, &root);
     assert!(
         lock.status.success(),
         "{}",

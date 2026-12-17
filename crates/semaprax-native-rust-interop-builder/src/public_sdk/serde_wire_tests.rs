@@ -53,10 +53,17 @@ fn main(){
 }
 "#;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let lock = crate::public_sdk::fixture_lock::resolve_offline(&cargo, &root);
+    assert!(
+        lock.status.success(),
+        "offline lockfile: {}",
+        String::from_utf8_lossy(&lock.stderr)
+    );
     let run = |source: String| {
         fs::write(root.join("src/main.rs"), source).unwrap();
         Command::new(&cargo)
-            .args(["run", "--offline", "--quiet", "--manifest-path"])
+            .args(["run", "--locked", "--offline", "--quiet", "--manifest-path"])
             .arg(root.join("Cargo.toml"))
             .env("CARGO_TARGET_DIR", root.join("target"))
             .env("CARGO_BUILD_JOBS", "1")

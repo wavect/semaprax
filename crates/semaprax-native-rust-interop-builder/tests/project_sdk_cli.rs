@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
+#[path = "../src/public_sdk/fixture_lock.rs"]
+mod fixture_lock;
 #[path = "project_sdk_cli/indexed_diagnostics.rs"]
 mod indexed_diagnostics;
 #[path = "project_sdk_cli/indexed_prepare.rs"]
@@ -627,11 +629,7 @@ fn configured_project_rust_dependency_compiles_offline_from_an_exact_lock() {
     assert!(lib.contains("pub use ::spx_rust_dependency_0 as rust_dependency_same_file;"));
 
     let cargo = std::env::var_os("CARGO").unwrap();
-    let lock = Command::new(&cargo)
-        .args(["generate-lockfile", "--offline", "--manifest-path"])
-        .arg(generated.join("Cargo.toml"))
-        .output()
-        .unwrap();
+    let lock = fixture_lock::resolve_offline(&cargo, &generated);
     assert!(lock.status.success(), "{}", stderr(&lock));
     let check = Command::new(cargo)
         .args(["check", "--locked", "--offline", "--manifest-path"])
@@ -718,11 +716,7 @@ fn main() {
     .unwrap();
 
     let cargo = std::env::var_os("CARGO").unwrap();
-    let lock = Command::new(&cargo)
-        .args(["generate-lockfile", "--offline", "--manifest-path"])
-        .arg(consumer.join("Cargo.toml"))
-        .output()
-        .unwrap();
+    let lock = fixture_lock::resolve_offline(&cargo, &consumer);
     assert!(lock.status.success(), "{}", stderr(&lock));
     let run = Command::new(&cargo)
         .args(["run", "--locked", "--offline", "--manifest-path"])
@@ -768,11 +762,7 @@ fn main() {
 "#,
     )
     .unwrap();
-    let lock = Command::new(&cargo)
-        .args(["generate-lockfile", "--offline", "--manifest-path"])
-        .arg(conflicting_consumer.join("Cargo.toml"))
-        .output()
-        .unwrap();
+    let lock = fixture_lock::resolve_offline(&cargo, &conflicting_consumer);
     assert!(lock.status.success(), "{}", stderr(&lock));
     let conflict = Command::new(cargo)
         .args(["check", "--locked", "--offline", "--manifest-path"])

@@ -109,11 +109,7 @@ fn borrowed_regex_adapters_execute_physically_at_o0_o2_and_reject_guard_copy_con
         fs::create_dir(case.join("src")).unwrap();
         fs::rename(&source, case.join("src/main.rs")).unwrap();
 
-        let lock = Command::new(&cargo)
-            .args(["generate-lockfile", "--offline"])
-            .current_dir(&case)
-            .output()
-            .unwrap();
+        let lock = super::fixture_lock::resolve_offline(&cargo, &case);
         assert!(
             lock.status.success(),
             "{label} offline lockfile: {}",

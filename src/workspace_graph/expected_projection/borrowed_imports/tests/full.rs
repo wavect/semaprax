@@ -626,12 +626,14 @@ fn original_classifier_invoice(module: &str) -> (usize, usize) {
     match module {
         "std.collections" => {
             // with_capacity/push/get: 5 Param elements in 3 directories,
-            // 9 Type elements in 7 directories, 12 T names, 5 argN names
-            // (format's 2*literal-prefix estimate), and 4 Vec names.
+            // 4 Type elements in 4 directories, 12 T names, 5 argN names
+            // (format's 2*literal-prefix estimate), and 4 Vec names. The
+            // signature builder writes each parameter type in place, so no
+            // per-operation type directory precedes the Param directory.
             (
-                3 + 7 + 12 + 5 + 4,
+                3 + 4 + 12 + 5 + 4,
                 5 * size_of::<Param>()
-                    + 9 * size_of::<Type>()
+                    + 4 * size_of::<Type>()
                     + 12 * "T".len()
                     + 5 * (2 * "arg".len())
                     + 4 * "Vec".len(),

@@ -317,11 +317,7 @@ fn main() {
         );
         std::fs::write(root.join("src/main.rs"), &consumer).unwrap();
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let lock = Command::new(&cargo)
-            .args(["generate-lockfile", "--offline", "--manifest-path"])
-            .arg(root.join("Cargo.toml"))
-            .output()
-            .unwrap();
+        let lock = crate::public_sdk::fixture_lock::resolve_offline(&cargo, &root);
         assert!(
             lock.status.success(),
             "offline lockfile: {}",

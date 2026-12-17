@@ -68,7 +68,7 @@ fn csv_record_decoding_executes_on_all_three_backends() {
 
 #[test]
 fn bundled_dependency_consumer_frames_and_decodes_through_transitive_io() {
-    let scratch = super::temporary("csv-bundled-dependency");
+    let scratch = crate::temp_dir::TempDir::new("standard-library-csv-bundled-dependency");
     std::fs::create_dir(scratch.join("src")).unwrap();
     std::fs::write(
         scratch.join("semaprax.toml"),
@@ -134,7 +134,6 @@ fn main() -> i64
         Ok(())
     })
     .unwrap();
-    std::fs::remove_dir_all(scratch).unwrap();
 }
 
 #[test]

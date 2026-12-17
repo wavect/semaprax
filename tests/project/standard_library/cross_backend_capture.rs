@@ -6,7 +6,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -44,14 +44,6 @@ pub(super) fn run_and_capture_i64(path: &Path) -> i64 {
     })
 }
 
-struct CaptureDirectory(PathBuf);
-
-impl Drop for CaptureDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[derive(Debug, Eq, PartialEq)]
 enum CaptureStop {
     Exited,
@@ -71,9 +63,9 @@ fn capture_with_limits(
     timeout: Duration,
     max_output_bytes: u64,
 ) -> io::Result<(Output, CaptureStop)> {
-    let directory = CaptureDirectory(super::temporary("native-capture"));
-    let stdout = directory.0.join("stdout");
-    let stderr = directory.0.join("stderr");
+    let directory = crate::temp_dir::TempDir::new("standard-library-native-capture");
+    let stdout = directory.join("stdout");
+    let stderr = directory.join("stderr");
     // Files keep output collection independent of pipe capacity or EOF held
     // by a descendant. Only the exact owned child is polled, killed and reaped.
     let stdout_file = File::create(&stdout)?;

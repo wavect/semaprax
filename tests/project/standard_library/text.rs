@@ -67,9 +67,10 @@
 //! `src/str_ops.rs::by_id`) that `std.text` already exposes as `byte_len`,
 //! `is_empty`, `starts_with`, and `contains`.
 
-use super::{project, temporary};
+use super::project;
+use crate::temp_dir::TempDir;
 
-fn scratch_text_probe(directory: &str, helper: &str) -> std::path::PathBuf {
+fn scratch_text_probe(directory: &str, helper: &str) -> TempDir {
     scratch_text_probe_with_export_body(directory, helper, "str_is_empty(value)")
 }
 
@@ -77,8 +78,8 @@ fn scratch_text_probe_with_export_body(
     directory: &str,
     helper: &str,
     export_body: &str,
-) -> std::path::PathBuf {
-    let scratch = temporary(directory);
+) -> TempDir {
+    let scratch = TempDir::new(&format!("standard-library-{directory}"));
     std::fs::create_dir_all(scratch.join("src")).unwrap();
     std::fs::write(
         scratch.join("semaprax.toml"),
@@ -123,7 +124,6 @@ fn text_export_profile_admits_an_unreachable_scalar_while_loop() {
         snapshot.check()
     })
     .unwrap();
-    let _ = std::fs::remove_dir_all(scratch);
 }
 
 /// A private, unexported `match byte_get(...)` helper no longer trips
@@ -147,7 +147,6 @@ fn text_export_profile_still_rejects_an_unreachable_byte_inspection_match() {
         diagnostics[0].message,
         "Public Scalar Export Profile v1 does not admit aggregate or variant lowering"
     );
-    let _ = std::fs::remove_dir_all(scratch);
 }
 
 /// A `match` on the `Option` `byte_get` returns, reached directly from a
@@ -175,5 +174,4 @@ fn text_export_profile_rejects_a_reachable_byte_inspection_match() {
         diagnostics[0].message,
         "Public Borrowed Text Export Profile v1 function `consumer.empty` reaches an aggregate or variant expression"
     );
-    let _ = std::fs::remove_dir_all(scratch);
 }

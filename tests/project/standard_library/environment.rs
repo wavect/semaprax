@@ -1,5 +1,5 @@
 //! Injected environment package composition, separate from public ABI exports.
-use super::{project, root, temporary};
+use super::{project, root};
 use semaprax::environment_snapshot::EnvironmentSnapshot;
 use semaprax::hosted_interpreter::HostedEnvironmentCommandInput;
 use semaprax::interpreter::CommandEvaluationOutcome;
@@ -36,7 +36,7 @@ fn environment_package_executes_all_functions_with_injected_snapshot() {
 }
 
 pub(super) fn run_conformance() {
-    let directory = temporary("environment-package");
+    let directory = crate::temp_dir::TempDir::new("standard-library-environment-package");
     std::fs::create_dir_all(directory.join("src")).unwrap();
     for file in ["env.spx", "examples.spx", "tests.spx"] {
         let source = std::fs::read_to_string(root().join("std/env/src").join(file)).unwrap();
@@ -137,5 +137,4 @@ for(let i=0;i<3;i++){{
         })
         .unwrap();
     }
-    std::fs::remove_dir_all(directory).unwrap();
 }

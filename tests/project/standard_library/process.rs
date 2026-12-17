@@ -16,7 +16,7 @@ fn process_package_executes_all_functions_with_registered_request_shape() {
 }
 
 pub(super) fn run_conformance() {
-    let directory = temporary("process-package");
+    let directory = crate::temp_dir::TempDir::new("standard-library-process-package");
     std::fs::create_dir_all(directory.join("src")).unwrap();
     for file in ["process.spx", "examples.spx", "tests.spx"] {
         let source = std::fs::read_to_string(root().join("std/process/src").join(file)).unwrap();
@@ -109,5 +109,4 @@ pub(super) fn run_conformance() {
         })
         .unwrap();
     }
-    std::fs::remove_dir_all(directory).unwrap();
 }

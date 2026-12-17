@@ -1,6 +1,7 @@
 //! Physical RI-06 owner view to source-created RI-08 borrowed closure.
 use super::borrowed_input_tests::{private_target_root, require_disk_space};
 use super::*;
+use crate::test_temp_dir::TempDir;
 use std::{fs, process::Command};
 const SOURCE: &str = r#"module borrowed.fixture;
 @id("borrow.compute") fn compute(view:borrow str,arg:i64)->i64
@@ -40,32 +41,20 @@ fn borrowed_callback_renderer_authenticates_actual_source_capture() {
     }
 }
 
-struct Scratch {
-    root: PathBuf,
-    target: PathBuf,
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-        let _ = fs::remove_dir_all(&self.target);
-    }
-}
-
 // Runs nested Cargo serially. Invoke this exact test binary directly when
 // another compiler task is using the machine's second Cargo slot.
 #[test]
 fn borrowed_callback_real_url_view_iterator_scope_and_negative_controls() {
     let cargo = std::env::var("CARGO").expect("Cargo executable");
     assert!(Path::new(&cargo).is_absolute());
-    let root = std::env::temp_dir().join(format!("spx-borrowed-callback-{}", std::process::id()));
-    let target = private_target_root()
-        .with_file_name(format!("ri08-borrowed-callback-{}", std::process::id()));
+    let root = TempDir::new("borrowed-callback");
+    let target = TempDir::new_in(
+        private_target_root()
+            .parent()
+            .expect("checkout target directory"),
+        "ri08-borrowed-callback",
+    );
     require_disk_space(&target);
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch {
-        root: root.clone(),
-        target: target.clone(),
-    };
     fs::create_dir(root.join("src")).unwrap();
     fs::write(root.join("Cargo.toml"),"[package]\nname=\"borrowed-callback-fixture\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[dependencies]\nurl_alias={package=\"url\",version=\"=2.5.8\"}\n[workspace]\n").unwrap();
     fs::write(root.join("build.rs"),"fn main(){println!(\"cargo:rustc-link-arg={}\",std::path::Path::new(&std::env::var(\"CARGO_MANIFEST_DIR\").unwrap()).join(\"module.o\").display());}\n").unwrap();
@@ -103,7 +92,7 @@ fn borrowed_callback_real_url_view_iterator_scope_and_negative_controls() {
                 "--offline",
                 "--quiet",
             ])
-            .env("CARGO_TARGET_DIR", &target)
+            .env("CARGO_TARGET_DIR", target.path())
             .env("CARGO_BUILD_JOBS", "1")
             .env("CARGO_INCREMENTAL", "0")
             .env("CARGO_PROFILE_DEV_DEBUG", "0")

@@ -219,15 +219,11 @@ mod windows_tests {
 
     #[test]
     fn private_workspace_directory_can_be_held_on_windows() {
-        let path = std::env::temp_dir().join(format!(
-            "semaprax-wasm-stage-directory-handle-{}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
+        let path = crate::test_temp_dir::TempDir::new("wasm-stage-directory-handle");
         let held = open_directory(&path).unwrap();
         assert!(held.metadata().unwrap().is_dir());
         drop(held);
-        fs::remove_dir(path).unwrap();
+        path.close_empty().unwrap();
     }
 }
 

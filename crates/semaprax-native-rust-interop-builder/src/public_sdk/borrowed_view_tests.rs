@@ -2,37 +2,21 @@ use super::{private_target_root, require_disk_space};
 use crate::public_sdk::borrowed_input::{
     render_borrowed_input_adapter, render_borrowed_url_adapter, BorrowedInputProfile,
 };
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
-
-struct Scratch {
-    root: PathBuf,
-    target: PathBuf,
-}
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-        let _ = fs::remove_dir_all(&self.target);
-    }
-}
+use crate::test_temp_dir::TempDir;
+use std::{fs, path::Path, process::Command};
 
 #[test]
 fn borrowed_view_generated_regex_url_scope_and_negative_controls() {
     let cargo = std::env::var("CARGO").expect("Cargo provides its absolute executable");
     assert!(Path::new(&cargo).is_absolute());
-    let root =
-        std::env::temp_dir().join(format!("semaprax-ri06-scoped-view-{}", std::process::id()));
-    let target =
-        private_target_root().with_file_name(format!("ri06-scoped-view-{}", std::process::id()));
+    let root = TempDir::new("ri06-scoped-view");
+    let target = TempDir::new_in(
+        private_target_root()
+            .parent()
+            .expect("checkout target directory"),
+        "ri06-scoped-view",
+    );
     require_disk_space(&target);
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch {
-        root: root.clone(),
-        target: target.clone(),
-    };
     fs::create_dir(root.join("src")).unwrap();
     fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
     fs::write(root.join("Cargo.toml"), "[package]\nname = \"semaprax-ri06-scoped-view\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nregex_alias = { package = \"regex\", version = \"=1.13.1\" }\nurl_alias = { package = \"url\", version = \"=2.5.8\" }\n[workspace]\n").unwrap();
@@ -123,8 +107,8 @@ fn borrowed_view_generated_regex_url_scope_and_negative_controls() {
         assert!(!output.status.success(), "{name} escaped its scope");
         assert!(errors.contains(expected), "{name} failed for an unrelated reason: {errors}");
     }
-    fs::remove_dir_all(root).unwrap();
-    fs::remove_dir_all(target).unwrap();
+    root.close().unwrap();
+    target.close().unwrap();
 }
 
 const ALLOCATOR: &str = r#"

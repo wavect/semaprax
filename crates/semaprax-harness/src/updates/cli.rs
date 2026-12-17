@@ -8,6 +8,7 @@ use super::ops::{self, Ctx, Report};
 use super::state::{Kind, Source, State};
 use super::{d, DirectoryFetcher, GitHubCliFetcher};
 use crate::cli::{Environment, Outcome};
+use crate::context::cache::unix_now_secs;
 use crate::diag::{HarnessDiagnostic, HarnessResult};
 use crate::skills::official::embedded_cached;
 use std::path::{Path, PathBuf};
@@ -73,13 +74,6 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         }
     }
     Ok(o)
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 fn fetcher(o: &Opts, home: &Path, env: &Environment) -> HarnessResult<Option<Box<dyn Fetcher>>> {
@@ -178,7 +172,7 @@ fn run(args: &[String], env: &Environment) -> HarnessResult<Outcome> {
             let ctx = Ctx {
                 home: &home,
                 fetcher: f.as_deref(),
-                now: now(),
+                now: unix_now_secs(),
                 offline: o.offline || o.frozen || f.is_none(),
                 frozen: o.frozen,
                 gate: None,

@@ -8,6 +8,7 @@
 
 use super::cli::RunOptions;
 use crate::cli::Environment;
+use crate::context::cache::unix_now_secs;
 use crate::skills::modes::StateStore;
 use crate::skills::official::{embedded_cached, OfficialSet};
 use crate::updates::ops::{self, Ctx};
@@ -18,13 +19,6 @@ use std::time::Duration;
 
 /// The session id `harness run` shares with the `skills` verb.
 pub const RUN_SESSION: &str = "default";
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
 
 fn fetcher(o: &RunOptions, home: &Path, env: &Environment) -> Option<Box<dyn Fetcher>> {
     if o.frozen || o.offline {
@@ -53,7 +47,7 @@ pub fn prepare(o: &RunOptions, env: &Environment, project_id: &str) -> (Official
     let ctx = Ctx {
         home: &home,
         fetcher: f.as_deref(),
-        now: o.updates_now.unwrap_or_else(now),
+        now: o.updates_now.unwrap_or_else(unix_now_secs),
         offline: o.offline || o.frozen || f.is_none(),
         frozen: o.frozen,
         gate: None,

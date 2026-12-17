@@ -32,13 +32,16 @@ impl Default for CacheConfig {
 
 pub type Clock = Box<dyn Fn() -> u64 + Send + Sync>;
 
+/// Seconds since the Unix epoch, or 0 if the clock is before it.
+pub fn unix_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 pub fn system_clock() -> Clock {
-    Box::new(|| {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    })
+    Box::new(unix_now_secs)
 }
 
 pub struct ResultCache {

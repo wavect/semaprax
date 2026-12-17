@@ -426,29 +426,27 @@ fn publish_outputs(
         return Err("release output already exists".into());
     }
     let mut capsule_file = create_new(&capsule_path)?;
-    capsule_file
-        .write_all(capsule)
-        .and_then(|_| capsule_file.sync_all())
+    write_synced(&mut capsule_file, capsule)
         .map_err(|error| format!("capsule output failed: {error}"))?;
     // A failure after create-new leaves an inert partial release for explicit
     // operator removal. Pathname cleanup could race and delete foreign bytes.
     let mut manifest_file = create_new(&manifest_path)
         .map_err(|error| format!("partial release contains capsule only: {error}"))?;
-    if let Err(error) = manifest_file
-        .write_all(manifest)
-        .and_then(|_| manifest_file.sync_all())
-    {
+    if let Err(error) = write_synced(&mut manifest_file, manifest) {
         return Err(format!(
             "partial release contains capsule and incomplete manifest: {error}"
         ));
     }
     let mut signature_file = create_new(&signature_path)
         .map_err(|error| format!("partial release lacks manifest signature: {error}"))?;
-    signature_file
-        .write_all(signature)
-        .and_then(|_| signature_file.sync_all())
+    write_synced(&mut signature_file, signature)
         .map_err(|error| format!("partial release has incomplete manifest signature: {error}"))?;
     Ok(())
+}
+
+fn write_synced(file: &mut File, bytes: &[u8]) -> std::io::Result<()> {
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 fn create_new(path: &Path) -> Result<File, String> {

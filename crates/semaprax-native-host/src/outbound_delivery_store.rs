@@ -300,6 +300,7 @@ impl EmailDeliverySessionCheckpointStore for OutboundDeliveryStore<'_> {
 mod tests {
     use super::*;
     mod namespace_sync;
+    use crate::test_temp_dir::TempDir;
     use semaprax::outbound_host_adapter::{
         prepare_http_delivery, AdapterObservation, DeliverySessionCheckpointRefusal,
         DurableHttpDeliveryOutcome, HttpDeliverySession, HttpDeliverySessionRestoreCapability,
@@ -307,42 +308,9 @@ mod tests {
         OutboundCapability, OutboundPolicy, PreparedRequest,
     };
     use std::fs;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
 
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-    struct TempDirectory(PathBuf);
-
-    impl TempDirectory {
-        fn new() -> Self {
-            let root = std::env::temp_dir()
-                .canonicalize()
-                .expect("canonicalize test temp root");
-            for _ in 0..32 {
-                let nonce = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-                let path = root.join(format!(
-                    "semaprax-outbound-store-{}-{nonce}",
-                    std::process::id()
-                ));
-                match fs::create_dir(&path) {
-                    Ok(()) => return Self(path),
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(error) => panic!("create test directory: {error}"),
-                }
-            }
-            panic!("could not allocate a unique test directory")
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempDirectory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+    fn temp_directory() -> TempDir {
+        TempDir::new_canonical("outbound-store")
     }
 
     #[derive(Default)]
@@ -398,7 +366,7 @@ mod tests {
 
     #[test]
     fn http_checkpoint_reopens_and_exact_replay_does_not_redispatch() {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
         let mut store = OutboundDeliveryStore::new(&directory);
         let mut session = HttpDeliverySession::new(2).expect("bounded session");
@@ -447,7 +415,7 @@ mod tests {
 
     #[test]
     fn tampered_existing_checkpoint_is_uncertain_and_never_dispatches() {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
         let mut session = HttpDeliverySession::new(1).expect("bounded session");
         let mut store = OutboundDeliveryStore::new(&directory);
@@ -491,7 +459,7 @@ mod tests {
 
     #[test]
     fn sparse_oversized_checkpoint_is_refused_by_load_and_existing_commit() {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
         let mut store = OutboundDeliveryStore::new(&directory);
         let checkpoint = empty_checkpoint();
@@ -514,7 +482,7 @@ mod tests {
 
     #[test]
     fn exact_existing_checkpoint_requires_each_sync_to_succeed() {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
         let mut store = OutboundDeliveryStore::new(&directory);
         let checkpoint = empty_checkpoint();
@@ -546,7 +514,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn replacement_after_new_write_is_not_acknowledged() {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
         let mut store = OutboundDeliveryStore::new(&directory);
         let checkpoint = empty_checkpoint();
@@ -573,7 +541,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn replacement_during_sync_is_not_acknowledged() {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
         let mut store = OutboundDeliveryStore::new(&directory);
         let checkpoint = empty_checkpoint();

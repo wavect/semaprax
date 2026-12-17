@@ -561,27 +561,11 @@ fn require_keys(object: &Map<String, Value>, expected: &[&str]) -> Result<(), Ve
 }
 
 fn canonical_json(mut value: Value) -> Result<String, Vec<Diagnostic>> {
-    sort_json(&mut value);
+    value.sort_all_objects();
     let mut rendered = serde_json::to_string(&value)
         .map_err(|_| invalid("contracts/tests facts could not be serialized"))?;
     rendered.push('\n');
     Ok(rendered)
-}
-
-fn sort_json(value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            let old = std::mem::take(object);
-            let mut entries = old.into_iter().collect::<Vec<_>>();
-            entries.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
-            for (key, mut child) in entries {
-                sort_json(&mut child);
-                object.insert(key, child);
-            }
-        }
-        Value::Array(values) => values.iter_mut().for_each(sort_json),
-        _ => {}
-    }
 }
 
 fn validate_digest(value: &str) -> Result<(), Vec<Diagnostic>> {

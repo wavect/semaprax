@@ -55,57 +55,23 @@ pub(crate) fn content_digest(bytes: &[u8]) -> String {
     use sha2::Digest;
     let mut hasher = sha2::Sha256::new();
     hasher.update(bytes);
-    let mut digest = String::from("sha256:");
-    for byte in hasher.finalize() {
-        digest.push_str(&format!("{byte:02x}"));
-    }
-    digest
+    format!("sha256:{}", crate::hex::hex(&hasher.finalize()))
 }
 
 /// A minimal temporary held-directory guard for module tests. The durable
 /// store's own fixture is private to its module, so these tests own one.
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
     use semaprax_native_rust_interop_platform::HeldDirectory;
 
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    pub(crate) struct TempDir {
-        path: PathBuf,
-    }
+    pub(crate) use crate::test_temp_dir::TempDir;
 
     impl TempDir {
         pub(crate) fn hold(label: &str) -> (Self, HeldDirectory) {
-            let root = std::env::temp_dir()
-                .canonicalize()
-                .expect("canonicalize test temp root");
-            for _ in 0..32 {
-                let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
-                let path = root.join(format!("semaprax-{label}-{}-{nonce}", std::process::id()));
-                if std::fs::create_dir(&path).is_ok() {
-                    let directory = semaprax_native_rust_interop_platform::hold_directory(&path)
-                        .expect("hold test directory");
-                    return (Self { path }, directory);
-                }
-            }
-            panic!("could not allocate a unique test directory");
-        }
-
-        pub(crate) fn join(&self, name: &str) -> PathBuf {
-            self.path.join(name)
-        }
-
-        pub(crate) fn path(&self) -> &std::path::Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
+            let directory = Self::new_canonical(label);
+            let held = semaprax_native_rust_interop_platform::hold_directory(directory.path())
+                .expect("hold test directory");
+            (directory, held)
         }
     }
 }

@@ -16,7 +16,7 @@ fn identity() -> String {
 
 #[test]
 fn authenticated_intent_reopens_exact_facts_and_never_redispatches() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let identity = identity();
     {
         let directory = platform::hold_directory(temp.path()).unwrap();
@@ -75,7 +75,7 @@ fn authenticated_intent_reopens_exact_facts_and_never_redispatches() {
 #[test]
 fn legacy_and_authenticated_intents_block_each_other_without_upgrading_bytes() {
     for legacy_first in [true, false] {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).unwrap();
         let mut store = OutboundDeliveryStore::new(&directory);
         let mut adapter = RecordingAdapter::default();
@@ -132,7 +132,7 @@ fn legacy_and_authenticated_intents_block_each_other_without_upgrading_bytes() {
 
 #[test]
 fn tampering_wrong_key_and_transplanted_identity_refuse_without_mutation() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     let mut store = OutboundDeliveryStore::new(&directory);
     deliver_http_durable_authenticated(
@@ -200,7 +200,7 @@ fn tampering_wrong_key_and_transplanted_identity_refuse_without_mutation() {
 
 #[test]
 fn invalid_timestamp_and_unsafe_lookup_refuse_before_writes_or_dispatch() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     let mut store = OutboundDeliveryStore::new(&directory);
     assert!(matches!(
@@ -230,7 +230,7 @@ fn invalid_timestamp_and_unsafe_lookup_refuse_before_writes_or_dispatch() {
 
 #[test]
 fn authenticated_create_race_dispatches_once_after_two_absence_observations() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let dispatched = std::thread::scope(|scope| {
         let mut workers = Vec::new();
@@ -275,7 +275,7 @@ fn authenticated_create_race_dispatches_once_after_two_absence_observations() {
 
 #[test]
 fn authenticated_intent_without_session_checkpoint_blocks_restart_dispatch() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     let mut store = OutboundDeliveryStore::new(&directory);
     // Independently encode the versioned wire to exercise restart from a
@@ -333,7 +333,7 @@ fn authenticated_intent_without_session_checkpoint_blocks_restart_dispatch() {
 #[cfg(unix)]
 #[test]
 fn symlink_marker_is_not_absence_or_authenticated_data() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     let mut store = OutboundDeliveryStore::new(&directory);
     let target = temp.path().join("held-target");
@@ -362,7 +362,7 @@ fn symlink_marker_is_not_absence_or_authenticated_data() {
 
 #[test]
 fn oversized_marker_refuses_without_treating_it_as_absence() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     let mut store = OutboundDeliveryStore::new(&directory);
     let name = pending_intent_filename(OutboundCheckpointKind::HttpSession, &identity()).unwrap();

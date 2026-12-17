@@ -104,6 +104,9 @@ mod settlement_host_v3;
 #[cfg(all(test, not(target_os = "ios")))]
 mod settlement_host_v3_integration;
 mod settlement_ledger;
+#[cfg(test)]
+#[path = "../../../tests/support/temp_dir.rs"]
+mod test_temp_dir;
 
 // The held-directory checkpoint store is a desktop/server host adapter, not
 // part of the Android or iOS callable runtime.

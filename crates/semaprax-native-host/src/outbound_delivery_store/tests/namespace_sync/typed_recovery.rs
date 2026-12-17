@@ -47,7 +47,7 @@ macro_rules! typed_case {
 
             #[test]
             fn namespace_ack_reopens_and_replays_without_dispatch() {
-                let temp = TempDirectory::new();
+                let temp = temp_directory();
                 let directory = platform::hold_directory(temp.path()).unwrap();
                 let mut store = namespace_store(&directory);
                 let mut session = $session::new(1).unwrap();
@@ -91,7 +91,7 @@ macro_rules! typed_case {
             #[test]
             fn either_sync_failure_is_sticky_without_dispatch_or_retry() {
                 for fail_file in [false, true] {
-                    let temp = TempDirectory::new();
+                    let temp = temp_directory();
                     let directory = platform::hold_directory(temp.path()).unwrap();
                     let mut store = FailingSyncStore {
                         store: namespace_store(&directory),

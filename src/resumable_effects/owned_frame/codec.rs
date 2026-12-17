@@ -384,13 +384,7 @@ mod tests {
     }
 }
 
-pub(super) fn is_digest(text: &str) -> bool {
-    text.len() == 71
-        && text.starts_with("sha256:")
-        && text.as_bytes()[7..]
-            .iter()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
-}
+pub(super) use crate::digest_hex::is_sha256_wire_form as is_digest;
 
 #[cfg(test)]
 pub(super) fn assert_input_backing(program: &crate::hir::ResolvedProgram, input: &OwnedFrameInput) {

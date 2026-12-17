@@ -6,42 +6,11 @@ use semaprax::outbound_host_adapter::{
 };
 use semaprax_native_rust_interop_platform as platform;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+use crate::test_temp_dir::TempDir;
 
-struct TempDirectory(PathBuf);
-
-impl TempDirectory {
-    fn new() -> Self {
-        let root = std::env::temp_dir()
-            .canonicalize()
-            .expect("canonicalize test temp root");
-        for _ in 0..32 {
-            let nonce = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-            let path = root.join(format!(
-                "semaprax-service-invocation-{}-{nonce}",
-                std::process::id()
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create test directory: {error}"),
-            }
-        }
-        panic!("could not allocate a unique test directory")
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn temp_directory() -> TempDir {
+    TempDir::new_canonical("service-invocation")
 }
 
 #[derive(Default)]
@@ -159,7 +128,7 @@ fn config_naming_a_store_without_a_host_grant_is_refused() {
 /// granted is refused too, even though the host does hold some directory.
 #[test]
 fn config_naming_a_different_store_than_the_host_grant_is_refused() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let grant = ServiceOutboundStoreGrant::from_trusted_host(
         "a-different-store-the-host-actually-holds",
@@ -177,7 +146,7 @@ fn config_naming_a_different_store_than_the_host_grant_is_refused() {
 /// backed by the host-held directory, and it is immediately usable.
 #[test]
 fn matching_config_and_host_grant_binds_a_real_store() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let grant = ServiceOutboundStoreGrant::from_trusted_host(
         STORE_ID,
@@ -198,7 +167,7 @@ fn matching_config_and_host_grant_binds_a_real_store() {
 /// production entry point rather than the lower-level session API directly.
 #[test]
 fn deliver_http_durable_replays_from_a_retained_prior_terminal_reference() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let mut store = OutboundDeliveryStore::new(&directory);
     let mut session = HttpDeliverySession::new(2).unwrap();
@@ -238,7 +207,7 @@ fn deliver_http_durable_replays_from_a_retained_prior_terminal_reference() {
 /// adapter.
 #[test]
 fn retained_prior_terminal_reference_with_wrong_capacity_refuses_before_dispatch() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let mut store = OutboundDeliveryStore::new(&directory);
     let mut session = HttpDeliverySession::new(2).unwrap();
@@ -279,7 +248,7 @@ fn retained_prior_terminal_reference_with_wrong_capacity_refuses_before_dispatch
 /// fresh session's own memory recorded the earlier attempt.
 #[test]
 fn fresh_session_never_redispatches_an_already_committed_provisional_checkpoint() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let mut store = OutboundDeliveryStore::new(&directory);
     let mut first_adapter = RecordingAdapter::default();
@@ -317,7 +286,7 @@ fn fresh_session_never_redispatches_an_already_committed_provisional_checkpoint(
 /// checkpoint's digest also depends on capacity.
 #[test]
 fn different_capacity_on_restart_does_not_bypass_the_intent_marker() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let mut store = OutboundDeliveryStore::new(&directory);
     let mut first_adapter = RecordingAdapter::default();
@@ -354,7 +323,7 @@ fn different_capacity_on_restart_does_not_bypass_the_intent_marker() {
 /// not bypass the marker either.
 #[test]
 fn different_policy_on_restart_does_not_bypass_the_intent_marker() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let mut store = OutboundDeliveryStore::new(&directory);
     let mut first_adapter = RecordingAdapter::default();
@@ -397,7 +366,7 @@ fn different_policy_on_restart_does_not_bypass_the_intent_marker() {
 /// existing-content path and report `Committed` to *both* callers.
 #[test]
 fn concurrent_fresh_attempts_for_the_same_identity_only_one_marker_wins() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let prepared =
         prepare_http_delivery(capability(), request()).expect("admitted fixture request");
@@ -446,7 +415,7 @@ fn failing_telemetry_sink_does_not_change_delivery_outcome_and_never_leaks_the_s
         "a credential-shaped header name must refuse the secret at admission"
     );
 
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("hold caller directory");
     let mut store = OutboundDeliveryStore::new(&directory);
 

@@ -156,15 +156,7 @@ pub(super) fn sha256_digest(bytes: &[u8]) -> String {
     )
 }
 
-fn is_sha256_wire_form(value: &str) -> bool {
-    let Some(hex) = value.strip_prefix("sha256:") else {
-        return false;
-    };
-    hex.len() == 64
-        && hex
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-}
+use crate::digest_hex::is_sha256_wire_form;
 
 fn is_lowercase_commit(value: &str) -> bool {
     value.len() == 40

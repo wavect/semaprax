@@ -23,15 +23,7 @@ fn drift_error(message: String) -> Diagnostic {
     Diagnostic::io("SPX-Z104", message)
 }
 
-fn is_sha256_wire_form(value: &str) -> bool {
-    let Some(hex) = value.strip_prefix("sha256:") else {
-        return false;
-    };
-    hex.len() == 64
-        && hex
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-}
+use crate::digest_hex::is_sha256_wire_form;
 
 fn is_iso_date(value: &str) -> bool {
     let bytes = value.as_bytes();

@@ -8,7 +8,7 @@ fn namespace_store(directory: &HeldDirectory) -> OutboundDeliveryStore<'_> {
 
 #[test]
 fn default_file_only_does_not_call_directory_sync() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     let mut store = OutboundDeliveryStore::new(&directory);
     let checkpoint = empty_checkpoint();
@@ -28,7 +28,7 @@ fn default_file_only_does_not_call_directory_sync() {
 #[cfg(not(unix))]
 #[test]
 fn unsupported_directory_sync_never_acknowledges_strong_mode() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     assert_eq!(
         platform::sync_directory(&directory),
@@ -46,7 +46,7 @@ fn unsupported_directory_sync_never_acknowledges_strong_mode() {
 #[cfg(unix)]
 #[test]
 fn new_and_existing_ack_require_exact_bytes_then_file_and_directory_sync() {
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).unwrap();
     let mut store = namespace_store(&directory);
     let checkpoint = empty_checkpoint();
@@ -92,7 +92,7 @@ fn new_and_existing_ack_require_exact_bytes_then_file_and_directory_sync() {
 fn both_sync_failures_are_uncertain_and_file_failure_precedes_directory_work() {
     for existing in [false, true] {
         for fail_file in [false, true] {
-            let temp = TempDirectory::new();
+            let temp = temp_directory();
             let directory = platform::hold_directory(temp.path()).unwrap();
             let mut store = namespace_store(&directory);
             let checkpoint = empty_checkpoint();
@@ -133,7 +133,7 @@ fn both_sync_failures_are_uncertain_and_file_failure_precedes_directory_work() {
 #[test]
 fn wrong_bytes_refuse_before_sync_and_same_byte_replacement_after_sync_refuses() {
     for existing in [false, true] {
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         let directory = platform::hold_directory(temp.path()).unwrap();
         let mut store = namespace_store(&directory);
         let checkpoint = empty_checkpoint();

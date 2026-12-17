@@ -695,13 +695,7 @@ fn validate_row(row: &ProviderInvoiceRow) -> Result<(), InvoiceImportError> {
     Ok(())
 }
 
-fn is_digest(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value.as_bytes()[7..]
-            .iter()
-            .all(|byte| byte.is_ascii_digit() || matches!(*byte, b'a'..=b'f'))
-}
+use crate::digest_hex::is_sha256_wire_form as is_digest;
 
 fn decode_canonical_invoice_row(
     raw_bytes: &[u8],

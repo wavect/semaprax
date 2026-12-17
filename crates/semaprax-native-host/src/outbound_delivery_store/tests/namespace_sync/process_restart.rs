@@ -163,7 +163,7 @@ macro_rules! typed_process_restart_case {
                     return;
                 }
 
-                let temp = TempDirectory::new();
+                let temp = temp_directory();
                 let directory = platform::hold_directory(temp.path())
                     .expect("parent holds caller-selected directory");
                 let mut store = namespace_store(&directory);
@@ -226,7 +226,7 @@ fn separate_process_content_tamper_refuses_before_adapter() {
         return;
     }
 
-    let temp = TempDirectory::new();
+    let temp = temp_directory();
     let directory = platform::hold_directory(temp.path()).expect("parent holds caller directory");
     let mut store = namespace_store(&directory);
     let mut session = HttpDeliverySession::new(1).expect("bounded HTTP session");
@@ -514,7 +514,7 @@ mod service_invocation_phases {
             return;
         }
 
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         spawn_phase_child(
             TEST_NAME,
             "crashed-before-anything",
@@ -582,7 +582,7 @@ mod service_invocation_phases {
             return;
         }
 
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         spawn_phase_child(
             TEST_NAME,
             "producer-crashes-after-intent-commit",
@@ -647,7 +647,7 @@ mod service_invocation_phases {
             return;
         }
 
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         spawn_phase_child(
             TEST_NAME,
             "producer-crashes-after-dispatch",
@@ -739,7 +739,7 @@ mod service_invocation_phases {
             return;
         }
 
-        let temp = TempDirectory::new();
+        let temp = temp_directory();
         spawn_phase_child(
             TEST_NAME,
             "producer-settles",

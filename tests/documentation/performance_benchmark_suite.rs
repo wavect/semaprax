@@ -24,8 +24,12 @@ fn root() -> PathBuf {
 
 /// A fresh owned directory outside the repository, so a runner invocation with
 /// an unrelated working directory is actually unrelated.
+///
+/// The path keeps the host's ordinary spelling. These cases hand it to Bash
+/// and Python, and neither parses the verbatim `\\?\` prefix that a canonical
+/// Windows path carries.
 fn scratch(name: &str) -> TempDir {
-    TempDir::new_canonical(&format!("performance-benchmark-suite-{name}"))
+    TempDir::new(&format!("performance-benchmark-suite-{name}"))
 }
 
 fn plan(output: &Path) -> Value {

@@ -13,8 +13,8 @@ use crate::prelude;
 use crate::variant_layout::{VariantLayoutCache, VariantTarget};
 
 use super::component_status::{
-    emit_normalized_status_preserving_invalid_tag, emit_status_fields, ARITHMETIC_DOMAIN,
-    CONTRACT_DOMAIN,
+    active_data, emit_normalized_status_preserving_invalid_tag, emit_status_fields,
+    ARITHMETIC_DOMAIN, CONTRACT_DOMAIN,
 };
 use super::{
     aggregate, intern_type, section, write_bytes, write_i64, write_name, write_u32, Signature, I32,
@@ -469,14 +469,6 @@ fn compose(
     custom.extend(result_bool_bool_layout_digest);
     section(&mut module, 0, custom);
     Ok(module)
-}
-
-fn active_data(output: &mut Vec<u8>, offset: i32, bytes: &[u8]) {
-    output.push(0x00);
-    output.push(0x41);
-    write_u32(output, offset as u32);
-    output.push(0x0b);
-    write_bytes(output, bytes);
 }
 
 fn validate_copy_body() -> Vec<u8> {

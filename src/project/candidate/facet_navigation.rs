@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::project::{
@@ -250,14 +249,14 @@ fn parse(report: &str) -> Result<Value> {
 }
 
 fn candidate_handle(candidate: &str, image: &str, target: &str, facet: ImageFacet) -> String {
-    framed_digest(
+    crate::digest_hex::framed_values_digest(
         b"semaprax.project-candidate-function-facet-handle.v1\0",
         &[candidate, image, target, facet.name()],
     )
 }
 
 fn image_handle(image: &str, target: &str, facet: ImageFacet) -> String {
-    framed_digest(
+    crate::digest_hex::framed_values_digest(
         b"semaprax.image-facet-handle.v1\0",
         &[image, target, facet.name()],
     )
@@ -267,7 +266,7 @@ fn candidate_cursor(offset: usize, handle: &str, options: ImageFacetOptions) -> 
     let offset = offset.to_string();
     format!(
         "{offset}:{}",
-        framed_digest(
+        crate::digest_hex::framed_values_digest(
             b"semaprax.project-candidate-function-facet-cursor.v1\0",
             &[handle, &offset, &options.page_size().to_string(),],
         )
@@ -278,7 +277,7 @@ fn image_cursor(offset: usize, handle: &str, options: ImageFacetOptions) -> Stri
     let offset = offset.to_string();
     format!(
         "{offset}:{}",
-        framed_digest(
+        crate::digest_hex::framed_values_digest(
             b"semaprax.image-facet-cursor.v1\0",
             &[handle, &offset, &options.page_size().to_string()],
         )
@@ -308,16 +307,6 @@ fn parse_cursor(cursor: &str, handle: &str, options: ImageFacetOptions) -> Resul
         ));
     }
     Ok(offset)
-}
-
-fn framed_digest(domain: &[u8], values: &[&str]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(domain);
-    for value in values {
-        hash.update((value.len() as u64).to_le_bytes());
-        hash.update(value.as_bytes());
-    }
-    format!("sha256:{:x}", crate::digest_hex::LowerHex(hash.finalize()))
 }
 
 fn render(value: Value, max_bytes: usize) -> Result<String> {

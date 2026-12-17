@@ -7,7 +7,6 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{ResolvedExpr, ResolvedFunction, ResolvedFunctionTemplate};
@@ -245,7 +244,7 @@ impl ContractsAndTestsFacts {
                 "canonical contracts/tests facts exceed their byte limit",
             ));
         }
-        let facts_digest = framed_digest(DIGEST_DOMAIN, json.as_bytes());
+        let facts_digest = crate::digest_hex::payload_digest(DIGEST_DOMAIN, json.as_bytes());
         Ok(Self {
             project_revision: revision.project_revision().to_owned(),
             functions,
@@ -575,17 +574,6 @@ fn validate_digest(value: &str) -> Result<(), Vec<Diagnostic>> {
         ));
     }
     Ok(())
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn invalid(message: impl Into<String>) -> Vec<Diagnostic> {

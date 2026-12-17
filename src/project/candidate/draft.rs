@@ -6,7 +6,8 @@ use serde_json::{json, Value};
 
 use super::{expression, parse_revision, wire, ProjectCandidate, SemanticChange};
 use crate::diagnostic::Diagnostic;
-use crate::hir::{IdentityOrigin, OwnershipMode, ResolvedFunction};
+use crate::hir::{IdentityOrigin, ResolvedFunction};
+use crate::project::image_facets::ownership;
 use crate::workspace_graph::WorkspaceGraphProjectionModule;
 
 #[path = "draft_archive.rs"]
@@ -953,14 +954,6 @@ fn render(value: Value) -> Result<String, Vec<Diagnostic>> {
 }
 fn trusted_json(text: &str) -> Result<Value, Vec<Diagnostic>> {
     serde_json::from_str(text).map_err(|_| grammar("candidate hole compiler projection is invalid"))
-}
-fn ownership(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
 }
 fn grammar(message: &'static str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-G230", message)]

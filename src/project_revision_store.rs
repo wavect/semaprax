@@ -23,6 +23,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::diagnostic::{quote_json, Diagnostic};
+use crate::digest_hex::payload_digest as framed_digest;
 #[cfg(any(
     windows,
     all(
@@ -1160,17 +1161,6 @@ fn require_digest(value: &str, field: &str) -> Result<(), Vec<Diagnostic>> {
         )));
     }
     Ok(())
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn project_revision(manifest: &[u8], workspace_revision: &str, law_layout: bool) -> String {

@@ -2,7 +2,7 @@ use super::*;
 use crate::typed_workflow::checkpoint::RevisionId;
 use crate::typed_workflow::claims::ClaimSet;
 use crate::typed_workflow::graph::{
-    DeclaredStepKind, EdgeDef, EdgeId, Port, PortId, PortType, StepDef,
+    edge, DeclaredStepKind, EdgeDef, EdgeId, Port, PortId, PortType, StepDef,
 };
 use crate::typed_workflow::human_gate::Role;
 
@@ -19,16 +19,6 @@ fn seq(id: u32) -> StepDef {
         kind: StepKind::Sequential,
         in_ports: vec![unit_port(0)],
         out_ports: vec![unit_port(0)],
-    }
-}
-
-fn edge(id: u32, from: u32, to: u32) -> EdgeDef {
-    EdgeDef {
-        id: EdgeId(id),
-        from: StepId(from),
-        from_port: PortId(0),
-        to: StepId(to),
-        to_port: PortId(0),
     }
 }
 

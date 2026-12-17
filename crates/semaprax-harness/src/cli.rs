@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Explicit process environment handed to every verb. Verbs read no ambient
 /// environment except through this value.
@@ -18,6 +18,16 @@ pub struct Environment {
     pub cwd: PathBuf,
     /// Selected variables the host may forward deliberately (never wholesale).
     pub vars: BTreeMap<String, String>,
+}
+
+/// Resolve a user-supplied path against the explicit working directory.
+pub(crate) fn abs(env: &Environment, p: &str) -> PathBuf {
+    let p = Path::new(p);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        env.cwd.join(p)
+    }
 }
 
 /// Marker variables the host sets for nested invocations.

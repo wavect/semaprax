@@ -15,6 +15,7 @@ use std::path::Path;
 
 use super::*;
 use crate::ast::Span;
+use crate::hir::owned_text_record::paid::tests::nominal;
 use crate::hir::{
     self, DeclarationId, ResolvedFieldDeclaration, ResolvedProgram, ResolvedTypeDeclaration,
     ResolvedTypeDeclarationKind,
@@ -241,13 +242,6 @@ fn main() -> i64 { 0 }
 fn resolved(source: &str) -> ResolvedProgram {
     let parsed = parse(source, Path::new("classifier.spx")).unwrap();
     hir::resolve(&parsed).unwrap()
-}
-
-fn nominal(declaration: &str, arguments: Vec<ResolvedType>) -> ResolvedType {
-    ResolvedType::Nominal {
-        declaration: DeclarationId::new(declaration),
-        arguments,
-    }
 }
 
 /// Overwrite `classifier.leaf`'s only field (`head`) with `ty`, on a clone

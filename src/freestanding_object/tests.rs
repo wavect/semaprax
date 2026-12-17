@@ -180,7 +180,7 @@ fn main() -> i64 { helper(0) }
 "#;
     let path = write_temp(source);
     let errors = generate(&path, &FreestandingObjectOptions::default()).unwrap_err();
-    assert!(errors[0].message.contains(REASON_AUTOMATIC_IDENTITY));
+    assert!(errors[0].message.contains("automatic_identity"));
     drop(path);
 }
 

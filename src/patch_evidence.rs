@@ -1,5 +1,6 @@
 //! Deterministic Semantic Patch Evidence v1 generation and exact replay.
 
+use crate::digest_hex::payload_digest as domain_digest;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
@@ -1871,13 +1872,6 @@ fn map_review_diagnostics(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
         };
     }
     diagnostics
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::length_prefixed_sha256(domain, bytes)
-    )
 }
 
 fn format_error(message: impl Into<String>) -> Diagnostic {

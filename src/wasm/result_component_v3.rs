@@ -7,6 +7,7 @@ use crate::diagnostic::Diagnostic;
 use crate::graph;
 use crate::hir::{self, ResolvedExpr, ResolvedExprKind, ResolvedType, ValueId};
 
+use super::component_status::active_data;
 use super::{section, write_bytes, write_i64, write_name, write_u32, I32, I64};
 
 pub(crate) const FUNCTION_ID: &str = "component.evaluate";
@@ -144,14 +145,6 @@ pub(crate) fn emit_private_result_core_v3(
         bytes: module,
         source_revision,
     })
-}
-
-fn active_data(output: &mut Vec<u8>, offset: i32, bytes: &[u8]) {
-    output.push(0x00);
-    output.push(0x41);
-    write_u32(output, offset as u32);
-    output.push(0x0b);
-    write_bytes(output, bytes);
 }
 
 fn function_body(local_types: &[u8], mut instructions: Vec<u8>) -> Vec<u8> {

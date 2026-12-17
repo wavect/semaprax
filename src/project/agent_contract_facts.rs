@@ -4,7 +4,6 @@ mod provider;
 pub(super) use provider::{prepare as prepare_provider_agent_schemas, PreparedProviderSchemas};
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::agent_definition::CompiledAgentDefinition;
 use crate::agent_observation::{
@@ -305,7 +304,7 @@ impl AgentInteractionContractFacts {
                 "Agent interaction contract facts exceed their byte limit",
             ));
         }
-        let digest = framed_digest(DIGEST_DOMAIN, json.as_bytes());
+        let digest = crate::digest_hex::payload_digest(DIGEST_DOMAIN, json.as_bytes());
         Ok(Self {
             project_revision: project_revision.to_owned(),
             source_workspace_revision: source_workspace_revision.to_owned(),
@@ -345,17 +344,6 @@ fn canonical_json(mut value: Value) -> Result<String> {
         .map_err(|_| invalid("Agent interaction contracts cannot be rendered"))?;
     output.push('\n');
     Ok(output)
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn invalid(message: &'static str) -> Vec<Diagnostic> {

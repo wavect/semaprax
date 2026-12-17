@@ -12,6 +12,7 @@ use crate::hir::{
     self, OwnershipMode, ResolvedBinding, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
     ResolvedMatchPattern, ResolvedRecordMatchFieldPattern, ResolvedStatement,
 };
+use crate::project::image_facets::ownership;
 use crate::project::{ProjectRevision, ProjectSource};
 
 use super::{intent, parse_revision, wire, ProjectCandidate};
@@ -1198,14 +1199,6 @@ fn hir_kind(kind: &ResolvedExprKind) -> &'static str {
     }
 }
 
-fn ownership(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
-}
 fn binding_json(binding: &Binding<'_>) -> Value {
     json!({"name":binding.name,"value_id":binding.id,"type":binding.ty.identity_key(),"ownership":ownership(binding.ownership),"mutable":binding.mutable})
 }

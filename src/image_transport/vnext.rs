@@ -4,6 +4,10 @@ use crate::project::{CandidateTestPolicy, ProjectFrontendCache};
 use crate::project_transport::codec::RequestId;
 use std::path::PathBuf;
 
+fn report_sha256(report: &str) -> String {
+    crate::audit_capsule::sha256_digest(report.as_bytes())
+}
+
 mod analysis_boundary_bundle;
 mod analysis_coverage;
 mod candidate_archive_store;

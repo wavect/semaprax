@@ -22,13 +22,13 @@ pub mod routing_matrix;
 pub mod run;
 pub mod summary;
 
-use crate::cli::{Environment, Outcome};
+use crate::cli::{abs, Environment, Outcome};
 use crate::diag::HarnessDiagnostic;
 use crate::observe::{JsonlFileSink, Observer, ObserverLimits};
 use corpus::Corpus;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const USAGE: &str = "bench app ... (application tasks, see docs) | bench routing-matrix ... (MR-13 matched routing evidence) | bench <corpus-dir> [--profile NAME]... [--out DIR] [--json] [--warm N] [--env K=V]... [--repo DIR] [--work DIR] [--label TEXT] [--no-adversarial] [--no-measure] [--pilot HOST:PORT --pilot-model NAME [--pilot-reps N] [--pilot-calls N]]";
 
@@ -137,15 +137,6 @@ pub fn cli_bench(args: &[String], env: &Environment) -> Outcome {
             Outcome::usage(format!("bench: {}\nusage: {USAGE}", e.message))
         }
         Err(e) => Outcome::refused(&e),
-    }
-}
-
-fn abs(env: &Environment, p: &str) -> PathBuf {
-    let p = Path::new(p);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        env.cwd.join(p)
     }
 }
 

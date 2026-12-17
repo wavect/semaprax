@@ -139,7 +139,8 @@ pub fn emit_private_generic_record_component_v7(
     let generated_core_digest = Sha256::digest(&core.bytes).into();
     let profile_digest = profile_digest(&evidence);
     let bytes = compose(&core.bytes);
-    let digest = artifact_digest(
+    let digest = super::artifact_digest(
+        ARTIFACT_DOMAIN,
         &evidence.source_revision,
         &generated_core_digest,
         &profile_digest,
@@ -485,18 +486,6 @@ fn profile_digest(evidence: &ProfileEvidence) -> [u8; 32] {
     for digest in evidence.layout_digests {
         hash.update(digest);
     }
-    hash.finalize().into()
-}
-
-fn artifact_digest(revision: &str, core: &[u8; 32], profile: &[u8; 32], bytes: &[u8]) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(ARTIFACT_DOMAIN);
-    hash.update((revision.len() as u64).to_le_bytes());
-    hash.update(revision.as_bytes());
-    hash.update(core);
-    hash.update(profile);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
     hash.finalize().into()
 }
 

@@ -99,14 +99,14 @@ pub struct CheckedCertificate {
 
 use crate::digest_hex::is_sha256_wire_form;
 
-fn object_keys(value: &Value, context: &str) -> Result<Vec<String>, Diagnostic> {
+pub(super) fn object_keys(value: &Value, context: &str) -> Result<Vec<String>, Diagnostic> {
     value
         .as_object()
         .map(|object| object.keys().cloned().collect())
         .ok_or_else(|| consistency_error(format!("{context} must be a JSON object")))
 }
 
-fn require_string<'a>(value: &'a Value, field: &str) -> Result<&'a str, Diagnostic> {
+pub(super) fn require_string<'a>(value: &'a Value, field: &str) -> Result<&'a str, Diagnostic> {
     value
         .as_str()
         .ok_or_else(|| consistency_error(format!("`{field}` must be a string")))

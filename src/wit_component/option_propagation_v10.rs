@@ -164,7 +164,8 @@ pub fn emit_private_option_propagation_component_v10(
     let generated_core_digest: [u8; 32] = Sha256::digest(&core.bytes).into();
     let profile_digest = profile_digest(&evidence);
     let bytes = compose(&core.bytes);
-    let digest = artifact_digest(
+    let digest = super::artifact_digest(
+        COMPONENT_DIGEST_DOMAIN,
         &evidence.source_revision,
         &generated_core_digest,
         &profile_digest,
@@ -529,23 +530,6 @@ fn profile_digest(evidence: &ProfileEvidence) -> [u8; 32] {
     hash.update(evidence.option_i64_layout_digest);
     hash.update(evidence.option_bool_layout_digest);
     hash.update(evidence.plan_digest);
-    hash.finalize().into()
-}
-
-fn artifact_digest(
-    source_revision: &str,
-    generated_core_digest: &[u8; 32],
-    profile_digest: &[u8; 32],
-    bytes: &[u8],
-) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(COMPONENT_DIGEST_DOMAIN);
-    hash.update((source_revision.len() as u64).to_le_bytes());
-    hash.update(source_revision.as_bytes());
-    hash.update(generated_core_digest);
-    hash.update(profile_digest);
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
     hash.finalize().into()
 }
 

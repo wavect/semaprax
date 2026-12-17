@@ -11,10 +11,11 @@ use crate::cleanup::{CleanupInventory, CleanupStorageOrigin, FieldLivenessShape}
 use crate::cleanup_plan::{CleanupTransition, StagedCopyResultSource};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    DeclarationIndex, OwnershipMode, ResolvedFieldDeclaration, ResolvedFunction, ResolvedParam,
-    ResolvedType, ResolvedTypeDeclaration, ResolvedTypeDeclarationKind, TypeFacts, ValueId,
+    DeclarationIndex, ResolvedFieldDeclaration, ResolvedFunction, ResolvedParam, ResolvedType,
+    ResolvedTypeDeclaration, ResolvedTypeDeclarationKind, TypeFacts, ValueId,
 };
 use crate::project::bounded_json::serialized_len;
+use crate::project::image_facets::ownership;
 use crate::project::ProjectRevision;
 
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
@@ -889,14 +890,6 @@ fn type_comparison(
     Ok((change, Value::Object(equal)))
 }
 
-fn ownership(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
-}
 fn sources(revision: &ProjectRevision) -> Vec<Value> {
     revision.sources().iter().map(|s|json!({"path":s.path(),"source_revision":s.source_revision(),"source_digest":s.source_digest()})).collect()
 }

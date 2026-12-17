@@ -47,6 +47,25 @@ pub(crate) fn only_compiler_types(program: &ResolvedProgram) -> bool {
         .all(|ty| compiler_owned(program, ty.id.as_str()))
 }
 
+/// Digest of one private component artifact under its per-version domain.
+fn artifact_digest(
+    domain: &[u8],
+    source_revision: &str,
+    generated_core_digest: &[u8; 32],
+    profile_digest: &[u8; 32],
+    bytes: &[u8],
+) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(domain);
+    hash.update((source_revision.len() as u64).to_le_bytes());
+    hash.update(source_revision.as_bytes());
+    hash.update(generated_core_digest);
+    hash.update(profile_digest);
+    hash.update((bytes.len() as u64).to_le_bytes());
+    hash.update(bytes);
+    hash.finalize().into()
+}
+
 #[cfg(test)]
 pub(crate) mod node_fixture;
 

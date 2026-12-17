@@ -1,9 +1,17 @@
 //! Core Wasm status instructions shared by the private component adapters.
 
-use super::{aggregate, write_i64, write_u32, I32};
+use super::{aggregate, write_bytes, write_i64, write_u32, I32};
 
 pub(super) const CONTRACT_DOMAIN: &str = "semaprax.contract.v1";
 pub(super) const ARITHMETIC_DOMAIN: &str = "semaprax.arithmetic.v1";
+
+pub(super) fn active_data(output: &mut Vec<u8>, offset: i32, bytes: &[u8]) {
+    output.push(0x00);
+    output.push(0x41);
+    write_u32(output, offset as u32);
+    output.push(0x0b);
+    write_bytes(output, bytes);
+}
 
 const CONTRACT_REQUIRES: i32 = status_word(1, 1);
 const CONTRACT_ENSURES: i32 = status_word(1, 2);

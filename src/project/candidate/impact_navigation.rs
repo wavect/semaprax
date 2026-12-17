@@ -2,7 +2,6 @@
 //! Every request recomputes one exact immutable artifact and retains nothing.
 
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::workspace_analysis::{
@@ -322,7 +321,7 @@ impl<'a> ImpactOwner<'a> {
         let depth = query_number("depth")?;
         let max_bytes = query_number("max_bytes")?;
         let max_nodes = query_number("max_nodes")?;
-        Ok(framed_digest(
+        Ok(crate::digest_hex::framed_values_digest(
             b"semaprax.project-candidate-impact-handle.v1\0",
             &[
                 candidate,
@@ -372,7 +371,7 @@ fn digest_field<'a>(object: &'a Map<String, Value>, field: &str) -> Result<&'a s
 
 fn make_cursor(offset: usize, handle: &str, options: CandidateImpactPageOptions) -> String {
     let offset = offset.to_string();
-    let digest = framed_digest(
+    let digest = crate::digest_hex::framed_values_digest(
         b"semaprax.project-candidate-impact-cursor.v1\0",
         &[
             handle,
@@ -405,19 +404,6 @@ fn parse_cursor(cursor: &str, handle: &str, options: CandidateImpactPageOptions)
         ));
     }
     Ok(offset)
-}
-
-fn framed_digest(domain: &[u8], values: &[&str]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    for value in values {
-        digest.update((value.len() as u64).to_le_bytes());
-        digest.update(value.as_bytes());
-    }
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn render(value: Value, max_bytes: usize) -> Result<String> {

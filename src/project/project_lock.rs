@@ -13,7 +13,6 @@
 //! command, never as an implicit effect of `check`.
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::{
     ProjectProfile, ProjectSnapshot, PACKAGE_MANIFEST_SCHEMA, PACKAGE_TARGET_NATIVE64,
@@ -141,7 +140,7 @@ pub fn render_project_lock(snapshot: &ProjectSnapshot) -> Result<String, Vec<Dia
             "manifest_schema": manifest.manifest_schema(),
             "contract": manifest.schema(),
             "profile": manifest.profile().unwrap_or("scalar"),
-            "manifest_digest": framed_digest(MANIFEST_DIGEST_DOMAIN, canonical_manifest.as_bytes()),
+            "manifest_digest": crate::digest_hex::payload_digest(MANIFEST_DIGEST_DOMAIN, canonical_manifest.as_bytes()),
         },
         "program_root": snapshot.project_revision(),
         "source": {
@@ -186,7 +185,7 @@ pub fn render_project_lock(snapshot: &ProjectSnapshot) -> Result<String, Vec<Dia
             format!("Project Lock v1 payload could not be rendered: {error}"),
         )]
     })?;
-    let digest = framed_digest(DIGEST_DOMAIN, payload.as_bytes());
+    let digest = crate::digest_hex::payload_digest(DIGEST_DOMAIN, payload.as_bytes());
     let lock = format!(
         "{{\"bytes\":{},\"digest\":{},\"payload\":{payload},\"schema\":{}}}\n",
         payload.len(),
@@ -483,15 +482,4 @@ fn json_string(value: &str) -> String {
 
 fn foreign(message: String) -> Vec<Diagnostic> {
     vec![Diagnostic::io(CODE_FOREIGN, message)]
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }

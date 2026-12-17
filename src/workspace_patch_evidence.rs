@@ -1,5 +1,6 @@
 //! Deterministic Semantic Workspace Patch Evidence v1 generation and replay.
 
+use crate::digest_hex::payload_digest as domain_digest;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
@@ -1435,13 +1436,6 @@ fn number(
                 "workspace evidence field `{key}` must be a bounded integer"
             ))]
         })
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::length_prefixed_sha256(domain, bytes)
-    )
 }
 
 fn map_review_child_diagnostics(

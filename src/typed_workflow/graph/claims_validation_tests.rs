@@ -43,16 +43,6 @@ fn terminal(id: u32) -> StepDef {
     }
 }
 
-fn edge(id: u32, from: u32, to: u32) -> EdgeDef {
-    EdgeDef {
-        id: EdgeId(id),
-        from: StepId(from),
-        from_port: PortId(0),
-        to: StepId(to),
-        to_port: PortId(0),
-    }
-}
-
 /// `Parallel(0)` fanning out to `seq(10)` and `seq(11)`, rejoining at
 /// `Join(1)` and ending at `terminal(2)`.
 fn parallel_graph(claims: ClaimSet) -> WorkflowGraph {

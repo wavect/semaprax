@@ -9,10 +9,11 @@ use serde_json::{json, Value};
 use super::{wire, ProjectCandidate};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{
-    DeclarationIndex, OwnershipMode, ResolvedParam, ResolvedType, ResolvedTypeDeclaration,
+    DeclarationIndex, ResolvedParam, ResolvedType, ResolvedTypeDeclaration,
     ResolvedTypeDeclarationKind, TypeFacts,
 };
 use crate::project::bounded_json::serialized_len;
+use crate::project::image_facets::ownership;
 use crate::project::ProjectRevision;
 use crate::workspace_graph::WorkspaceGraphProjectionModule;
 
@@ -405,14 +406,6 @@ fn preflight_type(ty: &ResolvedType, budget: &mut Budget, depth: usize) -> Resul
 fn facts_value(facts: &TypeFacts) -> Value {
     json!({"copy":facts.copy,"needs_drop":facts.needs_drop,
     "contains_resource":facts.contains_resource,"sized":facts.sized,"layout_key":facts.layout_key})
-}
-fn ownership(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
 }
 
 fn compare(

@@ -1,5 +1,6 @@
 //! Deterministic, read-only Semantic Review v1.
 
+use crate::digest_hex::payload_digest as domain_digest;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
@@ -1175,13 +1176,6 @@ fn render_report(input: &ReviewRender<'_>, used_output_bytes: usize) -> String {
         input.sections,
         input.evidence,
     ))
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::length_prefixed_sha256(domain, bytes)
-    )
 }
 
 fn limit_error(message: impl Into<String>) -> Diagnostic {

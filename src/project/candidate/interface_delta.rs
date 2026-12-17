@@ -7,8 +7,9 @@ use serde_json::{json, Value};
 use super::{parse_revision, wire, ProjectCandidate};
 use crate::ast::{Function, Span, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
-use crate::hir::{self, OwnershipMode, ResolvedExpr, ResolvedParam, ResolvedType};
+use crate::hir::{self, ResolvedExpr, ResolvedParam, ResolvedType};
 use crate::project::bounded_json::serialized_len;
+use crate::project::image_facets::ownership;
 use crate::project::ProjectRevision;
 
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
@@ -506,14 +507,6 @@ fn fact_digest(value: Value) -> Result<String> {
 }
 fn render(value: Value) -> Result<String> {
     wire::render(value, MAX_PROJECT_CANDIDATE_INTERFACE_DELTA_BYTES).map_err(|_| capacity())
-}
-fn ownership(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
 }
 fn invalid() -> Vec<Diagnostic> {
     vec![Diagnostic::io(

@@ -7,7 +7,6 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 
@@ -169,7 +168,10 @@ impl InterfaceArtifactFacts {
             artifact_projections.push(GeneratedArtifactFact {
                 kind: *kind,
                 max_build_bytes,
-                report_digest: framed_digest(ARTIFACT_REPORT_DOMAIN, report.as_bytes()),
+                report_digest: crate::digest_hex::payload_digest(
+                    ARTIFACT_REPORT_DOMAIN,
+                    report.as_bytes(),
+                ),
                 report,
             });
         }
@@ -206,7 +208,7 @@ impl InterfaceArtifactFacts {
                 "canonical interface/artifact facts exceed their byte limit",
             ));
         }
-        let digest = framed_digest(BUNDLE_DOMAIN, json.as_bytes());
+        let digest = crate::digest_hex::payload_digest(BUNDLE_DOMAIN, json.as_bytes());
         Ok(Self {
             source_interface,
             artifact_projections,
@@ -359,7 +361,8 @@ fn derive_source_interface(
     };
     let canonical_bytes = String::from_utf8(bytes)
         .map_err(|_| invalid("compiler-owned interface descriptor is not canonical UTF-8"))?;
-    let bytes_digest = framed_digest(INTERFACE_BYTES_DOMAIN, canonical_bytes.as_bytes());
+    let bytes_digest =
+        crate::digest_hex::payload_digest(INTERFACE_BYTES_DOMAIN, canonical_bytes.as_bytes());
     Ok(Some(SourceInterfaceFact {
         kind,
         schema,
@@ -499,17 +502,6 @@ fn validate_digest(value: &str) -> Result<(), Vec<Diagnostic>> {
         ));
     }
     Ok(())
-}
-
-fn framed_digest(domain: &[u8], bytes: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    digest.update((bytes.len() as u64).to_le_bytes());
-    digest.update(bytes);
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn invalid(message: impl Into<String>) -> Vec<Diagnostic> {

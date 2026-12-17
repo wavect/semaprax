@@ -22,8 +22,8 @@ use crate::project::{ProgramRoot, ProjectRevision, PROGRAM_ROOT_SCHEMA};
 use super::certificate::domain_digest;
 use super::kernel_report::{KERNEL_IDENTITY, PINNED_TOOLCHAIN};
 use super::verify::{
-    rebind_certificate_against_source_text, verify_certificate, verify_kernel_replay,
-    CheckedCertificate,
+    object_keys, rebind_certificate_against_source_text, require_string, verify_certificate,
+    verify_kernel_replay, CheckedCertificate,
 };
 use super::{CERTIFICATE_SCHEMA, PROFILE_V1};
 
@@ -71,19 +71,6 @@ fn drift_error(message: String) -> Diagnostic {
 }
 
 use crate::digest_hex::is_sha256_wire_form;
-
-fn require_string<'a>(value: &'a Value, field: &str) -> Result<&'a str, Diagnostic> {
-    value
-        .as_str()
-        .ok_or_else(|| consistency_error(format!("`{field}` must be a string")))
-}
-
-fn object_keys(value: &Value, context: &str) -> Result<Vec<String>, Diagnostic> {
-    value
-        .as_object()
-        .map(|object| object.keys().cloned().collect())
-        .ok_or_else(|| consistency_error(format!("{context} must be a JSON object")))
-}
 
 fn check_exact_keys(
     mut found: Vec<String>,

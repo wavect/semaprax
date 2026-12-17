@@ -50,7 +50,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::ast::{Function, ParamMode, Type};
+use crate::abi_report::scalar_export::i64_bool_admission as admission;
+use crate::ast::{Function, Type};
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::c_header::native_prototype::{c_function_symbol, find_native_prototype};
 use crate::capability_manifest;
@@ -653,32 +654,6 @@ fn require_vocabulary(token: &str) -> Result<(), Vec<Diagnostic>> {
         return Err(vec![vocabulary_error(token)]);
     }
     Ok(())
-}
-
-/// Closed AST-level admission gate mirroring Canonical ABI Report v1 and
-/// Interface Package Report v1 exactly.
-fn admission(function: &Function) -> Option<&'static str> {
-    if !function.explicit_id {
-        return Some(REASON_AUTOMATIC_IDENTITY);
-    }
-    if !function.type_parameters.is_empty() {
-        return Some(REASON_GENERIC_FUNCTION);
-    }
-    if !function.effects.is_empty() {
-        return Some(REASON_DECLARED_EFFECTS);
-    }
-    for param in &function.params {
-        if param.mode != ParamMode::Value {
-            return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
-        }
-        if !matches!(param.ty, Type::I64 | Type::Bool) {
-            return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
-        }
-    }
-    if !matches!(function.return_type, Type::I64 | Type::Bool) {
-        return Some(REASON_UNSUPPORTED_RESULT_TYPE);
-    }
-    None
 }
 
 fn parameter_types(function: &Function) -> Vec<&'static str> {

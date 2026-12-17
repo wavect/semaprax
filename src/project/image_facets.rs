@@ -443,14 +443,6 @@ fn trusted_json(text: &str) -> Result<Value, Vec<Diagnostic>> {
 fn span(span: crate::ast::Span) -> Value {
     json!({"start":span.start, "end":span.end, "line":span.line, "column":span.column})
 }
-fn ownership(mode: OwnershipMode) -> &'static str {
-    match mode {
-        OwnershipMode::Value => "value",
-        OwnershipMode::Own => "own",
-        OwnershipMode::Borrow => "borrow",
-        OwnershipMode::Shared => "shared",
-    }
-}
 fn cursor_for(handle: &str, offset: usize, page_size: usize) -> String {
     format!(
         "{}:{}",
@@ -480,4 +472,13 @@ fn report(value: Value, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
 }
 fn error(code: &'static str, message: &'static str) -> Vec<Diagnostic> {
     vec![Diagnostic::io(code, message)]
+}
+
+pub(in crate::project) fn ownership(mode: OwnershipMode) -> &'static str {
+    match mode {
+        OwnershipMode::Value => "value",
+        OwnershipMode::Own => "own",
+        OwnershipMode::Borrow => "borrow",
+        OwnershipMode::Shared => "shared",
+    }
 }

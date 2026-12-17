@@ -1,6 +1,5 @@
 //! Compact, revision-bound navigation over the shared immutable dependency index.
 use super::*;
-use sha2::{Digest, Sha256};
 
 pub const IMAGE_DEPENDENCY_SUMMARY_SCHEMA: &str = "semaprax.image-dependency-summary.v1";
 pub const IMAGE_DEPENDENCY_PAGE_SCHEMA: &str = "semaprax.image-dependency-page.v1";
@@ -204,27 +203,15 @@ fn source_binding(revision: &ProjectRevision, declaration: &Value) -> Result<Val
         json!({"path":path,"module":module,"source_revision":source.source_revision(),"source_digest":source.source_digest()}),
     )
 }
-fn framed_digest(domain: &[u8], values: &[&str]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    for value in values {
-        digest.update((value.len() as u64).to_le_bytes());
-        digest.update(value.as_bytes());
-    }
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
-}
 fn handle(image: &str, target: &str, view: ImageDependencyView) -> String {
-    framed_digest(
+    crate::digest_hex::framed_values_digest(
         b"semaprax.image-dependency-handle.v1\0",
         &[image, target, view.name()],
     )
 }
 fn make_cursor(offset: usize, handle: &str, options: ImageDependencyPageOptions) -> String {
     let offset = offset.to_string();
-    let digest = framed_digest(
+    let digest = crate::digest_hex::framed_values_digest(
         b"semaprax.image-dependency-cursor.v1\0",
         &[
             handle,

@@ -2,21 +2,12 @@
 
 use super::adapter::{Cancel, ProcessAdapter};
 use super::{run, spec};
-use crate::cli::{Environment, Outcome};
+use crate::cli::{abs, Environment, Outcome};
 use crate::diag::HarnessDiagnostic;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const USE: &str = "usage: evolve run <experiment.json> [--json] | evolve promote <workspace> --to <skills-root> --approve | evolve status <workspace>";
-
-fn abs(env: &Environment, p: &str) -> PathBuf {
-    let p = Path::new(p);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        env.cwd.join(p)
-    }
-}
 
 fn refuse(d: HarnessDiagnostic) -> Outcome {
     Outcome::refused(&d)

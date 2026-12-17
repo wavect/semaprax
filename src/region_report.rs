@@ -54,7 +54,7 @@
 
 use std::path::Path;
 
-use crate::ast::{Function, ParamMode, Type};
+use crate::abi_report::scalar_export::i64_bool_admission as admission;
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
 use crate::digest_hex::payload_digest as domain_digest;
@@ -281,31 +281,6 @@ pub fn generate(
     }
     patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
     Ok(envelope)
-}
-
-/// Closed AST-level admission gate mirroring the shared scalar profile.
-fn admission(function: &Function) -> Option<&'static str> {
-    if !function.explicit_id {
-        return Some(REASON_AUTOMATIC_IDENTITY);
-    }
-    if !function.type_parameters.is_empty() {
-        return Some(REASON_GENERIC_FUNCTION);
-    }
-    if !function.effects.is_empty() {
-        return Some(REASON_DECLARED_EFFECTS);
-    }
-    for param in &function.params {
-        if param.mode != ParamMode::Value {
-            return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
-        }
-        if !matches!(param.ty, Type::I64 | Type::Bool) {
-            return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
-        }
-    }
-    if !matches!(function.return_type, Type::I64 | Type::Bool) {
-        return Some(REASON_UNSUPPORTED_RESULT_TYPE);
-    }
-    None
 }
 
 fn ownership_text(mode: OwnershipMode) -> &'static str {

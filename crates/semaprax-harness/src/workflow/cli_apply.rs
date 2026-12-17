@@ -5,7 +5,7 @@
 use super::compiler::{CompilerService, SubprocessCompiler};
 use super::session::{apply_result, SESSION_FILE};
 use super::snapshot::Snapshot;
-use crate::cli::{Environment, Outcome};
+use crate::cli::{abs, Environment, Outcome};
 use crate::diag::{HarnessDiagnostic, HarnessResult};
 use crate::json::{parse_strict, JsonLimits};
 use serde_json::{json, Value};
@@ -23,15 +23,6 @@ pub fn cli_apply(args: &[String], env: &Environment) -> Outcome {
         Ok(o) => o,
         Err(e) if e.code == "SPX-HPD080" => Outcome::usage(format!("apply: {}", e.message)),
         Err(e) => Outcome::refused(&e),
-    }
-}
-
-fn abs(env: &Environment, p: &str) -> PathBuf {
-    let p = Path::new(p);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        env.cwd.join(p)
     }
 }
 

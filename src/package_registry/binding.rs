@@ -56,8 +56,6 @@
 //! `HashMap`/`HashSet` anywhere on this file's own source (see
 //! `tests::determinism_argument_is_structural_not_just_repeated_runs`).
 
-use sha2::{Digest as _, Sha256};
-
 use super::{
     build_snapshot, limit_error, project_subjects, replay_error, PublishedEntry, RegistrySnapshot,
     YankPolicy, MAX_OUTPUT_BYTES, MAX_RENDER_BYTES,
@@ -251,14 +249,7 @@ fn render_payload(snapshot_digest: &str, policy: YankPolicy, resolver_evidence: 
 }
 
 fn envelope_digest(payload: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(DIGEST_DOMAIN);
-    hasher.update((payload.len() as u64).to_le_bytes());
-    hasher.update(payload.as_bytes());
-    bounded_output::budgeted_format(format_args!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(hasher.finalize())
-    ))
+    crate::digest_hex::budgeted_payload_digest(DIGEST_DOMAIN, payload.as_bytes())
 }
 
 fn render_wrapper(payload: &str) -> String {

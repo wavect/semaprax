@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::diagnostic::Diagnostic;
 use crate::project::{ImageDependencyPageOptions, ImageDependencyView, ProjectSemanticImage};
@@ -123,7 +122,7 @@ fn parse_report(report: &str) -> Result<Value> {
 }
 
 fn candidate_handle(candidate: &str, target: &str, view: ImageDependencyView) -> String {
-    framed_digest(
+    crate::digest_hex::framed_values_digest(
         b"semaprax.project-candidate-dependency-handle.v1\0",
         &[candidate, target, view.name()],
     )
@@ -131,7 +130,7 @@ fn candidate_handle(candidate: &str, target: &str, view: ImageDependencyView) ->
 
 fn make_cursor(offset: usize, handle: &str, options: ImageDependencyPageOptions) -> String {
     let offset = offset.to_string();
-    let digest = framed_digest(
+    let digest = crate::digest_hex::framed_values_digest(
         b"semaprax.project-candidate-dependency-cursor.v1\0",
         &[
             handle,
@@ -172,7 +171,7 @@ fn make_image_cursor(
     options: ImageDependencyPageOptions,
 ) -> String {
     let offset = offset.to_string();
-    let digest = framed_digest(
+    let digest = crate::digest_hex::framed_values_digest(
         b"semaprax.image-dependency-cursor.v1\0",
         &[
             image_handle,
@@ -182,19 +181,6 @@ fn make_image_cursor(
         ],
     );
     format!("{offset}:{digest}")
-}
-
-fn framed_digest(domain: &[u8], values: &[&str]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    for value in values {
-        digest.update((value.len() as u64).to_le_bytes());
-        digest.update(value.as_bytes());
-    }
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(digest.finalize())
-    )
 }
 
 fn render(value: Value, max_bytes: usize) -> Result<String> {

@@ -163,6 +163,17 @@ pub(crate) fn length_prefixed_sha256(domain: &[u8], payload: &[u8]) -> LowerHex<
     LowerHex(hasher.finalize().into())
 }
 
+/// Hash a wire domain followed by each value's little-endian u64 length and bytes.
+pub(crate) fn framed_values_digest(domain: &[u8], values: &[&str]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(domain);
+    for value in values {
+        hasher.update((value.len() as u64).to_le_bytes());
+        hasher.update(value.as_bytes());
+    }
+    format!("sha256:{:x}", LowerHex(hasher.finalize()))
+}
+
 /// Render the framed fingerprint for reports that allocate the digest separately.
 pub(crate) fn payload_digest(domain: &[u8], payload: &[u8]) -> String {
     format!("sha256:{:x}", length_prefixed_sha256(domain, payload))

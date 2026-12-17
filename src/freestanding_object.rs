@@ -28,7 +28,8 @@
 
 use std::path::Path;
 
-use crate::ast::{Function, ParamMode, Program, Type};
+use crate::abi_report::scalar_export::i64_bool_admission as admission;
+use crate::ast::Program;
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::c_header::native_prototype::c_function_symbol;
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -42,13 +43,6 @@ const DEFAULT_MAX_BYTES: usize = 512 * 1024;
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.freestanding.payload.v1\0";
 const SOURCE_DIGEST_DOMAIN: &[u8] = b"semaprax.freestanding.source.v1\0";
 const TRANSLATION_UNIT_DIGEST_DOMAIN: &[u8] = b"semaprax.freestanding.translation-unit.v1\0";
-
-const REASON_AUTOMATIC_IDENTITY: &str = "automatic_identity";
-const REASON_GENERIC_FUNCTION: &str = "generic_function";
-const REASON_DECLARED_EFFECTS: &str = "declared_effects";
-const REASON_UNSUPPORTED_PARAMETER_MODE: &str = "unsupported_parameter_mode";
-const REASON_UNSUPPORTED_PARAMETER_TYPE: &str = "unsupported_parameter_type";
-const REASON_UNSUPPORTED_RESULT_TYPE: &str = "unsupported_result_type";
 
 const NONCLAIMS_JSON: &str = "\"no_mmio_volatile_or_atomics_support\",\
 \"no_linker_script_control\",\
@@ -406,32 +400,6 @@ fn admit_module(program: &Program) -> Result<(), Vec<Diagnostic>> {
         )]);
     }
     Ok(())
-}
-
-/// Closed AST-level admission gate mirroring C Header Emission v1 and the
-/// Canonical ABI Report scalar profile, plus the explicit-identity requirement.
-fn admission(function: &Function) -> Option<&'static str> {
-    if !function.explicit_id {
-        return Some(REASON_AUTOMATIC_IDENTITY);
-    }
-    if !function.type_parameters.is_empty() {
-        return Some(REASON_GENERIC_FUNCTION);
-    }
-    if !function.effects.is_empty() {
-        return Some(REASON_DECLARED_EFFECTS);
-    }
-    for param in &function.params {
-        if param.mode != ParamMode::Value {
-            return Some(REASON_UNSUPPORTED_PARAMETER_MODE);
-        }
-        if !matches!(param.ty, Type::I64 | Type::Bool) {
-            return Some(REASON_UNSUPPORTED_PARAMETER_TYPE);
-        }
-    }
-    if !matches!(function.return_type, Type::I64 | Type::Bool) {
-        return Some(REASON_UNSUPPORTED_RESULT_TYPE);
-    }
-    None
 }
 
 /// Derive the freestanding translation unit from the production native C11

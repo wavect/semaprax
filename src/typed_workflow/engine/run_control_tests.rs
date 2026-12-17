@@ -27,7 +27,7 @@ use crate::typed_workflow::claims::ClaimSet;
 use crate::typed_workflow::compensation::{
     CompensationKey, CompensationLedger, CompensationOutcome,
 };
-use crate::typed_workflow::graph::{EdgeDef, EdgeId, Port, PortId, PortType, StepDef};
+use crate::typed_workflow::graph::{edge, EdgeDef, EdgeId, Port, PortId, PortType, StepDef};
 use crate::typed_workflow::run_control::{
     step_cost, BudgetExhausted, CancelSignal, RunOutcome, StepBudget, RETRY_ATTEMPT_COST,
 };
@@ -55,16 +55,6 @@ fn terminal(id: u32) -> StepDef {
         kind: StepKind::Terminal,
         in_ports: vec![unit_port(0)],
         out_ports: vec![],
-    }
-}
-
-fn edge(id: u32, from: u32, to: u32) -> EdgeDef {
-    EdgeDef {
-        id: EdgeId(id),
-        from: StepId(from),
-        from_port: PortId(0),
-        to: StepId(to),
-        to_port: PortId(0),
     }
 }
 

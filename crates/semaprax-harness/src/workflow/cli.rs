@@ -10,7 +10,7 @@ use super::pipeline::{DecisionStage, SkillPromptUse};
 use super::policy::ApplyPolicy;
 use super::snapshot::Snapshot;
 use super::stages::*;
-use crate::cli::{Environment, Outcome};
+use crate::cli::{abs, Environment, Outcome};
 use crate::contract::{CapabilityKind, Runtime};
 use crate::decision::{
     DecisionTask, EnablementGate, HostDecisionInvoker, ProviderMode, ProviderProfile,
@@ -95,15 +95,6 @@ pub fn cli_run(args: &[String], env: &Environment) -> Outcome {
         Ok(o) => o,
         Err(e) if e.code == "SPX-HPD080" => Outcome::usage(format!("run: {}", e.message)),
         Err(e) => Outcome::refused(&e),
-    }
-}
-
-fn abs(env: &Environment, p: &str) -> PathBuf {
-    let p = Path::new(p);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        env.cwd.join(p)
     }
 }
 

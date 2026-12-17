@@ -11,6 +11,7 @@ use crate::project::{
     PROJECT_PROFILE_HTTPS_COMMAND_IO_V1, PROJECT_SCHEMA_V13,
 };
 
+use super::data::raw_symbol;
 use super::{
     artifact, package_error, payload_digest_artifacts_v12, render_carrier_artifacts,
     valid_package_name, valid_package_semver, valid_sha256_fact, NpmArtifact, NpmBuildIdentity,
@@ -140,15 +141,6 @@ fn render_package(
         artifact("semaprax.https.json", metadata.as_bytes()),
         artifact("package.json", package.as_bytes()),
     ]
-}
-
-fn raw_symbol(stable_id: &str) -> String {
-    let mut symbol = String::from("spx_data_");
-    for byte in stable_id.bytes() {
-        use std::fmt::Write as _;
-        write!(symbol, "{byte:02x}").expect("String writes are infallible");
-    }
-    symbol
 }
 
 pub(super) fn validate_replayed(

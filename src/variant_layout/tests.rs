@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::{VariantFieldValueKind, VariantLayout, VariantLayoutCache, VariantTarget};
+use crate::hir::owned_text_record::paid::tests::nominal;
 use crate::hir::{self, DeclarationId, ResolvedType, ResolvedTypeDeclarationKind};
 use crate::parse;
 
@@ -47,13 +48,6 @@ fn main() -> i64 { 0 }
 fn resolved() -> hir::ResolvedProgram {
     let parsed = parse(SOURCE, Path::new("variant-layout.spx")).unwrap();
     hir::resolve(&parsed).unwrap()
-}
-
-fn nominal(id: &str, arguments: Vec<ResolvedType>) -> ResolvedType {
-    ResolvedType::Nominal {
-        declaration: DeclarationId::new(id),
-        arguments,
-    }
 }
 
 #[test]

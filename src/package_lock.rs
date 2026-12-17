@@ -6,6 +6,7 @@
 //! carry authority. Every output fact is independently rebuilt from exact
 //! subject bytes and an independently verified Interface Package Report v1.
 
+use crate::digest_hex::payload_digest as domain_digest;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
@@ -922,13 +923,6 @@ fn strictly_sorted<T: Ord>(values: &[T]) -> bool {
 
 fn join(values: impl Iterator<Item = String>) -> String {
     values.collect::<Vec<_>>().join(",")
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::length_prefixed_sha256(domain, bytes)
-    )
 }
 
 fn option_error(message: String) -> Diagnostic {

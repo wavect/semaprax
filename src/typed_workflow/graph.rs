@@ -508,6 +508,18 @@ impl WorkflowGraph {
     }
 }
 
+/// Test-only edge between port 0 of two steps, shared by the workflow test modules.
+#[cfg(test)]
+pub(crate) fn edge(id: u32, from: u32, to: u32) -> EdgeDef {
+    EdgeDef {
+        id: EdgeId(id),
+        from: StepId(from),
+        from_port: PortId(0),
+        to: StepId(to),
+        to_port: PortId(0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,16 +537,6 @@ mod tests {
             kind: StepKind::Sequential,
             in_ports: vec![unit_port(0)],
             out_ports: vec![unit_port(0)],
-        }
-    }
-
-    fn edge(id: u32, from: u32, to: u32) -> EdgeDef {
-        EdgeDef {
-            id: EdgeId(id),
-            from: StepId(from),
-            from_port: PortId(0),
-            to: StepId(to),
-            to_port: PortId(0),
         }
     }
 

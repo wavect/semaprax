@@ -1,5 +1,6 @@
 //! Deterministic target projections for one already checked semantic patch.
 
+use crate::digest_hex::payload_digest as domain_digest;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -492,13 +493,6 @@ fn bound_artifact(label: &str, actual: usize, limit: usize) -> Result<(), Vec<Di
         ))]);
     }
     Ok(())
-}
-
-fn domain_digest(domain: &[u8], bytes: &[u8]) -> String {
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::length_prefixed_sha256(domain, bytes)
-    )
 }
 
 fn map_review_diagnostics(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {

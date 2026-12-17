@@ -291,11 +291,3 @@ fn chunk_error(action: Action, capacity: bool) -> &'static str {
         (_, true) => "SPX-G291",
     }
 }
-
-fn report_sha256(report: &str) -> String {
-    use sha2::{Digest, Sha256};
-    format!(
-        "sha256:{:x}",
-        crate::digest_hex::LowerHex(Sha256::digest(report.as_bytes()))
-    )
-}

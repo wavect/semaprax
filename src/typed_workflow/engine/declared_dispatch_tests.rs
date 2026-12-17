@@ -8,24 +8,12 @@
 use super::*;
 use crate::typed_workflow::claims::ClaimSet;
 use crate::typed_workflow::declared_dispatch::{DispatchError, DispatchPolicy, DispatchRequest};
-use crate::typed_workflow::graph::{
-    DeclaredStepKind, EdgeDef, EdgeId, Port, PortId, PortType, StepDef,
-};
+use crate::typed_workflow::graph::{edge, DeclaredStepKind, Port, PortId, PortType, StepDef};
 
 fn unit_port(id: u32) -> Port {
     Port {
         id: PortId(id),
         ty: PortType::Unit,
-    }
-}
-
-fn edge(id: u32, from: u32, to: u32) -> EdgeDef {
-    EdgeDef {
-        id: EdgeId(id),
-        from: StepId(from),
-        from_port: PortId(0),
-        to: StepId(to),
-        to_port: PortId(0),
     }
 }
 

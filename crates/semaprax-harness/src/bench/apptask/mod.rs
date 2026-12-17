@@ -23,7 +23,7 @@ pub mod task;
 pub mod tokens;
 pub mod trial;
 
-use crate::cli::{Environment, Outcome};
+use crate::cli::{abs, Environment, Outcome};
 use crate::diag::HarnessDiagnostic;
 use model::{HttpModel, SpendLedger};
 use serde_json::{json, Value};
@@ -36,15 +36,6 @@ pub const APP_USAGE: &str = "bench app validate <tasks> [--env K=V]... [--work D
 
 fn q(code: &'static str, m: impl Into<String>) -> HarnessDiagnostic {
     HarnessDiagnostic::new(code, m)
-}
-
-fn abs(env: &Environment, p: &str) -> PathBuf {
-    let p = Path::new(p);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        env.cwd.join(p)
-    }
 }
 
 /// One validation row per step: the grader must fail the pristine state and pass the reference.

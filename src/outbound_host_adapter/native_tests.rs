@@ -46,7 +46,7 @@ fn crypto() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn trusted_configs() -> (rustls::ClientConfig, rustls::ServerConfig) {
+pub(super) fn trusted_configs() -> (rustls::ClientConfig, rustls::ServerConfig) {
     let mut roots = rustls::RootCertStore::empty();
     roots
         .add(rustls::pki_types::CertificateDer::from(decode64(ROOT)))

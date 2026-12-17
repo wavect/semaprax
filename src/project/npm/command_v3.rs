@@ -10,6 +10,7 @@ use crate::project::{
 };
 use sha2::{Digest, Sha256};
 
+use super::data::raw_symbol;
 use super::{
     artifact, package_error, payload_digest_artifacts_v5, render_carrier_artifacts,
     valid_package_name, valid_package_semver, valid_sha256_fact, NpmArtifact, NpmBuildIdentity,
@@ -133,15 +134,6 @@ export async function instantiate(wasm,invocation){{const input=records.get(invo
         "spx_command_stdin_read_v1:p=>{if(stdinRead)return 3;stdinRead=true;write(p,alloc(input.stdin));return 0}}",
         "spx_command_stdin_read_v1:p=>{if(stdinRead)return 3;stdinRead=true;write(p,alloc(input.stdin));return 0},spx_command_owned_bytes_validate_v1:c=>{try{const d=decode(c);if(!d.t||d.k===0)return 1;const b=entries.get(d.k);if(!b)return 1;if(b.length!==d.n){entries.delete(d.k);return 1}return 0}catch{return 1}}}",
     )
-}
-
-fn raw_symbol(stable_id: &str) -> String {
-    let mut symbol = String::from("spx_data_");
-    for byte in stable_id.bytes() {
-        use std::fmt::Write as _;
-        write!(symbol, "{byte:02x}").expect("String writes are infallible");
-    }
-    symbol
 }
 
 fn render_adapter() -> String {

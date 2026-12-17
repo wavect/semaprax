@@ -203,14 +203,18 @@ pub fn run(provisioning: &Provisioning, script: &str, limits: &RunLimits) -> Ver
     classify(&stdout_text, exit_status.as_ref())
 }
 
-/// Run `provisioning.binary --version` under a one-second, 4-KiB bound and
+/// Wall-clock bound for the `--version` probe. Generous so a cold or loaded
+/// solver start is not misreported as an unavailable probe.
+const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Run `provisioning.binary --version` under a ten-second, 4-KiB bound and
 /// return its first UTF-8 output line, or `None` if the probe is unavailable.
 /// This is a separate bounded phase after a definitive query verdict. Used
 /// to record a pinned, reproducible `tool_version` on a `Proved`/
 /// `Refuted` method record instead of a placeholder string.
 #[must_use]
 pub fn solver_version(provisioning: &Provisioning) -> Option<String> {
-    solver_version_with_limits(provisioning, Duration::from_secs(1), 4096)
+    solver_version_with_limits(provisioning, VERSION_PROBE_TIMEOUT, 4096)
 }
 
 #[cfg(unix)]

@@ -127,7 +127,7 @@ use function @id("named.evaluate") from named.core as evaluate;
         ])
     }
 }
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
+pub(crate) fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
     candidate
         .revision()
         .sources()

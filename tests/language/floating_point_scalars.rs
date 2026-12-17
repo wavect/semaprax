@@ -2,7 +2,7 @@ use crate::backend_tools::command_available;
 use crate::native_names::declaration as symbol_name;
 use std::path::Path;
 
-use crate::resolved_expr_children::children;
+use crate::resolved_expr_children::{body_tail, walk};
 use semaprax::ast;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 
@@ -124,22 +124,6 @@ fn main() -> i64 { if identity(4.0) == 43.0 { 1 } else { 0 } }
     assert!(canonical.contains("43.0"), "{canonical}");
     let reparsed = parse(&canonical, Path::new("canonical.spx")).unwrap();
     assert_eq!(format::canonical(&reparsed), canonical);
-}
-
-/// Collects every direct child expression of a resolved expression.
-fn walk<'a>(expression: &'a hir::ResolvedExpr, visit: &mut impl FnMut(&'a hir::ResolvedExpr)) {
-    visit(expression);
-    for child in children(expression) {
-        walk(child, visit);
-    }
-}
-
-/// Single-expression bodies are canonical blocks; this returns the tail.
-fn body_tail(function: &hir::ResolvedFunction) -> &hir::ResolvedExpr {
-    let hir::ResolvedExprKind::Block { tail, .. } = &function.body.kind else {
-        panic!("function bodies are blocks");
-    };
-    tail
 }
 
 #[test]

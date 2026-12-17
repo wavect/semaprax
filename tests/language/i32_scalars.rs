@@ -2,7 +2,7 @@ use crate::backend_tools::command_available;
 use crate::native_names::declaration as hex_symbol;
 use std::path::Path;
 
-use crate::resolved_expr_children::children;
+use crate::resolved_expr_children::{body_tail, walk};
 use semaprax::ast;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 
@@ -109,22 +109,6 @@ fn i32_programs_round_trip_canonically_and_hash_stably() {
         canonical.contains("2147483647i32"),
         "boundary values keep their suffix: {canonical}"
     );
-}
-
-/// Collects every direct child expression of a resolved expression.
-fn walk<'a>(expression: &'a hir::ResolvedExpr, visit: &mut impl FnMut(&'a hir::ResolvedExpr)) {
-    visit(expression);
-    for child in children(expression) {
-        walk(child, visit);
-    }
-}
-
-/// Single-expression bodies are canonical blocks; this returns the tail.
-fn body_tail(function: &hir::ResolvedFunction) -> &hir::ResolvedExpr {
-    let hir::ResolvedExprKind::Block { tail, .. } = &function.body.kind else {
-        panic!("function bodies are blocks");
-    };
-    tail
 }
 
 #[test]

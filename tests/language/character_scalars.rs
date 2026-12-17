@@ -1,7 +1,7 @@
 use crate::backend_tools::command_available;
 use std::path::Path;
 
-use crate::resolved_expr_children::children;
+use crate::resolved_expr_children::{body_tail, walk};
 use semaprax::ast;
 use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 
@@ -140,14 +140,6 @@ fn main() -> i64 {
     assert_eq!(graph::revision(&program), graph::revision(&reparsed));
 }
 
-/// Collects every direct child expression of a resolved expression.
-fn walk<'a>(expression: &'a hir::ResolvedExpr, visit: &mut impl FnMut(&'a hir::ResolvedExpr)) {
-    visit(expression);
-    for child in children(expression) {
-        walk(child, visit);
-    }
-}
-
 #[test]
 fn resolved_hir_keeps_exact_char_scalars_and_types() {
     let program = hir::resolve(&parse(SCALARS, Path::new("chars.spx")).unwrap()).unwrap();
@@ -183,14 +175,6 @@ fn resolved_hir_keeps_exact_char_scalars_and_types() {
     };
     assert_eq!(*op, ast::BinaryOp::Lt);
     assert_eq!(left.ty, hir::ResolvedType::Char);
-}
-
-/// Single-expression bodies are canonical blocks; this returns the tail.
-fn body_tail(function: &hir::ResolvedFunction) -> &hir::ResolvedExpr {
-    let hir::ResolvedExprKind::Block { tail, .. } = &function.body.kind else {
-        panic!("function bodies are blocks");
-    };
-    tail
 }
 
 #[test]

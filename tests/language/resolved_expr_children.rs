@@ -86,3 +86,22 @@ pub(crate) fn children(expression: &hir::ResolvedExpr) -> Vec<&hir::ResolvedExpr
         | hir::ResolvedExprKind::BorrowPlace { .. } => Vec::new(),
     }
 }
+
+/// Collects every direct child expression of a resolved expression.
+pub(crate) fn walk<'a>(
+    expression: &'a hir::ResolvedExpr,
+    visit: &mut impl FnMut(&'a hir::ResolvedExpr),
+) {
+    visit(expression);
+    for child in children(expression) {
+        walk(child, visit);
+    }
+}
+
+/// Single-expression bodies are canonical blocks; this returns the tail.
+pub(crate) fn body_tail(function: &hir::ResolvedFunction) -> &hir::ResolvedExpr {
+    let hir::ResolvedExprKind::Block { tail, .. } = &function.body.kind else {
+        panic!("function bodies are blocks");
+    };
+    tail
+}

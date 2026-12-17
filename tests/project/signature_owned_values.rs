@@ -1,6 +1,7 @@
 //! Ordered resource-free owning signatures and the bounded module-import boundary.
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
+use crate::signature_named_copy::source;
 use semaprax::ast::{Expr, ExprKind, Function, ParamMode, Program, Statement};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::hir::OwnershipMode;
@@ -94,15 +95,6 @@ use function @id("owned.evaluate") from owned.core as evaluate;
             "src/tests.spx",
         ])
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == path)
-        .unwrap()
-        .source()
 }
 fn function<'a>(program: &'a Program, target: &str) -> &'a Function {
     program

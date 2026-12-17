@@ -1,5 +1,6 @@
 //! Nominal computed signature arguments: authored regressions, intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::signature_named_copy::source;
 use semaprax::ast::{Expr, ExprKind, Statement, Type};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{ProjectCandidate, SemanticChange};
@@ -77,15 +78,6 @@ use function @id("argument.select") from argument.core as checked_select;
         self.0
             .file_bytes(&crate::image_project::APP_CORE_TEST_FILES)
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == path)
-        .unwrap()
-        .source()
 }
 fn place(name: &str) -> Value {
     json!({"kind":"place","name":name})

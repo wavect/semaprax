@@ -1,5 +1,6 @@
 //! Computed signature arguments: authored evidence, intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::signature_named_copy::source;
 use semaprax::ast::{Expr, ExprKind, Statement, Type};
 use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
 use semaprax::project::{ProjectCandidate, SemanticChange};
@@ -89,15 +90,6 @@ use function @id("computed.local") from computed.core as local;
         self.root
             .file_bytes(&crate::image_project::module_files(self.module))
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
 }
 fn place(name: &str) -> Value {
     json!({"kind":"place","name":name})

@@ -1,5 +1,6 @@
 //! Nominal computed signature rebase evidence, authored and intentionally unrun.
 use crate::image_project::ProjectFixture;
+use crate::signature_named_copy::source;
 use semaprax::project::{ProjectCandidate, SemanticChange};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -97,15 +98,6 @@ fn add_field() -> Value {
 }
 fn unrelated_rename() -> Value {
     json!({"kind":"rename_declaration","target":"nominal-rebase.spare","name":"renamed_spare"})
-}
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|source| source.path() == path)
-        .unwrap()
-        .source()
 }
 fn assert_signature(candidate: &ProjectCandidate, target: &str) {
     let program = semaprax::parse(source(candidate, "src/core.spx"), "src/core.spx").unwrap();

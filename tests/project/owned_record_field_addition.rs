@@ -1,6 +1,7 @@
 //! Append-only scalar additions over checked Copy and flat owned records.
 use crate::diagnostic::assert_code as code;
 use crate::image_project::ProjectFixture;
+use crate::signature_named_copy::source;
 use semaprax::ast::{ExprKind, MatchMode, MatchPattern, RecordMatchFieldPattern};
 use semaprax::cleanup::FieldLivenessShape;
 use semaprax::diagnostic::Diagnostic;
@@ -96,15 +97,6 @@ use function @id("append.evaluate") from append.core as evaluate;
             "src/tests.spx",
         ])
     }
-}
-fn source<'a>(candidate: &'a ProjectCandidate, path: &str) -> &'a str {
-    candidate
-        .revision()
-        .sources()
-        .iter()
-        .find(|s| s.path() == path)
-        .unwrap()
-        .source()
 }
 fn request(target: &str, ty: &str, value: Value) -> Value {
     json!({"kind":"add_record_field","target":target,"field":{"id":format!("{target}.added"),"name":"added","type":ty,"default":{"kind":ty,"value":value}}})

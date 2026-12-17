@@ -199,12 +199,15 @@ fn deadline_elapsing_during_initialize_queues_no_frame() {
                 &fx,
                 &[
                     ("HOSTILE_MODE", "slow_initialize"),
-                    ("HOSTILE_INIT_MS", "700"),
+                    ("HOSTILE_INIT_MS", "4000"),
                 ],
                 |_| {},
             ),
         )
         .unwrap();
+    // Initialize outlasts the deadline by far, so returning well before it
+    // completes proves the deadline ended the call; the margin absorbs a
+    // loaded host.
     let mut req = decide("i1");
     req.deadline_ms = 250;
     let t = Instant::now();
@@ -214,7 +217,7 @@ fn deadline_elapsing_during_initialize_queues_no_frame() {
         "{out:?}"
     );
     assert!(
-        t.elapsed() < Duration::from_millis(650),
+        t.elapsed() < Duration::from_millis(2500),
         "{:?}",
         t.elapsed()
     );

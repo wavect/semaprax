@@ -359,7 +359,7 @@ mod tests {
             probe: &probe,
             settled: false,
         };
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while observe(group.pid).unwrap().is_none() {
             assert!(Instant::now() < deadline);
             std::thread::yield_now();

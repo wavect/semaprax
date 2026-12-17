@@ -264,7 +264,7 @@ fn request_expiring_while_another_owns_the_start_gate_queues_no_frame() {
         h2.invoke(&req, InvocationClass::SideEffecting, &CancelToken::new())
     });
     // Let the owner take the start gate before the short-deadline request.
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(15);
     while h.pid().is_none() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(5));
     }

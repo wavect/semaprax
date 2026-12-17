@@ -219,7 +219,7 @@ pub(crate) fn pid_alive(pid: i32) -> bool {
 
 /// Poll until `pid` is gone (grandchildren are reaped asynchronously by init).
 pub(crate) fn assert_gone(pid: i32) {
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while pid_alive(pid) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }

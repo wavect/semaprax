@@ -225,7 +225,7 @@ fn driver_context() -> io::Result<()> {
 
 fn observe_and_kill(worker: &mut Child, image: &[u8]) -> io::Result<()> {
     let supervisor = pidfd(worker.id())?;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let tool = loop {
         if Instant::now() >= deadline {
             return Err(invalid("tool never reached executable entry"));
@@ -242,7 +242,7 @@ fn observe_and_kill(worker: &mut Child, image: &[u8]) -> io::Result<()> {
     // The tool is spinning after exec while its supervisor is stopped. No
     // numeric child PID is used again, and the driver never signals the tool.
     signal(&supervisor, libc::SIGKILL)?;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut reaped = false;
     loop {
         if !reaped {

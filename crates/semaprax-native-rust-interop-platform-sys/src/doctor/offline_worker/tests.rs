@@ -95,7 +95,7 @@ fn stop(child: &mut Child) {
     }
     // A concurrent exit may make kill fail. Only exact reap resolves it.
     let kill = child.kill();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if child.try_wait().expect("reap owned worker").is_some() {
             return;

@@ -173,12 +173,7 @@ fn requests() -> Vec<RustDemandSelection> {
         },
     ]
 }
-struct Temp(PathBuf);
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 fn succeeded(output: Output) -> Output {
     assert!(
         output.status.success(),
@@ -239,12 +234,11 @@ fn demanded_bindings_execute_checked_semaprax_calls_and_map_trait_refusal() {
     assert!(generated
         .rust_adapter
         .contains("<fixture_math::Meter as fixture_math::Measures>::Output"));
-    let root = Temp(std::env::temp_dir().join(format!("semaprax-demanded-{}", std::process::id())));
-    fs::create_dir(&root.0).unwrap();
-    fs::write(root.0.join("fixture.rs"), RUST).unwrap();
+    let root = TempDir::new("demanded");
+    fs::write(root.path().join("fixture.rs"), RUST).unwrap();
     succeeded(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--crate-name=fixture_math",
@@ -257,38 +251,38 @@ fn demanded_bindings_execute_checked_semaprax_calls_and_map_trait_refusal() {
             .unwrap(),
     );
     fs::write(
-        root.0.join("semaprax_native_rust_interop.h"),
+        root.path().join("semaprax_native_rust_interop.h"),
         &generated.header,
     )
     .unwrap();
     fs::write(
-        root.0.join("semaprax_native_rust_interop_ffi.rs"),
+        root.path().join("semaprax_native_rust_interop_ffi.rs"),
         &generated.ffi_rust,
     )
     .unwrap();
-    fs::write(root.0.join("adapter.rs"), &generated.rust_adapter).unwrap();
+    fs::write(root.path().join("adapter.rs"), &generated.rust_adapter).unwrap();
     let export = serde_json::from_str::<Value>(&generated.descriptor).unwrap()["exports"][0]
         ["rust_method"]
         .as_str()
         .unwrap()
         .to_owned();
     let consumer=format!("{}\ninclude!(\"adapter.rs\");\nfn main(){{let c=NativeRustCapabilities::new(&[]).unwrap_or_else(|_|panic!(\"admission\"));let mut b=NativeRustBridge::new(DemandedRustHost,c);assert_eq!(b.{export}(7).unwrap_or_else(|_|panic!(\"call\")),85);assert_eq!(b.{export}(0).unwrap_or_else(|_|panic!(\"call\")),1);}}",generated.safe_rust);
-    fs::write(root.0.join("main.rs"), consumer).unwrap();
+    fs::write(root.path().join("main.rs"), consumer).unwrap();
     for (name, opt, c_source, expected) in [
         ("o0", "-O0", generated.c_source.clone(), true),
         ("o2", "-O2", generated.c_source.clone(), true),
     ] {
-        fs::write(root.0.join("module.c"), c_source).unwrap();
+        fs::write(root.path().join("module.c"), c_source).unwrap();
         succeeded(
             Command::new(&clang)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args(["-std=c11", opt, "-c", "module.c", "-o", "module.o"])
                 .output()
                 .unwrap(),
         );
         succeeded(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "main.rs",
@@ -303,7 +297,7 @@ fn demanded_bindings_execute_checked_semaprax_calls_and_map_trait_refusal() {
                 .unwrap(),
         );
         assert_eq!(
-            Command::new(root.0.join(name))
+            Command::new(root.path().join(name))
                 .output()
                 .unwrap()
                 .status
@@ -315,10 +309,10 @@ fn demanded_bindings_execute_checked_semaprax_calls_and_map_trait_refusal() {
         .rust_adapter
         .replace("multiply::<5>", "multiply::<4>");
     assert_ne!(flipped, generated.rust_adapter);
-    fs::write(root.0.join("adapter.rs"), flipped).unwrap();
+    fs::write(root.path().join("adapter.rs"), flipped).unwrap();
     succeeded(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "main.rs",
@@ -332,7 +326,7 @@ fn demanded_bindings_execute_checked_semaprax_calls_and_map_trait_refusal() {
             .output()
             .unwrap(),
     );
-    assert!(!Command::new(root.0.join("flipped"))
+    assert!(!Command::new(root.path().join("flipped"))
         .output()
         .unwrap()
         .status
@@ -352,9 +346,9 @@ fn demanded_bindings_execute_checked_semaprax_calls_and_map_trait_refusal() {
         &bad,
     )
     .unwrap();
-    fs::write(root.0.join("adapter.rs"), &rejected.rust_adapter).unwrap();
+    fs::write(root.path().join("adapter.rs"), &rejected.rust_adapter).unwrap();
     let failure = Command::new(&rustc)
-        .current_dir(&root.0)
+        .current_dir(root.path())
         .args([
             "--edition=2021",
             "--error-format=json",

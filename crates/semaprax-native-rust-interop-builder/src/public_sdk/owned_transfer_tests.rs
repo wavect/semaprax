@@ -21,9 +21,8 @@ const PAIR: &str = r#"module pair.fixture;
 fn owned_transfer_two_arguments_staging_atomicity_and_failures() {
     let rustc = std::env::var("RUSTC").expect("absolute rustc");
     let clang = std::env::var("CLANG").expect("absolute clang");
-    let root = std::env::temp_dir().join(format!("semaprax-owner-pair-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let scratch = crate::test_temp_dir::TempDir::new("owner-pair");
+    let root = scratch.to_path_buf();
     for (ty, option) in [("Option<string>", true), ("Result<string, i64>", false)] {
         let source = PAIR.replace("@TYPE@", ty);
         let checked = semaprax::check(&source, "pair.spx").unwrap();

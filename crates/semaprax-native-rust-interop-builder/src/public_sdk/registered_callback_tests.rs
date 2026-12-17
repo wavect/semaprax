@@ -2,9 +2,7 @@ use super::*;
 use std::{
     fs,
     process::{Command, Output},
-    sync::atomic::{AtomicU64, Ordering},
 };
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = r#"
 module ri08.registration;
 permit {callback.registry}
@@ -79,12 +77,7 @@ fn main(){
  }
 }
 "#;
-struct Temp(std::path::PathBuf);
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 fn success(output: Output) {
     assert!(
         output.status.success(),
@@ -123,18 +116,13 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
     )
     .unwrap();
     assert_eq!(generated, replay);
-    let root = Temp(std::env::temp_dir().join(format!(
-        "semaprax-ri08-registry-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    )));
-    fs::create_dir(&root.0).unwrap();
+    let root = TempDir::new("ri08-registry");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let clang = std::env::var_os("CLANG").unwrap_or_else(|| "clang".into());
-    fs::write(root.0.join("fixture.rs"), FIXTURE).unwrap();
+    fs::write(root.path().join("fixture.rs"), FIXTURE).unwrap();
     success(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--crate-type=rlib",
@@ -164,16 +152,16 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
         ),
         ("registry_ffi.rs", generated.registry_ffi_rust.as_str()),
     ] {
-        fs::write(root.0.join(name), text).unwrap()
+        fs::write(root.path().join(name), text).unwrap()
     }
     let prefix = format!(
         "{}\n{}\n{}",
         generated.callback.safe_rust, generated.callback.adapter_rust, generated.registry_adapter
     );
-    fs::write(root.0.join("adapter.rs"), &prefix).unwrap();
+    fs::write(root.path().join("adapter.rs"), &prefix).unwrap();
     success(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--crate-type=rlib",
@@ -188,7 +176,7 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
             .unwrap(),
     );
     fs::write(
-        root.0.join("main.rs"),
+        root.path().join("main.rs"),
         format!("use rich_callbacks::*;\n{MAIN}"),
     )
     .unwrap();
@@ -196,7 +184,7 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
         for (source, object) in [("module.c", "module.o"), ("registry.c", "registry.o")] {
             success(
                 Command::new(&clang)
-                    .current_dir(&root.0)
+                    .current_dir(root.path())
                     .args(["-std=c11", opt, "-c", source, "-o", object])
                     .output()
                     .unwrap(),
@@ -204,7 +192,7 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
         }
         success(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "main.rs",
@@ -224,7 +212,7 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
                 .output()
                 .unwrap(),
         );
-        success(Command::new(root.0.join("consumer")).output().unwrap());
+        success(Command::new(root.path().join("consumer")).output().unwrap());
     }
     let mutant = prefix.replacen(
         "depth.get()>=self.domain.0.limit",
@@ -232,10 +220,10 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
         1,
     );
     assert_ne!(mutant, prefix);
-    fs::write(root.0.join("mutant.rs"), format!("{mutant}\n{MAIN}")).unwrap();
+    fs::write(root.path().join("mutant.rs"), format!("{mutant}\n{MAIN}")).unwrap();
     success(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "mutant.rs",
@@ -251,7 +239,7 @@ fn registered_callback_nested_c_rust_round_trip_and_uncertain_teardown() {
             .output()
             .unwrap(),
     );
-    let failure = Command::new(root.0.join("mutant")).output().unwrap();
+    let failure = Command::new(root.path().join("mutant")).output().unwrap();
     assert!(!failure.status.success());
     assert!(String::from_utf8_lossy(&failure.stderr).contains("DepthLimit"));
 }

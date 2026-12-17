@@ -1,15 +1,13 @@
 //! Rust-only carrier validation and the physical C boundary have separate gates.
 //! The native sanitizer gate does not claim to instrument Rust or run Miri.
-use super::{prepare_owned_container_native, Scratch, FIXTURE, SOURCE};
+use super::{prepare_owned_container_native, FIXTURE, SOURCE};
 use std::{fs, process::Command};
 
 #[test]
 fn owned_container_safety_allocation_transfer_and_width_controls() {
     let rustc = std::env::var("RUSTC").expect("absolute rustc");
-    let root =
-        std::env::temp_dir().join(format!("semaprax-container-safety-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let scratch = crate::test_temp_dir::TempDir::new("container-safety");
+    let root = scratch.to_path_buf();
     for (ty, option) in [("Option<string>", true), ("Result<string, i64>", false)] {
         let checked = semaprax::check(&SOURCE.replace("@TYPE@", ty), "safety.spx").unwrap();
         let generated = prepare_owned_container_native(&checked, "container.run").unwrap();
@@ -103,12 +101,8 @@ fn owned_container_safety_native_address_undefined() {
             runtime.parent().unwrap().display()
         ),
     ];
-    let root = std::env::temp_dir().join(format!(
-        "semaprax-container-sanitizer-{}",
-        std::process::id()
-    ));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let scratch = crate::test_temp_dir::TempDir::new("container-sanitizer");
+    let root = scratch.to_path_buf();
     for (ty, option) in [("Option<string>", true), ("Result<string, i64>", false)] {
         let checked = semaprax::check(&SOURCE.replace("@TYPE@", ty), "sanitizer.spx").unwrap();
         let generated = prepare_owned_container_native(&checked, "container.run").unwrap();

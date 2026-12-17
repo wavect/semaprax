@@ -1,19 +1,13 @@
 //! Physical C ingress into the bounded generated String owner table.
 use super::*;
-struct Scratch(std::path::PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 
 #[test]
 fn owned_utf8_native_ingress_widths_allocation_and_hostile_controls() {
     let rustc = std::env::var("RUSTC").expect("configured rustc");
     let clang = std::env::var("CLANG").expect("configured clang");
-    let root = std::env::temp_dir().join(format!("semaprax-utf8-ingress-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let scratch = TempDir::new("utf8-ingress");
+    let root = scratch.to_path_buf();
     let program = semaprax::check(SOURCE, "utf8-ingress.spx").unwrap();
     let generated = prepare_owned_string_native(&program, "text.run").unwrap();
     fs::write(root.join("owner.h"), &generated.header).unwrap();

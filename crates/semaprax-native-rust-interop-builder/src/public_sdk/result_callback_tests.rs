@@ -72,21 +72,13 @@ fn rich_result_callback_checked_domain_and_physical_failure_channels() {
     );
     let graph = semaprax::graph::to_json(&semaprax::check(SOURCE, "result.spx").unwrap()).unwrap();
     assert!(graph.contains("callback.next"));
-    struct Temp(PathBuf);
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let root =
-        Temp(std::env::temp_dir().join(format!("semaprax-result-callback-{}", std::process::id())));
-    fs::create_dir_all(&root.0).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("result-callback");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let clang = std::env::var_os("CLANG").unwrap_or_else(|| "clang".into());
-    fs::write(root.0.join("fixture.rs"),"pub trait Accumulator{type Error;fn advance(&mut self,value:i64)->Result<i64,Self::Error>;}").unwrap();
+    fs::write(root.path().join("fixture.rs"),"pub trait Accumulator{type Error;fn advance(&mut self,value:i64)->Result<i64,Self::Error>;}").unwrap();
     success(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--crate-type=rlib",
@@ -106,22 +98,22 @@ fn rich_result_callback_checked_domain_and_physical_failure_channels() {
             generated.ffi_rust.as_str(),
         ),
     ] {
-        fs::write(root.0.join(name), text).unwrap();
+        fs::write(root.path().join(name), text).unwrap();
     }
     fs::write(
-        root.0.join("main.rs"),
+        root.path().join("main.rs"),
         format!("use rich_callbacks::*;\n{MAIN}"),
     )
     .unwrap();
     let compile_adapter = |adapter: &str| {
         fs::write(
-            root.0.join("adapter.rs"),
+            root.path().join("adapter.rs"),
             format!("{}\n{adapter}", generated.safe_rust),
         )
         .unwrap();
         success(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "--crate-type=rlib",
@@ -139,7 +131,7 @@ fn rich_result_callback_checked_domain_and_physical_failure_channels() {
     let link = || {
         success(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "main.rs",
@@ -162,13 +154,13 @@ fn rich_result_callback_checked_domain_and_physical_failure_channels() {
     for opt in ["-O0", "-O2"] {
         success(
             Command::new(&clang)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args(["-std=c11", opt, "-c", "module.c", "-o", "module.o"])
                 .output()
                 .unwrap(),
         );
         link();
-        success(Command::new(root.0.join("consumer")).output().unwrap());
+        success(Command::new(root.path().join("consumer")).output().unwrap());
     }
     let refusal = "Some((1,error))=>return Err(SpxCallbackError::SourceDomain(error))";
     assert_eq!(generated.adapter_rust.matches(refusal).count(), 1);
@@ -179,7 +171,7 @@ fn rich_result_callback_checked_domain_and_physical_failure_channels() {
     );
     link();
     assert!(
-        !Command::new(root.0.join("consumer"))
+        !Command::new(root.path().join("consumer"))
             .output()
             .unwrap()
             .status
@@ -193,17 +185,17 @@ fn rich_result_callback_checked_domain_and_physical_failure_channels() {
         &selection(),
     )
     .unwrap();
-    fs::write(root.0.join("module.c"), changed.c_source).unwrap();
+    fs::write(root.path().join("module.c"), changed.c_source).unwrap();
     success(
         Command::new(&clang)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args(["-std=c11", "-O2", "-c", "module.c", "-o", "module.o"])
             .output()
             .unwrap(),
     );
     link();
     assert!(
-        !Command::new(root.0.join("consumer"))
+        !Command::new(root.path().join("consumer"))
             .output()
             .unwrap()
             .status

@@ -137,6 +137,9 @@ pub mod indexed_binding;
 #[cfg(test)]
 mod owned_plan;
 mod public_sdk;
+#[cfg(test)]
+#[path = "../../../tests/support/temp_dir.rs"]
+mod test_temp_dir;
 mod trusted_native;
 
 pub use public_sdk::{

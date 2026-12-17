@@ -1,12 +1,8 @@
 use super::*;
 use crate::indexed_binding::SelectedPackage;
 use semaprax_rust_api_index::RustApiIndex;
-use std::{
-    fs,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::fs;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = include_str!("../../../../examples/ri13-m1-regex-url/project/src/app.spx");
 const TESTS: &str = include_str!("../../../../examples/ri13-m1-regex-url/project/src/tests.spx");
 const MANIFEST: &str = include_str!("../../../../examples/ri13-m1-regex-url/project/semaprax.toml");
@@ -25,12 +21,7 @@ const RI13_TESTS: &str =
 const RI13_MANIFEST: &str =
     include_str!("../../../../examples/ri13-combined-app/unified-project/semaprax.toml");
 
-struct Temp(std::path::PathBuf);
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 
 #[test]
 fn one_held_regex_url_project_authenticates_four_imports_two_exports_and_both_locks() {
@@ -42,19 +33,11 @@ fn one_held_regex_url_project_authenticates_four_imports_two_exports_and_both_lo
     assert_eq!(semaprax::format::canonical(&parsed), SOURCE);
     let parsed_tests = semaprax::parse(TESTS, Path::new("src/tests.spx")).unwrap();
     assert_eq!(semaprax::format::canonical(&parsed_tests), TESTS);
-    let root = Temp(
-        fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ri13-m1-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            )),
-    );
-    fs::create_dir_all(root.0.join("src")).unwrap();
-    fs::write(root.0.join("src/app.spx"), SOURCE).unwrap();
-    fs::write(root.0.join("src/tests.spx"), TESTS).unwrap();
-    fs::write(root.0.join("semaprax.toml"), MANIFEST).unwrap();
+    let root = TempDir::new_canonical("ri13-m1");
+    fs::create_dir_all(root.path().join("src")).unwrap();
+    fs::write(root.path().join("src/app.spx"), SOURCE).unwrap();
+    fs::write(root.path().join("src/tests.spx"), TESTS).unwrap();
+    fs::write(root.path().join("semaprax.toml"), MANIFEST).unwrap();
     let regex_index = RustApiIndex::admit_extractor_output(REGEX_INDEX).unwrap();
     let regex_json = regex_index.canonical_json();
     let url_index = RustApiIndex::admit_extractor_output(URL_INDEX).unwrap();
@@ -92,7 +75,7 @@ fn one_held_regex_url_project_authenticates_four_imports_two_exports_and_both_lo
         index_bytes: url_json.as_bytes(),
         package: url_package,
     });
-    let manifest_path = root.0.join("semaprax.toml");
+    let manifest_path = root.path().join("semaprax.toml");
     let built = prepare_indexed_regex_url_project_packages(
         &manifest_path,
         &regex,
@@ -169,7 +152,7 @@ fn one_held_regex_url_project_authenticates_four_imports_two_exports_and_both_lo
     );
     let stale_source = SOURCE.replace("example.invalid", "other.invalid");
     assert_ne!(SOURCE, stale_source);
-    fs::write(root.0.join("src/app.spx"), stale_source).unwrap();
+    fs::write(root.path().join("src/app.spx"), stale_source).unwrap();
     let stale = prepare_indexed_regex_url_project_packages(
         &manifest_path,
         &regex,
@@ -189,25 +172,17 @@ fn closed_ri13_profile_binds_indexed_m1_signatures_before_future_admission() {
     if target_triple() != Some("aarch64-apple-darwin") {
         return;
     }
-    let root = Temp(
-        fs::canonicalize(std::env::temp_dir())
-            .unwrap()
-            .join(format!(
-                "ri13-indexed-future-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            )),
-    );
-    fs::create_dir_all(root.0.join("src")).unwrap();
+    let root = TempDir::new_canonical("ri13-indexed-future");
+    fs::create_dir_all(root.path().join("src")).unwrap();
     let source = semaprax::format::canonical(
         &semaprax::parse(RI13_SOURCE, Path::new("src/app.spx")).unwrap(),
     );
     let tests = semaprax::format::canonical(
         &semaprax::parse(RI13_TESTS, Path::new("src/tests.spx")).unwrap(),
     );
-    fs::write(root.0.join("src/app.spx"), &source).unwrap();
-    fs::write(root.0.join("src/tests.spx"), tests).unwrap();
-    let manifest_path = root.0.join("semaprax.toml");
+    fs::write(root.path().join("src/app.spx"), &source).unwrap();
+    fs::write(root.path().join("src/tests.spx"), tests).unwrap();
+    let manifest_path = root.path().join("semaprax.toml");
     fs::write(&manifest_path, RI13_MANIFEST).unwrap();
 
     let regex_index = RustApiIndex::admit_extractor_output(REGEX_INDEX).unwrap();
@@ -296,13 +271,13 @@ fn closed_ri13_profile_binds_indexed_m1_signatures_before_future_admission() {
     );
 
     let source_drift = source.replace("example.invalid", "other.invalid");
-    fs::write(root.0.join("src/app.spx"), source_drift).unwrap();
+    fs::write(root.path().join("src/app.spx"), source_drift).unwrap();
     let refusal =
         with_authenticated_indexed_regex_url_project(&manifest_path, &regex, &url, |_| Ok(()))
             .unwrap_err();
     assert_eq!(refusal[0].code, "SPX-B142");
 
-    fs::write(root.0.join("src/app.spx"), &source).unwrap();
+    fs::write(root.path().join("src/app.spx"), &source).unwrap();
     let unselected = source.replace(
         "import rust selected fn regex_new",
         "import rust fn regex_new",
@@ -312,7 +287,7 @@ fn closed_ri13_profile_binds_indexed_m1_signatures_before_future_admission() {
         semaprax::check(&unselected, Path::new("src/app.spx")).unwrap_err()[0].code,
         "SPX-P106"
     );
-    fs::write(root.0.join("src/app.spx"), &unselected).unwrap();
+    fs::write(root.path().join("src/app.spx"), &unselected).unwrap();
     let unselected_regex =
         ["regex.new", "regex.match"].map(|import_id| IndexedProjectRegexRegistrySelection {
             source_path: "src/app.spx",
@@ -338,7 +313,7 @@ fn closed_ri13_profile_binds_indexed_m1_signatures_before_future_admission() {
     .unwrap_err();
     assert_eq!(refusal[0].code, "SPX-P106");
 
-    fs::write(root.0.join("src/app.spx"), &source).unwrap();
+    fs::write(root.path().join("src/app.spx"), &source).unwrap();
     let unselected_regex =
         ["regex.drop", "regex.match"].map(|import_id| IndexedProjectRegexRegistrySelection {
             source_path: "src/app.spx",
@@ -356,7 +331,7 @@ fn closed_ri13_profile_binds_indexed_m1_signatures_before_future_admission() {
     .unwrap_err();
     assert_eq!(refusal[0].code, "SPX-B140");
 
-    fs::write(root.0.join("src/app.spx"), &source).unwrap();
+    fs::write(root.path().join("src/app.spx"), &source).unwrap();
     let untrusted_dependency = RI13_MANIFEST.replace("url = [\"=2.5.8\"]", "url = [\"=2.5.7\"]");
     fs::write(&manifest_path, untrusted_dependency).unwrap();
     let refusal =

@@ -1,5 +1,5 @@
 //! A nested, drop-free domain error does not invent another owned cleanup guard.
-use super::{prepare_owned_container_native, Scratch, FIXTURE, SOURCE};
+use super::{prepare_owned_container_native, FIXTURE, SOURCE};
 use std::{fs, process::Command};
 const TYPE: &str = "Result<string, Option<i64>>";
 
@@ -54,9 +54,8 @@ fn owned_nested_source_graph_move_and_refusal() {
 fn owned_nested_physical_error_tags_cleanup_and_negative_control() {
     let rustc = std::env::var("RUSTC").expect("absolute rustc");
     let clang = std::env::var("CLANG").expect("absolute clang");
-    let root = std::env::temp_dir().join(format!("semaprax-owned-nested-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let scratch = crate::test_temp_dir::TempDir::new("owned-nested");
+    let root = scratch.to_path_buf();
     let checked = semaprax::check(&SOURCE.replace("@TYPE@", TYPE), "nested.spx").unwrap();
     let generated = prepare_owned_container_native(&checked, "container.run").unwrap();
     let late = prepare_owned_container_native(&checked, "container.run_late").unwrap();

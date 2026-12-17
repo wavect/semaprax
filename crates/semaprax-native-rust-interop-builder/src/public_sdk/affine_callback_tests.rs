@@ -1,6 +1,5 @@
 use super::*;
 use std::process::{Command, Output};
-static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
 
 const SOURCE: &str = r#"
 module affine.fixture;
@@ -19,12 +18,7 @@ fn success(output: Output) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
-struct Temp(PathBuf);
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 
 #[test]
 fn affine_capture_rust_consumer_retains_source_owner_and_invokes_actual_body() {
@@ -77,12 +71,7 @@ fn paired_affine_capture_rust_consumer_retains_ordered_scalar_snapshots() {
 }
 
 fn physical_consumer(source: &str) {
-    let root = Temp(std::env::temp_dir().join(format!(
-        "spx-affine-rust-{}-{}",
-        std::process::id(),
-        NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
-    )));
-    std::fs::create_dir(&root.0).unwrap();
+    let root = TempDir::new("affine-rust");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let clang = std::env::var_os("CLANG").unwrap_or_else(|| "clang".into());
     for (label, source, main, expected_success) in [
@@ -141,18 +130,18 @@ fn physical_consumer(source: &str) {
                 .unwrap()
         );
         let c = format!("{ALLOCATOR}\n{}\n{COUNTS}", generated.c_source);
-        std::fs::write(root.0.join("module.c"), c).unwrap();
-        std::fs::write(root.0.join("adapter.rs"), &generated.safe_rust).unwrap();
+        std::fs::write(root.path().join("module.c"), c).unwrap();
+        std::fs::write(root.path().join("adapter.rs"), &generated.safe_rust).unwrap();
         success(
             Command::new(&clang)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args(["-std=c11", "-O2", "-c", "module.c", "-o", "module.o"])
                 .output()
                 .unwrap(),
         );
         success(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "--crate-name=affine_adapter",
@@ -164,10 +153,10 @@ fn physical_consumer(source: &str) {
                 .output()
                 .unwrap(),
         );
-        std::fs::write(root.0.join("main.rs"), main).unwrap();
+        std::fs::write(root.path().join("main.rs"), main).unwrap();
         success(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "main.rs",
@@ -181,7 +170,7 @@ fn physical_consumer(source: &str) {
                 .output()
                 .unwrap(),
         );
-        let output = Command::new(root.0.join("consumer")).output().unwrap();
+        let output = Command::new(root.path().join("consumer")).output().unwrap();
         assert_eq!(
             output.status.success(),
             expected_success,
@@ -208,12 +197,12 @@ fn physical_consumer(source: &str) {
         ),
     ] {
         std::fs::write(
-            root.0.join("negative.rs"),
+            root.path().join("negative.rs"),
             format!("use affine_adapter::*; fn main(){{{source}}}"),
         )
         .unwrap();
         let output = Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--emit=metadata",

@@ -2,9 +2,7 @@ use super::*;
 use std::{
     fs,
     process::{Command, Output},
-    sync::atomic::{AtomicU64, Ordering},
 };
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 const SOURCE: &str = r#"
 module ri08.callbacks;
 @id("callback.factory")
@@ -154,18 +152,13 @@ fn one_checked_record_and_stateful_callback_share_exact_source_revision() {
 
 #[test]
 fn saved_m2_project_refuses_stale_source_before_iterator_projection_releases() {
-    let root = Temp(std::env::temp_dir().join(format!(
-        "semaprax-ri13-m2-stale-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    )));
-    fs::create_dir(&root.0).unwrap();
-    fs::write(root.0.join("app.spx"), RI13_M2_SOURCE).unwrap();
-    fs::write(root.0.join("tests.spx"), RI13_M2_TESTS).unwrap();
-    let manifest = root.0.join("semaprax.toml");
+    let root = TempDir::new("ri13-m2-stale");
+    fs::write(root.path().join("app.spx"), RI13_M2_SOURCE).unwrap();
+    fs::write(root.path().join("tests.spx"), RI13_M2_TESTS).unwrap();
+    let manifest = root.path().join("semaprax.toml");
     fs::write(&manifest, RI13_M2_MANIFEST).unwrap();
 
-    let source_path = root.0.join("app.spx");
+    let source_path = root.path().join("app.spx");
     let stale = semaprax::project::with_authenticated_project(&manifest, |snapshot| {
         snapshot.check()?;
         let source = snapshot
@@ -312,12 +305,7 @@ fn authenticated_project_source_route_isolates_m2_from_unified_indexed_imports()
         .adapter_rust
         .contains("pub fn as_fn_mut"));
 }
-struct Temp(std::path::PathBuf);
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 fn success(output: Output) -> Output {
     assert!(
         output.status.success(),
@@ -340,18 +328,13 @@ fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
     assert_eq!(generated.source_revision, replay.source_revision);
     let graph = semaprax::graph::to_json(&program).unwrap();
     assert!(graph.contains(&generated.closure_identity));
-    let root = Temp(std::env::temp_dir().join(format!(
-        "semaprax-ri08-callback-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    )));
-    fs::create_dir(&root.0).unwrap();
+    let root = TempDir::new("ri08-callback");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let clang = std::env::var_os("CLANG").unwrap_or_else(|| "clang".into());
-    fs::write(root.0.join("fixture.rs"), FIXTURE).unwrap();
+    fs::write(root.path().join("fixture.rs"), FIXTURE).unwrap();
     success(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--crate-type=rlib",
@@ -364,21 +347,21 @@ fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
             .unwrap(),
     );
     fs::write(
-        root.0.join("semaprax_native_rust_interop.h"),
+        root.path().join("semaprax_native_rust_interop.h"),
         &generated.header,
     )
     .unwrap();
     fs::write(
-        root.0.join("semaprax_native_rust_interop_ffi.rs"),
+        root.path().join("semaprax_native_rust_interop_ffi.rs"),
         &generated.ffi_rust,
     )
     .unwrap();
-    fs::write(root.0.join("module.c"), &generated.c_source).unwrap();
+    fs::write(root.path().join("module.c"), &generated.c_source).unwrap();
     let prefix = format!("{}\n{}\n", generated.safe_rust, generated.adapter_rust);
-    fs::write(root.0.join("adapter.rs"), &prefix).unwrap();
+    fs::write(root.path().join("adapter.rs"), &prefix).unwrap();
     success(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--crate-type=rlib",
@@ -393,21 +376,21 @@ fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
             .unwrap(),
     );
     fs::write(
-        root.0.join("main.rs"),
+        root.path().join("main.rs"),
         format!("use rich_callbacks::*;\n{MAIN}"),
     )
     .unwrap();
     for opt in ["-O0", "-O2"] {
         success(
             Command::new(&clang)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args(["-std=c11", opt, "-c", "module.c", "-o", "module.o"])
                 .output()
                 .unwrap(),
         );
         success(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "main.rs",
@@ -425,7 +408,7 @@ fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
                 .output()
                 .unwrap(),
         );
-        success(Command::new(root.0.join("consumer")).output().unwrap());
+        success(Command::new(root.path().join("consumer")).output().unwrap());
     }
     for (label, main, codes) in [
         (
@@ -450,12 +433,12 @@ fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
         ),
     ] {
         fs::write(
-            root.0.join("negative.rs"),
+            root.path().join("negative.rs"),
             format!("use rich_callbacks::*;\n{main}"),
         )
         .unwrap();
         let output = Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "negative.rs",
@@ -491,13 +474,13 @@ fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
             .replacen("1=>Err(SpxCallbackError::AfterTeardown)", "1=>Ok(())", 1);
     assert_ne!(mutant, generated.adapter_rust);
     fs::write(
-        root.0.join("mutant.rs"),
+        root.path().join("mutant.rs"),
         format!("{}\n{mutant}\n{MAIN}", generated.safe_rust),
     )
     .unwrap();
     success(
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "mutant.rs",
@@ -511,7 +494,7 @@ fn rich_callback_iterator_and_stateful_trait_execute_with_lifecycle_controls() {
             .output()
             .unwrap(),
     );
-    let bad = Command::new(root.0.join("mutant")).output().unwrap();
+    let bad = Command::new(root.path().join("mutant")).output().unwrap();
     assert!(!bad.status.success(), "after-teardown mutant passed");
     assert!(
         String::from_utf8_lossy(&bad.stderr).contains("AfterTeardown"),

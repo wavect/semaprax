@@ -1,5 +1,5 @@
 use crate::public_sdk::owner_sdk::prepare_owned_container_native;
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, process::Command};
 
 const SOURCE: &str = r#"module container.fixture;
 @id("container.host") interface Host permits { } {
@@ -70,20 +70,13 @@ fn owned_container_source_graph_move_and_closed_type_checks() {
     }
 }
 
-struct Scratch(PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 #[test]
 fn owned_container_physical_some_none_domain_error_and_failures() {
     let rustc = std::env::var("RUSTC").expect("absolute rustc");
     let clang = std::env::var("CLANG").expect("absolute clang");
-    let root =
-        std::env::temp_dir().join(format!("semaprax-owned-container-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let scratch = TempDir::new("owned-container");
+    let root = scratch.to_path_buf();
     for (ty, option) in [("Option<string>", true), ("Result<string, i64>", false)] {
         let checked = semaprax::check(&SOURCE.replace("@TYPE@", ty), "container.spx").unwrap();
         let generated = prepare_owned_container_native(&checked, "container.run").unwrap();

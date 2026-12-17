@@ -1,20 +1,14 @@
 //! Generated public Rust facade: affine owners and context-tied lifetimes.
 use super::*;
 
-struct Scratch(std::path::PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_temp_dir::TempDir;
 
 #[test]
 fn owned_context_public_lifetimes_and_isolated_panic_policy() {
     let rustc = std::env::var("RUSTC").expect("configured absolute rustc");
     let clang = std::env::var("CLANG").expect("configured absolute clang");
-    let root = std::env::temp_dir().join(format!("semaprax-owner-context-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let _scratch = Scratch(root.clone());
+    let scratch = TempDir::new("owner-context");
+    let root = scratch.to_path_buf();
     let source = semaprax::check(SOURCE, "context.spx").unwrap();
     let generated = prepare_opaque_owner_native(&source, "owner.run").unwrap();
     fs::write(root.join("owner.h"), &generated.header).unwrap();

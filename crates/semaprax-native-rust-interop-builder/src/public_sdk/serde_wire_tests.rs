@@ -14,14 +14,8 @@ fn demanded_serde_wire_rejects_invalid_values_drops_partial_owners_and_reports_c
     let program = semaprax::check(source, "serde-wire.spx").unwrap();
     let resolved = semaprax::hir::resolve(&program).unwrap();
     let generated = prepare_serde_record_projection(&resolved, "ri07.wire.record").unwrap();
-    let root = std::env::temp_dir().join(format!("semaprax-ri07-wire-{}", std::process::id()));
-    struct Temp(PathBuf);
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let _cleanup = Temp(root.clone());
+    let scratch = crate::test_temp_dir::TempDir::new("ri07-wire");
+    let root = scratch.to_path_buf();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("Cargo.toml"),"[package]\nname=\"ri07-wire-control\"\nversion=\"0.0.1\"\nedition=\"2021\"\n[dependencies]\nserde={version=\"=1.0.229\",features=[\"derive\"]}\nserde_json=\"=1.0.157\"\n").unwrap();
     let consumer = r#"

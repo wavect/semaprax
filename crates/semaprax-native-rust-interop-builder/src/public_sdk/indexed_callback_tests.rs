@@ -204,26 +204,16 @@ fn success(output: Output) {
 fn indexed_trait_callback_physical_safe_impl_and_retained_state() {
     let index = index(&captured());
     let generated = prepare(SOURCE, &index).callback;
-    struct Temp(PathBuf);
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let root = Temp(std::env::temp_dir().join(format!(
-        "semaprax-indexed-trait-callback-{}",
-        std::process::id()
-    )));
-    fs::create_dir_all(&root.0).unwrap();
+    let root = crate::test_temp_dir::TempDir::new("indexed-trait-callback");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let clang = std::env::var_os("CLANG").unwrap_or_else(|| "clang".into());
     // The committed rustdoc envelope is evidence for this unchanged fixture.
     // Its source hash is verified above; the physical impl uses this same file.
     let compile_fixture = |source: &str| {
-        fs::write(root.0.join("fixture.rs"), source).unwrap();
+        fs::write(root.path().join("fixture.rs"), source).unwrap();
         success(
             Command::new(&rustc)
-                .current_dir(&root.0)
+                .current_dir(root.path())
                 .args([
                     "--edition=2021",
                     "--crate-type=rlib",
@@ -236,25 +226,25 @@ fn indexed_trait_callback_physical_safe_impl_and_retained_state() {
                 .unwrap(),
         );
     };
-    fs::write(root.0.join("module.c"), &generated.c_source).unwrap();
+    fs::write(root.path().join("module.c"), &generated.c_source).unwrap();
     fs::write(
-        root.0.join("semaprax_native_rust_interop.h"),
+        root.path().join("semaprax_native_rust_interop.h"),
         &generated.header,
     )
     .unwrap();
     fs::write(
-        root.0.join("semaprax_native_rust_interop_ffi.rs"),
+        root.path().join("semaprax_native_rust_interop_ffi.rs"),
         &generated.ffi_rust,
     )
     .unwrap();
     fs::write(
-        root.0.join("adapter.rs"),
+        root.path().join("adapter.rs"),
         format!("{}\n{}", generated.safe_rust, generated.adapter_rust),
     )
     .unwrap();
     let compile_adapter = || {
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "--crate-type=rlib",
@@ -272,15 +262,15 @@ fn indexed_trait_callback_physical_safe_impl_and_retained_state() {
     success(compile_adapter());
     success(
         Command::new(&clang)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args(["-std=c11", "-O2", "-c", "module.c", "-o", "module.o"])
             .output()
             .unwrap(),
     );
-    fs::write(root.0.join("main.rs"), MAIN).unwrap();
+    fs::write(root.path().join("main.rs"), MAIN).unwrap();
     let compile_consumer = || {
         Command::new(&rustc)
-            .current_dir(&root.0)
+            .current_dir(root.path())
             .args([
                 "--edition=2021",
                 "main.rs",
@@ -299,7 +289,7 @@ fn indexed_trait_callback_physical_safe_impl_and_retained_state() {
             .unwrap()
     };
     success(compile_consumer());
-    success(Command::new(root.0.join("consumer")).output().unwrap());
+    success(Command::new(root.path().join("consumer")).output().unwrap());
     // These false/partial index controls reach the final real Rust proof. A
     // safe generated impl cannot acquire unsafe authority or erase obligations.
     for (fixture, code) in [
@@ -341,7 +331,7 @@ fn indexed_trait_callback_physical_safe_impl_and_retained_state() {
         ("let mut proxy=SpxStatefulProxy::new(domain,1).unwrap();let f=proxy.as_fn_mut();drop(proxy);let _=f(1);","E0505"),
         ("let proxy=SpxStatefulProxy::new(domain,1).unwrap();std::thread::spawn(move||drop(proxy));","E0277"),
     ] {
-        fs::write(root.0.join("main.rs"),format!("use indexed_callbacks::*;fn main(){{let domain=SpxCallbackDomain::new(4).unwrap();{body}}}")).unwrap();
+        fs::write(root.path().join("main.rs"),format!("use indexed_callbacks::*;fn main(){{let domain=SpxCallbackDomain::new(4).unwrap();{body}}}")).unwrap();
         let output=compile_consumer();assert!(!output.status.success());assert!(String::from_utf8_lossy(&output.stderr).contains(code),"{}",String::from_utf8_lossy(&output.stderr));
     }
 }

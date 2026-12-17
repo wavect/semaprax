@@ -26,6 +26,8 @@ use semaprax::project::ProjectSnapshot;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod settled_report;
 
+mod hex;
+
 /// Private, explicit OpenCode host adapter; compiler admission remains in `semaprax`.
 pub mod opencode_host;
 

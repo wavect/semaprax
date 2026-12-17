@@ -170,9 +170,7 @@ fn context_bytes(request: &ProposalRequest<'_>) -> Result<Vec<u8>, Box<Diagnosti
     Ok(body.into_bytes())
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+use crate::hex::hex;
 
 impl<R: OpenCodeRunner> ProposalSource for OpenCodeProposalSource<'_, R> {
     fn check_deadline(&self) -> Result<(), Vec<Diagnostic>> {

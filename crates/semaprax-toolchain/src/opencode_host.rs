@@ -910,9 +910,7 @@ fn wire_prompt(
         .ok_or(ModelFailure::Refused)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+use crate::hex::hex;
 
 pub mod accounting;
 mod environment;

@@ -326,15 +326,7 @@ fn artifact_receipt(target_dir: &Path, output: &[u8]) -> Result<Vec<u8>, CargoEx
         .map_err(|_| CargoExecutionError::BuildFailed)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push(HEX[(byte >> 4) as usize] as char);
-        output.push(HEX[(byte & 15) as usize] as char);
-    }
-    output
-}
+use crate::hex::hex;
 
 fn validate_invocation(invocation: &ExplicitCargoInvocation) -> Result<(), CargoExecutionError> {
     validate_selected_tools(&invocation.cargo, &invocation.rustc)?;

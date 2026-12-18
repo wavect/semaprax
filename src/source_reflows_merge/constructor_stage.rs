@@ -1058,6 +1058,9 @@ fn report947_restore(
 }
 fn report947_checkpoint(source: &str, compiled: &str) -> Option<String> {
     let expected = match source {
+        "src/diagnostic/writer/tests.rs" => {
+            "51d408c050b17d610f9dce0fe0d3986137f2f749c6d1f3329a88e8a7cfe9a5df"
+        }
         "src/project/build.rs" => {
             "b8059724421fb616cd19256fc3e99f6994ba066a59ef03564ca81eae72eddc35"
         }

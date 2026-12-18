@@ -791,6 +791,7 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("tests/cleanup_backends.rs", "0b690dcb8285194975778943c05f72cfbd8938ed8d32c877017fa345b08eaad1") => Some((45, 209)),
         ("tests/cli_check_routing_v1.rs", "a15139e0b1890af9bb9a52f1bdee2d36ffe61993a0d934ee5730f88b99b8a0eb") => Some((45, 210)),
         ("tests/documentation.rs", "304dd3d66aab6ae0ead5b4dfb2ef9280de0b19b9f7361d4cc35c215ca5ea97e9") => Some((45, 211)),
+        ("src/diagnostic/writer/tests.rs", "51d408c050b17d610f9dce0fe0d3986137f2f749c6d1f3329a88e8a7cfe9a5df") => Some((45, 212)),
         _ => None,
     }
 }

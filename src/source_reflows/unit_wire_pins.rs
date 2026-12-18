@@ -103,10 +103,39 @@ pub(crate) fn unit_wire_pin(previous: &str) -> &'static str {
         ],
         _ => previous_layout_pins(previous),
     };
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    let pin = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         macos
     } else {
         portable
+    };
+    // Preserve the independently verified historical tuples above. Only the
+    // Operations builder byte count and its transitive digest references moved.
+    match pin {
+        "sha256:412a6fa08a8fb12ee563934ca0deb440ab3268f97de8cad068be65c2e68bb6b8" => {
+            "sha256:490c67e1693216b2db3a60b3e9f8f0bd6cb897d3b7c2306b2aef820d79652da0"
+        }
+        "sha256:4e9d1450e05b863d6ec08fd9c58ef2a4960612e48c93e88f301b170c48b1e5ee" => {
+            "sha256:19ba47e1f4cfd93aa39fc8dba259fb1f13ab0511eb021d9334373f4cb571d924"
+        }
+        "sha256:dc6e5245694a843173f627ed9de092607ba31a677295120290d5aeb9ba2fdb30" => {
+            "sha256:12baf41c8f41b0984fb74d7f6e8a435db6fa64198be0a980f21ba77a01710e96"
+        }
+        "sha256:c877b34b072ef348faf084b3ddcfc2cfd76ca01c06e42f098a18ac218b0e99a3" => {
+            "sha256:2ee65b90f413ca1e8d11b85b72528196ff8f3b38de0481ddc8731080b77422a1"
+        }
+        "sha256:27b6197790e460da8a5ed5c1c43e0e624102be7bb825ae94cc662770d0c80153" => {
+            "sha256:e78a7331c53a7c8dfe01d784a1ed0ed2c84112936a2b55e1d4e5a32044668b2e"
+        }
+        "sha256:55a8cd2f4ec2381e95d03f4aee9907bcb2d22577c976f1d0dc3f5ddd13990010" => {
+            "sha256:9059e75381f2d47d26bb3f4cd6e227d5d82ed722ef42bccc26e4046b5b610d61"
+        }
+        "sha256:85e796ad0b547af7906b6ab1b2980e900a078eae3506538a92f303f729c241e4" => {
+            "sha256:442a50950ae0911ddc81d327447d899df6a3005e826d34b3fcdb558ac75f2b90"
+        }
+        "sha256:52e1053f88f26104ebe3ae6e2dfde5bc8f20a878bf8b362b9053387bce6c9aa7" => {
+            "sha256:33ab225062bf356897a7ffdec4ea284e492c36c019b112f0d5b775a366a0f879"
+        }
+        _ => pin,
     }
 }
 

@@ -88,9 +88,9 @@ const PINS: [WirePin; 16] = [
     },
     WirePin {
         previous_pin: "sha256:0db2a5420fe0e0ebaa4db06a16142504df48bcf0c9990f7fda9d8b55ef433dd7",
-        current_pin: "sha256:5e3cb9a56a8f2cbc390dcff4b649a1123615d1bd6c904cffaf2580118a010244",
+        current_pin: "sha256:6712b8e1585006d2250a1c8d7f6506e2415121a0164d8cbb1928664262c38c6b",
         previous_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-wire-bindings-20261105/macos/derivation.json")),
-        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-parity-20261117/operations/derivation.json")),
+        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-builder-20261218/macos/derivation.json")),
         derivation: true,
     },
     WirePin {
@@ -102,23 +102,23 @@ const PINS: [WirePin; 16] = [
     },
     WirePin {
         previous_pin: "sha256:d675be31765bba093f04c3b0a89216a4ad9e1472bfffa63574b003d2e94f78bb",
-        current_pin: "sha256:a51d877f46f2569f90305d17a733b7232864564cc0c27c4bef20ed5abc94f2ea",
+        current_pin: "sha256:de2b200a2e8c09ee0b9a38a692278dbbc41e1cbf53df2ba6a73da5747f3f2aa8",
         previous_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-wire-bindings-20261105/macos/evidence.json")),
-        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-parity-20261117/operations/evidence.json")),
+        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-builder-20261218/macos/evidence.json")),
         derivation: false,
     },
     WirePin {
         previous_pin: "sha256:6d2fa7c230113135205b36e9fa1bf873e0020ff061b22795d21dad70060d65c7",
-        current_pin: "sha256:cd51743a5a4051111f62df4893ab07c262f45fa182ec4c9b25c0a8871e6562aa",
+        current_pin: "sha256:7b8f92a253f4ac3ad7029453a75c2dd4f209dc5cce5b1e5fc25b467e78275876",
         previous_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-wire-bindings-20261105/macos/verification.json")),
-        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-parity-20261117/operations/verification.json")),
+        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-builder-20261218/macos/verification.json")),
         derivation: false,
     },
     WirePin {
         previous_pin: "sha256:2b21276016d0af2f15503b82d42a8ec9e462590597fed808d2273f7131ccc049",
-        current_pin: "sha256:c0aff0b1c0bdd98855f546c6d74d31f7e454ffc6e86312118281190d18e7a784",
+        current_pin: "sha256:ce38889da3efd7c78ec18ddb1f51dd818be32ec5e33d5903bafdc34ab68f3f6c",
         previous_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-wire-bindings-20261105/macos/application.json")),
-        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/reporting-wire-parity-20261117/operations/application.json")),
+        current_wire: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/evidence/operations-builder-20261218/macos/application.json")),
         derivation: false,
     },
 ];

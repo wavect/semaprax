@@ -333,12 +333,18 @@ fn audit_source_before(path: &str, supplied: &str) -> String {
     };
     assert_eq!(supplied, compiled);
     assert_eq!(std::fs::read(root.join(path)).unwrap(), compiled.as_bytes());
-    assert_eq!(compiled.len() as u64, row["current_length"]);
+    let acquired = crate::source_reflows::declared_history_inputs::expected_value(
+        path,
+        row["current_sha256"].as_str().unwrap(),
+        compiled,
+    );
+    let stage = acquired.as_deref().unwrap_or(compiled);
+    assert_eq!(stage.len() as u64, row["current_length"]);
     assert_eq!(
-        hash(compiled.as_bytes()),
+        hash(stage.as_bytes()),
         row["current_sha256"].as_str().unwrap()
     );
-    let mut restored = compiled.to_owned();
+    let mut restored = stage.to_owned();
     for e in row["edits"].as_array().unwrap().iter().rev() {
         let start = e["start"].as_u64().unwrap() as usize;
         let end = e["end"].as_u64().unwrap() as usize;

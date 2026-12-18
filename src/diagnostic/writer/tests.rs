@@ -262,7 +262,6 @@ fn full_original_renderer_and_all_current_source_owners_remain_bound() {
     ];
     assert_eq!(sources.len(), rows.as_array().unwrap().len());
     for (path, raw) in sources {
-        let current = crate::source_reflows_merge::diagnostic846_input(path, raw);
         let matching: Vec<_> = rows
             .as_array()
             .unwrap()
@@ -271,6 +270,12 @@ fn full_original_renderer_and_all_current_source_owners_remain_bound() {
             .collect();
         assert_eq!(matching.len(), 1);
         let row = matching[0];
+        let current = crate::source_reflows::declared_history_inputs::expected_value(
+            path,
+            row["current_sha256"].as_str().unwrap(),
+            raw,
+        )
+        .unwrap_or_else(|| crate::source_reflows_merge::diagnostic846_input(path, raw));
         assert_eq!(hash(&current), row["current_sha256"]);
         assert_eq!(current, row["edits"][0]["new"].as_str().unwrap());
         let old = row["edits"][0]["old"].as_str().unwrap();

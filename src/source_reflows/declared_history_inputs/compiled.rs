@@ -1,6 +1,16 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "tests/documentation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/documentation.rs")),
+        "tests/cli_check_routing_v1.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli_check_routing_v1.rs")),
+        "tests/cleanup_backends.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cleanup_backends.rs")),
+        "src/semantic_workspace_change.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/semantic_workspace_change.rs")),
+        "src/hir/ids/declaration_tag.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/hir/ids/declaration_tag.rs")),
+        "src/cleanup_plan/replay/resolved_call/param_view.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/resolved_call/param_view.rs")),
+        "src/cleanup_plan/replay/resolved_call.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/resolved_call.rs")),
+        "src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/tests/compact_results.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/tests/compact_results.rs")),
+        "src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/tests/active_builder.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/tests/active_builder.rs")),
+        "docs/ARCHITECTURE.md" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/ARCHITECTURE.md")),
         "src/source_reflows/ci_inputs.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/source_reflows/ci_inputs.rs")),
         "tests/workspace/semantic_operations.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/workspace/semantic_operations.rs")),
         "tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cleanup_backends/owned_leaf_collections/copy_field_update_boundary.rs")),
@@ -770,6 +780,17 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("tests/wasm/scalar_browser_ci_contract.rs", "64c26c09b6346b47463e95ca9e50ae6c59cd635112608582fc122ec7ed3d6dd5") => Some((28, 37)),
         ("tests/workspace/semantic_graph.rs", "1849b6be08210ee81f6ca1518cd51b8ccd5ff137c04781d6498be159ed3f285f") => Some((28, 38)),
         ("tests/workspace/semantic_graph/source_inventory.rs", "f42216ee8017033d39f6f29648613ddb4056483041ac6ed302b3db09623c3359") => Some((28, 39)),
+        ("docs/ARCHITECTURE.md", "2868a2a0ade7c234b026186e339bcaceafe6707cdf937daf01255763d4cff5a9") => Some((45, 201)),
+        ("src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/tests/active_builder.rs", "22caab60e727447954664f10c6484fc3b9ef8d47818c1ddb2bc5ba92e1b05d0e") => Some((45, 202)),
+        ("src/cleanup_plan/replay/factored/canonical_shared/inline_singleton/tests/compact_results.rs", "77b1a4e7bc4cd674e8a955daa57b42cb108499be8e364c1815e3bc18c5715cc7") => Some((45, 203)),
+        ("src/cleanup_plan/replay/resolved_call.rs", "7fe190977d9e757601229ff28b44d45efd5e55e32be854f631ba2dfdb063f529") => Some((45, 204)),
+        ("src/cleanup_plan/replay/resolved_call/param_view.rs", "5d047df38cf434dc344757671d948072e9cc3fc5713d852bea15409184e4d243") => Some((45, 205)),
+        ("src/hir/ids/declaration_tag.rs", "d01b3ac29cf88645250b666f0403b2b63bf884f069d12caf2d254ca77ff3fcf3") => Some((45, 206)),
+        ("src/hir/inspection.rs", "b66d9c70a8b2d0091da4ecdd437b72e0924da5286eae64f28a80f86c75b3376a") => Some((45, 207)),
+        ("src/semantic_workspace_change.rs", "e234b66dd9373362ccb9f0da4a11406c288b9e83db19fbe49f49f0c5d5574ab6") => Some((45, 208)),
+        ("tests/cleanup_backends.rs", "0b690dcb8285194975778943c05f72cfbd8938ed8d32c877017fa345b08eaad1") => Some((45, 209)),
+        ("tests/cli_check_routing_v1.rs", "a15139e0b1890af9bb9a52f1bdee2d36ffe61993a0d934ee5730f88b99b8a0eb") => Some((45, 210)),
+        ("tests/documentation.rs", "304dd3d66aab6ae0ead5b4dfb2ef9280de0b19b9f7361d4cc35c215ca5ea97e9") => Some((45, 211)),
         _ => None,
     }
 }

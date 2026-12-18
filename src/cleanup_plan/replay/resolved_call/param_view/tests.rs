@@ -1066,7 +1066,12 @@ fn literal_format_reconstructs_borrowed_types_at_the_original_scanner_frontier()
     let (_, saved_allocation) = measure(|| drop(saved().unwrap()));
     assert!(saved_allocation.allocations > 0 && saved_allocation.allocated > 0);
     assert_eq!(saved_allocation.allocated, saved_allocation.freed);
-    for limit in [allowance - 1, allowance] {
+    let (_, refused, scanner, first) = with_limit_usage_refusal(usize::MAX, || {
+        super::super::literal_format_call_args(function, expression, None, &[]).unwrap()
+    });
+    assert!(!refused && first.is_none() && scanner > 0 && scanner < allowance);
+    // Compare every partial ID write as well as the scanner refusal and exact fit.
+    for limit in scanner - 1..=allowance {
         let (old, old_refused, old_used, old_first) = with_limit_usage_refusal(limit, saved);
         let (new, new_refused, new_used, new_first) = with_limit_usage_refusal(limit, current);
         assert_eq!(

@@ -216,8 +216,9 @@ pub(in crate::cleanup_plan::replay) fn resolved_call_param_view<'a>(
         .map(Params::Owned);
     }
     if callee.as_str() == crate::literal_format::ID {
-        return super::literal_format_call_args(function, expression, instance, type_arguments)
-            .map(Params::LiteralFormat);
+        let args = super::literal_format_call_args(function, expression, instance, type_arguments)?;
+        charge_literal_parameter_ids(args.len());
+        return Ok(Params::LiteralFormat(args));
     }
     if callee.as_str() == crate::vec_field::ID {
         return super::resolved_call_params(
@@ -278,6 +279,32 @@ pub(in crate::cleanup_plan::replay) fn resolved_call_param_view<'a>(
             )
         })?;
     Ok(Params::Borrowed(&target.params))
+}
+
+// ValueId::intrinsic_parameter uses HIR's budgeted format! for each ID.
+// Preserve its individual writes and reserved-floor refusals without retaining
+// the formatted text. A declined ID ends only that formatting operation.
+fn charge_literal_parameter_ids(count: usize) {
+    use crate::bounded_output::{active_limit, active_refused, reserve_active};
+    use std::fmt::{self, Write};
+
+    struct Charge;
+    impl Write for Charge {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            if !active_refused() && reserve_active(text.len()) {
+                Ok(())
+            } else {
+                Err(fmt::Error)
+            }
+        }
+    }
+
+    if active_limit().is_some() {
+        let operation = crate::literal_format::ID;
+        for index in 0..count {
+            let _ = write!(Charge, "{operation}.param.{index}");
+        }
+    }
 }
 
 #[cfg(test)]

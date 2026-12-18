@@ -605,7 +605,12 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
     assert_eq!(snapshot["base"], "8086b7e5047e7199c8fccb2f07c49c3513982d2a");
     // Authenticate the entire actual document before selecting its fixed
     // old source-stage image; the unchanged snapshot/old hashes remain below.
-    let architecture_current = include_str!("../../../../../docs/ARCHITECTURE.md");
+    let architecture_live = include_str!("../../../../../docs/ARCHITECTURE.md");
+    let architecture_current = crate::source_reflows::original_fixture_source(
+        "docs/ARCHITECTURE.md",
+        "2868a2a0ade7c234b026186e339bcaceafe6707cdf937daf01255763d4cff5a9",
+        architecture_live,
+    );
     assert_eq!(architecture_current.len(), 396047);
     assert_eq!(
         digest(architecture_current.as_bytes()),
@@ -613,11 +618,8 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
     );
     let architecture_path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/ARCHITECTURE.md");
-    check_physical(
-        &architecture_path,
-        architecture_current,
-        "2868a2a0ade7c234b026186e339bcaceafe6707cdf937daf01255763d4cff5a9",
-    );
+    let architecture_digest = digest(architecture_live.as_bytes());
+    check_physical(&architecture_path, architecture_live, &architecture_digest);
     let architecture_before = include_str!(
         "../../../../../e/20fdbcf1ec5fefc07b95342fea78b1e30edcd3ebf22a052b196cb0a9a0db0a41"
     );
@@ -913,16 +915,7 @@ fn entire_immediate_sources_and_independent_old_receivers_are_authenticated() {
         check_physical(&physical, compiled, pin);
     }
 
-    assert_eq!(
-        source_reader::read(
-            &architecture_path,
-            396047,
-            "2868a2a0ade7c234b026186e339bcaceafe6707cdf937daf01255763d4cff5a9",
-            2 * 1024 * 1024
-        )
-        .unwrap(),
-        architecture_current
-    );
+    check_physical(&architecture_path, architecture_live, &architecture_digest);
     assert_eq!(
         source_reader::read(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

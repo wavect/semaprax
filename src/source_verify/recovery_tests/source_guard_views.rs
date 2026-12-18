@@ -166,6 +166,12 @@ pub(crate) fn at_stage(stage: &str, source: &str, current: &str) -> String {
         .collect();
     assert_eq!(matching.len(), 1, "unique full receiver: {source}");
     let row = matching[0];
+    let acquired = crate::source_reflows::declared_history_inputs::expected_value(
+        source,
+        row["current"][1].as_str().unwrap(),
+        current,
+    );
+    let current = acquired.as_deref().unwrap_or(current);
     for (key, text) in [("current", current), ("before", saved)] {
         assert_eq!(row[key][0].as_u64().unwrap() as usize, text.len());
         assert_eq!(

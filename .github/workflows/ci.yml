@@ -2122,6 +2122,11 @@ jobs:
             shard: unit-live
           - os: windows-latest
             shard: unit-live
+          # This single audit can take hours. Keep it off the serial unit shard.
+          - os: ubuntu-latest
+            shard: unit-history
+          - os: macos-latest
+            shard: unit-history
           - os: windows-latest
             shard: unit-history
     runs-on: ${{ matrix.os }}

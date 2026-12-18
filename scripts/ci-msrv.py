@@ -22,8 +22,8 @@ SHARDS = (
     "integration-5",
 )
 HEAVY_UNIT_SHARD = "unit-heavy"
-WINDOWS_HISTORY_SHARD = "unit-history"
-WINDOWS_HISTORY_CASE = (
+HISTORY_UNIT_SHARD = "unit-history"
+HISTORY_UNIT_CASE = (
     "source_reflows_merge::main_e177_final_inputs::"
     "latest_main_and_afa_complete_views_preserve_all_prior_controls_and_refuse_wrong_stages"
 )
@@ -529,7 +529,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--shard",
-        choices=(*SHARDS, HEAVY_UNIT_SHARD, PROJECTION_UNIT_SHARD, LIVE_UNIT_SHARD, WINDOWS_HISTORY_SHARD),
+        choices=(*SHARDS, HEAVY_UNIT_SHARD, PROJECTION_UNIT_SHARD, LIVE_UNIT_SHARD, HISTORY_UNIT_SHARD),
     )
     parser.add_argument("--repair-shard", metavar="INDEX/COUNT")
     parser.add_argument("--plan-only", action="store_true")
@@ -554,11 +554,16 @@ def main(argv=None):
         print(json.dumps(selected_plan, sort_keys=True))
         return 0
     shard = next((shard for shard in selected_plan["shards"] if shard["name"] == args.shard), None)
-    if args.shard == WINDOWS_HISTORY_SHARD:
-        if os.name != "nt" or args.label != "Rust Windows" or args.split_windows_agent_runtime:
-            raise ValueError("the history unit shard is only part of Windows CI")
+    hosted_rust = (
+        (sys.platform == "darwin" and args.label == "Rust macOS")
+        or (sys.platform.startswith("linux") and args.label == "Rust Linux")
+        or (sys.platform == "win32" and args.label == "Rust Windows")
+    )
+    if args.shard == HISTORY_UNIT_SHARD:
+        if not hosted_rust or args.split_windows_agent_runtime:
+            raise ValueError("the history unit shard is only part of the hosted Rust matrix")
         return run_checked_selection(
-            HEAVY_UNIT_TEST, cargo_env, exact=[WINDOWS_HISTORY_CASE],
+            HEAVY_UNIT_TEST, cargo_env, exact=[HISTORY_UNIT_CASE],
             harness=["--nocapture"] if args.nocapture else [],
             label=f"{args.label} {args.shard}",
         )
@@ -628,9 +633,9 @@ def main(argv=None):
             test_arguments.extend(("--skip", test_filter))
         test_arguments.extend(("--skip", PROJECTION_UNIT_FILTER))
         test_arguments.extend(("--skip", LIVE_UNIT_FILTER))
-        if os.name == "nt" and args.label == "Rust Windows":
-            # This whole-file audit alone took over 90 minutes on Windows.
-            test_arguments.extend(("--skip", WINDOWS_HISTORY_CASE))
+        if hosted_rust:
+            # The exact case runs in unit-history on each hosted platform.
+            test_arguments.extend(("--skip", HISTORY_UNIT_CASE))
     if os.name == "nt" and args.label == "Rust Windows" and args.shard.startswith("integration-"):
         # C ABI fixtures allocate a 1 MiB aligned context on the stack, which
         # leaves no headroom under the Windows linker's 1 MiB default stack
@@ -655,11 +660,7 @@ def main(argv=None):
         # The typed execution-revision corpus runs in AGENT-06 on Windows.
         # Keeping it here as well exceeded the hosted six-hour job ceiling.
         test_arguments.extend(("--skip", "execution_revision::typed::"))
-    if args.shard == "unit" and (
-        (sys.platform == "darwin" and args.label == "Rust macOS")
-        or (sys.platform.startswith("linux") and args.label == "Rust Linux")
-        or (sys.platform == "win32" and args.label == "Rust Windows")
-    ):
+    if args.shard == "unit" and hosted_rust:
         # Every repair case runs once in the dedicated source-repair jobs.
         # Keep its multi-case replay cost out of the main unit lane.
         test_arguments.extend(("--skip", "source_live_cli::repair::tests::"))

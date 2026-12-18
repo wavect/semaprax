@@ -184,7 +184,11 @@ gh api repos/wavect/semaprax/commits/main/check-runs \
 
 The authored workflow additionally includes the six AGENT-06 contexts
 (`AGENT-06 lifecycle and clients (<os>, lifecycle | revisions)`)
-and the GEN-05B closure context. The expanded context inventory changes when
+and the GEN-05B closure context. The authored Rust test matrix also includes
+`unit-projection`, `unit-live` and `unit-history` on all three hosts, for 33
+test contexts in total. The history job runs the exact whole-source audit
+separately so its runtime does not consume the serial unit job's six hours.
+The expanded context inventory changes when
 the matrix changes; the aggregate remains the stable required check. The
 public generic ownership milestone context has since
 run hosted (three-host `success`, commit `7def8fb1…`, run

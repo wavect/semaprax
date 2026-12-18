@@ -154,6 +154,42 @@ class FakeCargoTests(unittest.TestCase):
             self.checked(environment, **selection)
         self.assertIn(message, str(caught.exception))
 
+    def test_history_case_runs_once_per_host_and_stays_in_standalone_unit(self):
+        case = router["HISTORY_UNIT_CASE"]
+        workflow = workflow_job((ROOT / ".github/workflows/ci.yml").read_text(), "verify-tests")
+        metadata = {"workspace_members": ["root"], "packages": [
+            {"id": "root", "name": "semaprax", "targets": [
+                {"name": "semaprax", "kind": ["lib"]},
+                *[{"name": f"integration_{i}", "kind": ["test"]} for i in range(6)],
+            ]},
+        ]}
+        listed = subprocess.CompletedProcess([], 0, stdout=json.dumps(metadata))
+        for host, platform, label in [
+            ("ubuntu-latest", "linux", "Rust Linux"),
+            ("windows-latest", "win32", "Rust Windows"),
+            ("macos-latest", "darwin", "Rust macOS"),
+        ]:
+            self.assertEqual(workflow.count(f"- os: {host}\n            shard: unit-history"), 1)
+            with patch.object(sys, "platform", platform), patch("subprocess.run", return_value=listed) as run:
+                with patch.dict(router["main"].__globals__, {
+                    "run_checked_selection": lambda base, env, **kw: self._history_failure(base, kw),
+                }):
+                    self.assertEqual(router["main"](["--shard", "unit-history", "--label", label]), 101)
+                    with self.assertRaises(ValueError):
+                        router["main"](["--shard", "unit-history"])
+                for args, count in [(["--label", label], 1), ([], 0)]:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(router["main"](["--shard", "unit", *args]), 0)
+                    command = run.call_args.args[0]
+                    self.assertEqual(command.count(case), count)
+                    if count:
+                        self.assertEqual(command[command.index(case) - 1], "--skip")
+
+    def _history_failure(self, base, selection):
+        self.assertEqual(base, router["HEAVY_UNIT_TEST"])
+        self.assertEqual(selection["exact"], [router["HISTORY_UNIT_CASE"]])
+        return 101
+
     def test_projection_unit_family_moves_once_and_keeps_checked_failures(self):
         prefix = router["PROJECTION_UNIT_FILTER"]
         self.assertEqual(prefix, "workspace_graph::expected_projection::")

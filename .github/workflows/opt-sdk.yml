@@ -1,9 +1,6 @@
 name: OPT guarded SDK
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-sdk.yml]
 permissions:
   contents: read
 jobs:

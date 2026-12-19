@@ -179,3 +179,11 @@ status of the successful semantic invocation.
   Neither figure measures billed usage.
 - The foreign review shares the graph loader and import identities. A missing
   provider remains unknown in the effect summary.
+
+## Separate linked SDK check
+
+The [two-hop SDK review](../../../docs/FOREIGN-LAW-FRONTIER-V1.md#experimental-two-hop-review)
+replays retained Project and physical SDK inputs. The Python comparison above
+remains a separate read-only fixture. Its output cannot substitute for SDK
+evidence. The focused `opt-sdk.yml` workflow runs both physical tests in
+sequence and can be dispatched manually.

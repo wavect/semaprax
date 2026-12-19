@@ -72,7 +72,7 @@ theorem write_result (w : Word) (ret : Nat) :
     List.nil_append, Nat.reduceDiv, Nat.zero_mul, Nat.zero_add, beq_iff_eq]
   cases Nat.decEq ret 8 with
   | isTrue h => subst ret; rfl
-  | isFalse h => rw [ite_eq_right h]; rfl
+  | isFalse h => rw [ite_eq_right h]
 
 #print axioms decoded
 #print axioms finish

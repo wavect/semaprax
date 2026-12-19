@@ -51,6 +51,7 @@ jobs:
           proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
       - name: Check plan, complete image and decimal process theorem
         run: |
+          export PATH="/usr/bin:/bin:$PATH"
           cd benchmarks/cross-language-v1/repair_context
           python3 -B -m unittest test_portable_grammar test_process_proof test_decimal_pair
           dep="$GITHUB_WORKSPACE/upstream/x86-model"
@@ -64,7 +65,7 @@ jobs:
             --working-directory="$PWD" --setenv=PATH="$PATH" \
             --setenv=LEAN_PATH="$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
             /usr/bin/python3 -B process_proof.py --semaprax "$RUNNER_TEMP/verified/semaprax" \
-            --lean "$(which lean)" --images "$RUNNER_TEMP/results/images.json" > "$RUNNER_TEMP/proof.json"
+            --lean "$RUNNER_TEMP/lean-4.33.1-linux/bin/lean" --images "$RUNNER_TEMP/results/images.json" > "$RUNNER_TEMP/proof.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/proof.json" | sed 's/^/PROOF_TRACE /'
       - name: Build the unchanged upstream expression CLI in isolation
         run: |
@@ -80,6 +81,7 @@ jobs:
           echo "c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b  $pkg/bin/x86-run" | sha256sum -c -
       - name: Compare decimal programs on Linux and the upstream model
         run: |
+          export PATH="/usr/bin:/bin:$PATH"
           cd benchmarks/cross-language-v1/repair_context
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \

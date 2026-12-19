@@ -19,6 +19,7 @@ import threading
 import time
 
 import spxlist
+import physical
 from spxlist import Refusal, digest
 
 SHIM = spxlist.HERE / "clang_shim.py"
@@ -82,8 +83,27 @@ def library(source_text: str) -> str:
     return spxlist.declarations_slice(source_text, '@id("list.append")')
 
 
+# Construct long ascending inputs without generating thousands of source
+# expressions. Depth is logarithmic. Each nonempty leaf adds exactly one cell.
+RAMP = """@id("bench.ramp")
+fn ramp(lo: i64, hi: i64, suffix: List<i64>) -> List<i64> {
+    if lo >= hi { suffix } else {
+        if hi - lo == 1 { list_cons(lo, suffix) } else {
+            let mid = lo + (hi - lo) / 2;
+            let right = ramp(mid, hi, suffix);
+            ramp(lo, mid, right)
+        }
+    }
+}
+"""
+
+
 def program(library_text: str, implementation: str, values: list[int], chunk: int) -> str:
     """Chunks stay below the 128-level nesting limit; `cat` recursion depth is at most `chunk`."""
+    if values == list(range(1, len(values) + 1)):
+        call = CALLS[implementation].format(f"ramp(1, {len(values)+1}, list_nil())")
+        return ("module bench.rattle_list;\n" + library_text + RAMP + FINGERPRINT +
+                '@id("app.main")\nfn main() -> i64 {\n    fingerprint(' + call + ', 0)\n}\n')
     lines = ["module bench.rattle_list;\n", library_text, CAT, FINGERPRINT,
              '@id("app.main")\n', "fn main() -> i64 {\n"]
     chunks = [values[i:i + chunk] for i in range(0, len(values), chunk)]
@@ -336,6 +356,8 @@ class Bench:
             else:
                 result = self.native(src, backend.removeprefix("native"), reps)
             result["matches_oracle"] = result.get("value") == expected if result["status"] == "returned" else None
+            if library_text is None:
+                physical.observe(work, self, backend, result, values, implementation)
             record["backends"][backend] = result
         return record
 
@@ -357,7 +379,8 @@ class Bench:
                 while low is not None and high is not None and high - low > 1:
                     mid = (low + high) // 2
                     result = self.case(implementation, "ramp", mid, [backend], reps=1)["backends"][backend]
-                    probes.append({"size": mid, "status": result["status"], "matches_oracle": result["matches_oracle"]})
+                    probes.append({"size": mid, "status": result["status"], "matches_oracle": result["matches_oracle"],
+                                   "physical": result.get("physical")})
                     if result["status"] == "returned" and result["matches_oracle"]:
                         low = mid
                     else:
@@ -397,7 +420,8 @@ class Bench:
                 for dist, size in self.plan["mutant_cases"]:
                     result = self.case("fast", dist, size, [backend], library(source), reps=1)["backends"][backend]
                     rows.append({"distribution": dist, "size": size, "status": result["status"],
-                                 "matches_oracle": result["matches_oracle"]})
+                                 "matches_oracle": result["matches_oracle"],
+                                   "physical": result.get("physical")})
             out[name] = {"static": static, "cases": rows, "backend": backend,
                          "dynamically_rejected": any(r["matches_oracle"] is False for r in rows)}
         return out
@@ -446,16 +470,16 @@ def gates(report: dict, slope_min: int) -> dict:
         "fast_domain_not_shrunk": domain,
         "largest_common_admitted_size": min(common) if common and None not in common else None,
         "mutants_rejected_dynamically": all(m["dynamically_rejected"] for m in report["mutants"].values() if m["cases"]) and any(m["cases"] for m in report["mutants"].values()),
-        "fast_default_eligible": False,  # Physical allocations and full-vector parity remain open.
+        "fast_default_eligible": False,  # No change to the public API or default implementation.
     }
 
 
 LIMITATIONS = (
-    "results cross the admitted scalar boundary as one order-sensitive i64 fingerprint, not the full vector",
+    "original entry returns an i64 fingerprint. Separate private observation copies check every node of successful native and Wasm results",
     "logical cons/uncons counts come from the Python model of the authenticated definitions, not backend counters",
     "interpreter steps are real fuel counts; attributable work subtracts the control program at the same size",
     "native elapsed times are whole-process wall times including exec and runtime setup",
-    "native peak memory is the child's ru_maxrss; per-allocation counts are not observable without compiler edits",
+    "Native RSS is process-wide. The separate probe counts list cells at root release. Wasm uses one private heap cursor per call",
     "Core Wasm memory is linear-memory bytes after the run (bump cells are never freed within a root call)",
     "native -O0 replaces the CLI's fixed -O2 through an explicit clang shim; the C source is unchanged and recorded",
     "no tail-call elimination is assumed; the accumulator helper still recurses once per element",

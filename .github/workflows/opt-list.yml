@@ -1,0 +1,40 @@
+name: OPT list observations
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/rattle-opt]
+    paths: [.github/workflows/opt-list.yml]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/shifted-wasm
+            proofs/rattle-list
+            proofs/law08
+            tests/fixtures
+      - name: Acquire the pinned verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Measure list reversal with a bounded process group
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --working-directory="$PWD" /usr/bin/python3 -I proofs/rattle-list/rl.py bench \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" --clang /usr/bin/clang \
+            --node "$(command -v node)" --out "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: opt-list
+          path: ${{ runner.temp }}/results/bench-report.json
+          if-no-files-found: warn

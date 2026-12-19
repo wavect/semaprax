@@ -60,8 +60,19 @@ jobs:
             -p MemoryMax=4000M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
             --working-directory="$PWD" --setenv=PATH="$PATH" \
             --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
-            /bin/bash -ec 'lean -j1 -o Portable.olean Portable.lean && lean -j1 Independent.lean'
+            /bin/bash -ec 'lean -j1 -o Portable.olean Portable.lean && lean -j1 -o Independent.olean Independent.lean'
+      - name: Check shortened runtime
+        run: |
+          cd proofs/postfix
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=4000M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            /bin/bash -ec 'lean -j1 -o Folded.olean Folded.lean'
       - name: Check production outputs
+        if: ${{ !cancelled() }}
         run: |
           cd benchmarks/cross-language-v1/repair_context
           dep="$GITHUB_WORKSPACE/upstream/x86-model"

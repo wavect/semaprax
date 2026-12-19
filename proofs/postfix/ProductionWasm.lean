@@ -81,9 +81,9 @@ def machine (bytes : List Nat) : Option Int :=
   match bytes with
   | n :: rest =>
     if n > 1 && n ≤ 32 then
-      let prefix := (List.replicate n [1,126]).flatten ++ enter
-      if rest.take prefix.length == prefix then
-        interpret 256 n [] [] (rest.drop prefix.length)
+      let preamble := (List.replicate n [1,126]).flatten ++ enter
+      if rest.take preamble.length == preamble then
+        interpret 256 n [] [] (rest.drop preamble.length)
       else none
     else none
   | _ => none

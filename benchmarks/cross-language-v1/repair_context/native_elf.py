@@ -113,7 +113,12 @@ def inspect_elf(image: bytes) -> dict:
         if not found:
             continue
         _, info, _, index, value, size = found[0]
-        need(info & 15 == 2 and 0 < index < shnum and 0 < size <= 1024 * 1024, "function symbol")
+        need(
+            info == (0x12 if name == b"main" else 0x02)
+            and 0 < index < shnum
+            and 0 < size <= 1024 * 1024,
+            "function symbol",
+        )
         sec = sections[index]
         need(sec[2] & 4 and sec[3] <= value and value + size <= sec[3] + sec[5], "function section")
         offset = mapped(value, size, executable=True)

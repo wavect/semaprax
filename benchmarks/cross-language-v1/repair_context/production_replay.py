@@ -8,6 +8,7 @@ from common import REPO_ROOT, dumps, file_sha256, run_ok, compiler_identity
 from exprc_pair import CASES
 from postfix_oracle import validate
 import production_wasm
+import production_native
 
 
 def sources_for(spx, root):
@@ -36,6 +37,7 @@ def verify(spx, lean, root):
         "translator_source": file_sha256(REPO_ROOT / "proofs/postfix/compiler.spx"),
         "wasm": production_wasm.verify(spx, lean, sources, root / "wasm"),
     }
+    result["native"] = production_native.verify(spx, lean, sources, root)
     return result
 
 

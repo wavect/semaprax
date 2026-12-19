@@ -64,10 +64,13 @@ jobs:
       - name: Check production outputs
         run: |
           cd benchmarks/cross-language-v1/repair_context
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
           python3 -B -m unittest test_native_elf test_production_wasm
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=3200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
             -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
             --working-directory="$PWD" --setenv=PATH="/usr/bin:/bin:$PATH" \
+            --setenv=LEAN_PATH="$GITHUB_WORKSPACE/proofs/postfix:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
             /usr/bin/python3 -B production_replay.py "$RUNNER_TEMP/verified/semaprax" "$(which lean)" > "$RUNNER_TEMP/production.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/production.json" | sed 's/^/PRODUCTION_TRACE /'

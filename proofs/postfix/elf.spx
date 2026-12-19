@@ -1,0 +1,122 @@
+module postfix.elf;
+
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+
+@id("postfix.elf.byte")
+fn byte(value: i64) -> string
+{
+    let digits = "0123456789abcdef";
+    let high = value / 16;
+    let low = value % 16;
+    let a = string_slice(digits, high, high + 1);
+    let b = string_slice(digits, low, low + 1);
+    string_concat(a, b)
+}
+
+@id("postfix.elf.word")
+fn word(value: i64) -> string
+{
+    let mut remaining = value;
+    let mut at = 0;
+    let mut encoded = "";
+    while at < 8 {
+        let part = byte(remaining % 256);
+        encoded = string_concat(encoded, part);
+        remaining = remaining / 256;
+        at = at + 1;
+        0
+    }
+    encoded
+}
+
+@id("postfix.elf.instruction")
+fn instruction(tag: i64) -> string
+{
+    if tag >= 48 && tag <= 57 { let digit = byte(tag - 48); let prefix = string_concat("48c7c0", digit); string_concat(prefix, "000000") } else { if tag == 112 { "50" } else { if tag == 114 { "59" } else { if tag == 126 { "48f7d8" } else { if tag == 43 { "4801c8" } else { if tag == 45 { "4829c8" } else { "480fafc1" } } } } } }
+}
+
+@id("postfix.elf.header")
+fn header(size: i64) -> string
+{
+    let pages = (8 * size / 4096 + 1) * 4096;
+    let stack_start = 93824992231424 - pages;
+    let base = "7f454c4602010100000000000000000002003e0001000000b00040000000000040000000000000000000000000000000000000004000380002000000000000000100000005000000000000000000000000004000000000000000400000000000";
+    let size1 = word(size);
+    let size2 = word(size);
+    let x1 = string_concat(base, size1);
+    let x2 = string_concat(x1, size2);
+    let x3 = string_concat(x2, "001000000000000001000000060000000000000000000000");
+    let start1 = word(stack_start);
+    let start2 = word(stack_start);
+    let x4 = string_concat(x3, start1);
+    let x5 = string_concat(x4, start2);
+    let x6 = string_concat(x5, "0000000000000000");
+    let stack_bytes = word(pages);
+    let x7 = string_concat(x6, stack_bytes);
+    string_concat(x7, "0010000000000000")
+}
+
+@id("postfix.elf.print")
+fn print_code() -> string
+{
+    let x0 = "48c7c20a000000524889c34885db790348f7d8";
+    let x1 = string_concat(x0, "48c7c20000000048c7c10a00000048f7f1");
+    let x2 = string_concat(x1, "48c7c1300000004801ca524885c075df");
+    let x3 = string_concat(x2, "4885db790848c7c22d00000052");
+    let x4 = string_concat(x3, "48c7c00100000048c7c7010000004889e648c7c2010000000f05");
+    let x5 = string_concat(x4, "4829d04885c0791048c7c0e700000048c7c7010000000f05");
+    let x6 = string_concat(x5, "5948b800405555555500004829e04885c075bb");
+    string_concat(x6, "48c7c0e700000048c7c7000000000f05")
+}
+
+@id("postfix.elf.reject")
+fn reject() -> i64
+    uses { process.stderr.write }
+{
+    let text = "invalid plan\n";
+    let view = string_as_str(text);
+    let ignored = stderr_write(str_as_bytes(view));
+    2
+}
+
+@id("postfix.elf.translate")
+fn translate() -> i64
+    uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    let path = arg_utf8(0usize);
+    let input = file_read_text(path);
+    let size = string_len(input);
+    let mut valid = size >= 2 && size <= 62;
+    let mut pos = 0;
+    let mut depth = 0;
+    let mut count = 0;
+    let mut live = false;
+    let mut pending = false;
+    let mut code = "";
+    while valid && pos < size - 1 {
+        let tag = string_byte_at(input, pos);
+        let digit = tag >= 48 && tag <= 57;
+        let push = tag == 112;
+        let pop = tag == 114;
+        let unary = tag == 126;
+        let binary = tag == 43 || tag == 45 || tag == 42;
+        let admitted = digit && !live && !pending || push && live && !pending && depth < 15 || pop && live && !pending && depth > 0 || unary && live && !pending || binary && live && pending;
+        valid = admitted;
+        if admitted { let part = instruction(tag); code = string_concat(code, part); 0 } else { 0 };
+        depth = if push { depth + 1 } else { if pop { depth - 1 } else { depth } };
+        live = if digit { true } else { if push { false } else { live } };
+        pending = if pop { true } else { if binary { false } else { pending } };
+        count = if digit || unary || binary { count + 1 } else { count };
+        valid = valid && count <= 31;
+        pos = pos + 1;
+        0
+    }
+    if valid && string_byte_at(input, size - 1) == 10 && live && !pending && depth == 0 { let code_size = string_len(code) / 2; let file_size = 336 + code_size; let prefix = header(file_size); let with_stack = string_concat(prefix, "48bc0040555555550000"); let with_code = string_concat(with_stack, code); let printer = print_code(); let bytes = string_concat(with_code, printer); let line = string_concat(bytes, "\n"); let view = string_as_str(line); let written = stdout_write(str_as_bytes(view)); 0 } else { reject() }
+}
+
+@id("postfix.elf.main")
+fn main() -> i64
+    uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize { translate() } else { reject() }
+}

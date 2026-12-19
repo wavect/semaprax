@@ -48,13 +48,13 @@ theorem mul_eq : [0x59,0x48,0x0f,0xaf,0xc1] = assemble [pop .rcx, BinOp.mul.inst
 theorem code_eq (t : Tree) : code t = assemble t.expr.code := by
   induction t with
   | const n => exact const_eq n
-  | neg a ih => simp [code, Tree.expr, Expr.code, assemble_append, ih, neg_eq]
-  | add a b ia ib => simp [code, Tree.expr, Expr.code, assemble_append, ia, ib, push_eq, add_eq, List.append_assoc]
-  | sub a b ia ib => simp [code, Tree.expr, Expr.code, assemble_append, ia, ib, push_eq, sub_eq, List.append_assoc]
-  | mul a b ia ib => simp [code, Tree.expr, Expr.code, assemble_append, ia, ib, push_eq, mul_eq, List.append_assoc]
+  | neg a ih => simp only [code, Tree.expr, Expr.code, assemble_append, ih, neg_eq]
+  | add a b ia ib => simp only [code, Tree.expr, Expr.code, assemble_append, ia, ib, push_eq, add_eq]
+  | sub a b ia ib => simp only [code, Tree.expr, Expr.code, assemble_append, ia, ib, push_eq, sub_eq]
+  | mul a b ia ib => simp only [code, Tree.expr, Expr.code, assemble_append, ia, ib, push_eq, mul_eq]
 
 theorem image_eq (t : Tree) : image t = executable t.expr := by
-  simp [image, executable, program, assemble_append, prologue_eq, code_eq, epilogue_eq, List.append_assoc]
+  simp only [image, executable, program, assemble_append, prologue_eq, code_eq, epilogue_eq, List.append_assoc]
 
 theorem code_bound (t : Tree) : (code t).length ≤ 7 * nodes t := by
   induction t <;> simp_all [code, nodes, List.length_append] <;> omega

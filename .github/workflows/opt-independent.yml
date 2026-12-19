@@ -20,43 +20,14 @@ jobs:
             proofs/shifted-wasm
             benchmarks/cross-language-v1/repair_context
             scripts
+            proofs/rattle-list
+            web
       - name: Provision verified SEMAPRAX release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/verified"
           proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
-      - name: Inventory the released native and Core Wasm output
-        run: |
-          cd benchmarks/cross-language-v1/repair_context
-          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
-            --working-directory="$PWD" --setenv=PATH="$PATH" \
-            /usr/bin/python3 -B - "$RUNNER_TEMP/verified/semaprax" <<'PY'
-          from exprc_pair import CASES
-          from common import run_ok,REPO_ROOT
-          from pathlib import Path
-          import sys,tempfile,subprocess
-          spx=sys.argv[1]
-          with tempfile.TemporaryDirectory() as tmp:
-              root=Path(tmp)
-              run_ok([spx,"build",str(REPO_ROOT/"proofs/postfix/compiler.spx"),"--target","native","-o",str(root/"compiler")],root,timeout=60)
-              for i,(name,source,value) in enumerate(CASES):
-                  d=root/name
-                  d.mkdir()
-                  (d/"input.post").write_bytes(source)
-                  mod=run_ok([str(root/"compiler"),"input.post"],d,timeout=10)
-                  (d/"test.spx").write_bytes(mod)
-                  for target,out in (("native","app"),("wasm","pkg")):
-                      run_ok([spx,"build","test.spx","--target",target,"-o",str(d/out)],d,timeout=60)
-                  import zlib,base64
-                  print("NATIVE",i,base64.b64encode(zlib.compress((d/"app").read_bytes())).decode())
-                  if i in (0,5,6,7):
-                      print(run_ok(["objdump","-d","--disassemble=main","app"],d,timeout=10).decode())
-                      for op in ("add","mul","sub"):
-                          print(run_ok(["objdump","-d","--disassemble=spx_rt_"+op,"app"],d,timeout=10).decode()[:2000])
-          PY
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: anthropics/rattle
@@ -90,3 +61,13 @@ jobs:
             --working-directory="$PWD" --setenv=PATH="$PATH" \
             --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
             /bin/bash -ec 'lean -j1 -o Portable.olean Portable.lean && lean -j1 Independent.lean'
+      - name: Check production outputs
+        run: |
+          cd benchmarks/cross-language-v1/repair_context
+          python3 -B -m unittest test_native_elf test_production_wasm
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=3200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            --working-directory="$PWD" --setenv=PATH="/usr/bin:/bin:$PATH" \
+            /usr/bin/python3 -B production_replay.py "$RUNNER_TEMP/verified/semaprax" "$(which lean)" > "$RUNNER_TEMP/production.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/production.json" | sed 's/^/PRODUCTION_TRACE /'

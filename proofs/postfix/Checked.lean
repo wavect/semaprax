@@ -44,7 +44,7 @@ def finish (w : Word) (ret : Nat) : List Nat → StateIO → Option (List Nat ×
 theorem write_result (w : Word) (ret : Nat) :
     finish w ret suffix {} = some (delivered w ret, if ret = 8 then 0 else 1) := by
   by_cases h : ret = 8
-  · subst ret; rfl
+  · subst ret; simp [finish, suffix]
   · simp [finish, suffix, h]
 
 def run (image : List Nat) (a c : Word) (tail : List Word) (ret : Nat) :
@@ -85,7 +85,7 @@ theorem exact_result (e : Postfix.Expr) (h : (Postfix.code e).length ≤ 31)
   · subst ret
     rw [compiled e h, ← PostfixLinux.compiled e h a c tail, PostfixLinux.signed_result e h]
     rfl
-  · rw [observed e h, if_neg hr, if_neg hr]
+  · rw [observed e h, ite_eq_right hr, ite_eq_right hr]
     rfl
 
 example : finish 42 3 suffix {} = some ([42,0,0],1) := by decide

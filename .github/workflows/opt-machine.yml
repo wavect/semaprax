@@ -34,7 +34,7 @@ jobs:
       - name: Check both compilers on the independent x86 model
         run: |
           cd benchmarks/cross-language-v1/repair_context
-          python3 -B -m unittest test_model_guest
+          python3 -B -m unittest test_model_guest test_checked_kernel test_x86_image
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
             -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
@@ -43,6 +43,12 @@ jobs:
             /usr/bin/python3 -B model_pair.py --exprc "$RUNNER_TEMP/rattle/out/exprc" \
             --runner "$RUNNER_TEMP/x86-run-3237c14-linux-x86_64/bin/x86-run" > "$RUNNER_TEMP/model.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/model.json" | sed 's/^/MODEL_TRACE /'
+      - name: Provision verified SEMAPRAX release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
       - name: Verify the pinned Lean distribution
         if: ${{ !cancelled() }}
         env:
@@ -58,10 +64,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -eo pipefail
-          for unit in Model X86 Linux Stack Memory Checked Refine; do
+          for unit in Model X86 Linux Stack Memory Refine Checked; do
             sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
               -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
               --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
               "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 -o "$unit.olean" "$unit.lean" 2>&1 | tee "$RUNNER_TEMP/$unit.log"
             if grep -E 'sorryAx|declaration uses .sorry.' "$RUNNER_TEMP/$unit.log"; then exit 1; fi
           done
+      - name: Require exact output and nonzero exit on a failed write
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/checked_replay.py \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" --lean "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" \
+            --runner "$RUNNER_TEMP/x86-run-3237c14-linux-x86_64/bin/x86-run" > "$RUNNER_TEMP/write.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/write.json" | sed 's/^/WRITE_TRACE /'

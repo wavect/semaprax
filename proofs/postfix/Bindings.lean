@@ -38,7 +38,9 @@ def lowerStep (ins : Postfix.Instr) (s : State) : Option State :=
   | .add, b :: a :: rest => some (store s (.add a b) rest)
   | .sub, b :: a :: rest => some (store s (.sub a b) rest)
   | .mul, b :: a :: rest => some (store s (.mul a b) rest)
-  | _, _ => none
+  | .neg, [] => none
+  | .add, [] | .sub, [] | .mul, [] => none
+  | .add, [_] | .sub, [_] | .mul, [_] => none
 
 theorem store_valid (s : State) (rhs : RHS) (rest : List Nat)
     (h : ∀ i ∈ rest, i < s.next) : valid (store s rhs rest) := by
@@ -88,11 +90,7 @@ theorem lower_step_agrees (ins : Postfix.Instr) (s : State) (h : valid s) :
       · intro i hi
         apply h
         simp_all
-  all_goals
-    cases ins <;> cases e : s.stack with
-    | nil => simp_all [projection, Postfix.step]
-    | cons x xs =>
-      cases xs <;> simp_all [projection, Postfix.step]
+  all_goals simp_all [projection, Postfix.step]
 
 def lowerRun : List Postfix.Instr → State → Option State
   | [], s => some s

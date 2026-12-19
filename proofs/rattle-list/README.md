@@ -115,7 +115,10 @@ change.
 ## Dynamic evidence (backends)
 
 `bench.py` builds each program from the authenticated fixture declarations,
-plus a chunked input builder and an order-sensitive `i64` fingerprint. Chunks
+plus an input builder and an order-sensitive `i64` fingerprint. For the ramp,
+a balanced range builder has logarithmic call depth and constant source size.
+This avoids the very large unrolled source at 8192. Other distributions use
+chunks that
 hold 32 elements, which keeps nesting under the 128-level limit and `cat`
 recursion depth at 32 or less. It runs:
 
@@ -204,22 +207,52 @@ python3 -I proofs/rattle-list/rl.py bench --semaprax "$PWD/target/debug/semaprax
   successful execution only. It does not prove lowering, ABI, termination
   under the 256-frame call depth, or the 8192-node spine bound. Mathematical
   equivalence is kept separate from execution and from #1013.
-- No tail-call elimination is assumed. `reverse_onto` still uses one frame per
-  element, so its admitted domain is expected to match the reference's, not to
-  exceed it.
-- Backend results cross the scalar boundary as one `i64` fingerprint, not the
-  full vector. The fingerprint is order- and length-sensitive, but it is a
-  hash.
-- Logical `cons`/`uncons` counts come from the Python model of the
-  authenticated definitions, not from backend counters. Interpreter steps are
-  the only real dynamic logical-work measure.
-- Physical memory measures are coarse: native child `ru_maxrss` and Wasm
-  linear-memory bytes. Per-node live and total allocation counts are not
-  observable without compiler edits.
-- The O0 native leg depends on the PATH shim. The CLI itself only builds at
-  `-O2`.
+- No tail-call elimination is assumed. The extra wrapper costs one frame.
+- The scalar export returns a fingerprint. For each successful non-mutant
+  native and Wasm case a separate observation copy checks every element.
+  Native probes walk the root allocation chain just before cleanup. Wasm
+  probes expose only the private heap cursor and memory in a disposable copy
+  after validating the exact memory, global and export layouts. Neither copy
+  is used for timing, distribution or a public ABI.
+- These definitions allocate the result head last and allocate no cells in
+  the fingerprint traversal. Observers follow tails from that last cell and
+  compare the entire vector with the independent oracle. The output of
+  the original entry must also agree with the observation copy.
+- Node counts measure list cells only. There are no intermediate frees before
+  root cleanup or reset, so peak live nodes equal total nodes. Logical
+  construction and traversal counts come from the separate source model.
 - The interpreter's `run` route may refuse these List programs. If so, the
   refusal is recorded and mutant scoring falls back to native or Wasm.
 - Triage witnesses are a fixed small set. `exhausted_search` means only that
   no small counterexample was found.
 - Generated certificates are unreviewed candidates and carry no approval.
+
+## #1017 decision from the Linux execution
+
+Keep the reference as the default. The [bounded Linux job](https://github.com/wavect/semaprax/actions/runs/50525726873)
+used v0.10.1 for 96 regular cases plus three held-out cases and bisection,
+with 1400 MiB memory and no swap. [Raw observations](linux-observations.json)
+include distributions, failures, program and tool digests and control runs.
+
+| 197-element held-out input | Reference | Accumulator | Control |
+| --- | ---: | ---: | ---: |
+| Physical list cells at peak and total | 19892 | 586 | 389 |
+| Native O0 median, µs | 2398 | 678 | 659 |
+| Native O2 median, µs | 1944 | 649 | 619 |
+| Wasm median, µs | 324 | 47 | 37 |
+
+Subtracting the input control leaves 19503 versus 197 cells. Each cell cost
+32 bytes on this native host and 16 bytes in Wasm. Native times include
+process launch. Wasm times are in-engine. Five timings per cell are a local
+sample. Logical construction is n(n+1)/2 versus n for the admitted model.
+The [proof receipts](comparison.json) include proof bytes, kernel timings and
+authored and generated lexical tokens. No repair model ran in this benchmark.
+Actual development token usage is unavailable.
+
+On O0, O2 and Wasm, the reference succeeded through 254 and refused 255.
+The accumulator succeeded through 253 and refused 254. Thus the largest
+common observed successful ramp size across those three lanes is 253.
+The interpreter refused the match expression (SPX-F102), including at zero,
+so there is no common size across all four. Depth exhaustion at 8192 is
+distinct from the list length refusal at 8193. The lower allocation count
+cannot justify shrinking the admitted domain.

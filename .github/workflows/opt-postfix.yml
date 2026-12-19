@@ -31,20 +31,7 @@ jobs:
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
             --setenv=PATH="$PATH" --working-directory="$PWD/proofs/postfix" \
-            /bin/bash -euc '
-              compiler="$1"
-              "$compiler" fmt compiler.spx --check
-              "$compiler" check compiler.spx
-              "$compiler" build compiler.spx --target native -o "$PWD/translator"
-              ./translator sample.post > observed.spx
-              diff -u sample.spx observed.spx
-              status=0
-              ./translator rejected.post > rejected.out 2> rejected.err || status=$?
-              test "$status" = 2 && test ! -s rejected.out || exit 1
-              printf "invalid expression\n" | diff -u - rejected.err
-              "$compiler" check observed.spx
-              "$compiler" fmt observed.spx --check
-            ' _ "$RUNNER_TEMP/verified/semaprax"
+            /bin/bash ./walkthrough.sh "$RUNNER_TEMP/verified/semaprax"
       - name: Verify the independent reader and trace
         if: ${{ !cancelled() }}
         working-directory: benchmarks/cross-language-v1/repair_context

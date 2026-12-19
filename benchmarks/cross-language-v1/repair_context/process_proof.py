@@ -73,11 +73,9 @@ def lean_run(lean, root, filename, program, output=None, reject=False):
     if reject:
         require(
             result.returncode == 1
-            and "error:" in result.stdout
-            and (
-                "tactic 'rfl' failed" in result.stdout.lower()
-                or "type mismatch" in result.stdout.lower()
-            )
+            and result.stdout.count("error:") == 1
+            and "error: Tactic `rfl` failed" in result.stdout
+            and "is not definitionally equal to the right-hand side" in result.stdout
             and "heartbeat" not in result.stdout
             and "timeout" not in result.stdout,
             result.stdout[:900],

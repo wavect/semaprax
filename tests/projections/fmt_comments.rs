@@ -507,11 +507,12 @@ fn commented_project_projections_bind_exact_source_and_keep_columns() {
     );
     assert_eq!(before["matches"][1], after["matches"][1]);
     std::fs::write(&app, "invalid").unwrap();
-    let (status, bytes, _) = cli(&["query", p, "--json"]);
+    // Query reserves stdout for complete results even with --json.
+    let (status, bytes, err) = cli(&["query", p, "--json"]);
     assert_eq!(status, 1);
-    let failure: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(failure["code"].as_str().unwrap().starts_with("SPX-"));
-    assert!(failure.get("matches").is_none());
+    assert!(bytes.is_empty());
+    assert!(err.contains("error[SPX-"), "{err}");
+    assert!(!err.contains("SPX-V213"), "{err}");
 }
 
 #[test]

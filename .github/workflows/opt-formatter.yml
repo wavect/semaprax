@@ -26,6 +26,9 @@ jobs:
       - name: Fetch locked dependencies
         run: cargo fetch --locked --target x86_64-unknown-linux-gnu
 
+      - name: Verify the independent reconstruction controls
+        working-directory: benchmarks/cross-language-v1/repair_context
+        run: python3 -m unittest test_edits_cost
       - name: Run formatter, diagnostics and usage checks only
         run: |
           cargo test --no-fail-fast --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
@@ -44,3 +47,24 @@ jobs:
         run: |
           python3 benchmarks/cross-language-v1/repair_context/edits_cost.py \
             --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --capture
+      - name: Provision pinned tokenizers separately for the comparison
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tokens"
+          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
+          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
+      - name: Measure both vocabularies offline under a memory limit
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --working-directory="$PWD" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
+            "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/edits_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" > "$RUNNER_TEMP/counts.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/counts.json" | sed 's/^/COUNT_TRACE /'
+      - name: Exercise the same cases against the branch compiler
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --setenv=PATH="$PATH" --working-directory="$PWD" \
+            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/variant_cases.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" > "$RUNNER_TEMP/variants.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/variants.json" | sed 's/^/VARIANT_TRACE /'

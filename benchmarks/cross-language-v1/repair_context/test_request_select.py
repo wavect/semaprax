@@ -8,6 +8,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -137,6 +138,28 @@ class FixtureCompiler(unittest.TestCase):
                       scoring_max_bytes=rs.MAX_OUTPUT_BYTES, timeout=30.0, output=None)
         values.update(overrides)
         return argparse.Namespace(**values)
+
+    @REAL
+    def test_bounded_worker_agrees_with_pinned_counter(self) -> None:
+        path = self.spec({"label": "東京", "value": "a" * 250})
+        for tokenizer in sorted(rs.PINNED_TOKENIZERS):
+            args = self.args(path, tokenizer=tokenizer)
+            data, diagnostic = rs.select(args, argv=FAKE)
+            expected, direct = rs.select(args, COUNTER, FAKE)
+            self.assertEqual(data, expected)
+            self.assertEqual(diagnostic["counts"], direct["counts"])
+            self.assertEqual(diagnostic["tokenizer"], direct["tokenizer"])
+
+    def test_excess_worker_memory_discards_all_scores(self) -> None:
+        path = self.spec({"text": "é"})
+        with patch("scoring._rss", return_value=2**31):
+            _, diagnostic = rs.select(self.args(path), argv=FAKE)
+            self.assertEqual(diagnostic["reason"], "fallback_scoring_budget")
+            self.assertEqual(diagnostic["selected"], "json")
+            self.assertTrue(all(c["request_tokens"] is None for c in diagnostic["counts"].values()))
+            with self.assertRaises(CheckedFailure) as caught:
+                rs.select(self.args(path, max_request_tokens=1), argv=FAKE)
+            self.assertEqual(caught.exception.reason, "request_too_large")
 
     def test_explicit_encoding_cannot_bypass_request_limit(self) -> None:
         args = self.args(self.spec({}), encoding="json", max_request_tokens=1, scoring_max_bytes=0)

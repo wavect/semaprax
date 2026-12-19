@@ -89,3 +89,20 @@ historical bytes in both formats. The selector used freshly replayed bytes for
 every comparison. These six inputs are a qualification set, not a held-out
 repair trial. The local suite also covers a multilingual and escaping fixture,
 peer incompatibility, and a hard token cap on explicit requests.
+
+## Scoring budget
+
+The local request builder scores both alternatives in one offline worker
+with an eight-second CPU limit, twelve-second wall deadline and 512 MiB
+sampled RSS ceiling. Linux also applies an address-space limit. On macOS
+the resident limit is sampled, so transient peaks can exceed it. Requests
+over 16 MiB per alternative skip scoring. A worker refusal discards all
+partial scores. Only an admitted representation that fits the conservative
+byte bound can be returned when a token limit was supplied.
+
+The saved replay cross-checks each worker result with a separate in-process
+count. Median worker time was 316 ms across 24 choices, maximum 470 ms.
+Peak RSS was 162840576 bytes in the replay parent and 118013952 bytes for
+the largest child, measured separately. Startup and loading the pinned
+vocabulary are included in each worker time. Avoid repeated selection on
+a latency-sensitive path until the cost of retaining a worker is measured.

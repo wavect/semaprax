@@ -25,6 +25,8 @@ from common import (  # noqa: E402
     compiler_argv, dumps, max_rss_bytes, run_ok, sha256, strict_json, write_new,
 )
 
+from scoring import BoundedCounter  # noqa: E402
+
 SCHEMA = "semaprax.repair-context.request-selection.v1"
 REPLAY_SCHEMA = "semaprax.repair-context.request-selection-replay.v1"
 MODEL_TEXT_HEADER = b"SEMAPRAX-MODEL-TEXT 2\n"
@@ -152,7 +154,7 @@ def admitted_encodings(peer_accepts: list[str]) -> tuple[list[str], int]:
     return [encoding for encoding in ENCODINGS if encoding in accepted], sum(offer not in PEER_OFFERS for offer in peer_accepts)
 
 
-def choose(requests: dict[str, bytes], counter: TokenCounter, tokenizer: str,
+def choose(requests: dict[str, bytes], counter: TokenCounter | BoundedCounter, tokenizer: str,
            max_request_tokens: int | None, scoring_max_bytes: int) -> dict[str, Any]:
     """Pick the admitted request with the fewest tokens; JSON wins ties."""
     if not requests:
@@ -162,7 +164,7 @@ def choose(requests: dict[str, bytes], counter: TokenCounter, tokenizer: str,
     counts: dict[str, dict[str, Any]] = {name: {"request_bytes": len(data), "request_tokens": None} for name, data in requests.items()}
     unavailable = None
     identity = None
-    if any(len(data) > scoring_max_bytes for data in requests.values()):
+    if any(len(data) > min(scoring_max_bytes, MAX_OUTPUT_BYTES) for data in requests.values()):
         unavailable = "scoring_limit"
     else:
         try:
@@ -202,7 +204,6 @@ def choose(requests: dict[str, bytes], counter: TokenCounter, tokenizer: str,
 
 def select(args: argparse.Namespace, counter: TokenCounter | None = None, argv: list[str] | None = None) -> tuple[bytes, dict[str, Any]]:
     argv = argv or compiler_argv(args.semaprax)
-    counter = counter or TokenCounter()
     admitted, ignored_offers = admitted_encodings(args.peer_accepts.split(","))
     if args.encoding != "auto" and args.encoding not in admitted:
         raise CheckedFailure("peer_incompatible", f"peer does not accept explicit encoding {args.encoding}")
@@ -217,13 +218,15 @@ def select(args: argparse.Namespace, counter: TokenCounter | None = None, argv: 
     if args.encoding != "auto":
         request = frame_request(args.encoding, view, args.frame, task_text)
         if args.max_request_tokens is not None:
-            decision = choose({args.encoding: request}, counter, args.tokenizer,
+            requests = {args.encoding: request}
+            decision = choose(requests, counter or BoundedCounter(requests), args.tokenizer,
                               args.max_request_tokens, args.scoring_max_bytes)
             return request, {"schema": SCHEMA, "profile": view.profile, **decision}
         return request, {"schema": SCHEMA, "profile": view.profile, "selected": args.encoding,
                          "reason": "explicit_encoding", "tokenizer": None,
                          "counts": {args.encoding: {"request_bytes": len(request), "request_tokens": None}}}
     requests = {name: frame_request(name, view, args.frame, task_text) for name in admitted}
+    counter = counter or BoundedCounter(requests)
     rss_before = max_rss_bytes(resource.RUSAGE_SELF)
     with Stopwatch() as watch:
         decision = choose(requests, counter, args.tokenizer, args.max_request_tokens, args.scoring_max_bytes)
@@ -276,7 +279,10 @@ def replay_saved(args: argparse.Namespace) -> dict[str, Any]:
                 for frame in ("json-string", "raw"):
                     requests = {name: frame_request(name, view, frame, "") for name in ENCODINGS}
                     with Stopwatch() as watch:
-                        decision = choose(requests, counter, tokenizer, None, MAX_OUTPUT_BYTES * 2)
+                        decision = choose(requests, BoundedCounter(requests), tokenizer, None, MAX_OUTPUT_BYTES)
+                    for key, data in requests.items():
+                        if decision["counts"][key]["request_tokens"] != counter.count(data, tokenizer):
+                            raise CheckedFailure("recount_mismatch", "worker and local recount must agree")
                     cheapest = min(item["request_tokens"] for item in decision["counts"].values())
                     holds = decision["counts"][decision["selected"]]["request_tokens"] <= cheapest
                     all_hold = all_hold and holds

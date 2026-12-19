@@ -4,9 +4,9 @@
     {
       "case": "examples/banking_ledger.spx",
       "compiler_seconds": {
-        "produce": 0.544882,
-        "replay": 0.536675,
-        "revalidate": 0.473104
+        "produce": 0.849607,
+        "replay": 0.477255,
+        "revalidate": 0.498528
       },
       "json_matches_saved": true,
       "model_text_matches_saved": true,
@@ -26,7 +26,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.018539,
+            "scoring_seconds": 0.227028,
             "selected": "model-text",
             "selected_is_cheapest": true
           },
@@ -48,7 +48,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.017894,
+            "scoring_seconds": 0.242524,
             "selected": "model-text",
             "selected_is_cheapest": true
           }
@@ -66,7 +66,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.027486,
+            "scoring_seconds": 0.390337,
             "selected": "model-text",
             "selected_is_cheapest": true
           },
@@ -88,7 +88,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.026211,
+            "scoring_seconds": 0.408346,
             "selected": "model-text",
             "selected_is_cheapest": true
           }
@@ -98,9 +98,9 @@
     {
       "case": "examples/banking_ledger.spx",
       "compiler_seconds": {
-        "produce": 0.497982,
-        "replay": 0.493936,
-        "revalidate": 0.511255
+        "produce": 0.523152,
+        "replay": 0.486091,
+        "revalidate": 0.483938
       },
       "json_matches_saved": false,
       "model_text_matches_saved": false,
@@ -120,7 +120,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.000993,
+            "scoring_seconds": 0.213282,
             "selected": "json",
             "selected_is_cheapest": true
           },
@@ -142,7 +142,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.000921,
+            "scoring_seconds": 0.208981,
             "selected": "json",
             "selected_is_cheapest": true
           }
@@ -160,7 +160,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.001462,
+            "scoring_seconds": 0.392069,
             "selected": "json",
             "selected_is_cheapest": true
           },
@@ -182,7 +182,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.001377,
+            "scoring_seconds": 0.357011,
             "selected": "json",
             "selected_is_cheapest": true
           }
@@ -192,9 +192,9 @@
     {
       "case": "examples/http_app_routing.spx",
       "compiler_seconds": {
-        "produce": 0.697747,
-        "replay": 0.969093,
-        "revalidate": 0.846938
+        "produce": 0.634578,
+        "replay": 0.663342,
+        "revalidate": 0.621681
       },
       "json_matches_saved": false,
       "model_text_matches_saved": false,
@@ -214,7 +214,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.080184,
+            "scoring_seconds": 0.267304,
             "selected": "model-text",
             "selected_is_cheapest": true
           },
@@ -236,7 +236,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.085679,
+            "scoring_seconds": 0.280411,
             "selected": "model-text",
             "selected_is_cheapest": true
           }
@@ -254,7 +254,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.143561,
+            "scoring_seconds": 0.46862,
             "selected": "model-text",
             "selected_is_cheapest": true
           },
@@ -276,7 +276,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.130459,
+            "scoring_seconds": 0.470328,
             "selected": "model-text",
             "selected_is_cheapest": true
           }
@@ -286,9 +286,9 @@
     {
       "case": "examples/http_app_routing.spx",
       "compiler_seconds": {
-        "produce": 0.703027,
-        "replay": 0.652651,
-        "revalidate": 0.691477
+        "produce": 0.648581,
+        "replay": 0.617097,
+        "revalidate": 0.607186
       },
       "json_matches_saved": false,
       "model_text_matches_saved": false,
@@ -308,7 +308,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.002828,
+            "scoring_seconds": 0.222731,
             "selected": "model-text",
             "selected_is_cheapest": true
           },
@@ -330,7 +330,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.002674,
+            "scoring_seconds": 0.21109,
             "selected": "model-text",
             "selected_is_cheapest": true
           }
@@ -348,7 +348,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.004112,
+            "scoring_seconds": 0.372777,
             "selected": "model-text",
             "selected_is_cheapest": true
           },
@@ -370,7 +370,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.003889,
+            "scoring_seconds": 0.380706,
             "selected": "model-text",
             "selected_is_cheapest": true
           }
@@ -380,9 +380,9 @@
     {
       "case": "examples/calculator-project/semaprax.toml",
       "compiler_seconds": {
-        "produce": 0.079821,
-        "replay": 0.078767,
-        "revalidate": 0.138767
+        "produce": 0.141515,
+        "replay": 0.088019,
+        "revalidate": 0.085855
       },
       "json_matches_saved": false,
       "model_text_matches_saved": false,
@@ -402,7 +402,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.001385,
+            "scoring_seconds": 0.227733,
             "selected": "json",
             "selected_is_cheapest": true
           },
@@ -424,7 +424,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.001313,
+            "scoring_seconds": 0.188026,
             "selected": "json",
             "selected_is_cheapest": true
           }
@@ -442,7 +442,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.002091,
+            "scoring_seconds": 0.352276,
             "selected": "json",
             "selected_is_cheapest": true
           },
@@ -464,7 +464,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.00203,
+            "scoring_seconds": 0.36785,
             "selected": "json",
             "selected_is_cheapest": true
           }
@@ -474,9 +474,9 @@
     {
       "case": "examples/frame-payload-project/semaprax.toml",
       "compiler_seconds": {
-        "produce": 0.297395,
-        "replay": 0.265023,
-        "revalidate": 0.244389
+        "produce": 0.263695,
+        "replay": 0.262071,
+        "revalidate": 0.263884
       },
       "json_matches_saved": false,
       "model_text_matches_saved": false,
@@ -496,7 +496,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.001049,
+            "scoring_seconds": 0.223699,
             "selected": "json",
             "selected_is_cheapest": true
           },
@@ -518,7 +518,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.000952,
+            "scoring_seconds": 0.202096,
             "selected": "json",
             "selected_is_cheapest": true
           }
@@ -536,7 +536,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.001477,
+            "scoring_seconds": 0.434487,
             "selected": "json",
             "selected_is_cheapest": true
           },
@@ -558,7 +558,7 @@
               }
             },
             "reason": "fewest_tokens",
-            "scoring_seconds": 0.00142,
+            "scoring_seconds": 0.384956,
             "selected": "json",
             "selected_is_cheapest": true
           }
@@ -566,9 +566,9 @@
       }
     }
   ],
-  "children_max_rss_bytes": 70615040,
+  "children_max_rss_bytes": 118013952,
   "schema": "semaprax.repair-context.request-selection-replay.v1",
-  "self_max_rss_bytes": 163545088,
+  "self_max_rss_bytes": 162840576,
   "tokenizers": {
     "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
     "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"

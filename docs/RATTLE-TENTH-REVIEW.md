@@ -1,5 +1,9 @@
 # What happens to an expression on a second machine model?
 
+Status: experiment record covering stack memory and output failures in the tested executables.
+
+Audience: compiler contributors, tool authors and reviewers.
+
 20 December 2026 · [Direct comparison and input costs](RATTLE-NINTH-REVIEW.md) · [Executable replay](../.github/workflows/opt-machine.yml)
 
 The ninth review proved the value on an abstract stack and compared real

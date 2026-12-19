@@ -1,5 +1,9 @@
 # What can an agent verify about a compiler it just wrote?
 
+Status: experiment record covering translation from postfix expressions to checked source.
+
+Audience: compiler contributors, tool authors and reviewers.
+
 19 December 2026 · [Walkthrough](../proofs/postfix/README.md) · [Measured responses](../proofs/postfix/linux-observations.json) · [Grammar record](../proofs/postfix/grammar-observations.json)
 
 An agent translating an expression needs to know which input was accepted,

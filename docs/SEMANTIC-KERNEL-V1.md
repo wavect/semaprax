@@ -1322,3 +1322,37 @@ papering over:
    implementation sequence step 5 — not attempted here; doing it honestly
    needs the reification work in item 1 first, or the mechanized proof would
    cover a calculus with no checked connection to the real compiler.
+
+## Generated source oracle
+
+The differential harness evaluates its typed tree before rendering each
+module. A call has its own frame. Parameter position, local declaration
+position, counted-loop counter and result identify slots. Argument values
+are computed left to right. The first failing check terminates evaluation.
+A false precondition prevents entry, and the postcondition observes the
+computed result. Integer operations check the selected width. Boolean
+operators and conditionals evaluate only the reached operand or arm.
+
+The evaluator shares the generator's type tags, AST and observation format.
+Its expected values use no compiler parser, binder, HIR, exporter or backend.
+The admitted generator has no closures, same-frame shadowing or imports.
+Repeated parameter spelling across frames and reversed names within the
+two-slot fixture exercise distinct lexical owners. The graph check follows
+both contracts, result and body on original and canonical source. The
+shrinker preserves the disputed case's transitive variable reads by owner,
+structural position and slot, even when two slots happen to hold equal values.
+It records those edges alongside seed, minimized source and lane traces.
+
+The ignored `instantiated_slot_obligations` test pins both inputs of the
+actual SMT postcondition query at all 25 pairs in −2 through 2, for two
+parameter spellings and both correct and swapped reads. It compares
+satisfiability of the negated implication with independent evaluation. All
+100 queries were admitted. The proof comparison covers only this fixture.
+A missing tool is no evidence. The 16 fixed PR seeds remain unchanged.
+For a separate rotating sample set `SEMAPRAX_DIFFERENTIAL_START=32`,
+`SEMAPRAX_DIFFERENTIAL_SEEDS=64` and `SEMAPRAX_DIFFERENTIAL_REQUIRE_ALL=1`
+and run just `bounded_campaign_agrees_across_every_available_lane` with
+`--ignored --test-threads=1`. This range exercised 320 cases with zero
+unavailable backend lanes. The injected shared mistakes in the oracle tests
+cover wrong parameter binding, comparison inversion and eager evaluation.
+These finite results establish no general frontend correctness theorem.

@@ -11,7 +11,7 @@ type Eval = Result<i128, Observation>;
 
 // The grammar has lexical functions, no closures and no shadowing. An argument
 // slot belongs to its own call frame even when caller and callee use p0.
-type Frame = BTreeMap<String, i128>;
+use super::bindings::Frame;
 
 fn fault(domain: &str, code: u32) -> Observation {
     Observation::Failed {
@@ -106,12 +106,7 @@ fn call(module: &Module, f: &Function, args: Vec<i128>) -> Eval {
     if args.len() != f.parameters.len() {
         return Err(invalid());
     }
-    let mut env: Frame = f
-        .parameters
-        .iter()
-        .map(|(name, _)| name.clone())
-        .zip(args)
-        .collect();
+    let mut env = Frame::new(f, args);
     if let Some(pre) = &f.requires {
         if eval(module, &env, pre)? == 0 {
             return Err(fault("contract", 1));
@@ -344,4 +339,74 @@ fn source_oracle_catches_shared_faults_before_backend_divergence() {
         }
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn disputed_slot_is_preserved_even_if_a_wrong_read_returns_the_same_value() {
+    let a = binding_module("p0", "p1");
+    let b = binding_module("p1", "p0");
+    assert!(super::bindings::retains(&a, &b, "bind.sample"));
+    let mut wrong = b.clone();
+    wrong.helpers[0].tail = Expr::Variable(Type::I64, "p0".into());
+    assert!(!super::bindings::retains(&a, &wrong, "bind.sample"));
+    if let Expr::Call { arguments, .. } = &mut wrong.cases[0].tail {
+        arguments[1] = arguments[0].clone();
+    }
+    assert_eq!(evaluate(&a), evaluate(&wrong));
+}
+
+#[test]
+#[ignore = "explicit Z3, instantiated source obligations"]
+fn instantiated_slot_obligations() {
+    use semaprax::assurance_manifest::smt_discharge as smt;
+    let solver = smt::provision_from_env().unwrap();
+    let mut checked = 0;
+    for (a, b) in [("p0", "p1"), ("p1", "p0")] {
+        for swapped in [false, true] {
+            let mut module = binding_module(a, b);
+            if swapped {
+                module.helpers[0].tail = Expr::Variable(Type::I64, b.into());
+            }
+            let truth = (-2..=2)
+                .flat_map(|x| (-2..=2).map(move |y| (x, y)))
+                .map(|(x, y)| {
+                    // A failed requires excludes the input from the implication.
+                    let answer = call(&module, &module.helpers[0], vec![x, y]);
+                    (x, y, answer.is_ok() || answer == Err(fault("contract", 1)))
+                })
+                .collect::<Vec<_>>();
+            let program = semaprax::parse(&module.render(), "binding.spx").unwrap();
+            let f = program
+                .functions
+                .iter()
+                .find(|f| f.stable_id == "bind.project")
+                .unwrap();
+            let enc = smt::translate_function(f).unwrap();
+            let script = smt::render_postcondition_script(&enc, 0, 5000);
+            let literal = |v: i128| {
+                if v < 0 {
+                    format!("(- {})", -v)
+                } else {
+                    v.to_string()
+                }
+            };
+            for (x, y, valid) in truth {
+                let pin = format!(
+                    "(assert (= {} {}))\n(assert (= {} {}))\n(check-sat)",
+                    enc.parameter_symbols[0].symbol,
+                    literal(x),
+                    enc.parameter_symbols[1].symbol,
+                    literal(y)
+                );
+                let ground = script.replace("(check-sat)", &pin);
+                match smt::run(&solver, &ground, &smt::RunLimits::default()) {
+                    smt::Verdict::Unsat => assert!(valid),
+                    smt::Verdict::Sat(_) => assert!(!valid),
+                    v => panic!("unsupported ground query: {v:?}"),
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 100);
 }

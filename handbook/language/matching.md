@@ -112,5 +112,5 @@ match own step { IterStep::Done {} => false, IterStep::Yield { item, rest } => k
 Match where a value arrives, then work with plain scalars. If an arm needs its
 own `match`, move it into a named function with its own `@id`.
 
-Exact rules: [Refutable Match v1](https://github.com/wavect/semaprax/blob/main/docs/REFUTABLE-MATCH-V1.md),
-[RFC 0002](https://github.com/wavect/semaprax/blob/main/docs/RFC-0002-ALGEBRAIC-DATA.md).
+Exact rules: [Refutable Match v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/REFUTABLE-MATCH-V1.md),
+[RFC 0002](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RFC-0002-ALGEBRAIC-DATA.md).

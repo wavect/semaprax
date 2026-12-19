@@ -1,5 +1,22 @@
 # Targets: interpreter, native, web
 
+## Check permission before building
+
+From the [source checkout](../getting-started/source-tour.md), try a project
+that permits only native builds.
+
+```sh
+semaprax check examples/source-command-project --targets
+semaprax check examples/source-command-project --targets --target oci
+```
+
+The second command exits 1 with `SPX-J122`. The OCI package holds WebAssembly
+and needs the `wasm32` family. It cannot run as a container. A permitted
+family still needs a compatible profile, toolchain and destination machine.
+[See how the target check works](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RATTLE-SEVENTH-REVIEW.md).
+
+## Choose an output
+
 You can run a program in the interpreter, build it to a native executable, or
 build it to a WebAssembly package. After this page you can pick one and fix
 the usual failures.
@@ -62,7 +79,7 @@ semaprax build app.spx --target web --profile internal-strings-v1 \
 It needs a source file, `--target web` or `wasm`, and 1 to 32 `--export` ids.
 A project, another target or a missing export is a usage error (exit 2).
 Strings never cross the exported boundary. Spec:
-[Standalone internal String Web package v1](https://github.com/wavect/semaprax/blob/main/docs/WASM-INTERNAL-STRINGS-WEB-V1.md).
+[Standalone internal String Web package v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/WASM-INTERNAL-STRINGS-WEB-V1.md).
 
 ## Check a web package
 
@@ -74,7 +91,7 @@ node scripts/verify-wasm-scalar-exports.mjs dist/calculator-web   # source check
 
 `semaprax.scalar-exports.json` lists the exported functions. A build only
 writes files. Serving them and loading the module is your app's job; follow the
-[calculator browser consumer](https://github.com/wavect/semaprax/blob/main/examples/calculator-web/README.md).
+[calculator browser consumer](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/calculator-web/README.md).
 
 ## Edit and re-run (hot reload)
 
@@ -125,8 +142,8 @@ printf '%s\n' \
 Use `--jsonl` for tools. The VS Code extension drives this for you
 ([editor setup](../getting-started/editor.md)). Native and Wasm swapping are
 not supported; `--source-agent` is refused by the public binary.
-Specs: [Hot Reload Watcher v1](https://github.com/wavect/semaprax/blob/main/docs/HOT-RELOAD-WATCHER-V1.md),
-[Hot Reload Session v1](https://github.com/wavect/semaprax/blob/main/docs/HOT-RELOAD-SESSION-V1.md).
+Specs: [Hot Reload Watcher v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HOT-RELOAD-WATCHER-V1.md),
+[Hot Reload Session v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HOT-RELOAD-SESSION-V1.md).
 
 ## Check the environment
 
@@ -149,7 +166,7 @@ both are WebAssembly.
 
 **Next:** [Integrate with another language](integrations.md), or
 [prepare the package for review](shipping.md).
-References: [Interpreter v1](https://github.com/wavect/semaprax/blob/main/docs/INTERPRETER-V1.md),
-[Wasm Scalar Exports v1](https://github.com/wavect/semaprax/blob/main/docs/WASM-SCALAR-EXPORTS-V1.md),
-[OCI Deployable Artifact v1](https://github.com/wavect/semaprax/blob/main/docs/OCI-DEPLOYABLE-ARTIFACT-V1.md),
-[Native Callable ABI v3](https://github.com/wavect/semaprax/blob/main/docs/NATIVE-CALLABLE-ABI-V3.md).
+References: [Interpreter v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/INTERPRETER-V1.md),
+[Wasm Scalar Exports v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/WASM-SCALAR-EXPORTS-V1.md),
+[OCI Deployable Artifact v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OCI-DEPLOYABLE-ARTIFACT-V1.md),
+[Native Callable ABI v3](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/NATIVE-CALLABLE-ABI-V3.md).

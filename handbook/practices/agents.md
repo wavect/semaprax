@@ -123,5 +123,5 @@ build as `semaprax`, so the command works there. A standalone or crates.io
 development tooling, so do not build a product on it.
 
 The complete agent contract is the
-[Agent quick reference](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md),
+[Agent quick reference](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-QUICK-REFERENCE.md),
 printed verbatim by `semaprax help language`.

@@ -1,7 +1,18 @@
 # Cheatsheet
 
-The language and the command line of Semaprax 0.9.0 on one page. Each row links
+The language and the command line of Semaprax 0.11.0 on one page. Each row links
 to the page that explains it.
+
+## Read without writing
+
+| I want to… | Development command |
+| --- | --- |
+| Preview one file | `semaprax fmt hello.spx --check --edits` |
+| Find an unknown name | `semaprax check hello.spx --diagnostics 4 --code SPX-T202` |
+| Check which target families the project allows | `semaprax check . --targets` |
+
+See the [source tour](../getting-started/source-tour.md) if your installed
+compiler does not recognize these options.
 
 ## The daily loop
 

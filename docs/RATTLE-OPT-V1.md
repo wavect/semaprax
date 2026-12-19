@@ -1,5 +1,9 @@
 # Rattle comparison and SEMAPRAX experiments
 
+Status: branch experiment record. Results apply only to the cases described here.
+
+Audience: contributors, tool authors and reviewers.
+
 [Tracker #1004](https://github.com/wavect/semaprax/issues/1004) records the
 sources, design review, historical token counts and hypotheses. Work here
 uses SEMAPRAX main at `b9da4c83f`. The original comparison used `6564903`.

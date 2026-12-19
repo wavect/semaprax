@@ -124,6 +124,6 @@ operations against recorded replies with
 
 Usage patterns for each family are in [Ownership](../language/ownership.md),
 [Collections](../language/collections.md) and [Input and output](../language/io.md).
-Specs: [Network I/O](https://github.com/wavect/semaprax/blob/main/docs/BOUNDED-LANGUAGE-NETWORK-IO-V1.md),
-[Network services](https://github.com/wavect/semaprax/blob/main/docs/BOUNDED-NETWORK-SERVICES-V1.md),
-[HTTPS client I/O](https://github.com/wavect/semaprax/blob/main/docs/HTTPS-CLIENT-IO-V2.md).
+Specs: [Network I/O](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/BOUNDED-LANGUAGE-NETWORK-IO-V1.md),
+[Network services](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/BOUNDED-NETWORK-SERVICES-V1.md),
+[HTTPS client I/O](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HTTPS-CLIENT-IO-V2.md).

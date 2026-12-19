@@ -1,5 +1,9 @@
 # Reviewing invisible characters in source
 
+Status: development source reference for the checks described below.
+
+Audience: contributors, tool authors and reviewers.
+
 An author can legitimately put joiners in a name inside a string, or use
 direction marks in prose. These same characters can make a code review
 misleading. The [source review utility](../scripts/review_source_controls.py)

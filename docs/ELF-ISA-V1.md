@@ -1,5 +1,9 @@
 # Inspecting x86-64 ELF requirements
 
+Status: development source reference for the checks described below.
+
+Audience: contributors, tool authors and reviewers.
+
 Use this offline tool to answer one narrow question. Does the artifact's
 declared GNU x86-64 ISA level exceed the level you intend to deploy to?
 

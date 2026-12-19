@@ -172,4 +172,4 @@ move a helper to a project.
 Return `Option` or `Result` instead of a sentinel value such as `-1`, so
 callers must handle each case.
 
-Exact rules: [RFC 0002](https://github.com/wavect/semaprax/blob/main/docs/RFC-0002-ALGEBRAIC-DATA.md).
+Exact rules: [RFC 0002](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RFC-0002-ALGEBRAIC-DATA.md).

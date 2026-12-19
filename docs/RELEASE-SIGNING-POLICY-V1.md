@@ -1,35 +1,29 @@
 # Release signing and provenance policy v1
 
-Status: versioned trusted-identity policy and schema contract. The keyless
-workflow path is configured; no SEMAPRAX release is signed today, and only a
-completed hosted tag run with immutable assets can change that status.
+Status: versioned trusted-identity policy and schema contract.
 
 Audience: maintainers, release engineers, and security reviewers.
 
 ## Scope and current state
 
-[Issue #168](https://github.com/wavect/semaprax/issues/168) tracks signed,
-machine-verifiable tagged releases. Wavect GmbH authorized a v0.6.0 tag gate,
-but that gate has not produced a qualifying release. Generated code and the
-compiler have no signing or publication authority. Only the configured GitHub
-`publish-release` job can receive a short-lived OIDC token. Local work covers
-the provenance format, trusted identity, binding checks, and replay against an
-explicit historical trusted-root snapshot. Hosted signing and human review
-remain separate steps.
+The [v0.10.1 publication job](RELEASE-PROCESS.md#release-provenance-and-keyless-signing)
+signed the provenance that binds the manifest and archive digests. A checksum
+alone tells you whether bytes match a recorded value. To verify who published
+them, check the bundle, expected workflow identity and trusted roots too.
 
-**The release archives remain unsigned.** `docs/RELEASE-PROCESS.md`'s
-nonclaims correctly still say so, and this document must not be read as
-superseding that until the checklist below is actually completed and a real
-signed release has shipped.
+Only the configured GitHub `publish-release` job uses the release signing
+identity. Generated code and the compiler have no publication authority.
+The offline verifier uses the explicit historical trusted-root snapshot.
+It cannot tell you whether those roots are still current.
 
 ## Threat model
 
 | Threat | What defends against it today | What remains open |
 | --- | --- | --- |
-| **Artifact substitution** (a downloaded archive differs from what CI built) | `scripts/release-manifest.py` binds each archive's exact SHA-256 digest; `src/release_provenance.rs` independently re-hashes archive bytes against the manifest ([`verify_manifest_artifacts_on_disk`]) | No signature over the manifest exists yet, so a compromised mirror could still substitute a manifest *and* its archives together |
+| **Artifact substitution** (a downloaded archive differs from what CI built) | `scripts/release-manifest.py` binds each archive's exact SHA-256 digest; `src/release_provenance.rs` independently re-hashes archive bytes against the manifest ([`verify_manifest_artifacts_on_disk`]) | A substituted manifest can pass a checksum-only check. Verify the signed provenance and archive digests together. |
 | **Tag movement** (a tag is force-moved to a different commit after release) | `docs/RELEASE-PROCESS.md`'s "Never move or recreate a published release tag" rule; Git tag objects are content-addressed | This is a process rule, not a cryptographic one; nothing here detects a force-pushed tag after the fact |
-| **Compromised workflow** (a modified `ci.yml` builds from unexpected inputs or an unapproved ref) | The identity policy below binds a claimed signature to an exact `issuer`/`subject`/`workflow_ref`, checked by [`verify_signature_claim_binds_provenance`] | No real signature exists to carry that identity yet; a compromised workflow could still forge a structurally valid but unsigned claim, which is exactly why this module never treats claim validity as proof |
-| **Compromised maintainer account** (a valid GitHub credential publishes an unreviewed release) | `release-gate`'s required-check aggregation (`tests/offline_package/ci_release_gate.rs`) still must pass before `publish-release` runs; the configured keyless signing path is scoped to the workflow identity rather than a personal signing key | No qualifying hosted tag run has produced the immutable signed asset set, so the configured mitigation has no release evidence yet |
+| **Compromised workflow** (a modified `ci.yml` builds from unexpected inputs or an unapproved ref) | The identity policy below binds a claimed signature to an exact `issuer`/`subject`/`workflow_ref`, checked by [`verify_signature_claim_binds_provenance`] | A structurally valid claim alone cannot prove identity. Verify the signature and review the workflow that produced it. |
+| **Compromised maintainer account** (a valid GitHub credential publishes an unreviewed release) | `release-gate`'s required-check aggregation (`tests/offline_package/ci_release_gate.rs`) still must pass before `publish-release` runs; the configured keyless signing path is scoped to the workflow identity rather than a personal signing key | The workflow identity cannot establish that every change received appropriate human review. |
 | **Stale or revoked identity** (a signature claims an identity that was valid in the past but has since been revoked) | The identity policy is a single versioned table (this document), not per-signature configuration; the offline verifier checks the certificate and transparency evidence against the exact imported trusted-root snapshot | Offline replay has no ambient network or current revocation feed. It establishes validity under that historical root snapshot, not that the identity or key remains trusted today |
 | **Mirror or download corruption** (bit rot, a lossy proxy, an incomplete download) | SHA-256 digests already catch this (`docs/RELEASE-PROCESS.md`'s existing nonclaims) | Unchanged by this document |
 | **Replayed provenance** (an old, validly-signed provenance/signature pair is presented alongside a newer release's artifacts) | [`verify_signature_claim_binds_provenance`]'s `subject_digest` is a byte-exact digest of the *exact* provenance document under test; a claim computed over a different version's provenance bytes cannot match | None identified beyond digest binding, which is sufficient here because there is no shared key material across versions to replay |
@@ -159,8 +153,8 @@ transparency log, select/download a trust root, read a CI environment
 variable, or publish. The independent Rust consumer still parses the complete
 closed bundle framing before a caller-supplied offline verifier receives it.
 The current workflow invokes this builder and publishes a claim/root only on a
-qualifying tag after its release gate. No such signed hosted release has yet
-been accepted; the script alone remains no signature or publication evidence.
+qualifying tag after its release gate. See the [tag evidence](RELEASE-PROCESS.md#release-provenance-and-keyless-signing)
+for a published example.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -413,8 +407,8 @@ actually shipped with those assets. A successful run over a directory with no
 offline bundle material prints
 `status: VERIFIED UNSIGNED RELEASE`. That is a
 successful verification of an **unsigned** release, never evidence that a
-release was signed: no SEMAPRAX release is signed today and no signing key
-or qualifying hosted keyless run exists for this repository. Verifying,
+release was signed. The CLI’s general statement that no release has been
+signed is outdated. Read the status for the directory you supplied. Verifying,
 publishing, signing, and installing remain separate: this command performs
 only the first.
 
@@ -554,13 +548,10 @@ historical evidence are changed.
    The command itself now exists: `semaprax release verify <release-dir>`
    (see "The one documented command" above) performs binding, artifact,
    identity, and cryptographic Sigstore checks offline against explicitly
-   supplied root bytes. The release-process nonclaims must keep saying releases
-   are unsigned until item 6 holds.
-6. **Only after a real signed release has shipped**, update
-   `docs/RELEASE-PROCESS.md`'s nonclaims to stop describing releases as
-   unsigned, and add that release's own dated hosted-evidence section
-   recording the real signature/provenance assets, exactly as its existing
-   sections record archives today.
+   supplied root bytes.
+6. **Record each publication separately.** Link the exact hosted run and
+   list the assets that were signed and verified. Do not infer the status
+   of a different version from that record.
 7. **Rotate or revoke only through Wavect GmbH release maintainers**: an
    identity change requires a reviewed policy revision and a new exact-ID
    verifier, with old identity acceptance explicitly retired. Offline replay
@@ -584,9 +575,8 @@ remain five separate claims, exactly as issue #168 requires:
   checks extend across three documents instead of one.
 - **Authenticity** (were these bytes produced by the claimed identity?) is
   established for one held bundle/subject set only when the offline verifier
-  accepts it under the explicitly supplied historical trusted-root bytes. No
-  release is signed today, and local verifier capability is not hosted-release
-  evidence.
+  accepts it under the explicitly supplied historical trusted-root bytes. Check the
+  exact tag job separately for publication evidence.
 - **Provenance** (what exactly was bound: commit, workflow, toolchain, host
   class, artifact digests) is what `semaprax.release-provenance.v1` records.
 - **Reproducibility** (can a third party rebuild byte-identical artifacts)

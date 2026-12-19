@@ -1,5 +1,9 @@
 # Third Rattle review, 19 December 2026
 
+Status: branch experiment record. Results apply only to the cases described here.
+
+Audience: contributors, tool authors and reviewers.
+
 **A caller needs to know which promise changed, and an editor needs an
 exact change it can check.** This pass follows those decisions through the
 compiler, filesystem and measurement tools. The [first](RATTLE-OPT-V1.md)

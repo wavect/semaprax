@@ -53,7 +53,7 @@ agent Example {
 
 Only `propose` is `model fn`. Only `execute` is `effect fn`. Missing or
 duplicate IDs report `SPX-P124`. The full rules are in
-[Language-native Agent syntax](https://github.com/wavect/semaprax/blob/main/docs/LANGUAGE-NATIVE-AGENT-SYNTAX-V1.md).
+[Language-native Agent syntax](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/LANGUAGE-NATIVE-AGENT-SYNTAX-V1.md).
 
 Check and inspect the committed examples:
 
@@ -130,7 +130,7 @@ are explicit host choices with their own requirements.
 
 **Next:** [Budgets, checkpoints, and recovery](recovery.md).
 
-References: [Agent Runtime v1](https://github.com/wavect/semaprax/blob/main/docs/AGENT-RUNTIME-V1.md),
-[Runtime model routing v1](https://github.com/wavect/semaprax/blob/main/docs/RUNTIME-MODEL-ROUTING-V1.md),
-[Iterative lifecycle v2](https://github.com/wavect/semaprax/blob/main/docs/AGENT-ITERATIVE-LIFECYCLE-V2.md),
-[Typed effects v3](https://github.com/wavect/semaprax/blob/main/docs/AGENT-TYPED-EFFECTS-V3.md).
+References: [Agent Runtime v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-RUNTIME-V1.md),
+[Runtime model routing v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RUNTIME-MODEL-ROUTING-V1.md),
+[Iterative lifecycle v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-ITERATIVE-LIFECYCLE-V2.md),
+[Typed effects v3](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-TYPED-EFFECTS-V3.md).

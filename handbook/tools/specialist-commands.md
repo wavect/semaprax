@@ -43,12 +43,12 @@ and [Laws and proofs](../language/laws.md).
 call. There is no command for it, and a Component binary exists only behind a private
 feature that is off by default. For WebAssembly use the Core Wasm web package
 ([Targets](../projects/targets.md)). Specs:
-[Public scalar WIT](https://github.com/wavect/semaprax/blob/main/docs/PUBLIC-SCALAR-WIT-INTERFACE-V1.md),
-[private WIT boundary](https://github.com/wavect/semaprax/blob/main/docs/WIT-COMPONENT-BOUNDARY-V1.md).
+[Public scalar WIT](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PUBLIC-SCALAR-WIT-INTERFACE-V1.md),
+[private WIT boundary](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/WIT-COMPONENT-BOUNDARY-V1.md).
 
 Java/Kotlin (JNI) and Swift/Apple bridges, and public generic signatures, stay
-private or unsupported in 0.9.0. The
-[completion matrix](https://github.com/wavect/semaprax/blob/main/docs/COMPLETION-MATRIX.md)
+private or unsupported in 0.11.0. The
+[completion matrix](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/COMPLETION-MATRIX.md)
 gives each row's status.
 
 ## Serve one file
@@ -76,8 +76,8 @@ Release archives also ship `semapraxd`. `semapraxd --stdio [--manifest-path
 semaprax.toml]` is the older project session: it authenticates one project once and
 answers graph, context and test requests over the same framing. Prefer `service`
 for new work. Specs:
-[Agent Transport](https://github.com/wavect/semaprax/blob/main/docs/AGENT-TRANSPORT-V1.md),
-[Project Agent Transport v2](https://github.com/wavect/semaprax/blob/main/docs/PROJECT-AGENT-TRANSPORT-V2.md).
+[Agent Transport](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-TRANSPORT-V1.md),
+[Project Agent Transport v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PROJECT-AGENT-TRANSPORT-V2.md).
 
 `@semaprax/agent-workflow` (`packages/semaprax-agent-workflow` in a checkout) is a
 Node package that drives one bounded workflow, review then publish a function
@@ -94,7 +94,7 @@ restore carries no authority.
 | `semantic-cache-*` (eight commands) | Reuse checked project analysis across processes. Covered in [Context performance](../practices/context-performance.md). |
 | `retention-metadata-inventory`, `-plan`, `-persist`, `-load` | Decide which retained analysis subjects to keep, store the plan and its checkpoint, and restore them by exact digest. |
 
-Spec: [Retention metadata CLI](https://github.com/wavect/semaprax/blob/main/docs/SEMANTIC-RETENTION-METADATA-CLI-V1.md).
+Spec: [Retention metadata CLI](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-RETENTION-METADATA-CLI-V1.md).
 
 ## Version and contributor gates
 
@@ -104,7 +104,7 @@ semaprax quality-plan quick
 ```
 
 ```text
-{"schema":"semaprax.version.v1","version":"0.9.0","commit":null,"maturity":"beta","rust_min":"1.88"}
+{"schema":"semaprax.version.v1","version":"0.11.0","commit":null,"maturity":"beta","rust_min":"1.88"}
 ```
 
 `commit` is `null` for a build that recorded none. `quality-plan quick|changed|full

@@ -153,7 +153,7 @@ fn main() -> i64
 ```
 
 Each boundary appears as a node in the semantic graph. Status: partial, see
-[Unsafe Boundaries v1](https://github.com/wavect/semaprax/blob/main/docs/UNSAFE-BOUNDARIES-V1.md).
+[Unsafe Boundaries v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/UNSAFE-BOUNDARIES-V1.md).
 
 ## Resumable effects (preview)
 
@@ -161,7 +161,7 @@ A function can declare `yields Request -> Response` and `yield` one request at
 a time so a driver can answer it later. Only the interpreter engine and a Rust
 driver run this. Ordinary native and Wasm builds refuse it (`SPX-B116`,
 `SPX-W126`). Read
-[Resumable Effects v1](https://github.com/wavect/semaprax/blob/main/docs/RESUMABLE-EFFECTS-V1.md)
+[Resumable Effects v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RESUMABLE-EFFECTS-V1.md)
 before you use it.
 
 ## Ask for contracts and effects
@@ -175,4 +175,4 @@ semaprax doc examples/meaning.spx
 signatures, contracts, and effects as documentation. See
 [Driving Semaprax from an AI agent](../practices/agents.md).
 
-Exact rules: [RFC 0001](https://github.com/wavect/semaprax/blob/main/docs/RFC-0001.md).
+Exact rules: [RFC 0001](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RFC-0001.md).

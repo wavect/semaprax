@@ -4,6 +4,9 @@ Status: living internal implementation and trust-boundary map.
 
 Audience: compiler contributors and reviewers.
 
+New contributors can [trace a single edit](../handbook/getting-started/source-tour.md) first.
+For the branch that refuses stale evidence, see [strict comparison](LAW-SET-V1.md#experimental-strict-comparison).
+
 Use this page to find the code that owns a behavior and to see where trust
 checks happen. It is a contributor map, not a feature catalogue. For other
 questions, start here:

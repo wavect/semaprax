@@ -9,11 +9,11 @@ whole application.
 
 | Your goal | Route | Start here |
 | --- | --- | --- |
-| Call scalar functions from a browser | `build --target web` | [calculator-web](https://github.com/wavect/semaprax/blob/main/examples/calculator-web/README.md) |
-| Call Semaprax from Rust | Generated safe-Rust SDK | [calculator-rust](https://github.com/wavect/semaprax/blob/main/examples/calculator-rust/README.md) |
-| Exchange owned bytes with Rust or JavaScript | Owned-data SDK | [owned-data-rust](https://github.com/wavect/semaprax/tree/main/examples/owned-data-rust), [frame-payload-web](https://github.com/wavect/semaprax/blob/main/examples/frame-payload-web/README.md) |
-| Call a Rust host operation from Semaprax | Checked native Rust import | [Native Rust Interop v1](https://github.com/wavect/semaprax/blob/main/docs/NATIVE-RUST-INTEROP-V1.md) |
-| Embed checking in a Rust tool | Embedding API | [embedding-api](https://github.com/wavect/semaprax/blob/main/examples/embedding-api/README.md) |
+| Call scalar functions from a browser | `build --target web` | [calculator-web](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/calculator-web/README.md) |
+| Call Semaprax from Rust | Generated safe-Rust SDK | [calculator-rust](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/calculator-rust/README.md) |
+| Exchange owned bytes with Rust or JavaScript | Owned-data SDK | [owned-data-rust](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/examples/owned-data-rust), [frame-payload-web](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/frame-payload-web/README.md) |
+| Call a Rust host operation from Semaprax | Checked native Rust import | [Native Rust Interop v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/NATIVE-RUST-INTEROP-V1.md) |
+| Embed checking in a Rust tool | Embedding API | [embedding-api](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/embedding-api/README.md) |
 | Call from C or C++ | `c-header`, `cxx-shim`, `cxx-package` | below |
 | Describe functions as HTTP | `openapi` | below |
 
@@ -50,7 +50,7 @@ semaprax openapi-compat base.json candidate.json     # breaking change check
 
 `openapi` prints an OpenAPI document for the named functions, including the
 shared failure-status schema. `openapi-compat` compares two documents and
-reports whether the candidate breaks the base. Spec: [OpenAPI v1](https://github.com/wavect/semaprax/blob/main/docs/OPENAPI-V1.md).
+reports whether the candidate breaks the base. Spec: [OpenAPI v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OPENAPI-V1.md).
 
 ## Call Semaprax from Rust
 
@@ -58,7 +58,7 @@ The calculator example has two packages. The **setup package** reads Semaprax
 source and builds the SDK. The **consumer package** depends on the generated
 crate as an ordinary Cargo dependency and does not compile the compiler.
 
-Follow the [calculator README](https://github.com/wavect/semaprax/blob/main/examples/calculator-rust/README.md)
+Follow the [calculator README](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/calculator-rust/README.md)
 for tool paths. It names Clang, the archiver (on macOS `/usr/bin/libtool`),
 the manifest and output paths. Build the SDK first, then the matching
 consumer. Keep generated output out of Git.
@@ -68,7 +68,7 @@ in the full toolchain built from source. Run `semaprax help build` and read the
 matching example first.
 
 In CI, prepare the SDK in its own step so failures separate cleanly: the
-[build-script consumer](https://github.com/wavect/semaprax/tree/main/examples/calculator-rust/build-script-consumer)
+[build-script consumer](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/examples/calculator-rust/build-script-consumer)
 uses a prepared SDK and never starts the compiler from `build.rs`.
 
 ## Call Rust from Semaprax
@@ -87,8 +87,8 @@ failure behavior explicit.
 - **Receiver-tied views.** A returned view borrows from its owner. Keep the owner
   alive while you use the view.
 
-Sources: [checked Rust bindings](https://github.com/wavect/semaprax/blob/main/src/native_rust_binding.rs),
-[native Rust builder](https://github.com/wavect/semaprax/tree/main/crates/semaprax-native-rust-interop-builder).
+Sources: [checked Rust bindings](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/native_rust_binding.rs),
+[native Rust builder](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/crates/semaprax-native-rust-interop-builder).
 
 ## Test both sides
 
@@ -98,7 +98,7 @@ value and transfer and cleanup. Keep the consumer in the test: a source-only
 check cannot catch a consumer wired to the wrong package.
 
 **Next:** [Review and ship the selected package](shipping.md).
-References: [C Header v1](https://github.com/wavect/semaprax/blob/main/docs/C-HEADER-V1.md),
-[C++ Shim v1](https://github.com/wavect/semaprax/blob/main/docs/CXX-SHIM-V1.md),
-[Public Owned Data API v1](https://github.com/wavect/semaprax/blob/main/docs/PUBLIC-OWNED-DATA-API-V1.md),
-[Native Callable ABI v3](https://github.com/wavect/semaprax/blob/main/docs/NATIVE-CALLABLE-ABI-V3.md).
+References: [C Header v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/C-HEADER-V1.md),
+[C++ Shim v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/CXX-SHIM-V1.md),
+[Public Owned Data API v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PUBLIC-OWNED-DATA-API-V1.md),
+[Native Callable ABI v3](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/NATIVE-CALLABLE-ABI-V3.md).

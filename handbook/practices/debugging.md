@@ -1,5 +1,25 @@
 # Debugging diagnostics
 
+## Find one error in a long report
+
+Suppose 32 type errors hide an unknown name at the end of `many.spx`.
+With the [development compiler](../getting-started/source-tour.md), request
+a small page, then filter by the code you found in `counts`.
+
+```sh
+semaprax check many.spx --diagnostics 4
+semaprax check many.spx --diagnostics 4 --code SPX-T202
+```
+
+`total` covers the whole file. `matched` counts only the selected code.
+Even zero matches can mean failure. Exit 0 means the file passed, 1 means
+a failed check and 2 means incorrect usage. This mode takes one UTF-8
+source file and a page size from 1 to 128. Leave off `--json`.
+[Continue a page](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
+only while the file is unchanged.
+
+## Read the message
+
 A diagnostic has a stable `SPX-...` code, a message, a `file:line:column`
 location and usually a `help:` line with the fix. After this page you can find
 the cause of an error and the smallest fix for it. Match on the code, not the
@@ -101,6 +121,6 @@ semaprax skills get language                   # packaged language guidance
 ```
 
 The full card is the
-[Agent quick reference](https://github.com/wavect/semaprax/blob/main/docs/AGENT-QUICK-REFERENCE.md),
+[Agent quick reference](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-QUICK-REFERENCE.md),
 printed offline by `semaprax help language`. The [diagnostics reference](../reference/diagnostics.md)
 lists codes by family.

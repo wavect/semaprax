@@ -1,5 +1,9 @@
 # Indexed checkout line ending audit
 
+Status: development source reference for the checks described below.
+
+Audience: contributors, tool authors and reviewers.
+
 Run `python3 scripts/audit_checkout_eol.py --root .` to check indexed Rust,
 SEMAPRAX source and patch files, Lean and golden fixtures, JSONL and TOML.
 The reader examines the Git index. It checks the effective

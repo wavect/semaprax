@@ -135,7 +135,11 @@ has executed.
 
 ## Standard entry point
 
-On Unix, the standard full profile is:
+Agents must follow the [focused verification policy](../AGENTS.md#change-protocol).
+Do not execute the full gate or use a route that can expand to it. Monitor
+RAM and swap while running individual checks.
+
+The full Unix profile is documented here for reference only.
 
 ```sh
 scripts/quality.sh full

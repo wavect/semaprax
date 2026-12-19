@@ -4212,6 +4212,15 @@ the runtime or ecosystem feature it describes.
 
 ## Private host and proof boundaries
 
+The [Rattle comparison](RATTLE-OPT-V1.md) adds opt-in proof and diagnostic
+paths. `assurance_manifest::law_set::workflow` owns the host-held strict
+snapshots. `assurance_manifest::modular_law` owns the guarded translation,
+transcript replay and opaque caller cache keys. The comparison adapters
+under `benchmarks/cross-language-v1` and the proof experiments under
+`proofs/` have no authority over publication, source, policy or approval.
+The scalar differential harness evaluates generated expectations before
+comparing the independent interpreter and backend observations.
+
 These areas are deliberately outside the public compiler contract:
 
 - `crates/semaprax-native-loader`: unsafe dynamic-loader boundary;

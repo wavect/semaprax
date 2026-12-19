@@ -1,3 +1,9 @@
+## Rattle comparison experiments (2026-12-19)
+
+- Compare strictly replayed law snapshots, check guarded scalar calls and reuse opaque caller obligations after rechecking edited callees.
+- Add a source evaluator and read-only review tools for contract changes, foreign assumptions, target effects, diagnostic examples and complete model request costs.
+- Record local countdown, list, scalar Wasm, proof search and workspace feedback experiments. The [evidence table](docs/RATTLE-OPT-V1.md) lists open checks and limits. Defaults remain unchanged.
+
 ## Standalone semantic patches and Web output (2026-11-16)
 
 - Index while loops, ordinary method calls, match guards and refutable patterns during semantic patch preflight. Rewrite verified field assignment targets and ordinary calls inside class methods, and locate resource return types after the outer parameter list.

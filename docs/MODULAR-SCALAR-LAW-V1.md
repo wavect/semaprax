@@ -68,3 +68,21 @@ effectful-function refusal gate without altering its capability policy. Run
 `cargo test --offline --locked --test project modular_law::`
 for bounded non-solver tests and explicitly provision the pinned installed Z3
 for ignored `modular_law::real_z3_` and `modular_law::installed_modular_` tests.
+
+## Experimental guarded summary profile
+
+`certificate::export_guarded` and `replay_guarded` select
+`semaprax.modular-scalar-guarded.v1` in the v2 transcript. Both require
+the current Project and a provisioned solver. The ordinary entry points
+keep their existing profile. Live replay reconstructs the transcript and
+checks the entire document after checking profile, revision and target.
+
+A conditional arm carries its branch polarity. A lazy right operand
+requires a true left operand for AND and a false one for OR. At most two
+guards and sixteen call sites are admitted. Check each reached argument
+and precondition before assuming the corresponding guarded postconditions.
+Nested conditionals preserve the order of guard evaluation. An inactive
+path contributes a true obligation and no unconditional fact. Guarded
+zero-argument calls with no precondition are refused because this path
+lacks an earlier obligation establishing guard definedness. There is no
+change to runtime checks, source syntax or evaluation order.

@@ -217,3 +217,19 @@ The additive [Protected Law Intent v1](PROTECTED-LAW-INTENT-V1.md) profile binds
 an independently held base revision and the conservative specification closure,
 separates editable implementation bodies, and requires exact host approval for
 unknown intent changes at configured managed publication boundaries.
+
+## Experimental strict comparison
+
+`workflow::StrictSnapshot::capture` requires byte equality with a newly
+derived strict report. The host retains the complete diagnostic inventory
+and exact report digest. `changes_from` requires both held snapshots, both
+expected digests and one policy identity. It walks the union of stable law
+IDs in order. Changed semantic digests are replacements. An absent law is
+an addition or removal. Expression IDs never establish correspondence.
+
+Each `semaprax.strict-law-delta.v1` page retains the current verdict and
+counts, both revisions, policy and handles, unchanged count, total changes,
+number omitted from this page and next offset. Invalid offsets and page
+sizes fail. A byte budget applies to the whole response. Witness values and
+proof handles stay out of the comparison. A detail read still requires
+normal replay. This library experiment adds no mutation or publication route.

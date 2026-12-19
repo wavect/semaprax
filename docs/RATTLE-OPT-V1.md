@@ -1,0 +1,101 @@
+# Rattle comparison and SEMAPRAX experiments
+
+[Tracker #1004](https://github.com/wavect/semaprax/issues/1004) records the
+sources, design review, historical token counts and hypotheses. Work here
+uses SEMAPRAX main at `b9da4c83f`. The original comparison used `6564903`.
+The [Rattle preview](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
+is pinned throughout. No matched Rattle worker or paid model trial has run.
+
+## What to take from Rattle
+
+- [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)
+  gives a repair agent named goals and local facts. A useful measure is how
+  often an agent can resolve one without fetching another complete proof.
+  Count expansions, unsuccessful attempts and the final check. The list
+  search below saved supplied steps but cost more kernel time.
+- The [audit](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL_DETAILS.md)
+  makes stale reuse and specification interpretation concrete concerns.
+  Check a changed callee before consuming any caller cache hit. Evaluate
+  generated programs independently so that several backends sharing a
+  frontend error cannot validate each other.
+- The [development workflow](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/skills/rattle/SKILL.md)
+  motivates a short feedback cycle. Report startup, refresh, proof and
+  artifact build independently. Retaining a session eliminated most startup
+  cost in one small Project. Its refresh time says little about a large build.
+- The [bootstrap boundary](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#bootstrapping)
+  matters to a consumer. Record separately which proposition was checked,
+  which artifact bytes were examined, how a model interprets them, what the
+  foreign host must guarantee and what actually ran. A conditional result
+  stays conditional even when every observed example succeeds.
+
+## Decision record
+
+The following are local experiments. None promotes a completion matrix row.
+Follow each linked directory for its inputs and focused replay instructions.
+
+| Issue | Branch evidence | Remaining work or decision |
+| --- | --- | --- |
+| #1005 | [Paired lane](../benchmarks/cross-language-v1/rattle/README.md) freezes three tasks, common properties, hostile cases, qualification and cost accounting. 68 fixture tests passed. | Obtain independent references, Linux worker receipts and measured repair attempts. Synthetic receipts cannot rank languages. |
+| #1006 | [Request selector](../benchmarks/cross-language-v1/repair_context/README.md) compares complete framed requests after exact replay, under both pinned tokenizers. | Keep automatic selection opt-in. The external adapter still needs production integration and held-out repair data before any default change. |
+| #1007 | [Targeted help](../benchmarks/cross-language-v1/repair_context/README.md) reproduced five diagnostics and checked their fixes. Unchanged examples can be suppressed within a revision. | Derive more facts from the compiler, test Project profiles and compare randomized held-out repairs. |
+| #1008 | [Strict snapshots](LAW-SET-V1.md#experimental-strict-comparison) preserve verdict and counts across sparse pages in a 100-law test. | Add typed goal context, CLI and agent transport, then measure expansion costs over sparse and dense edits. |
+| #1009 | [Opaque caller cache](MODULAR-PROOF-TASK-CACHE-V1.md#experimental-opaque-caller-reuse) checks the changed callee first. See the 100-caller sample below. | Test chain and diamond invalidation, dependency deletion, interrupted cache writes and repeated latency distributions. |
+| #1010 | [Source evaluator](../tests/scalar_status_backend_equivalence/differential/source_oracle.rs) detects wrong binding, comparison and eager evaluation. A 32-seed campaign required native O0/O2 and Wasm. | Compare translated obligations and extend binding-preserving shrinking beyond the admitted generator. |
+| #1011 | [Contract review](../benchmarks/cross-language-v1/contract_review/README.md) distinguishes rejection, predicate faults and changed allowable results. A Project candidate test replayed all inputs from −3 to 3 and found the lost zero. | Keep this bounded read-only review separate from approval. |
+| #1012 | [Law bank](../benchmarks/cross-language-v1/contract_review/README.md) exposes the conservation-only no-op and independent debit witness. | Bind approved requirement traceability and exercise real disposable candidates including finite retry. |
+| #1013 | [Scalar Wasm](../proofs/shifted-wasm/README.md) checks one exact code payload with Lean, eight corruption controls and nine interpreter/Node observations. | The block semantics and source translation are trusted. Independent clean replay and a general lowering theorem remain outside the result. |
+| #1014 | [Guarded summaries](MODULAR-SCALAR-LAW-V1.md#experimental-guarded-summary-profile) check conditional and lazy calls with explicit replay. | Add path identity to transport and cache experiments, then measure against inlining. |
+| #1015 | [Countdown](../proofs/rattle-countdown/README.md) checks progress and a source iteration bound. The sum driver at 1000 returned 500500 with 14019 interpreter steps and exhausted 14018. | Keep the restricted proof profile. No native resource bound follows. |
+| #1016 | [Foreign review](../benchmarks/cross-language-v1/boundary_review/README.md) traces one public wrapper through a checked forwarder to a guarded Rust import. | Bind the review to actual SDK and link inputs before publication. |
+| #1017 | [Accumulator reversal](../proofs/rattle-list/README.md) has pinned Lean replay and small native and Wasm checks through 32. | The large ladder was interrupted. Interpreter match support, full vector comparisons and physical allocation counts remain open. |
+| #1018 | [Target review](../benchmarks/cross-language-v1/boundary_review/README.md) derives per-entry changes and checks physical transcripts, pipe failure and repeated cleanup. | Preserve explicit target refusals. The observed paths have no authority over other targets. |
+| #1019 | [Consumer replay](../proofs/shifted-wasm/README.md) rebuilds locally and can require an exact caller-supplied artifact. | Obtain an independent release artifact, run on a second clean host and exercise corrupted receipts in CI. |
+| #1020 | [Proof search](../proofs/rattle-list/comparison.json) established five goals automatically and ten with one supplied step. Median kernel time was 2.472 s against 0.219 s by hand. | Stop rule reached. Keep the experiment disabled by default. Both harness arms used zero model calls. External authoring cost is unknown. |
+| #1021 | [Thirty paired edits](../benchmarks/cross-language-v1/rattle/local-refresh.json) had median/p95 refresh of 67.479/78.692 ms retained and 614.458/745.272 ms including fresh setup. | Repeat across hosts and corpus sizes, measure diagnostic, complete proof and build endpoints separately. |
+
+## Request tokens
+
+Aggregate [live counts](../benchmarks/cross-language-v1/repair_context/local-selection.json)
+for six views. Each row makes six separate choices. Three favored JSON and
+three favored model-text. Five of six historical views had changed bytes.
+The measured inputs came from the live producer and its exact replay.
+
+| Tokenizer | Frame | Always JSON | Always model-text | Selected |
+| --- | --- | ---: | ---: | ---: |
+| cl100k_base | JSON string | 228306 | 193080 | 192717 |
+| cl100k_base | Raw | 215525 | 182130 | 181775 |
+| o200k_base | JSON string | 230291 | 193376 | 193008 |
+| o200k_base | Raw | 220150 | 184672 | 184314 |
+
+For the o200k JSON frame, selection saved 37283 input tokens against JSON
+and just 368 against always using model-text. Large graphs dominate these
+totals. The smaller views still benefit from JSON. A count does not establish
+extraction accuracy, provider charges, output tokens or accepted fixes.
+
+## Caller cache sample
+
+A single local run used 100 separate installed-tool requests for each row.
+A shared Project cache served all callers within each row. The equivalent
+edit changed `value + 1` to `1 + value`. The third row started with an
+empty cache at the edited revision.
+
+| Phase | Fresh tasks | Reused tasks | Reserved solver queries | Elapsed ms |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 401 | 99 | 802 | 43041 |
+| Equivalent edit | 1 | 499 | 2 | 2844 |
+| Cold edited revision | 401 | 99 | 802 | 36963 |
+
+All warm plans equaled the cold plans. Substituting `value` for the
+increment caused the installed solver to refuse every caller in both
+caches. This refusal also covers unknown or incomplete evidence. It
+does not by itself establish a counterexample. Reserved queries measure
+host work, and the sample does not estimate p95.
+
+The targeted test was linked separately against the existing library.
+For a focused replay with a provisioned build, set `SEMAPRAX_LAW_Z3` to
+the absolute solver path and `SEMAPRAX_LAW_Z3_VERSION` to its exact
+version output. The test is opt-in.
+
+```sh
+cargo test --locked --offline -p semaprax --test project one_hundred_opaque_callers_recheck_the_leaf_before_reuse -- --ignored --nocapture --test-threads=1
+```

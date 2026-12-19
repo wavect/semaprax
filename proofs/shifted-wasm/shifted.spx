@@ -1,0 +1,19 @@
+module app.t;
+
+@id("app.t.shifted")
+fn shifted(a: i64, b: i64) -> i64
+    requires a >= 0
+    requires a <= 1000
+    requires b >= 0
+    requires b <= 1000
+    ensures result >= a
+{
+    let total = a + b;
+    total
+}
+
+@id("app.t.proof_export_test_main")
+fn main() -> i64
+{
+    0
+}

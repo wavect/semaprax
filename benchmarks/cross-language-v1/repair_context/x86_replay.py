@@ -92,7 +92,8 @@ def replay(argv, lean, root):
         "compiler": compiler_identity(argv, root, 30),
         "translator_source": file_sha256(SOURCE),
         "translator": file_sha256(translator),
-        "reference": file_sha256(prior),\n        "layout_checks": 2 * len(CASES),
+        "reference": file_sha256(prior),
+        "layout_checks": 2 * len(CASES),
         "lean": version,
         "modules": {
             name: file_sha256(workspace / name)

@@ -56,7 +56,7 @@ variant Choice {{
 @id("example.shift")
 fn shift(x: i64) -> i64
     requires x >= 0
-    requires x <= 100
+    ensures result <= 100
 {{ x }}
 @id("example.select")
 fn select(item: Choice) -> i64 {{
@@ -145,7 +145,21 @@ def replay(compiler, root, node, clang):
                     wasm=[node, NODE_FLAG, RUNNER, wasm, 1],
                 )
                 for lane, cmd in lanes.items():
-                    observe(cmd, work, lane, expected)
+                    if lane == "wasm" and expected is None:
+                        # Aggregate Wasm sends selector 9 for a false precondition.
+                        # The browser host maps it to contract.v1/1. A false
+                        # postcondition from the later call would send 10.
+                        result = run(list(map(str, cmd)), work, timeout=30)
+                        data = strict_json(result.stdout, "aggregate failure")
+                        require(
+                            result.status == 0
+                            and not result.stderr
+                            and data["status"] == "contract_fail"
+                            and data["code"] == 9,
+                            "wrong aggregate failure",
+                        )
+                    else:
+                        observe(cmd, work, lane, expected)
                     if not rows:
                         try:
                             observe(cmd, work, lane, 18)
@@ -173,6 +187,7 @@ def replay(compiler, root, node, clang):
         tools=tools,
         missing_arm="SPX-M101",
         wrong_result_rejected=list(rows[0]["verified"]),
+        first_failure=dict(interpreter="contract.v1/1", native="requires x >= 0", wasm_selector=9),
         cases=rows,
     )
 

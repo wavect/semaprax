@@ -434,3 +434,80 @@ fn first_contract_on_existing_function_preserves_present_empty_base_inventory() 
     replay(&candidate);
     assert_eq!(fixture.file_bytes(FILES), disk);
 }
+
+/// The executable candidate harness independently checks the finite domain
+/// behind the solver's witness. The analyzer never supplies expected answers.
+#[test]
+#[ignore = "requires SEMAPRAX_OPT_PYTHON and SEMAPRAX_SMT_Z3_PATH"]
+fn semantic_delta_lost_input_replays_in_the_interpreter() {
+    use semaprax::interpreter::{interpret, InterpreterOptions};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("benchmarks/cross-language-v1/contract_review");
+    let old = root.join("fixtures/delta_old.spx");
+    let new = root.join("fixtures/delta_new.spx");
+    let fid = "review.ge_to_gt";
+    let report = std::process::Command::new(std::env::var_os("SEMAPRAX_OPT_PYTHON").unwrap())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg(root.join("review.py"))
+        .args([
+            "delta",
+            "--function",
+            fid,
+            "--finite-bound",
+            "3",
+            "--semaprax",
+            env!("CARGO_BIN_EXE_semaprax"),
+            "--z3",
+        ])
+        .arg(std::env::var_os("SEMAPRAX_SMT_Z3_PATH").unwrap())
+        .arg("--old-source")
+        .arg(&old)
+        .arg("--new-source")
+        .arg(&new)
+        .output()
+        .unwrap();
+    assert!(
+        report.status.success(),
+        "{}",
+        String::from_utf8_lossy(&report.stderr)
+    );
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(report["approval"], "not_granted");
+    let analysis = &report["analysis"];
+    assert_eq!(analysis["status"], "different");
+    let witness = analysis["queries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["query"] == "inputs.lost.rejected")
+        .unwrap();
+    assert_eq!(witness["outcome"], "witness");
+    assert_eq!(witness["witness"]["values"], "redacted");
+    let mut lost = Vec::new();
+    let mut totals = [0; 2];
+    for x in -3..=3 {
+        let mut accepted = [false; 2];
+        for (i, p) in [&old, &new].into_iter().enumerate() {
+            let answer =
+                interpret(p, fid, &[x.to_string()], &InterpreterOptions::default()).unwrap();
+            let envelope: Value = serde_json::from_str(&answer.envelope).unwrap();
+            let outcome = &envelope["payload"]["outcome"];
+            accepted[i] = outcome["kind"] == "returned";
+            if accepted[i] {
+                assert_eq!(outcome["value"], x.to_string());
+                totals[i] += 1;
+            } else {
+                assert_eq!(outcome["status"]["domain_id"], "semaprax.contract.v1");
+                assert_eq!(outcome["status"]["code"], 1);
+            }
+        }
+        if accepted == [true, false] {
+            lost.push(x);
+        }
+    }
+    assert_eq!(lost, [0]);
+    let counts = &analysis["finite_cross_check"]["counts"];
+    assert_eq!(counts["domain.old"], totals[0]);
+    assert_eq!(counts["domain.new"], totals[1]);
+    assert_eq!(counts["inputs.lost.rejected"], lost.len());
+}

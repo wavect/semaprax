@@ -221,7 +221,11 @@ pub fn run_project(
         let (program, comments) = crate::parse_with_comments(source.source(), source.path())
             .map_err(|error| vec![error])?;
         let document = doc::document(&program, &comments);
-        if document.revision != source.source_revision() {
+        // Project source revisions include retained comments. A standalone
+        // document revision covers only the canonical program without comments.
+        if crate::graph::revision_from_canonical_program(source.source(), &program)
+            != source.source_revision()
+        {
             return Err(vec![Diagnostic::io(
                 "SPX-V213",
                 "Project query source revision disagrees with its authenticated graph",
@@ -374,13 +378,19 @@ pub fn run_project(
     })
 }
 
-/// The first signature line that is not an `@id` attribute.
-fn header(entry: &Entry) -> &str {
-    entry
+fn field(text: &str) -> String {
+    crate::diagnostic::terminal_field(&text.replace('\\', "\\\\")).to_string()
+}
+
+/// An identity may contain literal line breaks in the canonical signature.
+fn header(entry: &Entry) -> String {
+    let mut annotation = String::new();
+    crate::doc::write_id_line(&mut annotation, &entry.id, "");
+    let signature = entry
         .signature
-        .lines()
-        .find(|line| !line.trim_start().starts_with("@id("))
-        .unwrap_or("")
+        .strip_prefix(&annotation)
+        .unwrap_or(&entry.signature);
+    field(signature.lines().next().unwrap_or(""))
 }
 
 /// One tab-separated line per match: kind, identity, header.
@@ -392,7 +402,7 @@ pub fn text(result: &QueryResult) -> String {
             output,
             "{}\t{}\t{}",
             found.entry.kind,
-            found.entry.id,
+            field(&found.entry.id),
             header(&found.entry)
         )
         .unwrap();
@@ -466,9 +476,9 @@ pub fn project_text(result: &ProjectQueryResult) -> String {
         writeln!(
             output,
             "{}\t{}\t{}\t{}",
-            found.path,
+            field(&found.path),
             found.found.entry.kind,
-            found.found.entry.id,
+            field(&found.found.entry.id),
             header(&found.found.entry)
         )
         .unwrap();

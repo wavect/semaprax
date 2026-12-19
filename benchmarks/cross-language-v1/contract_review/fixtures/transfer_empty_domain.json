@@ -1,0 +1,12 @@
+{
+  "schema": "semaprax.contract-review.requirement.v1",
+  "requirement_id": "money.transfer.empty-approved-domain",
+  "function": "law07.transfer",
+  "protected_clauses": ["ensures.0", "ensures.1", "ensures.2"],
+  "approved_domain": {
+    "before.debit.balance": [0, 1],
+    "before.credit.balance": [0, 1],
+    "amount": [3, 4]
+  },
+  "scenarios": []
+}

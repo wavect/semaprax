@@ -137,3 +137,6 @@ fn identity_confusion_refuses_then_repair_replays_unchanged_law() {
     assert_eq!(evaluate(&fixture, 3, 4), 10);
     eprintln!("LAW15 request identity: bad state3/event4 returned0, expected10 -> SPX-LP406; unchanged-law repair ModelChecked");
 }
+
+#[path = "opt_bank.rs"]
+mod opt_bank;

@@ -254,7 +254,11 @@ missing completion. The implemented release regression corpus is HOSTED GREEN; t
 execute a toolchain when eventually selected. The existing product tests
 separately own actual Cargo and CLI execution.
 
-On Unix, run the complete gate with:
+Agents must follow the [focused verification policy](../AGENTS.md#change-protocol).
+Do not execute the full gate or use a route that can expand to it. Monitor
+RAM and swap while running individual checks.
+
+The full Unix profile is documented here for reference only.
 
 ```sh
 scripts/quality.sh full

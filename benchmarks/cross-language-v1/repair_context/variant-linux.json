@@ -1,0 +1,367 @@
+{
+  "cases": [
+    {
+      "canonical": "sha256:bcc52c44541da3d19425c750530439654c13877e5f2efae2b738c83fdafa310c",
+      "expected": 17,
+      "graph": "sha256:f33feb2b79f5a359219c3267e67ae673ba6f62e7d8e763b21362b880c36fb469",
+      "grouped": false,
+      "native": "sha256:cd18526b75c323e855e75cdc43860af8380d3fb4af26166e5ab8fd12c44e2c0a",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Empty",
+      "source": "sha256:011fef02cd18db5fbcadec1a7d5551ad88c7bf1ece7f12127299f8bcfe724210",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:b99653a00d51e0321997160cfa589fb97508d8408984c46c5c17e2507ed841b4"
+    },
+    {
+      "canonical": "sha256:bcc52c44541da3d19425c750530439654c13877e5f2efae2b738c83fdafa310c",
+      "expected": 17,
+      "graph": "sha256:f33feb2b79f5a359219c3267e67ae673ba6f62e7d8e763b21362b880c36fb469",
+      "grouped": true,
+      "native": "sha256:cd18526b75c323e855e75cdc43860af8380d3fb4af26166e5ab8fd12c44e2c0a",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Empty",
+      "source": "sha256:d59f3dcd7f72c9d38fa23c03808399110c1abf2ec51b39bfd48e85643b1a8116",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:b99653a00d51e0321997160cfa589fb97508d8408984c46c5c17e2507ed841b4"
+    },
+    {
+      "canonical": "sha256:c246e0b0fce72d37e015d1edbc92fa7e0bba585f5be707b8519bb63878a7359c",
+      "expected": 48,
+      "graph": "sha256:55215cf5b0f306f9b63d44f9e580eedb31a246ad18af4d44f339b16a1c6e52f0",
+      "grouped": false,
+      "native": "sha256:0e25692988796e4e785f7d185ec6d0b0de50d74ef489aa6efbcfb319377b67cb",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Number",
+      "source": "sha256:345bc79f606882cd59bc19b1b33a99beab776484e7ba5e6bb04345adbbd99bc8",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:14d80a06df2a5e0d076f1d0e9fa662df64b3d0f64bac2658afdda92872ef0ed5"
+    },
+    {
+      "canonical": "sha256:c246e0b0fce72d37e015d1edbc92fa7e0bba585f5be707b8519bb63878a7359c",
+      "expected": 48,
+      "graph": "sha256:55215cf5b0f306f9b63d44f9e580eedb31a246ad18af4d44f339b16a1c6e52f0",
+      "grouped": true,
+      "native": "sha256:0e25692988796e4e785f7d185ec6d0b0de50d74ef489aa6efbcfb319377b67cb",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Number",
+      "source": "sha256:4f01c920f51a35790f91e2e55674d02a5431a0c604e4e0e75df7c380c4f34dae",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:14d80a06df2a5e0d076f1d0e9fa662df64b3d0f64bac2658afdda92872ef0ed5"
+    },
+    {
+      "canonical": "sha256:576ac072e3319ebbc0eca02904b5e3a471225812cc3472e7e5660d617500f98a",
+      "expected": 73,
+      "graph": "sha256:5d308854ba849ec52dc7eb52bde4e3e8328a27cc71a794a9c0db031055ea96b9",
+      "grouped": false,
+      "native": "sha256:8047236b12e161252b9d2c8deb883fac7174fae7cabca0d1ba2598aa35ceb0bc",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Pair",
+      "source": "sha256:44f9f0afe896856a116ccdfb82138882f2f4ab85438b8ebf82aa8ffb583324dc",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:fe4286a1ea8171bf3d27ffbe14e5b77b3c6f67cf5985424a744f71e7a91a5fb8"
+    },
+    {
+      "canonical": "sha256:576ac072e3319ebbc0eca02904b5e3a471225812cc3472e7e5660d617500f98a",
+      "expected": 73,
+      "graph": "sha256:5d308854ba849ec52dc7eb52bde4e3e8328a27cc71a794a9c0db031055ea96b9",
+      "grouped": true,
+      "native": "sha256:8047236b12e161252b9d2c8deb883fac7174fae7cabca0d1ba2598aa35ceb0bc",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Pair",
+      "source": "sha256:bf716af28bdd4cb2bb86ceb174094addd7e22dcd91b1995308fba0662c7136ae",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:fe4286a1ea8171bf3d27ffbe14e5b77b3c6f67cf5985424a744f71e7a91a5fb8"
+    },
+    {
+      "canonical": "sha256:0383bc1cd914024cdad59509485c5df152de06d2627c670049f99cea10afc4cc",
+      "expected": null,
+      "graph": "sha256:597a6259ed4d5029427795b9295e145021534dced9d56a807813ebba687f49ea",
+      "grouped": false,
+      "native": "sha256:72ad8f2f7427f42982bcd5d71a6bbde0781052dd03531706dbc65256f8f0134c",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Stop",
+      "source": "sha256:4ab1b4a95475c4d08ab1fabddada4d04c430dfb3fb4cdf1a45e2e4e701a5650f",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:174e1d4b47362a6f9d3a9655232eee7e840882a4e59d3e5305d5e2a36aac80d7"
+    },
+    {
+      "canonical": "sha256:0383bc1cd914024cdad59509485c5df152de06d2627c670049f99cea10afc4cc",
+      "expected": null,
+      "graph": "sha256:597a6259ed4d5029427795b9295e145021534dced9d56a807813ebba687f49ea",
+      "grouped": true,
+      "native": "sha256:72ad8f2f7427f42982bcd5d71a6bbde0781052dd03531706dbc65256f8f0134c",
+      "order": [
+        "Empty",
+        "Number",
+        "Pair",
+        "Stop"
+      ],
+      "selected": "Stop",
+      "source": "sha256:8dcf80caf5edb2f626420a8c3132d600d62fe78eb253fdd5112e5b46b04fdd05",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:174e1d4b47362a6f9d3a9655232eee7e840882a4e59d3e5305d5e2a36aac80d7"
+    },
+    {
+      "canonical": "sha256:67eebe8ce829a1e520db08cceef21a03d833a0ad2ed19d0717be89f6f97f6360",
+      "expected": 17,
+      "graph": "sha256:6b4bc47461da20b7158fc907d9588113064695b326b53790e83987f0e2c48f7a",
+      "grouped": false,
+      "native": "sha256:cd18526b75c323e855e75cdc43860af8380d3fb4af26166e5ab8fd12c44e2c0a",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Empty",
+      "source": "sha256:434d59c5aea51794bd7efc06f8b6deedc1a195cfc6fcb2d79949db854ce888a4",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:6a5cdba60cb4f85519b64e4149c056f28bd1cb869d17d40c5dc1ba68805acbb2"
+    },
+    {
+      "canonical": "sha256:67eebe8ce829a1e520db08cceef21a03d833a0ad2ed19d0717be89f6f97f6360",
+      "expected": 17,
+      "graph": "sha256:6b4bc47461da20b7158fc907d9588113064695b326b53790e83987f0e2c48f7a",
+      "grouped": true,
+      "native": "sha256:cd18526b75c323e855e75cdc43860af8380d3fb4af26166e5ab8fd12c44e2c0a",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Empty",
+      "source": "sha256:4eeff5e4edbd5a735f319ed052278d9ce5d72c0e9c793987f14df957b9a693df",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:6a5cdba60cb4f85519b64e4149c056f28bd1cb869d17d40c5dc1ba68805acbb2"
+    },
+    {
+      "canonical": "sha256:b3f02f892475b8e85cf586061a505775e8f81ee24ab8c3523435cc3377ba9429",
+      "expected": 48,
+      "graph": "sha256:25b117f55e31aa7d80fdb603529840f18f11289d5a0fcb97e285f4f81afb3bba",
+      "grouped": false,
+      "native": "sha256:0e25692988796e4e785f7d185ec6d0b0de50d74ef489aa6efbcfb319377b67cb",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Number",
+      "source": "sha256:00a912f0bcbb941a017c3c9f43840b017d6561f175f6cfae408a5424e1da7e7c",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:ed714d3464cde839a149182691697719dec917fcef754000327aae5aed6919f3"
+    },
+    {
+      "canonical": "sha256:b3f02f892475b8e85cf586061a505775e8f81ee24ab8c3523435cc3377ba9429",
+      "expected": 48,
+      "graph": "sha256:25b117f55e31aa7d80fdb603529840f18f11289d5a0fcb97e285f4f81afb3bba",
+      "grouped": true,
+      "native": "sha256:0e25692988796e4e785f7d185ec6d0b0de50d74ef489aa6efbcfb319377b67cb",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Number",
+      "source": "sha256:7d920affb3010fa1aa4622efbcd81feef838658c70c3fda29c08c4b73f2f1314",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:ed714d3464cde839a149182691697719dec917fcef754000327aae5aed6919f3"
+    },
+    {
+      "canonical": "sha256:ce1bf7d236ad2d5aa2ce1181c1525c0f5478fb9ff9516dc5dc0a05a1da46b5ca",
+      "expected": 73,
+      "graph": "sha256:e95d4abea4b8a703c5a07daad1df210ee4d45ee635641d2c056f0be8acc30dc6",
+      "grouped": false,
+      "native": "sha256:8047236b12e161252b9d2c8deb883fac7174fae7cabca0d1ba2598aa35ceb0bc",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Pair",
+      "source": "sha256:9c36436c606c95cee1ed9390403ba5b057afc4d460bd0fd6e153826a8dc9ddac",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:29584e3955a4e9457d236439c5753179d369b1513b930e35b4e94020fbd629df"
+    },
+    {
+      "canonical": "sha256:ce1bf7d236ad2d5aa2ce1181c1525c0f5478fb9ff9516dc5dc0a05a1da46b5ca",
+      "expected": 73,
+      "graph": "sha256:e95d4abea4b8a703c5a07daad1df210ee4d45ee635641d2c056f0be8acc30dc6",
+      "grouped": true,
+      "native": "sha256:8047236b12e161252b9d2c8deb883fac7174fae7cabca0d1ba2598aa35ceb0bc",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Pair",
+      "source": "sha256:da1421cf01a61ba340d72d880005ffde0fcda49797feec0c3da385188741f6ce",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:29584e3955a4e9457d236439c5753179d369b1513b930e35b4e94020fbd629df"
+    },
+    {
+      "canonical": "sha256:6c813702619dcd4ee6aae4fe3dff3113e1f2dc1c9be2f9f1f30ec73ee89718cf",
+      "expected": null,
+      "graph": "sha256:be7670eac7dcb47a403f7459f8ff0df90401fb68063242e5fa7357cfd9d7825b",
+      "grouped": false,
+      "native": "sha256:72ad8f2f7427f42982bcd5d71a6bbde0781052dd03531706dbc65256f8f0134c",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Stop",
+      "source": "sha256:f4b934f2bf6b03591d7eb26c4305fae417ed0ca282a7a65a7eaf464cc50ca10c",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:6c016612f23cc6b7dc3296e6a26b79c86b590d71bbffef186d39f55e05b6e5da"
+    },
+    {
+      "canonical": "sha256:6c813702619dcd4ee6aae4fe3dff3113e1f2dc1c9be2f9f1f30ec73ee89718cf",
+      "expected": null,
+      "graph": "sha256:be7670eac7dcb47a403f7459f8ff0df90401fb68063242e5fa7357cfd9d7825b",
+      "grouped": true,
+      "native": "sha256:72ad8f2f7427f42982bcd5d71a6bbde0781052dd03531706dbc65256f8f0134c",
+      "order": [
+        "Pair",
+        "Stop",
+        "Empty",
+        "Number"
+      ],
+      "selected": "Stop",
+      "source": "sha256:ead37c1b35bdf6b4b34d3522d150d40d7382433af38fb14f488ac257ed7bcaaa",
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:6c016612f23cc6b7dc3296e6a26b79c86b590d71bbffef186d39f55e05b6e5da"
+    }
+  ],
+  "first_failure": {
+    "interpreter": "contract.v1/1",
+    "native": "requires x >= 0",
+    "wasm_selector": 9
+  },
+  "missing_arm": "SPX-M101",
+  "tools": {
+    "clang": "sha256:8ef402d453d1ba4902e4ee0f0f847f6cfa01400c95aa43c24e97818b9c0e3f45",
+    "clang_version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+    "machine": "x86_64",
+    "node": "sha256:2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
+    "node_flag": "--disable-wasm-trap-handler",
+    "node_version": "v22.23.5",
+    "runner": "sha256:8649345c601cbe3fe84505c93d1d1663cfc457ce26daa455245650cfa206109b",
+    "semaprax": {
+      "agent_skill_digest": "sha256:9001b7e1a93f5551007a8309bea2c917dd59f3d64c98990c3ac08e002f98556a",
+      "commit": "d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd",
+      "executable_sha256": "sha256:ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59",
+      "version": "0.10.1"
+    },
+    "system": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39"
+  },
+  "wrong_result_rejected": [
+    "interpreter",
+    "native",
+    "wasm"
+  ]
+}

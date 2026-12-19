@@ -153,3 +153,27 @@ translation are trusted; a protected cache key and immutable static compiler
 installation are host preconditions. The proof grants no process, filesystem,
 network, execution, source-mutation, publication, or runtime-guard-removal
 authority. No timing or memory improvement is claimed without measurement.
+
+## Experimental opaque caller reuse
+
+`prove_with_opaque_callees_cached` prepares the current plan on every
+request. Only the final caller's summary key changes. It binds a separate
+domain, owner, local digest, ordered dependency IDs and the complete ordered
+precondition and caller queries, including obligation IDs and rendered
+script digests. Normal per-task solver identity, bounds, resource profile
+and script checks still apply. Inlined callee work retains the dependency
+keys of the original path. Every callee must discharge before caller reuse.
+A failed request cannot publish its pending cache entries. No old certificate
+becomes valid for a new revision.
+
+The ignored `one_hundred_opaque_callers_recheck_the_leaf_before_reuse`
+experiment opens one standard installed-tool budget per caller. The shared
+cache stays scoped to the same Project. See [measurements](RATTLE-OPT-V1.md)
+for the scope of the timing comparison.
+
+The focused `opaque_edits::` tests in the Project harness compare the
+complete current proof or refusal against an empty cache on a diamond
+and a repeated call. Run with the same explicit installed Z3 environment
+as the fanout experiment. The [paired trace](RATTLE-OPT-V1.md#paired-edit-latency)
+excludes loading the host snapshot. The final caller is the only opaque
+consumer. Inlined intermediate callers retain full invalidation.

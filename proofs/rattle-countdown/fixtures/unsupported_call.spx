@@ -1,0 +1,28 @@
+module rattle.countdown_unsupported_call;
+
+@id("countdown.step")
+fn step(value: i64) -> i64
+{
+    value - 1
+}
+
+@id("countdown.helper")
+fn countdown_helper(start: i64) -> i64
+    requires start >= 0
+    requires start <= 10
+{
+    let mut n = start;
+    let mut total = 0;
+    while n > 0 {
+        total = total + n;
+        n = step(n);
+        n > 0
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    countdown_helper(3)
+}

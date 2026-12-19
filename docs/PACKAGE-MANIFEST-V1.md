@@ -99,8 +99,9 @@ those of Project Manifest v1: 64 KiB per manifest and 16 MiB of source.
 layout for a semantically valid table manifest. It uses the same schema and
 profile validation as project commands and cannot repair missing or invalid
 fields, source counts or ordering, test-module declarations, or unknown tables
-and keys. Add
-`--check` to report layout drift without writing. Ordinary
+and keys. Add `--check` to report layout drift without writing or
+`--check --json` for a [byte-bound edit preview](CANONICAL-COMMENTS-V1.md#read-only-edit-preview).
+Ordinary
 `semaprax fmt <file>|<dir>|semaprax.toml [--check]` formats only the selected
 source files and never rewrites the manifest. Frozen assignment layouts remain
 strictly canonical.

@@ -1,0 +1,22 @@
+module rattle.countdown_one_arm;
+
+@id("countdown.alternating")
+fn countdown_alternating(start: i64) -> i64
+    requires start >= 0
+    requires start <= 10
+{
+    let mut n = start;
+    let mut total = 0;
+    while n > 0 {
+        n = if total % 2 == 0 { n - 1 } else { n };
+        total = total + 1;
+        n > 0
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    countdown_alternating(4)
+}

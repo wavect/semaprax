@@ -136,8 +136,26 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
     ];
     let mut stdout = String::from_utf8(output.stdout).unwrap();
-    // Authenticate the COMPLETE current catalog before entering the unchanged
-    // historical47-line inverse and every original whole-output pin below.
+    // Authenticate the four new usage lines and invert just that extension
+    // before comparing every byte with the previous full catalog.
+    for (current, previous) in [
+        (
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check [--json|--edits]]\n",
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check]\n",
+        ),
+        (
+            "semaprax fmt --manifest <semaprax.toml> [--check [--json|--edits]]\n",
+            "semaprax fmt --manifest <semaprax.toml> [--check]\n",
+        ),
+        ("semaprax fmt <dir>|semaprax.toml --check --batch\n", ""),
+        (
+            "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",
+            "",
+        ),
+    ] {
+        assert_eq!(stdout.matches(current).count(), 1);
+        stdout = stdout.replacen(current, previous, 1);
+    }
     assert_eq!(
         stdout,
         include_str!("../../docs/evidence/sourceguard-input-domains-7a87/current-help-all.txt")

@@ -68,3 +68,62 @@ effectful-function refusal gate without altering its capability policy. Run
 `cargo test --offline --locked --test project modular_law::`
 for bounded non-solver tests and explicitly provision the pinned installed Z3
 for ignored `modular_law::real_z3_` and `modular_law::installed_modular_` tests.
+
+## Experimental guarded summary profile
+
+`certificate::export_guarded` and `replay_guarded` select
+`semaprax.modular-scalar-guarded.v1` in the v2 transcript. Both require
+the current Project and a provisioned solver. The ordinary entry points
+keep their existing profile. Live replay reconstructs the transcript and
+checks the entire document after checking profile, revision and target.
+
+A conditional arm carries its branch polarity. A lazy right operand
+requires a true left operand for AND and a false one for OR. At most two
+guards and sixteen call sites are admitted. Check each reached argument
+and precondition before assuming the corresponding guarded postconditions.
+Nested conditionals preserve the order of guard evaluation. An inactive
+path contributes a true obligation and no unconditional fact. Guarded
+zero-argument calls with no precondition are refused because this path
+lacks an earlier obligation establishing guard definedness. There is no
+change to runtime checks, source syntax or evaluation order.
+
+The guarded payload records ordered calls, revision-local source expressions,
+branch identities with their required polarity, argument and requires
+obligation IDs, total postcondition script bytes, query count, guard and
+call caps, wall deadline and output limit. The script budget is 262144
+bytes across all rendered obligations. Domain checks and solver version
+probes are separate. Every query is translated before the first discharge.
+The guarded cache binds the ordered inventory and profile in a dedicated
+key domain in addition to the complete ordinary summary and dependency
+keys, solver pin and installed resource limits. A cache entry cannot
+substitute for a live certificate replay.
+
+The [strict diagnostic](LAW-SET-V1.md#held-context-and-local-transport)
+can run the same preparation and ordered discharge loop to report the
+first unproved call with its ordered guards. The seven runtime controls in
+`guarded_call_first_failure_across_backends` compare hand-written results
+and first failures with interpreter, native O0/O2 and Core Wasm. They
+include the skipped and reached invalid call, negation, identical arms,
+skipped and reached overflow, and an overflowing predicate that fails
+before either call. The runtime checks remain present.
+
+### Cost of repeated conditional calls
+
+The [focused Linux replay](https://github.com/wavect/semaprax/actions/runs/50527430524)
+at e2f8822a0 compared a sum of one, two and four conditional expressions.
+Both arms call the helper. The table counts the exact rendered negated
+postcondition scripts, including argument and requires checks on the
+summary route. Every query has a nonempty domain predicate here and also
+runs a separate domain check. Version probes are excluded.
+
+| Conditional terms | Guarded scripts | Guarded bytes | Inlined scripts | Inlined bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 8 | 9736 | 1 | 2712 |
+| 2 | 14 | 32962 | 1 | 6200 |
+| 4 | 26 | 143737 | 1 | 14914 |
+
+Guarded reuse costs more on this fixture. Each later query repeats earlier
+guarded assumptions. Keep the explicit profile and the expansion cap.
+The same job exercised exact path tampering, live callee drift, the
+installed warm cache and thirteen guard scenarios. The ordinary
+straight-line route and the inliner keep their original admission rules.

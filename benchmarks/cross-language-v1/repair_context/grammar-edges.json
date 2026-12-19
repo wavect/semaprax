@@ -1,0 +1,156 @@
+{
+  "compiler": {
+    "agent_skill_digest": "sha256:023631678a0181ca4a9944759ddd80c831f51915ff52051e38cfc54488e24a1c",
+    "commit": null,
+    "executable_sha256": "sha256:4400b4e889d6ca2669a84f4a131b2d930acf75f16c43e03fd07381ce13720860",
+    "version": "0.11.0"
+  },
+  "corpus": "sha256:91dd19304f98e9d671da89b9c57eadf42abf4cbaa70da1fd4e38c9c0d39f178e",
+  "pairs": [
+    {
+      "case": "precedence",
+      "identical_nodes": true,
+      "left": 14,
+      "right": 14
+    },
+    {
+      "case": "grouping",
+      "identical_nodes": false,
+      "left": 14,
+      "right": 20
+    },
+    {
+      "case": "left",
+      "identical_nodes": true,
+      "left": 11,
+      "right": 11
+    },
+    {
+      "case": "right",
+      "identical_nodes": false,
+      "left": 11,
+      "right": 17
+    },
+    {
+      "case": "division",
+      "identical_nodes": false,
+      "left": 3,
+      "right": 12
+    },
+    {
+      "case": "lazy",
+      "identical_nodes": false,
+      "left": 1,
+      "right": 2
+    },
+    {
+      "case": "skip",
+      "identical_nodes": true,
+      "left": 9,
+      "right": 9
+    },
+    {
+      "case": "reach",
+      "identical_nodes": false,
+      "left": 1,
+      "right": "semaprax.contract.v1/1"
+    },
+    {
+      "case": "branch",
+      "identical_nodes": false,
+      "left": 6,
+      "right": 2
+    },
+    {
+      "case": "comment",
+      "identical_nodes": true,
+      "left": 3,
+      "right": 3
+    },
+    {
+      "case": "delimiter",
+      "identical_nodes": false,
+      "left": 3,
+      "right": 4
+    },
+    {
+      "case": "first",
+      "identical_nodes": false,
+      "left": "semaprax.contract.v1/1",
+      "right": "semaprax.arithmetic.v1/4"
+    }
+  ],
+  "rejected": [
+    {
+      "code": "SPX-P201",
+      "expr": "1 + 2 *",
+      "location": {
+        "column": 28,
+        "end": 121,
+        "line": 5,
+        "start": 120
+      }
+    },
+    {
+      "code": "SPX-P106",
+      "expr": "if true { 1 } else",
+      "location": {
+        "column": 39,
+        "end": 132,
+        "line": 5,
+        "start": 131
+      }
+    },
+    {
+      "code": "SPX-P004",
+      "expr": "if \"a//b == \"a\" { 3 } else { 4 }",
+      "location": {
+        "column": 34,
+        "end": 147,
+        "line": 5,
+        "start": 126
+      }
+    },
+    {
+      "code": "SPX-T208",
+      "expr": "1 < 2 < 3",
+      "location": {
+        "column": 20,
+        "end": 121,
+        "line": 5,
+        "start": 112
+      }
+    },
+    {
+      "code": "SPX-P106",
+      "expr": "1 2",
+      "location": {
+        "column": 22,
+        "end": 115,
+        "line": 5,
+        "start": 114
+      }
+    },
+    {
+      "code": "SPX-P106",
+      "expr": "(3+2",
+      "location": {
+        "column": 25,
+        "end": 118,
+        "line": 5,
+        "start": 117
+      }
+    },
+    {
+      "code": "SPX-T210",
+      "expr": "if 1 { 2 } else { 3 }",
+      "location": {
+        "column": 23,
+        "end": 116,
+        "line": 5,
+        "start": 115
+      }
+    }
+  ],
+  "wrong_expectations_rejected": 24
+}

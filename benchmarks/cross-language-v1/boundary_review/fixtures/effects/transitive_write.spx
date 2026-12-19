@@ -1,0 +1,26 @@
+module review.fx;
+
+permit { process.stdout.write }
+
+@id("fx.pure")
+fn pure(value: i64) -> i64
+{
+    value
+}
+
+@id("fx.emit")
+fn emit() -> i64
+    uses { process.stdout.write }
+{
+    let text = "hi";
+    let view = string_as_str(text);
+    let written = stdout_write(str_as_bytes(view));
+    if written == 2usize { 0 } else { 1 }
+}
+
+@id("fx.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    emit()
+}

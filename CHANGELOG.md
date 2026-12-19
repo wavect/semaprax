@@ -1,3 +1,13 @@
+## Rattle comparison experiments (2026-12-19)
+
+- Add [portable Project formatting previews and Unicode review](docs/RATTLE-FIFTH-REVIEW.md), targeted lexer help and independent cross-root reconstruction checks.
+- Keep unusual identities intact in query rows and Markdown, authenticate commented Project queries and add [bounded multi-edit previews and variant replay](docs/RATTLE-FOURTH-REVIEW.md).
+- Add [formatter edit previews, staging checks and diagnostic escaping](docs/RATTLE-THIRD-REVIEW.md), a scalar contract compatibility reviewer and exact per-density token comparisons.
+- Add [compact law delivery and restart](docs/RATTLE-SECOND-REVIEW.md), opt-in model pages, a UTF-16 position index and focused checks for result constraints, grammar and build reproducibility.
+- Compare strictly replayed law snapshots, check guarded scalar calls and reuse opaque caller obligations after rechecking edited callees.
+- Add a source evaluator and read-only review tools for contract changes, foreign assumptions, target effects, diagnostic examples and complete model request costs.
+- Record local countdown, list, scalar Wasm, proof search and workspace feedback experiments. The [evidence table](docs/RATTLE-OPT-V1.md) lists open checks and limits. Defaults remain unchanged.
+
 ## Standalone semantic patches and Web output (2026-11-16)
 
 - Index while loops, ordinary method calls, match guards and refutable patterns during semantic patch preflight. Rewrite verified field assignment targets and ordinary calls inside class methods, and locate resource return types after the outer parameter list.

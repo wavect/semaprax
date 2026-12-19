@@ -103,3 +103,140 @@ formatter remains unchanged and independently executable. This removes only
 the temporary final comparison output backing. Placement, traversal and other
 formatter scratch remain, and no reservation discount, whole-app saving or
 executable qualification is claimed by this private implementation note.
+
+## Read-only edit preview
+
+Append `--json` to a formatter check to get a machine-readable edit plan.
+
+```sh
+semaprax fmt app.spx --check --json
+semaprax fmt . --check --json
+semaprax fmt --manifest semaprax.toml --check --json
+```
+
+The check parses every selected file before emitting a result. It never writes
+a file. A successful parse emits one `semaprax.fmt-check.v1` JSON line on
+stdout. `checked` counts all files, `canonical` is true exactly when `changes`
+is empty, and changed sources appear in manifest order. The manifest-only
+form canonicalizes its table layout. Source checks retain comments.
+
+Each row contains the path, one-based first differing line, SHA-256 digests
+of exact source and canonical bytes, half-open byte offsets `start` and
+`end`, and `replacement_bytes`. The two digests have a `sha256:` prefix.
+The edit trims the common Unicode scalar prefix and non-overlapping suffix.
+Preserve the bytes outside that range. The edit can span multiple separated
+differences. An empty replacement string deletes the range. If replacement
+text exceeds `max_replacement_bytes` (4096 UTF-8 bytes), the row has
+`omitted` set to `replacement_too_large` and no `replacement`. This is a
+per-file text limit. JSON escaping, paths and other files add bytes.
+
+A client must match `source_sha256` before using the offsets, require the
+replacement, and verify `canonical_sha256` after reconstructing the file.
+Discard a stale edit. A digest conveys no write permission or guarantee that
+the path still contains those bytes. The command returns 0 for clean input,
+1 for drift or read/parse failure, and 2 for usage errors. Read and parse
+failures produce the usual JSON diagnostic lines in place of a partial
+preview. Usage errors stay on stderr. A lone `--json` never enables writes.
+
+### Bounded multi-edit preview
+
+This opt-in branch extension has separate [focused evidence](RATTLE-FOURTH-REVIEW.md).
+
+Use `semaprax fmt app.spx --check --edits`, `semaprax fmt . --check --edits`
+or `semaprax fmt --manifest semaprax.toml --check --edits`. The final option
+selects `semaprax.fmt-edits.v1` instead of `--json`. Supplying both, repeating
+the option or omitting `--check` is a usage error. Selection, read-only
+behavior, error handling, exit status, ordering, line and digest fields
+follow the single-range contract above.
+
+For each changed file the formatter compares two candidate rows.
+
+- `range` trims one common prefix and suffix over the complete file.
+- `lines` pairs LF-inclusive lines by position when both inputs have the same
+  number of lines. It trims each differing pair independently. A final LF
+  contributes no extra empty line. There is no search for matching blocks.
+
+Each row carries `mode`, `edits` and `replacement_bytes`. Each edit is
+`[start,end,text]` in original UTF-8 bytes with an exclusive end. Ranges
+are ordered and nonoverlapping. Equal offsets insert text and empty text
+deletes bytes. The envelope's `max_edits` (64) and `max_replacement_bytes`
+(4096, summed across insertions before JSON escaping) apply per changed
+file. Of the admitted candidates, the shorter serialized JSON row wins,
+with `range` winning ties. This minimizes bytes between those two options
+only. A row with no admitted candidate has `omitted` set to
+`edit_budget_exceeded` and omits the three candidate fields. No partial
+edit list is emitted.
+
+Before using a response, require every needed row and check the original
+source digest. Copy unchanged segments and replacements in order or apply
+edits from last to first. Verify each complete canonical digest before
+using the reconstructed files. The response grants no write authority.
+The [six-case replay](RATTLE-FOURTH-REVIEW.md) measures the entire reply.
+
+### Project batch preview
+
+`semaprax fmt <dir>|semaprax.toml --check --batch` selects the opt-in
+`semaprax.fmt-batch.v1` response. This is a separate branch extension with
+[focused evidence](RATTLE-FIFTH-REVIEW.md). It requires a Project source
+selection and `--check`. The final flag cannot be combined with `--json`,
+`--edits` or the manifest-layout option `--manifest`. It never writes.
+The command uses the same Project source loader, link checks, parse errors
+and exit statuses as the other formatter previews. A valid preview checks
+formatting, without establishing that the Project links or type-checks.
+
+A single JSON line contains `schema`, `checked` (number of selected files),
+`source_sha256`, `canonical_sha256` and `changes`. No absolute root or path
+is included in this success response. The two hashes bind **every** source
+in manifest order, including unchanged files. The manifest determines the
+relative names. For each inventory compute SHA-256 over these concatenated
+bytes in order.
+
+1. ASCII `semaprax.fmt-batch.v1` and a single zero byte.
+2. The exact manifest framed as an unsigned 64-bit big-endian byte length
+   followed by those bytes.
+3. The file count as an unsigned 64-bit big-endian integer.
+4. Each file in order using the same length framing as the manifest.
+
+Use original bytes for the first digest and canonical UTF-8 bytes for the
+second. Both use the same unmodified manifest. Encode each digest as
+`sha256:` followed by 64 lowercase hex digits.
+
+Each row is `[index,edits]` with a zero-based manifest source index.
+Indices strictly increase. Each nonempty edit list contains ordered
+`[start,end,text]` triples in original byte coordinates, with the same
+half-open and UTF-8 rules as `--edits`. An empty `changes` array means
+all sources are canonical. Process files in order with **64 edits and
+4096 inserted UTF-8 bytes shared across the entire Project**. At each
+file choose the shorter serialized edit vector among the range and
+paired-line candidates that fit the remaining limits, preferring the
+range on a tie. The selection is greedy. It does not revisit prior choices.
+If a changed file has no remaining candidate, omit `changes` entirely and
+emit `"omitted":"edit_budget_exceeded"`. Both inventory hashes remain.
+No prefix of the changes is usable. JSON overhead is outside the insertion
+limit. Repeated paths in diagnostics are outside this response contract.
+
+A client must already have the exact manifest and all ordered source bytes.
+Require the correct count, schema and original inventory digest. Refuse an
+omission, malformed, duplicated or unordered entries, overlapping ranges,
+invalid scalar boundaries and budget violations. Reconstruct in memory and
+verify the complete canonical inventory digest before returning any result.
+[Independent consumer](../benchmarks/cross-language-v1/repair_context/batch_replay.py)
+demonstrates this with a 64 KiB wire read limit. The hashes detect drift.
+They grant no write permission and cannot establish compiler origin or
+provide an atomic snapshot of a changing directory.
+
+## Staging boundaries
+
+The shared CLI writer uses a short, exclusively created sibling and only
+attempts cleanup after successful creation. On Unix existing files must
+be regular, singly linked and free of special mode bits. A different staged
+owner or group refuses replacement. The writer copies ordinary mode bits.
+The formatter screens changed project sources for type, link count and
+special bits before the first write. The writer inspects the target again
+before rename. Other users of this writer include lock and resolution files.
+
+This is single-file replacement in a trusted working directory. There is
+no cross-file commit, lock against concurrent changes, crash-durability
+guarantee for the parent directory, or preservation contract for ACLs,
+extended attributes or timestamps. Later I/O or metadata failures can leave
+earlier files formatted. Unix metadata checks do not apply on Windows.

@@ -50,6 +50,63 @@ pub fn check(
     tool: &InstalledProofTool,
     request: &Request<'_>,
 ) -> Result<Outcome> {
+    evaluate(revision, laws, policy, tool, request, None)
+}
+
+/// Opt in to a host-held delta base without changing the legacy document.
+pub fn check_with_snapshot(
+    revision: &ProjectRevision,
+    laws: &LawSet,
+    policy: &strict::StrictLawPolicy,
+    tool: &InstalledProofTool,
+    request: &Request<'_>,
+) -> Result<(Outcome, workflow::StrictSnapshot)> {
+    if let Some(source) = request.source_goal {
+        let selector = laws
+            .payload
+            .laws
+            .iter()
+            .find(|r| r.definition.law_id == request.law_id)
+            .map(|r| &r.definition.selector);
+        let Some(super::LawSelector::Contract {
+            declaration_id,
+            clause: super::ContractKind::Postcondition,
+            proposition,
+        }) = selector
+        else {
+            return Err(super::invalid("selected law has no source postcondition"));
+        };
+        let goal = workflow::contract_context(
+            revision,
+            declaration_id,
+            super::ContractKind::Postcondition,
+            proposition,
+        )?;
+        if declaration_id != source.declaration
+            || goal["index"].as_u64() != Some(source.ensures_index as u64)
+            || goal["implementation"]["path"] != source.path
+        {
+            return Err(super::drift(
+                "selected attempt does not match the retained law",
+            ));
+        }
+    }
+    let mut retained = None;
+    let out = evaluate(revision, laws, policy, tool, request, Some(&mut retained))?;
+    Ok((
+        out,
+        retained.ok_or_else(|| super::invalid("missing retained view"))?,
+    ))
+}
+
+fn evaluate(
+    revision: &ProjectRevision,
+    laws: &LawSet,
+    policy: &strict::StrictLawPolicy,
+    tool: &InstalledProofTool,
+    request: &Request<'_>,
+    retain: Option<&mut Option<workflow::StrictSnapshot>>,
+) -> Result<Outcome> {
     if !(2048..=65_536).contains(&request.max_bytes)
         || request.show_witness_values && !matches!(request.view, View::Detail)
     {
@@ -180,6 +237,23 @@ pub fn check(
             "workflow envelope exceeds selected byte budget",
         )]);
     }
+    if let Some(slot) = retain {
+        let mut snapshot = workflow::StrictSnapshot::capture(
+            &report,
+            revision,
+            laws,
+            policy,
+            &proofs,
+            &native_proofs,
+        )?;
+        snapshot.record_attempt(
+            law_id,
+            attempt["outcome"]
+                .as_str()
+                .ok_or_else(|| super::invalid("missing proof disposition"))?,
+        )?;
+        *slot = Some(snapshot);
+    }
     Ok(Outcome { document, accepted })
 }
 
@@ -287,3 +361,5 @@ fn kind_label(kind: ToolKind) -> &'static str {
         ToolKind::Lean => "installed_lean",
     }
 }
+
+pub mod held;

@@ -75,8 +75,11 @@ maps change areas to their additional required references. The
    together.
 4. Exercise both human and agent projections: canonical round-trip plus graph
    assertions.
-5. Run `scripts/quality.sh full` on Unix, or reproduce the full profile in
-   [Quality gates](docs/QUALITY-GATES.md).
+5. **Do not run the full quality gate.** Use focused checks from
+   [Quality gates](docs/QUALITY-GATES.md) one at a time. Monitor RAM and swap.
+   Stop if memory pressure rises. Avoid routes that can expand to `full`,
+   including `changed`, and do not reproduce the full profile manually.
+   Report the checks run and any unverified coverage.
 6. Update architecture only for implementation ownership or trust-boundary
    changes, the matrix only for status/gate changes, the roadmap only for
    sequencing, and the changelog for history.

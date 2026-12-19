@@ -21,6 +21,8 @@
 // Each one therefore names its file explicitly.
 #[path = "differential/backends.rs"]
 mod backends;
+#[path = "differential/bindings.rs"]
+mod bindings;
 #[path = "differential/grammar.rs"]
 mod grammar;
 #[path = "differential/injection.rs"]
@@ -33,6 +35,8 @@ mod observe;
 mod report;
 #[path = "differential/shrink.rs"]
 mod shrink;
+#[path = "differential/source_oracle.rs"]
+mod source_oracle;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -131,6 +135,7 @@ fn case_set(module: &Module) -> Vec<Case> {
 
 /// Run one module through every requested lane and classify the result.
 fn run_module(module: &Module, root: &Path, lanes: Lanes) -> Run {
+    let expected = source_oracle::evaluate(module);
     let source = module.render();
     let path = root.join(format!("s{:016x}.spx", module.seed));
     std::fs::write(&path, &source).expect("the generated module is writable");
@@ -165,7 +170,12 @@ fn run_module(module: &Module, root: &Path, lanes: Lanes) -> Run {
             }
         }
     }
-    let comparison = observe::compare(&reference, &others);
+    let mut comparison = observe::compare(&reference, &others);
+    for lane in std::iter::once(&reference).chain(&others) {
+        comparison
+            .findings
+            .extend(source_oracle::compare(&expected, lane));
+    }
     Run {
         frontend: frontend.findings,
         reference,
@@ -179,7 +189,20 @@ fn run_module(module: &Module, root: &Path, lanes: Lanes) -> Run {
 fn describe(module: &Module, run: &Run, root: &Path, lanes: Lanes) -> String {
     let toolchains = Toolchains::resolve();
     let wanted = run.signature();
+    let disputed = run
+        .comparison
+        .findings
+        .iter()
+        .filter(|x| x.class == source_oracle::MISMATCH)
+        .filter_map(|x| x.case.as_deref())
+        .collect::<BTreeSet<_>>();
     let minimized = shrink::minimize(module, shrink::DEFAULT_BUDGET, |candidate| {
+        if !disputed
+            .iter()
+            .all(|id| bindings::retains(module, candidate, id))
+        {
+            return false;
+        }
         let candidate_root = root.join(format!("shrink-{:016x}", candidate_digest(candidate)));
         if std::fs::create_dir_all(&candidate_root).is_err() {
             return false;
@@ -188,8 +211,20 @@ fn describe(module: &Module, run: &Run, root: &Path, lanes: Lanes) -> String {
         let _ = std::fs::remove_dir_all(&candidate_root);
         let observed = outcome.signature();
         wanted.iter().all(|class| observed.contains(class))
+            && run
+                .comparison
+                .findings
+                .iter()
+                .filter(|finding| finding.class == source_oracle::MISMATCH)
+                .all(|finding| {
+                    outcome.comparison.findings.iter().any(|other| {
+                        other.class == finding.class
+                            && other.case == finding.case
+                            && other.lane == finding.lane
+                    })
+                })
     });
-    RunReport {
+    let mut report = RunReport {
         seed: module.seed,
         module,
         minimized: Some(&minimized.module),
@@ -200,7 +235,14 @@ fn describe(module: &Module, run: &Run, root: &Path, lanes: Lanes) -> String {
         frontend: &run.frontend,
         comparison: &run.comparison,
     }
-    .render()
+    .render();
+    for id in disputed {
+        report.push_str(&format!(
+            "\nsource oracle binding edges for {id}: {:?}\n",
+            bindings::edges(&minimized.module, id)
+        ));
+    }
+    report
 }
 
 /// A stable name for one candidate's scratch directory. Rendering is
@@ -418,9 +460,14 @@ fn the_frontend_and_reference_interpreter_agree_on_a_wider_seed_sweep() {
 fn bounded_campaign_agrees_across_every_available_lane() {
     let count = campaign_seed_count();
     let root = temporary_root("campaign");
-    for ordinal in 0..count {
+    let start = std::env::var("SEMAPRAX_DIFFERENTIAL_START")
+        .map(|v| v.parse::<u64>().expect("valid starting ordinal"))
+        .unwrap_or(0);
+    let mut cases = 0usize;
+    for ordinal in start..start.checked_add(count).expect("campaign range") {
         let seed = 0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(ordinal.wrapping_add(1));
         let module = generate(seed);
+        cases += module.cases.len();
         let seed_root = root.join(format!("seed-{seed:016x}"));
         std::fs::create_dir_all(&seed_root).expect("a seed root is creatable");
         let run = run_module(&module, &seed_root, Lanes::Every);
@@ -437,7 +484,7 @@ fn bounded_campaign_agrees_across_every_available_lane() {
         GENERATED_BACKEND_LANES.len(),
         campaign_requires_all_generated_lanes()
     );
-    println!("campaign agreed on {count} seeds");
+    println!("campaign agreed on {count} seeds, {cases} cases from ordinal {start}");
     let _ = std::fs::remove_dir_all(root);
 }
 

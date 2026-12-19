@@ -201,6 +201,18 @@ callees, and callers. The VS Code adapter's go-to-declaration, callers, and
 code-lens features use the single-file route
 ([VS Code adapter](VSCODE-SAVED-SOURCE-ADAPTER-V1.md)).
 
+The [fourth review](RATTLE-FOURTH-REVIEW.md) records the branch checks for escaping and comment-preserving Project revisions.
+
+Text emits exactly one LF-terminated row per match with three tab-separated
+fields for a file and four for a Project. In text fields literal backslashes
+are doubled before control and directional characters are escaped as in
+`diagnostic::terminal_field`. For example, an embedded tab becomes `\t`
+and the two literal characters backslash and t become `\\t`. The header
+begins after the entire generated identity annotation, including any
+embedded newlines. JSON strings retain their decoded values. The Project
+source revision covers the authenticated canonical bytes including comments.
+A standalone documentation revision covers the canonical program alone.
+
 The query fails closed rather than matching nothing: an unknown kind reports
 `SPX-V211`, and an unknown `--calls`/`--called-by` identity reports `SPX-V212`.
 `SPX-V213` names an impossible mismatch inside an already authenticated Project

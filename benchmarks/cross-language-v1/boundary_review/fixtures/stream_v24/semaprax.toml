@@ -1,0 +1,11 @@
+schema = "semaprax.project.v24"
+name = "stream-check"
+version = "0.1.0"
+profile = "language-command-io.stream.v2"
+entry = "stream.app"
+sources = ["a/app.spx", "b/input.spx", "c/tests.spx"]
+web_exports = ["stream.command"]
+command = "stream.command"
+input = "argv-utf8+stdin-stream.v1"
+capabilities = ["process.args.read", "process.stderr.write", "process.stdin.read", "process.stdout.write"]
+tests = ["stream.tests"]

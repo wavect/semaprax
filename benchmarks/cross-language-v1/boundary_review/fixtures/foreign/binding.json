@@ -1,0 +1,10 @@
+{
+  "schema": "semaprax.boundary-review.binding.v1",
+  "package": {"cargo_alias": "fixture_math", "name": "fixture_math", "version": "0.1.0"},
+  "features": [],
+  "lockfile": "Cargo.lock",
+  "target": "aarch64-apple-darwin",
+  "rust_path": "fixture_math::add",
+  "provider_source": "rust/honest.rs",
+  "adapter": "adapter/host_add_guard.rs"
+}

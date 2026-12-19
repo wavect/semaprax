@@ -1324,3 +1324,6 @@ fn installed_native_law_law14_adversarial_gate() {
 
 #[path = "installed_native_law/law_optimization.rs"]
 mod law_optimization;
+
+#[path = "installed_native_law/opt_latency.rs"]
+mod opt_latency;

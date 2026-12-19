@@ -1,0 +1,12 @@
+{
+  "schema": "semaprax.contract-review.requirement.v1",
+  "requirement_id": "money.attempt-transfer.overdraft-only-domain",
+  "function": "law15.attempt-transfer",
+  "protected_clauses": ["ensures.0", "ensures.1", "ensures.2"],
+  "approved_domain": {
+    "before.debit.balance": [0, 2],
+    "before.credit.balance": [0, 2],
+    "amount": [3, 4]
+  },
+  "scenarios": []
+}

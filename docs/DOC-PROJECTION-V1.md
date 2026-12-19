@@ -122,6 +122,22 @@ Each entry is `` ### `<name>` ``, the description lines, the signature in a
 per member kind with the members nested under it, each followed by its
 identity.
 
+The [fourth review](RATTLE-FOURTH-REVIEW.md) records the branch checks for unusual delimiters.
+
+For generated inline code, use one more backtick than the longest run in
+the displayed value, with a minimum of one. Pad both sides inside the span
+if the content starts or ends with a backtick or both ends are spaces and
+the content contains a non-space. This preserves significant boundary
+characters under CommonMark trimming. Display controls and directional
+formatting marks as visible escapes. Identity spans double literal
+backslashes before escaping controls. Project imports use the same rules.
+
+The signature fence has at least three backticks and exceeds the longest
+backtick run in the signature. The signature itself is unchanged. Authored
+description lines remain Markdown and may contain markup. Consumers that
+render untrusted prose still need a safe Markdown renderer. The JSON model
+retains the original identities, fact values and signature strings.
+
 ## JSON rendering
 
 ```json

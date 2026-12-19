@@ -1,0 +1,22 @@
+module rattle.countdown_sum;
+
+@id("countdown.sum")
+fn countdown_sum(start: i64) -> i64
+    requires start >= 0
+    requires start <= 1000
+{
+    let mut n = start;
+    let mut total = 0;
+    while n > 0 {
+        total = total + n;
+        n = n - 1;
+        n > 0
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    countdown_sum(1000)
+}

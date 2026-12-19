@@ -4212,6 +4212,35 @@ the runtime or ecosystem feature it describes.
 
 ## Private host and proof boundaries
 
+The CLI formatter parses all selected inputs before projecting changes.
+`cli/fmt/preview.rs` owns the read-only formatter envelopes and compares
+the serialized single-range and paired-line candidates for `--edits`.
+The Project `--batch` route keeps the exact manifest from source selection
+and binds both complete inventories with length framing in the same module.
+It publishes no changes. The independent Python reader consumes supplied
+bytes in manifest order without opening source paths.
+`cli/fmt/staged_write.rs` owns the shared single-file replacement boundary
+for write mode and selected package commands. [Canonical Comments
+v1](CANONICAL-COMMENTS-V1.md#staging-boundaries) records filesystem limits.
+`diagnostic::terminal_field` escapes one human-readable field without
+changing the JSON writer.
+
+The [Rattle comparison](RATTLE-OPT-V1.md) adds opt-in proof and diagnostic
+paths. `assurance_manifest::law_set::workflow` owns the host-held strict
+snapshots and complete verdict delivery. Its sibling
+`installed_workflow::held` binds restart to a fresh selected check and
+separately retains checked model values only under host consent. The
+[experiment protocol](LAW-SET-V1.md#experimental-verdicts-restart-and-witness-pages)
+describes the local example. `diagnostic::positions` borrows one document
+and indexes UTF-16 coordinates for read-only consumers. Callers must retain
+the revision alongside each diagnostic when it is produced.
+`assurance_manifest::modular_law` owns the guarded translation,
+transcript replay and opaque caller cache keys. The comparison adapters
+under `benchmarks/cross-language-v1` and the proof experiments under
+`proofs/` have no authority over publication, source, policy or approval.
+The scalar differential harness evaluates generated expectations before
+comparing the independent interpreter and backend observations.
+
 These areas are deliberately outside the public compiler contract:
 
 - `crates/semaprax-native-loader`: unsafe dynamic-loader boundary;

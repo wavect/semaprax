@@ -20,6 +20,10 @@ use super::{
     Refusal,
 };
 
+pub(super) const GUARD_DEPTH: usize = 2;
+pub(super) const GUARD_CALLS: usize = 16;
+pub(super) const GUARD_QUERY_BYTES: usize = 262144;
+
 type Scope = BTreeMap<ValueId, Expr>;
 fn node(kind: ExprKind) -> Expr {
     Expr {
@@ -51,6 +55,8 @@ fn ast_type(ty: &ResolvedType) -> Result<Type, Refusal> {
 
 #[derive(Clone)]
 struct Frame {
+    path: Vec<(Expr, bool)>,
+    edges: Vec<(String, bool)>,
     callee: ResolvedFunction,
     args: Vec<Expr>,
     output: String,
@@ -58,12 +64,53 @@ struct Frame {
 }
 
 struct Symbolic<'a> {
+    guarded: bool,
+    path: Vec<(Expr, bool)>,
+    edges: Vec<(String, bool)>,
     functions: BTreeMap<String, &'a ResolvedFunction>,
     reserved: BTreeSet<String>,
     frames: Vec<Frame>,
 }
 
+// Build a lazy implication as nested conditionals. Even evaluating an
+// inner guard can fail, so testing a conjunction eagerly would be unsound.
+fn under(path: &[(Expr, bool)], fact: Expr) -> Expr {
+    path.iter().rev().fold(fact, |fact, (test, positive)| {
+        let skip = node(ExprKind::Bool(true));
+        let (yes, no) = if *positive {
+            (fact, skip)
+        } else {
+            (skip, fact)
+        };
+        node(ExprKind::If {
+            condition: Box::new(test.clone()),
+            then_branch: Box::new(yes),
+            else_branch: Box::new(no),
+        })
+    })
+}
+
 impl Symbolic<'_> {
+    fn branch(
+        &mut self,
+        branch_id: &str,
+        test: &Expr,
+        positive: bool,
+        expr: &ResolvedExpr,
+        scope: &Scope,
+        owner: &str,
+    ) -> Result<Expr, Refusal> {
+        if self.path.len() >= GUARD_DEPTH {
+            return Err(Refusal::Capacity);
+        }
+        self.edges.push((branch_id.into(), positive));
+        self.path.push((test.clone(), positive));
+        let answer = self.expression(expr, scope, owner);
+        self.path.pop();
+        self.edges.pop();
+        answer
+    }
+
     fn expression(
         &mut self,
         expr: &ResolvedExpr,
@@ -90,17 +137,57 @@ impl Symbolic<'_> {
                 return self.expression(tail, scope, owner)
             }
             ResolvedExprKind::Binary { op, left, right } => {
-                // Calls under lazy operands need a path-sensitive summary
-                // predicate. Keep that extension outside this first profile.
-                if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                let lazy = matches!(op, BinaryOp::And | BinaryOp::Or);
+                if lazy && !self.guarded {
                     return Err(Refusal::LazySummary {
                         owner: owner.into(),
                     });
                 }
+                let left = self.expression(left, scope, owner)?;
+                let right = if lazy {
+                    self.branch(
+                        expr.id.as_str(),
+                        &left,
+                        *op == BinaryOp::And,
+                        right,
+                        scope,
+                        owner,
+                    )?
+                } else {
+                    self.expression(right, scope, owner)?
+                };
                 ExprKind::Binary {
                     op: *op,
-                    left: Box::new(self.expression(left, scope, owner)?),
-                    right: Box::new(self.expression(right, scope, owner)?),
+                    left: Box::new(left),
+                    right: Box::new(right),
+                }
+            }
+            ResolvedExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } if self.guarded => {
+                let condition = self.expression(condition, scope, owner)?;
+                let yes = self.branch(
+                    expr.id.as_str(),
+                    &condition,
+                    true,
+                    then_branch,
+                    scope,
+                    owner,
+                )?;
+                let no = self.branch(
+                    expr.id.as_str(),
+                    &condition,
+                    false,
+                    else_branch,
+                    scope,
+                    owner,
+                )?;
+                ExprKind::If {
+                    condition: Box::new(condition),
+                    then_branch: Box::new(yes),
+                    else_branch: Box::new(no),
                 }
             }
             ResolvedExprKind::Call {
@@ -130,7 +217,12 @@ impl Symbolic<'_> {
                     }
                     index += 1;
                 };
+                if self.guarded && self.frames.len() >= GUARD_CALLS {
+                    return Err(Refusal::Capacity);
+                }
                 self.frames.push(Frame {
+                    path: self.path.clone(),
+                    edges: self.edges.clone(),
                     callee,
                     args,
                     output: output.clone(),
@@ -212,6 +304,7 @@ pub(super) struct Query {
 }
 
 pub(super) struct Prepared {
+    pub paths: Vec<serde_json::Value>,
     pub plan: Plan,
     pub callees: Vec<Query>,
     pub preconditions: Vec<Query>,
@@ -238,7 +331,18 @@ fn boolean_subject(
 /// A consumer must stop at the first non-proof and must not use later
 /// summaries to justify an earlier precondition.
 pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepared, Refusal> {
-    let plan = plan(revision, target)?;
+    prepare_profile(revision, target, false)
+}
+
+pub(super) fn prepare_profile(
+    revision: &ProjectRevision,
+    target: &str,
+    guarded: bool,
+) -> Result<Prepared, Refusal> {
+    let mut plan = plan(revision, target)?;
+    if guarded {
+        plan.profile = "semaprax.modular-scalar-guarded.v1";
+    }
     let target_fn = functions(revision)
         .get(target)
         .copied()
@@ -278,6 +382,9 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
         scope.insert(resolved_param.id.clone(), var(&source_param.name));
     }
     let mut symbolic = Symbolic {
+        guarded,
+        path: Vec::new(),
+        edges: Vec::new(),
         functions: functions(revision),
         reserved,
         frames: Vec::new(),
@@ -318,9 +425,16 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
         });
     }
     let mut assumptions = template.requires.clone();
+    let mut paths = Vec::new();
     let mut preconditions = Vec::new();
     for frame in &frames {
         let id = frame.callee.id.as_str();
+        let first = preconditions.len();
+        // An argument or precondition query must establish that evaluating
+        // the guard is defined before any guarded postcondition is assumed.
+        if !frame.path.is_empty() && frame.args.is_empty() && frame.callee.requires.is_empty() {
+            return Err(unsupported(id));
+        }
         let mut call_scope = Scope::new();
         for (arg_index, (formal, actual)) in frame.callee.params.iter().zip(&frame.args).enumerate()
         {
@@ -331,7 +445,12 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
                 right: Box::new(actual.clone()),
             });
             preconditions.push(Query {
-                function: boolean_subject(&template, &params, &assumptions, tautology),
+                function: boolean_subject(
+                    &template,
+                    &params,
+                    &assumptions,
+                    under(&frame.path, tautology),
+                ),
                 index: 0,
                 obligation_id: obligation_id(
                     ObligationKind::Precondition,
@@ -343,7 +462,7 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
             });
         }
         for (require_index, require) in frame.callee.requires.iter().enumerate() {
-            let instantiated = instantiate(require, &call_scope, id)?;
+            let instantiated = under(&frame.path, instantiate(require, &call_scope, id)?);
             preconditions.push(Query {
                 function: boolean_subject(&template, &params, &assumptions, instantiated.clone()),
                 index: 0,
@@ -357,9 +476,18 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
             });
             assumptions.push(instantiated);
         }
+        if guarded {
+            let occurrence = paths.len();
+            paths.push(serde_json::json!({
+                "path_id": format!("{target}/call/{occurrence}"),
+                "expression":frame.expression_id,"occurrence":occurrence,"callee":id,
+                "guards":frame.edges,
+                "obligations":preconditions[first..].iter().map(|q|&q.obligation_id).collect::<Vec<_>>(),
+            }));
+        }
         call_scope.insert(frame.callee.result_id.clone(), var(&frame.output));
         for ensure in &frame.callee.ensures {
-            assumptions.push(instantiate(ensure, &call_scope, id)?);
+            assumptions.push(under(&frame.path, instantiate(ensure, &call_scope, id)?));
         }
     }
     template.params = params;
@@ -380,6 +508,7 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
         })
         .collect();
     Ok(Prepared {
+        paths,
         plan,
         callees,
         preconditions,
@@ -432,10 +561,21 @@ where
     let mut precondition_obligation_ids = Vec::new();
     let mut precondition_scripts = Vec::new();
     for query in &prepared.preconditions {
+        let explain = |reason: String| {
+            if let Some(path) = prepared.paths.iter().find(|p| {
+                p["obligations"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|id| id == &query.obligation_id))
+            }) {
+                format!("{} {} {reason}", path["path_id"], query.obligation_id)
+            } else {
+                reason
+            }
+        };
         match discharge(QueryKind::Precondition, query).map_err(|reason| {
             ModularFailure::Precondition {
                 callee: query.declaration_id.clone(),
-                reason,
+                reason: explain(reason),
             }
         })? {
             DischargeOutcome::Proved { script_digest, .. } => {
@@ -445,13 +585,15 @@ where
             DischargeOutcome::Refuted { .. } => {
                 return Err(ModularFailure::Precondition {
                     callee: query.declaration_id.clone(),
-                    reason: "abstract counterexample; no real caller witness established".into(),
+                    reason: explain(
+                        "abstract counterexample; no real caller witness established".into(),
+                    ),
                 })
             }
             DischargeOutcome::Inconclusive { reason } => {
                 return Err(ModularFailure::Precondition {
                     callee: query.declaration_id.clone(),
-                    reason,
+                    reason: explain(reason),
                 })
             }
         }
@@ -515,4 +657,35 @@ pub fn prove_straight_line(
             limits,
         ))
     })
+}
+
+impl Prepared {
+    /// Count all rendered obligation scripts before a guarded proof starts.
+    pub(super) fn guard_inventory(&self, timeout_ms: u64) -> Result<serde_json::Value, Refusal> {
+        let mut bytes = 0usize;
+        let mut queries = 0;
+        for q in self
+            .callees
+            .iter()
+            .chain(&self.preconditions)
+            .chain(&self.caller)
+        {
+            let encoding =
+                smt::translate_function(&q.function).map_err(|_| unsupported(&q.declaration_id))?;
+            if q.index >= encoding.ensures.len() {
+                return Err(unsupported(&q.declaration_id));
+            }
+            bytes = bytes.saturating_add(
+                smt::render_postcondition_script(&encoding, q.index, timeout_ms).len(),
+            );
+            if bytes > GUARD_QUERY_BYTES {
+                return Err(Refusal::Capacity);
+            }
+            queries += 1;
+        }
+        Ok(
+            serde_json::json!({"paths":self.paths,"queries":queries,"query_bytes":bytes,
+            "max_depth":GUARD_DEPTH,"max_calls":GUARD_CALLS,"max_query_bytes":GUARD_QUERY_BYTES}),
+        )
+    }
 }

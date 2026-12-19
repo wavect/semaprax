@@ -3,7 +3,7 @@
     reason = "the CLI preserves structured Diagnostic values across command boundaries"
 )]
 
-use semaprax::diagnostic::{Diagnostic, Severity};
+use semaprax::diagnostic::{terminal_field, Diagnostic, Severity};
 use semaprax::{
     abi_report, agent_economics, agent_transport, c_header, capability_manifest, codegen, cxx_shim,
     freestanding_object, graph, hir, hosted_interpreter, hygienic, impact, interpreter, openapi,
@@ -167,6 +167,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             print!("{output}");
             Ok(())
         }
+        CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check => {
             let options = cli::project::parse_check_options(&args[1..])?;
             let json = options.json;
@@ -213,11 +214,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         semaprax::diagnostic::quote_json(&graph::revision(&program))
                     );
                 } else {
-                    println!(
-                        "verified {} ({})",
-                        path.display(),
-                        graph::revision(&program)
-                    );
+                    let name = path.to_string_lossy();
+                    let name = terminal_field(&name);
+                    println!("verified {name} ({})", graph::revision(&program));
                 }
                 Ok(())
             }
@@ -781,8 +780,8 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             }
         }
         CommandId::Fmt => {
-            let options = cli::fmt::parse(&args[1..])?;
-            cli::fmt::run(options, |errors| report(errors, false))
+            let (options, mode) = cli::fmt::invocation(&args[1..])?;
+            cli::fmt::run(options, mode, |errors| report(errors, mode.json()))
         }
         CommandId::Patch => {
             if args.len() != 3 {

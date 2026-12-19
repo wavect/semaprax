@@ -1,0 +1,218 @@
+# SEMAPRAX / Rattle paired lane
+
+The paired lane has synthetic fixtures only. No Rattle or provider trial has
+been scored. The [local refresh sample](local-refresh.json) is a separate
+SEMAPRAX measurement and cannot establish a comparative advantage.
+
+Pins: Rattle `3237c1496bb7566637d2bacf51c67d8c984d4e56`, SEMAPRAX baseline
+`6564903dd9403766048b794f196a21a1333908e1`. Everything is Python stdlib.
+
+## Contents
+
+| Path | Role |
+| --- | --- |
+| `tasks.json` | Three frozen paired tasks: domains, overflow rule, allowed edits, immutable surface, common-property meanings, hidden cases, seeded mutants |
+| `tasks.py` | Python oracles that check each task is self-consistent before any arm is scored |
+| `qualify.py` | Lane admission from a worker environment receipt, plus per-arm reference qualification |
+| `recount.py` | Recount of all attempts divided by independent acceptances, with paired differences |
+| `latency.py` | External monotonic timer, p50/p95 summaries, stale-result and publishability rules |
+| `run.py` | CLI that prints canonical JSON. Exit 2 is a refusal, exit 1 is a `compare` mismatch |
+| `fixtures/` | `qualification`, `trials` and `latency` fixtures, all `evidence_class: fixture` |
+
+## Tasks
+
+| Task | Kind | Domain | Overflow |
+| --- | --- | --- | --- |
+| `bounded-scalar-classifier-v1` | implement | `x` in [-1000, 1000] | no arithmetic |
+| `off-by-one-repair-v1` | repair under an immutable contract | `n` in [0, 10000] | checked u32; a trap is a failure |
+| `pure-helper-optimize-v1` | optimize a helper that has two callers | `n` in [0, 1000] | checked u32; worst intermediate is 2003001000 |
+
+The spec check runs for every task. It confirms that each hidden case matches
+the reference, that the independent spec is trap-free across the whole domain,
+that the reference agrees with the spec, and that every seeded mutant fails at
+least one hidden case. The reference/spec comparison covers the whole domain
+except for `off-by-one-repair-v1`, where it checks only both ends (0..200 and
+9950..10000); `reference_check_exhaustive` reports which case applies.
+
+## Rules enforced
+
+- **Lanes.** A lane is available only on a disposable, explicitly provisioned
+  x86-64 Linux worker with network and credentials disabled. It also needs
+  pinned commits, recorded hardware, flags, proof tools, per-step commands, an
+  isolated cache, reviewed input digests and `prerequisites: ok`. If any of
+  these is missing, the lane is recorded as `unavailable`.
+- **Arm qualification.** An arm qualifies only when full verification, binary
+  execution and independent acceptance all pass, every hidden case passes,
+  every seeded mutant is rejected, and both the `common_properties` and
+  `artifact_assurance` columns pass. The two columns are reported separately.
+  A passing focused check without a passing full verification is reported as
+  `development_check_only`.
+- **Property meanings.** If an arm states a common property with a meaning
+  that differs from the frozen one, the task's comparison is `refused`.
+- **Refused trials.** The recount stops with an error for duplicated usage
+  receipts or trials, warm work counted as cold (or cold work labelled warm),
+  dropped trials or attempts, attempts made after an acceptance, retry-budget
+  overruns, and unbalanced order. It also stops when an `accepted` trial lacks
+  full verification, binary execution, independent acceptance or a rejected
+  mutant, or has a protected violation (skipped proof, changed precondition,
+  weakened claim, omitted case, changed oracle, or an edit outside the
+  allowed area). A trial whose receipts show an acceptance cannot be marked
+  `rejected` or `timeout`.
+- **Accounting.** Totals include every attempt of every trial, including
+  failed, timed-out and excluded ones, divided by independent acceptances. A
+  counter missing from any attempt is `unknown`. Zero acceptances gives
+  `undefined`. Provider, estimate and tokenizer-proxy counts are kept apart
+  and never added together. Uncertainty uses Wilson intervals for success
+  rates and a seeded bootstrap for paired means.
+- **Comparative claims.** A comparative claim needs all of the following:
+  `evidence_class: real`, `authorized_real_trials`, the preregistered sample
+  size, equivalent acceptance boundaries, and a matching qualification report
+  digest with `scoring_admitted`.
+- **Latency.** A warm cell needs at least 30 samples before it gets p95 or a
+  regression budget (p95 + 3 × 1.4826 × MAD). Samples where a milestone never
+  appeared count against the 100 ms goal. Bottlenecks are ranked within one
+  host document only. Results for stale generations are dropped even if they
+  arrive first. Only a `complete` check with every required law passing is
+  publishable. Every sequence is compared with a fresh-process result.
+
+## Commands
+
+From the repository root:
+
+```sh
+python3 -I -m unittest discover -s benchmarks/cross-language-v1/rattle/tests -t benchmarks/cross-language-v1
+python3 -I benchmarks/cross-language-v1/rattle/run.py qualify --evidence benchmarks/cross-language-v1/rattle/fixtures/qualification.fixture.json
+python3 -I benchmarks/cross-language-v1/rattle/run.py recount benchmarks/cross-language-v1/rattle/fixtures/trials.fixture.json > recount-a.json
+python3 -I benchmarks/cross-language-v1/rattle/run.py latency benchmarks/cross-language-v1/rattle/fixtures/latency.fixture.json
+python3 -I benchmarks/cross-language-v1/rattle/run.py compare recount-a.json recount-b.json   # second-host replay
+python3 -I benchmarks/cross-language-v1/rattle/run.py time SPEC.json   # executes SPEC argv; worker only
+```
+
+`time` runs the spec's absolute `argv` `repeats` times. It uses only the
+spec's explicit `env` and `cwd` and a required timeout. It records
+`time.monotonic_ns` offsets for the first line that matches each milestone
+regex, plus exit status, stream digests and peak RSS from `os.wait4`. Run it
+only on a provisioned worker against reviewed inputs.
+
+## Not provided
+
+- SEMAPRAX or Rattle reference sources, prompts and documentation bundles.
+  Arm qualification therefore depends on receipts from a real worker.
+- Provider usage capture. Receipts must already be redacted. The parser
+  rejects obvious secret keys and values, but this check is not complete.
+- Provisioning, containment, and automatic detection of solver starts or cache
+  outcomes. These are recorded per cell when the operator observes them.
+- Counterfactual measurement such as #1009, and integration with
+  `docs/WORKFLOW-PROFILING-V1.md`.
+
+## Local edit latency experiment (#1021)
+
+With Python 3.11+ and a previously built compiler, run a single local lane
+on a provisioned host with room for two compiler processes.
+
+```sh
+python3 -I benchmarks/cross-language-v1/rattle/refresh.py --compiler "$SPX"
+```
+
+One warmup and 30 measured edits change a shared helper in the calculator
+Project. Alternate which session receives the edit first. Require identical
+Project and workspace revisions and image digests on fresh and retained
+sessions for every edit. The retained session advances from the preceding
+revision. Each fresh session starts from the original Project.
+
+| Component | Median ms | p95 ms | Under 100 ms |
+| --- | ---: | ---: | ---: |
+| Fresh setup | 542.009 | 654.411 | 0/30 |
+| Fresh setup and refresh | 614.458 | 745.272 | 0/30 |
+| Fresh refresh alone | 69.745 | 88.786 | 30/30 |
+| Retained refresh | 67.479 | 78.692 | 30/30 |
+
+On this shared development Mac, setup accounts for most of the delay.
+Retention saves that cost. The observed p95 difference between refresh
+operations alone is much smaller. The proposed retained regression budget
+of 87.178 ms comes from this sample. Repeat on controlled hosts before
+setting a threshold. The [raw observations](local-refresh.json) include
+warmup, serialization, round trip and tool identity. These timings end at
+workspace feedback. They exclude proof, independent acceptance and builds.
+
+## Paired qualification replay
+
+[Qualification](fixtures/qualified.fixture.json) and [recount](fixtures/recount.fixture.json)
+are the frozen outputs of the two commands above. On
+[an independent Linux runner](https://github.com/wavect/semaprax/actions/runs/50524912733)
+each reproduced byte for byte from the same raw synthetic inputs as on
+arm64 macOS. This qualifies the offline accounting experiment only. The
+real Rattle lane is unavailable without a reviewed tool image, matched
+reference solutions, isolated caches and authorization for real trials.
+Running `qualify` without `--evidence` reports these lanes as unavailable.
+No fixture admits scoring. A future real comparison requires separate
+preregistration and authorization.
+
+## Paired edit and delivery measurements
+
+Use Python 3.11+ and a prebuilt compiler. Run each experiment separately.
+All times below are external monotonic wall times on a shared arm64 Mac.
+The [service data](local-edit-matrix.json) binds the compiler and OS.
+These development binaries predate the optional guarded transcript and
+snapshot additions. Timing is excluded from canonical compiler output.
+
+`python3 edit_matrix.py --compiler "$SPX"` creates one- and 100-caller
+Projects plus the repository's three-file calculator. For each of six
+replacements it records an independent fresh response, one warmup, and
+30 retained responses. Fresh tuples contain setup, encoding and total
+request microseconds. Retained tuples omit setup. The timer includes JSON
+serialization and reading the complete reply. Each success matches the
+fresh Project revision, workspace revision and image digest. Each malformed
+edit matches the full fresh error. The second overlapping request is sent
+before consuming the first reply. Its predecessor is malformed and cannot
+advance the revision. Only the second result is used. Cache hits are
+unavailable for this method. No solver runs during refresh.
+
+| Retained feedback | One caller p50 / p95 ms | Calculator p50 / p95 ms | 100 callers p50 / p95 ms |
+| --- | ---: | ---: | ---: |
+| Comment | 13.279 / 15.014 | 56.959 / 60.327 | 508.089 / 526.246 |
+| Body independent of add | 13.671 / 14.740 | 57.562 / 59.143 | 505.486 / 526.310 |
+| Shared helper | 13.275 / 14.355 | 56.648 / 58.663 | 508.825 / 527.635 |
+| Precondition | 14.406 / 15.832 | 57.798 / 67.205 | 508.608 / 527.689 |
+| First syntax error | 0.319 / 0.368 | 0.452 / 0.627 | 1.416 / 1.486 |
+| Repair | 13.976 / 15.050 | 57.629 / 62.035 | 507.981 / 529.652 |
+
+All 180 samples in each smaller Project met 100 ms. Only 30 of 180 did
+at high fanout, all syntax errors. The 100-caller valid refresh is the
+largest retained delay here. Even a comment costs about the same as a
+shared helper edit. Profile whole-image reconstruction first. This
+comparison alone cannot isolate that phase. For a tested counterfactual
+on the separate proof path see the [opaque reuse measurements](../../../docs/RATTLE-OPT-V1.md#paired-edit-latency).
+Peak sampled group RSS was 288848 KiB. Per-cell review budgets in the raw
+data use p95 plus three times the median absolute deviation scaled by 1.4826.
+
+The ignored `selected_law_edit_times` test in the Workspace harness
+uses explicit `SEMAPRAX_LAW_Z3` and `SEMAPRAX_LAW_Z3_VERSION` pins
+(Z3 4.12.5). [Raw observations](selected-times.csv) include two warmups
+then 30 pairs. The prebuilt daemon took 6347.157 ms to start and negotiate
+the protocol. Each request includes framing. Every full decoded result
+equaled a fresh CLI execution. This single-law policy delivers its complete
+verdict and selected disposition in the same response. None grants
+publication. A stale request reserved zero solver queries. Measured values
+are host reservations. Actual process starts are unavailable. The daemon
+retains no proof across edits. Sampled group RSS peaked at 149216 KiB.
+
+| Body | Status p50 / p95 ms | Check p50 / p95 ms | Combined p50 / p95 ms | Fresh CLI p50 / p95 ms | Reserved queries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wrong | 119.215 / 134.891 | 266.710 / 296.377 | 390.555 / 424.723 | 606.356 / 634.480 | 3 |
+| Repaired | 120.130 / 126.600 | 228.842 / 249.922 | 350.849 / 375.134 | 569.654 / 598.107 | 2 |
+
+No selected-law timing here met 100 ms. Combined p95 review budgets are
+469.865 and 404.153 ms respectively. The other three fixtures have no
+installed law policy. The daemon cannot build executables, and refresh
+cannot produce a strict proof. The sequence controls in `test_latency.py`
+reject a selected success with a second required failure, missing fresh
+results, and disagreements with fresh diagnostics.
+
+`python3 cold_build.py --compiler "$SPX"` makes disposable copies and
+performs one [cold native build](local-build.json) per repaired Project.
+Time to ready / independently checked output was 84.864 / 470.002 ms,
+123.300 / 314.326 ms and 724.917 / 1037.880 ms in table column order.
+The oracle requires exact stdout (42, 42, 4200), empty stderr and successful
+exit. Sampled peak was 106912 KiB. These are individual cold observations
+with no warm build claims. No cross-host or language ranking follows.

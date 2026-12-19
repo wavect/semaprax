@@ -1,0 +1,38 @@
+{
+  "artifact_sha256": "b8c9bf98662bebcc2d201f759f59e028d2379c8d0a0c7cdf34e3a98ba92c8a0b",
+  "assumptions": [
+    "reviewed source model",
+    "closed Wasm blocks",
+    "checked synchronous non-reentrant imports"
+  ],
+  "controls": true,
+  "inputs": {
+    "Refinement.lean": "d3e0dc4b614e35e6de44bfb693df36a1266b9adc7ee242398461b2cc91bf2b35",
+    "shifted.lean.golden": "eb84489d2a290bf5f6cd230fd7bb23a9248fe3c9e93ff025dee0ae2135700b18",
+    "shifted.spx": "bcf36067da06348cb1821902add17424177467fa5f6484445b5420540a2e576f"
+  },
+  "kernel": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+  "origin": "local_rebuild",
+  "proof": {
+    "document_sha256": "435e2bf647fef9d098af7772737f960676adef1f4b35c7e5cf287541d4e4d6cc",
+    "kernel": [
+      "'Shifted.exactCode' does not depend on any axioms",
+      "'Shifted.refinement' depends on axioms: [propext, Quot.sound]",
+      "'Shifted.disposition' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'Shifted.success' depends on axioms: [propext, Quot.sound]",
+      "'Shifted.failure' depends on axioms: [propext, Quot.sound]",
+      "'SemapraxExport.spx_app_2et_2eshifted_range_0' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'SemapraxExport.spx_app_2et_2eshifted_ensures_0' depends on axioms: [propext, Quot.sound]"
+    ]
+  },
+  "proof_ns": 637370208,
+  "publication_authority": false,
+  "schema": "semaprax.shifted-consumer.v1",
+  "subject": "sha256:d8b4fbed4a598bf89a7ae5d5654edee31467cead6cb562fc84d3735486b5f53e",
+  "tests": 9,
+  "tools": {
+    "compiler": "6c4e1b6fdba4e1fb4e772554bd357769410e85c8bfec0212d6d0cfa6c3894db0",
+    "lean": "1b370cfcbf44e80d1b004ab1b1ab9a4c73951f9f7c242140bcff9bc577576554",
+    "node": "883fe1b81091bea13a3bbdfdf7bdfc33b374a050c0fd07eccac53e470ec8f96a"
+  }
+}

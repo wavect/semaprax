@@ -21,6 +21,8 @@ mod capability_manifest;
 mod cxx_package;
 #[path = "projections/cxx_shim_projection.rs"]
 mod cxx_shim_projection;
+#[path = "projections/diagnostic_pages.rs"]
+mod diagnostic_pages;
 #[path = "projections/doc_projection.rs"]
 mod doc_projection;
 #[path = "projections/fmt_comments.rs"]

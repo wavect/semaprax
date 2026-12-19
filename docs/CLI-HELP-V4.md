@@ -63,6 +63,9 @@ Do not parse a guided shape as an admission rule.
 
 ## Formatter
 
+The [JSON extension](CLI-HELP-V5.md#machine-readable-formatter-checks)
+adds a final `--json` to either check form below.
+
 `semaprax fmt <file>|<dir>|semaprax.toml [--check]` formats source files. A
 directory or manifest selects the `.spx` files listed by that manifest; the
 manifest itself must already be canonical and is never rewritten by this

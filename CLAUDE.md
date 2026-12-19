@@ -8,11 +8,8 @@ are imported below rather than restated, so the two cannot drift apart.
 
 ## Before you finish
 
-Run the gate profile for the change, not a bare `cargo test`:
-
-```sh
-scripts/quality.sh full      # or: quick | changed
-```
+Do not run the full quality gate or a route that can widen to it. Follow the
+focused verification and memory limits in [AGENTS.md](AGENTS.md).
 
 [Quality gates](docs/QUALITY-GATES.md) explains profile selection. Clippy runs
 with `-D warnings`, so an unused import fails the build.

@@ -96,6 +96,10 @@ fn envelope(
     boundary: &str,
 ) -> Result<String, ReplayFailure> {
     let payload = payload(proof, identity, version, boundary);
+    encode_payload(payload)
+}
+
+fn encode_payload(payload: Value) -> Result<String, ReplayFailure> {
     let canonical_payload =
         serde_json::to_string(&payload).map_err(|_| ReplayFailure::Malformed)?;
     let mut document = serde_json::to_string(&json!({
@@ -247,4 +251,114 @@ pub fn replay_installed(
         return Err(ReplayFailure::Stale);
     }
     Ok(proof)
+}
+
+/// Opt-in guarded summary profile. Reuse the complete v2 transcript format,
+/// with a distinct plan profile and boundary. No fallback from straight-line.
+fn guarded(
+    revision: &ProjectRevision,
+    target: &str,
+    provisioning: &Provisioning,
+    limits: &RunLimits,
+) -> Result<(String, ModularProof), ReplayFailure> {
+    let prepared =
+        super::summary::prepare_profile(revision, target, true).map_err(ReplayFailure::Refused)?;
+    let mut inventory = prepared
+        .guard_inventory(u64::try_from(limits.timeout.as_millis()).unwrap_or(u64::MAX))
+        .map_err(ReplayFailure::Refused)?;
+    inventory["timeout_ns"] = json!(limits.timeout.as_nanos().to_string());
+    inventory["max_output_bytes"] = json!(limits.max_output_bytes);
+    let proof = super::summary::prove_prepared(prepared, |_, query| {
+        Ok(smt::discharge_postcondition(
+            &query.function,
+            query.index,
+            Some(provisioning),
+            limits,
+        ))
+    })
+    .map_err(ReplayFailure::Proof)?;
+    let version = smt::solver_version(provisioning).ok_or(ReplayFailure::Malformed)?;
+    let mut contents = payload(
+        &proof,
+        provisioning.identity,
+        &version,
+        "trusted_local_explicit_z3_guarded_v1",
+    );
+    contents["guarded"] = inventory;
+    Ok((encode_payload(contents)?, proof))
+}
+
+pub fn export_guarded(
+    revision: &ProjectRevision,
+    target: &str,
+    provisioning: &Provisioning,
+    limits: &RunLimits,
+) -> Result<String, ReplayFailure> {
+    guarded(revision, target, provisioning, limits).map(|(document, _)| document)
+}
+
+pub fn replay_guarded(
+    document: &str,
+    revision: &ProjectRevision,
+    target: &str,
+    provisioning: &Provisioning,
+    limits: &RunLimits,
+) -> Result<ModularProof, ReplayFailure> {
+    let value = decode(document)?;
+    if value["payload"]["profile"] != "semaprax.modular-scalar-guarded.v1"
+        || value["payload"]["project_revision"] != revision.project_revision()
+        || value["payload"]["target"] != target
+    {
+        return Err(ReplayFailure::Stale);
+    }
+    let (fresh, proof) = guarded(revision, target, provisioning, limits)?;
+    if document != fresh {
+        return Err(ReplayFailure::Stale);
+    }
+    Ok(proof)
+}
+
+/// Rerun the same checked queries without producing a certificate. Only the
+/// first unproved query is returned. A summary model is never a caller witness.
+pub(crate) fn first_guarded_failure(
+    revision: &ProjectRevision,
+    target: &str,
+    provisioning: &Provisioning,
+    limits: &RunLimits,
+) -> Result<Value, Refusal> {
+    use super::summary::{prepare_profile, prove_prepared, QueryKind};
+    let prepared = prepare_profile(revision, target, true)?;
+    let inventory =
+        prepared.guard_inventory(u64::try_from(limits.timeout.as_millis()).unwrap_or(u64::MAX))?;
+    let mut failure = Value::Null;
+    let result = prove_prepared(prepared, |kind, query| {
+        let outcome =
+            smt::discharge_postcondition(&query.function, query.index, Some(provisioning), limits);
+        let disposition = match &outcome {
+            smt::DischargeOutcome::Proved { .. } => return Ok(outcome),
+            smt::DischargeOutcome::Refuted { .. } => "abstract_counterexample",
+            smt::DischargeOutcome::Inconclusive { .. } => "inconclusive",
+        };
+        let stage = match kind {
+            QueryKind::Callee => "callee",
+            QueryKind::Precondition => "call",
+            QueryKind::Caller => "postcondition",
+        };
+        let path = inventory["paths"].as_array().and_then(|paths| {
+            paths.iter().find(|p| {
+                p["obligations"].as_array().is_some_and(|ids| {
+                    ids.iter()
+                        .any(|id| id.as_str() == Some(query.obligation_id.as_str()))
+                })
+            })
+        });
+        failure = json!({"stage":stage,"disposition":disposition,"path":path,"owner":query.declaration_id,"obligation":query.obligation_id});
+        Ok(outcome)
+    });
+    if result.is_err() && failure.is_null() {
+        return Err(Refusal::UnsupportedExpr {
+            owner: target.into(),
+        });
+    }
+    Ok(failure)
 }

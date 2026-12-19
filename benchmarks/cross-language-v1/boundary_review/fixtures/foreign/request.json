@@ -1,0 +1,10 @@
+{
+  "source": "forwarder.spx",
+  "wrapper": "interop.public_add",
+  "forwarder": "interop.add",
+  "import": "host.add",
+  "rust_path": "fixture_math::add",
+  "assumptions": "../../../../../examples/law-packs/foreign-boundary/assumptions.json",
+  "binding": "binding.json",
+  "law09_report": "../../../../../examples/law-packs/foreign-boundary/report-expectations.json"
+}

@@ -1,0 +1,35 @@
+module proofs.rattle_list;
+@id("list.append")
+fn append(left: List<i64>, suffix: List<i64>) -> List<i64> {
+    match list_uncons(left) {
+        ListStep::Nil {} => suffix,
+        ListStep::Cons { head, tail } => list_cons(head, append(tail, suffix)),
+    }
+}
+@id("list.reverse")
+fn reverse(input: List<i64>) -> List<i64> {
+    match list_uncons(input) {
+        ListStep::Nil {} => list_nil(),
+        ListStep::Cons { head, tail } => append(reverse(tail), list_cons(head, list_nil())),
+    }
+}
+@id("list.reverse_onto")
+fn reverse_onto(input: List<i64>, acc: List<i64>) -> List<i64> {
+    match list_uncons(input) {
+        ListStep::Nil {} => acc,
+        ListStep::Cons { head, tail } => reverse_onto(tail, list_cons(head, acc)),
+    }
+}
+@id("list.reverse_fast")
+fn reverse_fast(input: List<i64>) -> List<i64> {
+    reverse_onto(input, list_nil())
+}
+@id("app.main")
+fn main() -> i64 {
+    let original = list_cons(1, list_cons(2, list_cons(3, list_nil())));
+    let reversed = reverse_fast(original);
+    match list_uncons(reversed) {
+        ListStep::Nil {} => -1,
+        ListStep::Cons { head, tail } => head,
+    }
+}

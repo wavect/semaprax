@@ -282,3 +282,14 @@ storage/layout report includes these rows. Formatting happens after teardown.
 The six unchanged application inputs still require exact plain/observed product
 equality and complete final-attempt receipts before any application attribution;
 fixture allocator metrics alone supply no application-family allocation census.
+
+## External feedback measurements
+
+The [edit trace](../benchmarks/cross-language-v1/rattle/README.md#paired-edit-and-delivery-measurements)
+measures from outside the instrumented process. It keeps setup, request
+encoding, syntax errors, retained refresh, selected-law verdict, native
+build and independently checked process output distinct. It exercises
+overlapping requests and compares against separate fresh processes.
+Recorded timing, sample distributions and candidate regression budgets
+belong to the benchmark. They do not enter canonical evidence or a
+pass/fail CI time limit.

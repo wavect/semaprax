@@ -1,0 +1,34 @@
+{
+  "compiler": {
+    "commit": "d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd",
+    "tag": "v0.10.1"
+  },
+  "graph_revision": "sha256:d8b4fbed4a598bf89a7ae5d5654edee31467cead6cb562fc84d3735486b5f53e",
+  "graph_sha256": "0e98c1dd32c7cbd59bdb264b6694d611803b8a4e3efb1b1312889422e624ed2b",
+  "inputs": {
+    "Refinement.lean": "d3e0dc4b614e35e6de44bfb693df36a1266b9adc7ee242398461b2cc91bf2b35",
+    "observe.mjs": "96c92b6a6df7b2d37140a44b29e9600d53d7c29eab0b337d6b5f236544eb947d",
+    "replay.py": "f78c079207d4b5515e18f7cc339ccb5ef61e92d90a1b2f18eaeeb684f7ea12a5",
+    "shifted.lean.golden": "eb84489d2a290bf5f6cd230fd7bb23a9248fe3c9e93ff025dee0ae2135700b18",
+    "shifted.spx": "bcf36067da06348cb1821902add17424177467fa5f6484445b5420540a2e576f",
+    "shifted.wasm.hex": "160c62c23aa0d61b72b0b7c3e3c06751763f092cadf0fe336ea5879c24f514cd"
+  },
+  "kernel_certificate": {
+    "document_sha256": "435e2bf647fef9d098af7772737f960676adef1f4b35c7e5cf287541d4e4d6cc",
+    "kernel": [
+      "'Shifted.exactCode' does not depend on any axioms",
+      "'Shifted.refinement' depends on axioms: [propext, Quot.sound]",
+      "'Shifted.disposition' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'Shifted.success' depends on axioms: [propext, Quot.sound]",
+      "'Shifted.failure' depends on axioms: [propext, Quot.sound]",
+      "'SemapraxExport.spx_app_2et_2eshifted_range_0' depends on axioms: [propext, Classical.choice, Quot.sound]",
+      "'SemapraxExport.spx_app_2et_2eshifted_ensures_0' depends on axioms: [propext, Quot.sound]"
+    ]
+  },
+  "lean": "4.34.0",
+  "profile": "semaprax.wasm-scalar.v1",
+  "property": "For every i64 a,b return a+b if both are in [0,1000], else contract failure 1 and no published value.",
+  "schema": "semaprax.shifted.inventory.v1",
+  "target": "core-wasm",
+  "wasm_sha256": "b8c9bf98662bebcc2d201f759f59e028d2379c8d0a0c7cdf34e3a98ba92c8a0b"
+}

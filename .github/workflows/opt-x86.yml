@@ -1,9 +1,6 @@
 name: OPT expression machine code
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-x86.yml]
 permissions:
   contents: read
 jobs:

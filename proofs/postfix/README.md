@@ -94,3 +94,54 @@ model. The [focused workflow](../../.github/workflows/opt-postfix.yml)
 checks the model and independently runs the examples. See the
 [review](../../docs/RATTLE-EIGHTH-REVIEW.md) for the observation records,
 exact coverage, measured costs and limits.
+
+## Build and check actual x86-64 programs
+
+A second compiler, [x86.spx](x86.spx), translates the same input directly
+to instruction bytes in lowercase hex. The [Linux replay](../../benchmarks/cross-language-v1/repair_context/x86_replay.py)
+decodes that transport, constructs an ELF64 image and asks Lean to check
+the actual byte list before running each of the nine fixed examples. The
+first compiler still emits SEMAPRAX source. Both examples remain separate
+from the production compiler backends.
+
+For an isolated x86-64 Linux worker with the toolchain above, set `LEAN`
+to the absolute Lean 4.34.0 binary and `SPX` to the verified SEMAPRAX
+v0.10.1 executable. Use Python 3.11 or newer. From the repository root
+run these focused checks one at a time.
+
+```sh
+tools=benchmarks/cross-language-v1/repair_context
+python3 -B "$tools/x86_grammar.py" --semaprax "$SPX"
+python3 -B "$tools/x86_replay.py" --semaprax "$SPX" --lean "$LEAN"
+```
+
+The grammar check never runs the generated programs. The second command
+executes only the fixed verified images, with no path option for supplying
+arbitrary ELF input. The [machine record](x86-observations.json) contains
+the complete image digests, exact eight-byte outputs and module identities.
+For the sample, `ebffffffffffffff` decodes to signed −21 in little-endian
+order. A successful process returns status zero.
+
+### Direct Rattle comparison
+
+The manual [OPT expression machine code workflow](../../.github/workflows/opt-x86.yml)
+is the reference reproduction route. It needs a disposable x86-64 Linux
+runner with AVX2, Docker, systemd and network access during provisioning.
+It checks all eight upstream source digests, the community image and compiler
+identities, and the resulting CLI digest. It builds upstream `exprc` with
+`--unproved`. The pinned image is a third-party distribution. Use an isolated
+worker with no secrets or writable project mount for guest execution.
+
+The workflow then runs the [paired reader](../../benchmarks/cross-language-v1/repair_context/exprc_pair.py)
+with `--exprc` pointing to the freshly built CLI. It checks the generated
+images against the [published inventory](exprc-observations.json) before
+running them. Without that argument the reader measures inputs only and
+returns null execution fields. It uses tiktoken 0.12.0 with both vocabularies
+cached. The final [evidence check](../../benchmarks/cross-language-v1/repair_context/x86_evidence.py)
+accepts the fresh machine and paired JSON files in that order. It decodes
+the two output conventions independently and compares the stable fields to
+the published inventory. Only the host-linked SEMAPRAX translator binary
+digest may vary. Each emitted image remains pinned.
+
+See the [ninth review](../../docs/RATTLE-NINTH-REVIEW.md) for what the
+theorems cover and how much the whitespace policy changes the comparison.

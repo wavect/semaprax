@@ -1,6 +1,8 @@
 # SEMAPRAX / Rattle paired lane
 
-The paired lane has synthetic fixtures only. No Rattle or provider trial has
+The [direct expression comparison](../../../docs/RATTLE-NINTH-REVIEW.md)
+uses real Rattle executables and counts inputs for nine fixed programs.
+The paired agent lane below has synthetic fixtures only. No provider trial has
 been scored. The [local refresh sample](local-refresh.json) is a separate
 SEMAPRAX measurement and cannot establish a comparative advantage.
 

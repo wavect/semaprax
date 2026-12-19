@@ -8,7 +8,8 @@ Audience: contributors, tool authors and reviewers.
 sources, design review, historical token counts and hypotheses. Work here
 uses SEMAPRAX main at `b9da4c83f`. The original comparison used `6564903`.
 The [Rattle preview](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
-is pinned throughout. No matched Rattle worker or paid model trial has run.
+is pinned throughout. The ninth review ran a matched Rattle expression CLI.
+The separate paid agent trial has no measurements.
 
 The [second review](RATTLE-SECOND-REVIEW.md) covers #1023 through #1028,
 including the compact verdict response to the dense-edit regression.
@@ -36,6 +37,10 @@ It also tests checkout paths, indexed bytes and Apple platform selection.
 The [eighth review](RATTLE-EIGHTH-REVIEW.md) covers #1055 through #1064.
 It follows a small compiler from the input file to checked generated source,
 compares three execution engines and measures the cost of replaying traces.
+
+The [ninth review](RATTLE-NINTH-REVIEW.md) covers #1066 through #1073,
+#1075 and #1076. It checks executable bytes in Lean and compares nine
+pairs of running x86-64 programs with both input layouts controlled.
 
 ## What to take from Rattle
 

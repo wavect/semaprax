@@ -1,5 +1,6 @@
 ## Expression machine code (2026-12-20)
 
+- Prove [decimal expression executables](docs/RATTLE-ELEVENTH-REVIEW.md) against the upstream x86 Linux process model and compare nine complete files with Rattle `exprc`.
 - Add [bounded byte-level stack simulation and checked result writes](docs/RATTLE-TENTH-REVIEW.md) to the expression example and compare both compilers on the executable x86 model.
 
 ## Rattle comparison experiments (2026-12-19)

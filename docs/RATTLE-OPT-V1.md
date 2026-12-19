@@ -47,6 +47,10 @@ It follows the emitted instructions into byte-addressed stack memory,
 checks write failure and compares both compilers on Anthropic's executable
 x86 user-process model.
 
+The [eleventh review](RATTLE-ELEVENTH-REVIEW.md) covers #1083 through #1087.
+It connects a decimal expression target to the upstream Lean process
+theorem and compares both complete executables under the same output protocol.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

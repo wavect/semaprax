@@ -171,3 +171,32 @@ forwards some guest operations to the host. A pinned digest lets a reader
 identify a build and provides no assurance about who built it. The
 [tenth review](../../docs/RATTLE-TENTH-REVIEW.md) describes the stack
 simulation, model assumptions and execution receipts.
+
+## Decimal Linux process proof
+
+The [decimal process experiment](../../docs/RATTLE-ELEVENTH-REVIEW.md)
+uses a separate Lean distribution. Keep the existing `lean-toolchain` for
+the binary-word proofs. To reproduce this comparison on an isolated
+x86-64 Ubuntu 24.04 runner, follow the steps in
+[opt-process.yml](../../.github/workflows/opt-process.yml) in order.
+Provisioning requires network access. The workflow pins the Rattle
+checkout, release compiler, community runner, Lean archive and Rattle
+CLI build. Only the demo theorem's dependencies are built with Lake.
+
+From `benchmarks/cross-language-v1/repair_context`, with the three build
+directories from that workflow on `LEAN_PATH` and absolute paths to the
+verified tools, the replay commands inside their resource limits are
+
+```sh
+python3 -B process_proof.py --semaprax "$SPX" --lean "$LEAN" \
+  --images "$WORK/images.json" > "$WORK/proof.json"
+python3 -B decimal_pair.py --exprc "$EXPRC" --runner "$RUNNER" \
+  --images "$WORK/images.json" > "$WORK/decimal.json"
+python3 -B process_evidence.py "$WORK/proof.json" "$WORK/decimal.json" "$WORK/images.json"
+```
+
+Use a fresh private `WORK` directory. The image file is create-only.
+The second command checks the whole fixed inventory against the previous
+Rattle receipt before executing either side. The final comparison binds
+the freshly generated Lean statements, complete ELF bytes, ordered cases,
+outputs, runner, seeds and proof dependencies to the published records.

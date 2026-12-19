@@ -145,3 +145,29 @@ digest may vary. Each emitted image remains pinned.
 
 See the [ninth review](../../docs/RATTLE-NINTH-REVIEW.md) for what the
 theorems cover and how much the whitespace policy changes the comparison.
+
+## Check write failures, stack memory and an independent processor model
+
+The [x86 process and memory workflow](../../.github/workflows/opt-machine.yml)
+is the current reproduction route for the checked output routine. It uses
+the same x86-64 Linux worker prerequisites as the direct comparison. The
+first model pass reconstructs the original SEMAPRAX images and compiles the
+same nine inputs through the pinned upstream Rattle CLI. It requires every
+image hash to match its published inventory before execution. The guest
+runner uses one CPU and thread, two seeds and no guest network or write box.
+
+The second pass builds the SEMAPRAX emitter, obtains each arithmetic payload
+and uses `link_checked` to add a write-result check. `link` is retained to
+reproduce the earlier images. Use the checked variant for new demonstrations.
+The runner creates a new temporary directory for the Lean modules and
+per-image proofs. It checks outputs natively, sends them to `/dev/full` to
+require failure and compares normal results with the independent processor
+model. A partial write can leave a visible prefix. Check both exit status and
+the full eight-byte length before decoding a result.
+
+The workflow verifies downloads before running the comparison. Run its guest
+commands only inside a disposable isolated Linux worker. The upstream runner
+forwards some guest operations to the host. A pinned digest lets a reader
+identify a build and provides no assurance about who built it. The
+[tenth review](../../docs/RATTLE-TENTH-REVIEW.md) describes the stack
+simulation, model assumptions and execution receipts.

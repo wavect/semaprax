@@ -42,6 +42,11 @@ The [ninth review](RATTLE-NINTH-REVIEW.md) covers #1066 through #1073,
 #1075 and #1076. It checks executable bytes in Lean and compares nine
 pairs of running x86-64 programs with both input layouts controlled.
 
+The [tenth review](RATTLE-TENTH-REVIEW.md) covers #1077 through #1082.
+It follows the emitted instructions into byte-addressed stack memory,
+checks write failure and compares both compilers on Anthropic's executable
+x86 user-process model.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

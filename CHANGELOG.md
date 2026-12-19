@@ -1,3 +1,7 @@
+## Expression machine code (2026-12-20)
+
+- Add [bounded byte-level stack simulation and checked result writes](docs/RATTLE-TENTH-REVIEW.md) to the expression example and compare both compilers on the executable x86 model.
+
 ## Rattle comparison experiments (2026-12-19)
 
 - Check the [x86-64 expression compiler](docs/RATTLE-NINTH-REVIEW.md) against Lean byte and signed-output models and compare its executable results and input costs with upstream Rattle exprc.

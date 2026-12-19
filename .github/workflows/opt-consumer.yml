@@ -1,0 +1,57 @@
+name: OPT offline consumer
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/rattle-opt]
+    paths: [.github/workflows/opt-consumer.yml]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/shifted-wasm
+            src/proof_export/testdata
+            benchmarks/cross-language-v1/rattle
+      - name: Verify the release archive and pinned Lean distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+          cd "$RUNNER_TEMP"
+          gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
+          echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.34.0-linux.tar.zst
+      - name: Rebuild outside checkout and check negative controls offline
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          mkdir receipts
+          python3 -I proofs/shifted-wasm/consume.py --create --pack "$d/pack"
+          cp proofs/shifted-wasm/consume.py "$d/"
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            env -i HOME="$d" TMPDIR="$d" LC_ALL=C /usr/bin/python3 -I "$d/consume.py" \
+            --pack "$d/pack" --compiler "$RUNNER_TEMP/verified/semaprax" \
+            --lean "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" --node "$(command -v node)" \
+            --controls > receipts/consumer-linux.json
+          cat receipts/consumer-linux.json
+      - name: Recount synthetic trials and verify paired qualification
+        run: |
+          set -euo pipefail
+          lane=benchmarks/cross-language-v1/rattle
+          python3 -I "$lane/run.py" qualify --evidence "$lane/fixtures/qualification.fixture.json" > receipts/qualification.json
+          python3 -I "$lane/run.py" recount "$lane/fixtures/trials.fixture.json" > receipts/recount.json
+          python3 -I "$lane/run.py" compare "$lane/fixtures/qualified.fixture.json" receipts/qualification.json
+          python3 -I "$lane/run.py" compare "$lane/fixtures/recount.fixture.json" receipts/recount.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opt-consumer-receipts
+          path: receipts/*.json
+          if-no-files-found: error

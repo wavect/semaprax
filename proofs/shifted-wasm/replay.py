@@ -13,6 +13,7 @@ ID = "app.t.shifted"
 EXPORT = b"spx_scalar_" + ID.encode().hex().encode()
 REVISION = "sha256:d8b4fbed4a598bf89a7ae5d5654edee31467cead6cb562fc84d3735486b5f53e"
 PINS = {
+    "observe.mjs": "96c92b6a6df7b2d37140a44b29e9600d53d7c29eab0b337d6b5f236544eb947d",
     "shifted.spx": "bcf36067da06348cb1821902add17424177467fa5f6484445b5420540a2e576f",
     "shifted.lean.golden": "eb84489d2a290bf5f6cd230fd7bb23a9248fe3c9e93ff025dee0ae2135700b18",
     "Refinement.lean": "d3e0dc4b614e35e6de44bfb693df36a1266b9adc7ee242398461b2cc91bf2b35",
@@ -87,8 +88,9 @@ def verify(lean, blob, directory):
     return {"document_sha256": sha(document), "kernel": output}
 
 
-def controls(lean, blob, directory):
-    mutants = [(b"\x42\x00\x59", b"\x42\x00\x5a"),  # ge_s -> ge_u
+def controls(lean, node, blob, directory):
+    mutants = [(bytes([32,2,32,0,89]), bytes([32,2,15,1,1])),  # early scalar return
+               (b"\x42\x00\x59", b"\x42\x00\x5a"),  # ge_s -> ge_u
                (b"\x42\xe8\x07", b"\x42\xe9\x07"),
                (b"\x10\x00\x21\x03", b"\x10\x01\x21\x03"),
                (b"\x20\x02\x0b", b"\x20\x00\x0b")]
@@ -96,6 +98,8 @@ def controls(lean, blob, directory):
         altered = blob.replace(before, after, 1)
         require(altered != blob, "missing mutation site")
         decode(altered)
+        (directory / "changed.wasm").write_bytes(altered)
+        call([node, "-e", "new WebAssembly.Module(require('fs').readFileSync('changed.wasm'))"], directory)
         try:
             verify(lean, altered, directory)
         except ValueError as exc:
@@ -125,6 +129,9 @@ def main():
         require(version.startswith("Lean (version 4.34.0,"), "wrong kernel version")
         src = d / "shifted.spx"
         src.write_bytes(checked(HERE / src.name))
+        graph = call([compiler, "graph", src], d)
+        require(sha(graph) == "0e98c1dd32c7cbd59bdb264b6694d611803b8a4e3efb1b1312889422e624ed2b",
+                "checked declaration changed")
         package = d / "web"
         call([compiler, "build", src, "--target", "wasm", "--export", ID, "-o", package], d)
         emitted = (package / "app.wasm").read_bytes()
@@ -132,23 +139,19 @@ def main():
         require(blob == emitted, "artifact differs from clean rebuild")
         manifest = json.loads((package / "semaprax.scalar-exports.json").read_bytes())
         require(manifest["graph_revision"] == REVISION, "wrong graph subject")
+        require(manifest["scalar_abi"] == {
+            "schema": "semaprax.wasm-scalar.v1",
+            "functions": [{"stable_id": ID, "wasm_export": EXPORT.decode(),
+                           "parameters": ["i64", "i64"], "result": "i64"}]}, "changed ABI")
         started = time.monotonic_ns()
         proof = verify(lean, blob, d)
         proof_ns = time.monotonic_ns() - started
         if args.controls:
-            controls(lean, blob, d)
+            controls(lean, node, blob, d)
         # Observe real generated Wasm via the standard bindings and compare
         # normalized results with an independent specification and interpreter.
         runner = d / "observe.mjs"
-        runner.write_text("""import { instantiateBytes } from './web/semaprax.bindings.js';
-import { readFileSync } from 'node:fs';
-const runtime = await instantiateBytes(readFileSync('web/app.wasm'));
-const results = JSON.parse(process.argv[2]).map(pair => {
-  const x = runtime.call('app.t.shifted', ...pair.map(BigInt));
-  return x.ok ? String(x.value) : [x.status.domain_id, x.status.code];
-});
-console.log(JSON.stringify(results));
-""")
+        runner.write_bytes(checked(HERE / "observe.mjs"))
         cases = [[str(a), str(b)] for a, b in CASES]
         observed = json.loads(call([node, runner, json.dumps(cases)], d))
         require(len(observed) == len(CASES), "incomplete runtime result")
@@ -162,6 +165,12 @@ console.log(JSON.stringify(results));
                            [result["status"]["domain_id"], result["status"]["code"]])
             require(expected == actual == interpreted, f"{a,b}: {actual}, {interpreted}, {expected}")
         print(json.dumps({"schema": "semaprax.shifted-consumer.v1", "subject": REVISION,
+                          "compiler": json.loads(call([compiler, "version", "--json"], d)),
+                          "node_version": call([node, "--version"], d).decode().strip(),
+                          "graph_sha256": sha(graph), "abi": manifest["scalar_abi"],
+                          "observations": list(zip(cases, observed, strict=True)),
+                          "adapter": {name: sha((package / name).read_bytes())
+                                      for name in ("semaprax.bindings.js", "semaprax.js", "package.json")},
                           "inputs": PINS, "artifact_sha256": sha(blob), "proof": proof, "proof_ns": proof_ns,
                           "origin": "caller_supplied" if args.artifact else "local_rebuild",
                           "kernel": version, "tests": len(CASES), "controls": args.controls,

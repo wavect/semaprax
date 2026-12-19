@@ -1,0 +1,15 @@
+{
+  "accepted": 356,
+  "cases": 1971,
+  "compiler": {
+    "agent_skill_digest": "sha256:9001b7e1a93f5551007a8309bea2c917dd59f3d64c98990c3ac08e002f98556a",
+    "commit": "d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd",
+    "executable_sha256": "sha256:ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59",
+    "version": "0.10.1"
+  },
+  "corpus_sha256": "1486cc0ee61e16fce255f712907a11e65d2d7628c4144bf136c6e243176eeeaa",
+  "refused": 1615,
+  "schema": "semaprax.postfix-grammar.v1",
+  "translator": "sha256:f789103f759580d89996f652a8cd838f04e8def0e024cfcd2246f8dd238d53ac",
+  "translator_source": "sha256:93c9aa0ef9e9b1f0b05de9fa6d2a5b1c16b712d9d723ea89a45c26f3dd8cdcc9"
+}

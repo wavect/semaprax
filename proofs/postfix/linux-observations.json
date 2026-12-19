@@ -29,6 +29,11 @@
         "o200k_base": 9
       },
       "instructions": 6,
+      "recipe": {
+        "bytes": 142,
+        "cl100k_base": 68,
+        "o200k_base": 68
+      },
       "trace": {
         "bytes": 252,
         "cl100k_base": 129,
@@ -64,6 +69,11 @@
         "o200k_base": 2
       },
       "instructions": 3,
+      "recipe": {
+        "bytes": 132,
+        "cl100k_base": 57,
+        "o200k_base": 57
+      },
       "trace": {
         "bytes": 199,
         "cl100k_base": 94,
@@ -99,6 +109,11 @@
         "o200k_base": 5
       },
       "instructions": 3,
+      "recipe": {
+        "bytes": 138,
+        "cl100k_base": 60,
+        "o200k_base": 60
+      },
       "trace": {
         "bytes": 200,
         "cl100k_base": 94,
@@ -134,6 +149,11 @@
         "o200k_base": 4
       },
       "instructions": 7,
+      "recipe": {
+        "bytes": 136,
+        "cl100k_base": 60,
+        "o200k_base": 60
+      },
       "trace": {
         "bytes": 267,
         "cl100k_base": 139,
@@ -169,6 +189,11 @@
         "o200k_base": 1
       },
       "instructions": 1,
+      "recipe": {
+        "bytes": 130,
+        "cl100k_base": 55,
+        "o200k_base": 55
+      },
       "trace": {
         "bytes": 166,
         "cl100k_base": 72,
@@ -204,6 +229,11 @@
         "o200k_base": 5
       },
       "instructions": 15,
+      "recipe": {
+        "bytes": 144,
+        "cl100k_base": 63,
+        "o200k_base": 63
+      },
       "trace": {
         "bytes": 417,
         "cl100k_base": 222,
@@ -239,6 +269,11 @@
         "o200k_base": 30
       },
       "instructions": 31,
+      "recipe": {
+        "bytes": 160,
+        "cl100k_base": 80,
+        "o200k_base": 80
+      },
       "trace": {
         "bytes": 844,
         "cl100k_base": 418,
@@ -274,6 +309,11 @@
         "o200k_base": 5
       },
       "instructions": 31,
+      "recipe": {
+        "bytes": 160,
+        "cl100k_base": 61,
+        "o200k_base": 62
+      },
       "trace": {
         "bytes": 724,
         "cl100k_base": 389,
@@ -309,6 +349,11 @@
         "o200k_base": 3
       },
       "instructions": 1,
+      "recipe": {
+        "bytes": 257,
+        "cl100k_base": 54,
+        "o200k_base": 54
+      },
       "trace": {
         "bytes": 166,
         "cl100k_base": 69,

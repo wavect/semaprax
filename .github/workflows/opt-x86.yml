@@ -38,7 +38,7 @@ jobs:
               "$1" check proofs/postfix/x86.spx
               "$1" fmt proofs/postfix/x86.spx --check
               cd benchmarks/cross-language-v1/repair_context
-              python3 -B -m unittest test_x86_grammar test_exprc_pair
+              python3 -B -m unittest test_x86_grammar test_exprc_pair test_x86_image
               python3 -B x86_grammar.py --semaprax "$1"
             ' _ "$RUNNER_TEMP/verified/semaprax"
       - name: Verify the pinned Lean distribution
@@ -56,7 +56,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -eo pipefail
-          for file in Model.lean X86.lean; do
+          for file in Model.lean X86.lean Linux.lean; do
             sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
               -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
               --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
@@ -75,7 +75,7 @@ jobs:
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
             -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
-            -p RestrictAddressFamilies=none -p ProtectProc=invisible \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible \
             --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
             "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/exprc_pair.py \
             --exprc "$RUNNER_TEMP/rattle/out/exprc" > "$RUNNER_TEMP/pair.json"

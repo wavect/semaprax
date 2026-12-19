@@ -92,7 +92,7 @@ def lean_ops(rows):
     return "[" + ", ".join(result) + "]"
 
 
-def document(template, body, rows, expected):
+def document(template, body, rows, expected, module):
     require(type(body) is bytes and len(body) <= 8192, "body_limit")
     source = (
         "set_option maxRecDepth 8192\nset_option maxHeartbeats 8000000\n"
@@ -107,6 +107,13 @@ def document(template, body, rows, expected):
     source += f"theorem source_result : ProductionWasm.run [] selectedOps = some ({expected} : Int) := by decide +kernel\n"
     source += f"theorem machine_result : ProductionWasm.machine submitted = some ({expected} : Int) := by decide +kernel\n"
     source += f"theorem checked : ProductionWasm.execute submitted selectedOps = some ({expected} : Int) := by decide +kernel\n"
+    source += f"""def moduleBytes : List Nat := {list(module)}
+theorem projection : ProductionWasm.meaning moduleBytes selectedOps = some ({expected} : Int) := by decide +kernel
+theorem equivalent : ProductionWasm.machine submitted = ProductionWasm.meaning moduleBytes selectedOps :=
+  machine_result.trans projection.symm
+#print axioms projection
+#print axioms equivalent
+"""
     source += "#print axioms encoding\n#print axioms source_result\n#print axioms machine_result\n#print axioms checked\n"
     return source.encode()
 
@@ -139,14 +146,30 @@ def verify(spx, lean, sources, root):
         run_ok([str(spx), "build", "test.spx", "--target", "wasm", "-o", "web"], work, timeout=90)
         blob = (work / "web/app.wasm").read_bytes()
         body = expected_envelope(sections(blob))
-        text = document(template, body, rows, answer)
+        text = document(template, body, rows, answer, generated)
         from process_proof import audit, lean_run
 
         text += b"""theorem rejected : ProductionWasm.machine (submitted.set (submitted.length - 2) 1) = none := by decide +kernel
 #print axioms rejected
 """
         log = lean_run(lean, work, "Check.lean", text.decode())
-        axioms = audit(log, ["encoding", "source_result", "machine_result", "checked", "rejected"])
+        axioms = audit(
+            log,
+            [
+                "encoding",
+                "source_result",
+                "machine_result",
+                "checked",
+                "rejected",
+                "projection",
+                "equivalent",
+            ],
+        )
+        require(
+            (work / "test.spx").read_bytes() == generated
+            and (work / "web/app.wasm").read_bytes() == blob,
+            "input drift",
+        )
         observe(
             [node, NODE_FLAG, str(RUNNER), str(work / "web/app.wasm"), "1"], work, "wasm", answer
         )

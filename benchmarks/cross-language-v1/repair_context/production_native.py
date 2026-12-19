@@ -2,6 +2,7 @@
 
 from common import CheckedFailure, file_sha256, run_ok, sha256
 from exprc_pair import CASES, run_fixed
+from production_wasm import lean_ops
 from native_elf import inspect_elf
 from postfix_oracle import validate
 from process_proof import HERE, audit, lean_run, literal, plan_tree
@@ -23,12 +24,16 @@ def proof(facts, source, expected, module):
     tree = plan_tree(source, expected)
     code = f"""import ProductionNative
 import Portable
+import ProductionWasm
 open ProductionNative Portable
 set_option maxHeartbeats 32000000
 set_option maxRecDepth 16384
 def expression : Tree := {tree}
 theorem sourceParse : Portable.parse {literal(source)} = some expression := by kernel_rfl
 theorem sourceValue : expression.expr.eval.toInt = ({expected} : Int) := by decide +kernel
+def moduleBytes : Bytes := {literal(module)}
+def selectedOps : List ProductionWasm.Op := {lean_ops(validate(source, module))}
+theorem projection : ProductionWasm.meaning moduleBytes selectedOps = some expression.expr.eval.toInt := by decide +kernel
 def textBytes : Bytes := {literal(text)}
 """
     if names:
@@ -42,16 +47,34 @@ theorem badArithmetic : helper .{OPS[key]} (helperBytes.set 8 0) = false := by d
     else:
         code += f"def check (bs : Bytes) (target : Nat) := folded {entry} {fmt} target bs\n"
     code += f"""theorem argument : check textBytes {printf} = some expression.expr.eval.toInt := by decide +kernel
+theorem equivalent : check textBytes {printf} = ProductionWasm.meaning moduleBytes selectedOps :=
+  argument.trans projection.symm
 theorem badCall : check textBytes {printf + 1} = none := by decide +kernel
 theorem badEntry : check (textBytes.set 0 0) {printf} = none := by decide +kernel
 """
-    inventory = ["sourceParse", "sourceValue", "argument", "badCall", "badEntry"] + (
-        ["badArithmetic"] if names else []
-    )
+    inventory = [
+        "sourceParse",
+        "sourceValue",
+        "projection",
+        "equivalent",
+        "argument",
+        "badCall",
+        "badEntry",
+    ] + (["badArithmetic"] if names else [])
     return code + "".join(f"#print axioms {n}\n" for n in inventory), inventory
 
 
 def verify(spx, lean, sources, root):
+    require(
+        not lean_run(
+            lean,
+            root,
+            "ProductionWasm.lean",
+            (HERE / "ProductionWasm.lean").read_text(),
+            "ProductionWasm.olean",
+        ).strip(),
+        "source model diagnostics",
+    )
     template = HERE / "ProductionNative.lean"
     receipt = {"model": file_sha256(template), "cases": []}
     require(
@@ -74,7 +97,7 @@ def verify(spx, lean, sources, root):
         image = binary.read_bytes()
         facts = inspect_elf(image)
         program, names = proof(facts, source, expected, generated)
-        print("Checking native", name, file=__import__("sys").stderr)
+        require((work / "test.spx").read_bytes() == generated, "changed module")
         output = lean_run(lean, root, "CheckNative.lean", program)
         axioms = audit(output, names)
         require(image == binary.read_bytes(), "binary changed during proof")

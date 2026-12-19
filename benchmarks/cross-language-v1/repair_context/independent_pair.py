@@ -8,7 +8,7 @@ import tempfile
 
 from common import PINNED_TOKENIZERS, REPO_ROOT, TokenCounter, file_sha256, sha256, strict_json
 from exprc_pair import CASES, layouts, limits, notation, require, run_fixed
-from portable_grammar import expected_plan
+from portable_grammar import emit
 from postfix_grammar import CORPUS_COUNT, CORPUS_SHA256, corpus, corpus_digest
 from postfix_oracle import Refusal, evaluate
 
@@ -101,7 +101,6 @@ def compare(exprc: Path, plans: Path, encoder: Path, images: list[bytes], root: 
     totals = {group: new_summary() for group in ("fixed_nine", "accepted_corpus")}
     digest = hashlib.sha256()
     artifact = root / "independent-pair-elf"
-    plan_input = root / "independent-pair-source"
     full_checks = 0
     for index, ((name, source, answer), image) in enumerate(zip(records, images, strict=True)):
         require(isinstance(image, bytes), "approved image must be bytes")
@@ -118,12 +117,7 @@ def compare(exprc: Path, plans: Path, encoder: Path, images: list[bytes], root: 
             require(
                 (status, err) == (0, b"") and upstream == image, f"{name} Rattle image mismatch"
             )
-            plan_input.write_bytes(input_bytes)
-            status, plan, err = run_fixed([str(plans), str(plan_input)], b"", root)
-            require(
-                (status, plan, err) == (0, expected_plan(input_bytes.decode("ascii")), b""),
-                f"{name} plan mismatch",
-            )
+            plan = emit(plans, input_bytes.decode("ascii"))
             with tempfile.TemporaryDirectory(dir=root) as work:
                 ours = encode(encoder, plan, Path(work))
             require(ours == image, f"{name} SEMAPRAX image mismatch")

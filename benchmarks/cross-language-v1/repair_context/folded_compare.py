@@ -20,15 +20,15 @@ def program_for(source, answer, data):
 def expression : Tree := {plan_tree(source, answer)}
 def output : String := "{answer}\\n"
 def payload : List X86.Byte := {literal(data)}
-theorem matches : Folded.image output = payload := by kernel_rfl
+theorem fileEq : Folded.image output = payload := by kernel_rfl
 theorem correct : SourceCorrect {literal(source)} payload output := by
   refine ⟨expression, by kernel_rfl, by decide +kernel, ?_⟩
-  exact Folded.certified output payload (by decide +kernel) matches (by decide +kernel)
+  exact Folded.certified output payload (by decide +kernel) fileEq (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
 theorem reject : Folded.image output ≠ payload.set 189 0 := by
-  rw [matches]
+  rw [fileEq]
   decide +kernel
-#print axioms matches
+#print axioms fileEq
 #print axioms correct
 #print axioms reject
 '''
@@ -53,7 +53,7 @@ def verify(spx, lean, exprc, runner, root):
         image = encode(stage, plan, root)
         program = program_for(source, value, image)
         axioms = audit(
-            lean_run(lean, root, "Output.lean", program), ["matches", "correct", "reject"]
+            lean_run(lean, root, "Output.lean", program), ["fileEq", "correct", "reject"]
         )
         status, upstream, err = run_fixed([str(exprc)], notation(source, value), root)
         ref = reference["cases"][i]

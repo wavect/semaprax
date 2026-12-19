@@ -91,3 +91,31 @@ def machine (bytes : List Nat) : Option Int :=
 def execute (bytes : List Nat) (ops : List Op) : Option Int :=
   if bytes = encode ops then machine bytes else none
 end ProductionWasm
+
+namespace ProductionWasm
+
+-- Canonical source witness for the two released backends. Only backwards
+-- references and decimal digits are admitted in this straight-line subset.
+def valid (i : Nat) : Op → Bool
+  | .lit n => n < 10
+  | .neg a => a < i
+  | .add a b | .sub a b | .mul a b => a < i && b < i
+
+def rhs : Op → String
+  | .lit n => toString n
+  | .neg a => s!"0 - v{a}"
+  | .add a b => s!"v{a} + v{b}"
+  | .sub a b => s!"v{a} - v{b}"
+  | .mul a b => s!"v{a} * v{b}"
+
+def render (ops : List Op) : String :=
+  let lines := ops.zipIdx.map fun (op,i) => s!"    let v{i} = {rhs op};\n"
+  "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n" ++
+    String.join lines ++ s!"    v{ops.length - 1}\n" ++ "}\n"
+
+def meaning (source : List Nat) (ops : List Op) : Option Int :=
+  if ops.length > 0 && ops.length ≤ 31 && ops.zipIdx.all (fun (op,i) => valid i op) &&
+      (render ops).toList.map Char.toNat == source then run [] ops
+  else none
+
+end ProductionWasm

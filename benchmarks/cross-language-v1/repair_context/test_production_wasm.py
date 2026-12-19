@@ -12,7 +12,7 @@ class ModuleFraming(unittest.TestCase):
 
     def test_generated_proof_includes_independent_machine_claim(self):
         rows = [{"token": "2", "inputs": []}]
-        doc = document("", b"abc", rows, 2).decode()
+        doc = document("", b"abc", rows, 2, b"source").decode()
         self.assertIn("ProductionWasm.machine submitted = some (2 : Int)", doc)
         self.assertIn("ProductionWasm.run [] selectedOps = some (2 : Int)", doc)
         self.assertIn("submitted = ProductionWasm.encode selectedOps", doc)

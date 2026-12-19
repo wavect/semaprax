@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+import shutil
 import tempfile
 
 from common import REPO_ROOT, dumps, file_sha256, run_ok, compiler_identity
@@ -30,10 +31,15 @@ def sources_for(spx, root):
 
 def verify(spx, lean, root):
     sources = sources_for(spx, root)
+    clang = Path(shutil.which("clang")).resolve(strict=True)
     (root / "wasm").mkdir()
     result = {
         "schema": "semaprax.production-replay.v1",
         "compiler": compiler_identity([str(spx)], root, 30),
+        "clang": {
+            "version": run_ok([str(clang), "--version"], root, timeout=10).decode().splitlines()[0],
+            "executable": file_sha256(clang),
+        },
         "translator_source": file_sha256(REPO_ROOT / "proofs/postfix/compiler.spx"),
         "wasm": production_wasm.verify(spx, lean, sources, root / "wasm"),
     }

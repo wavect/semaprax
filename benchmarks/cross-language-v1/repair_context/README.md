@@ -78,7 +78,7 @@ Limits:
 - Only single-file `source` profile examples are qualified. Project profiles get routes only.
 - Facts are caller-supplied. They are not derived from compiler type or ownership output.
 - The selector is an external adapter, not wired into the compiler's request builder or `workspace/compact-projection`.
-- No held-out #1005 accuracy, repair-success or omission-rate data exists yet. Defaults are unchanged.
+- The local trial below covers only constrained repair choices. Defaults are unchanged.
 
 ## Local qualification
 
@@ -106,3 +106,34 @@ Peak RSS was 162840576 bytes in the replay parent and 118013952 bytes for
 the largest child, measured separately. Startup and loading the pinned
 vocabulary are included in each worker time. Avoid repeated selection on
 a latency-sensitive path until the cost of retaining a worker is measured.
+
+## Held-out repair choices
+
+[Raw responses scored by task](local-repairs.json) retain the single-letter
+choices or null for any invalid response. We froze five new tasks, a shuffle
+seed and a one-attempt limit in 456f5c2c9. Preflight corrected the interpreter
+oracle to require the exact output followed by the printed zero result and a
+newline. All 20 reviewed options were checked before calling the model. Only
+one per task passed. No generated code ran. The tasks cover integer widths,
+mutation, a live loan, stdout conversion and a failed precondition. The same
+compiler, installed skill digest and source profile apply to every arm.
+
+| Guidance | Accepted / requests | Invalid | Repeated error | Total input | Total output |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| short | 0 / 5 | 5 | 0 | 1315 | 37 |
+| topic | 1 / 5 | 3 | 1 | 1945 | 25 |
+| example | 0 / 5 | 5 | 0 | 2400 | 37 |
+
+Only topic lookup has a defined cost per accepted fix (1945 input and 25
+output tokens as reported by Ollama). No extra lookups were allowed. No
+examples were omitted at the ordinary budget. Five incompatible targets
+received no examples and five one-token budgets suppressed all examples.
+The high invalid count under the eight-token answer cap makes the result
+inconclusive. Keep short help as the default. The experiment says nothing
+about unrestricted repairs, other models or the cost of a Project repair.
+
+Run `python3 repair_trial.py --compiler /absolute/path/to/semaprax` with
+the pinned tokenizer assets for preflight. Pass `--execute-local` only with
+the pinned qwen2.5:0.5b digest installed on an idle local Ollama server.
+The client has no model download path. The sampled local process group and
+Ollama peak was 1,148,144 KiB with zero swap.

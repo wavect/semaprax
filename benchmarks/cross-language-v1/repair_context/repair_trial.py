@@ -89,7 +89,7 @@ def prepare(exe, work):
             passed = False
             if not status:
                 done = run([str(exe), "run", str(src)], work, timeout=30)
-                passed = done.status == 0 and done.stdout.rstrip(b"\n") == stdout
+                passed = done.status == 0 and done.stdout == stdout + b"0\n"
             observations.append(dict(accepted=passed, repeated=(diagnostic or {}).get("code") == code))
         require([i for i, v in enumerate(observations) if v["accepted"]] == [1], f"{key} nonunique oracle: {observations}")
         src.write_text(candidate(0))
@@ -147,6 +147,7 @@ def run_trial(exe, execute):
                      "input":answer["prompt_eval_count"],"output":answer["eval_count"],
                      "ns":answer["total_duration"],"correct":next(k for k,v in task["oracle"].items() if v["accepted"]),
                      **task["oracle"].get(choice,dict(accepted=False,repeated=False))})
+        print(json.dumps(rows[-1],sort_keys=True),file=sys.stderr,flush=True)
     report = {"schema":"semaprax.local-repair-trial.v1","model":MODEL,"digest":MODEL_DIGEST,
               "compiler":identity,"order_seed":SEED,"negative_controls":5,"budget_controls":5,
               "wrong_profile_suggestions":0,"trials":rows,"arms":{}}

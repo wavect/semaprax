@@ -78,7 +78,7 @@ theorem compiled (e : Postfix.Expr) (h : (Postfix.code e).length ≤ 31)
     unfold link
     rw [List.drop_left' (header_length _), List.take_left]
   have hsize : (encode e).length ≤ 217 := by have := size_bound e; omega
-  simp only [run, hn, hb, hsize, and_self, if_true, encode_correct, writes_word]
+  simp only [run, hn, hb, hsize, and_self, ite_true, encode_correct, writes_word]
 
 #print axioms writes_word
 #print axioms compiled

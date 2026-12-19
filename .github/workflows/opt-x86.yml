@@ -38,7 +38,7 @@ jobs:
               "$1" check proofs/postfix/x86.spx
               "$1" fmt proofs/postfix/x86.spx --check
               cd benchmarks/cross-language-v1/repair_context
-              python3 -B -m unittest test_x86_grammar test_exprc_pair test_x86_image
+              python3 -B -m unittest test_x86_grammar test_exprc_pair test_x86_image test_x86_kernel
               python3 -B x86_grammar.py --semaprax "$1"
             ' _ "$RUNNER_TEMP/verified/semaprax"
       - name: Verify the pinned Lean distribution
@@ -52,17 +52,18 @@ jobs:
           gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
           echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
           tar --zstd -xf lean-4.34.0-linux.tar.zst
-      - name: Check the x86 decoder and arithmetic offline
+      - name: Check the actual ELF images with Lean before execution
         if: ${{ !cancelled() }}
         run: |
-          set -eo pipefail
-          for file in Model.lean X86.lean Linux.lean; do
-            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-              -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-              --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
-              "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 -o "${file%.lean}.olean" "$file" 2>&1 | tee "$RUNNER_TEMP/$file.log"
-            if grep -E 'sorryAx|declaration uses .sorry.' "$RUNNER_TEMP/$file.log"; then exit 1; fi
-          done
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/x86_replay.py \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" \
+            --lean "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" > "$RUNNER_TEMP/machine.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/machine.json" | sed 's/^/X86_TRACE /'
       - name: Provision the pinned vocabularies before isolation
         if: ${{ !cancelled() }}
         run: |

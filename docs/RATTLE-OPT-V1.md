@@ -24,6 +24,11 @@ The [sixth review](RATTLE-SIXTH-REVIEW.md) covers #1044 through #1047.
 It compares complete and selective check responses, keeps direct terminal
 fields on one line and verifies which tests actually ran.
 
+The [seventh review](RATTLE-SEVENTH-REVIEW.md) covers #1048 through #1054.
+It separates Project target policy from CPU requirements, corrects the
+OCI mapping and compares focused decisions with an entire inventory.
+It also tests checkout paths, indexed bytes and Apple platform selection.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

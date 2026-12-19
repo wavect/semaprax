@@ -1,9 +1,6 @@
 name: OPT formatter and diagnostic replay
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-formatter.yml]
 permissions:
   contents: read
 jobs:
@@ -35,7 +32,6 @@ jobs:
       - name: Check ISA declarations on synthetic ELF files
         run: python3 scripts/test_inspect_elf_isa.py
       - name: Run formatter, diagnostics, targets and usage checks only
-        id: rust
         run: |
           set -eo pipefail
           cargo test --color never --no-fail-fast --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
@@ -68,18 +64,3 @@ jobs:
             --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes
       - name: Inspect a native build and Linux linker controls without executing artifacts
         run: python3 scripts/check_elf_isa_linux.py --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax"
-      - name: Provision pinned tokenizers separately for the comparison
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
-        run: |
-          python3 -m venv "$RUNNER_TEMP/tokens"
-          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
-          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
-      - name: Compare Project target inventory and focus under a memory limit
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
-        run: |
-          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-            --working-directory="$PWD" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
-            "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/target_cost.py \
-            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" > "$RUNNER_TEMP/counts.json"
-          python3 -m json.tool --compact "$RUNNER_TEMP/counts.json" | sed 's/^/COUNT_TRACE /'

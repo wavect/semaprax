@@ -56,7 +56,7 @@ theorem simulate (lo cap : Nat) (bs : List Nat) (s t : State)
     intro p m h
     obtain ⟨lower,depth,rep⟩ := h
     simp only [List.length_cons] at depth
-    refine ⟨p+8,m,?_,by exact ⟨by omega,by omega,rep.2⟩⟩
+    refine ⟨p+8,m,?_,by exact ⟨by omega,by change p + 8 + 8 * xs.length = lo + 8 * k; omega,rep.2⟩⟩
     have read := Step.popAx (low := lo) (high := lo + 8 * k) ⟨a,c,p,m⟩ rest (by simp; omega)
     rw [pop_loaded _ w xs rep] at read
     exact read
@@ -65,7 +65,7 @@ theorem simulate (lo cap : Nat) (bs : List Nat) (s t : State)
     intro p m h
     obtain ⟨lower,depth,rep⟩ := h
     simp only [List.length_cons] at depth
-    refine ⟨p+8,m,?_,by exact ⟨by omega,by omega,rep.2⟩⟩
+    refine ⟨p+8,m,?_,by exact ⟨by omega,by change p + 8 + 8 * xs.length = lo + 8 * k; omega,rep.2⟩⟩
     have read := Step.popCx (low := lo) (high := lo + 8 * k) ⟨a,c,p,m⟩ rest (by simp; omega)
     rw [pop_loaded _ w xs rep] at read
     exact read
@@ -87,5 +87,24 @@ theorem simulate (lo cap : Nat) (bs : List Nat) (s t : State)
     apply extend (ih top ok)
     exact fun p m h => ⟨p,m,.mul _ _,h⟩
 
+-- A concrete execution for a scratch region of exactly cap machine words.
+-- All reads come from live slots, even with arbitrary initial scratch bytes.
+theorem machine (e : Postfix.Expr) (lo cap : Nat) (m : Memory) (a c : Word)
+    (top : lo + 8 * cap < 2^64) (space : need e ≤ cap) :
+    ∃ n : Memory,
+      Runs lo (lo + 8 * cap) (encode e) ⟨a,c,lo + 8 * cap,m⟩
+        ⟨finalRax e a c,finalRcx e a c,lo + 8 * cap - 8,n⟩ ∧
+      load n (lo + 8 * cap - 8) = (BitVec.ofInt 64 (Postfix.value e)).toNat ∧
+      ∀ addr, addr < lo ∨ lo + 8 * cap ≤ addr → n addr = m addr := by
+  have bounded := encode_bounded e [] a c cap (by simpa using space)
+  have execution := simulate lo cap _ _ _ top bounded
+  obtain ⟨q,n,steps,_,depth,rep⟩ := execution (lo + 8 * cap) m
+    ⟨by omega, by simp, by exact True.intro⟩
+  change q + 8 * 1 = lo + 8 * cap at depth
+  have endPtr : q = lo + 8 * cap - 8 := by omega
+  subst q
+  exact ⟨n,steps,rep.1,runs_outside steps⟩
+
 #print axioms simulate
+#print axioms machine
 end PostfixRefine

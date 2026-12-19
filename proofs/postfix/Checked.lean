@@ -43,10 +43,12 @@ def finish (w : Word) (ret : Nat) : List Nat → StateIO → Option (List Nat ×
 
 theorem write_result (w : Word) (ret : Nat) :
     finish w ret suffix {} = some (delivered w ret, if ret = 8 then 0 else 1) := by
-  change some (delivered w ret, (0 + (if (ret == 8) = true then 0 else 1)) % 256) = _
-  rw [beq_iff_eq]
-  split <;> rfl
+  cases Nat.decEq ret 8 with
+  | isTrue h => simp [finish, suffix, h]
+  | isFalse h => simp [finish, suffix, h]
 
+#print axioms finish
+#print axioms delivered
 
 def run (image : List Nat) (a c : Word) (tail : List Word) (ret : Nat) :
     Option (List Nat × Nat) :=

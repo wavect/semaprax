@@ -50,9 +50,11 @@ def finish (w : Word) (ret : Nat) := step w ret 9
 
 theorem write_result (w : Word) (ret : Nat) :
     finish w ret suffix {} = some (delivered w ret, if ret = 8 then 0 else 1) := by
-  change some (delivered w ret, (0 + (if (ret == 8) = true then 0 else 1)) % 256) = _
-  rw [beq_iff_eq]
-  split <;> rfl
+  simp only [finish, suffix, step, true_and, and_true, ite_true, List.nil_append,
+    beq_iff_eq, Bool.true_eq, Nat.reduceDiv, Nat.zero_mul, Nat.zero_add]
+  cases Nat.decEq ret 8 with
+  | isTrue h => simp only [h, ite_true]; try rfl
+  | isFalse h => simp only [ite_eq_right h]; try rfl
 
 #print axioms finish
 #print axioms delivered

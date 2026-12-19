@@ -1,4 +1,5 @@
 import Refine
+import Checked
 
 namespace PostfixRefine
 open PostfixX86 PostfixMemory PostfixStack
@@ -94,7 +95,7 @@ theorem machine (e : Postfix.Expr) (lo cap : Nat) (m : Memory) (a c : Word)
     ∃ n : Memory,
       Runs lo (lo + 8 * cap) (encode e) ⟨a,c,lo + 8 * cap,m⟩
         ⟨finalRax e a c,finalRcx e a c,lo + 8 * cap - 8,n⟩ ∧
-      load n (lo + 8 * cap - 8) = (BitVec.ofInt 64 (Postfix.value e)).toNat ∧
+      bytes n (lo + 8 * cap - 8) = PostfixLinux.le64 (BitVec.ofInt 64 (Postfix.value e)).toNat ∧
       ∀ addr, addr < lo ∨ lo + 8 * cap ≤ addr → n addr = m addr := by
   have bounded := encode_bounded e [] a c cap (by simpa using space)
   have execution := simulate lo cap _ _ _ top bounded
@@ -105,6 +106,24 @@ theorem machine (e : Postfix.Expr) (lo cap : Nat) (m : Memory) (a c : Word)
   subst q
   exact ⟨n,steps,rep.1,runs_outside steps⟩
 
+-- Connect the terminal block's observation to the bytes actually stored
+-- by the final push, including the prefix exposed by a short write.
+theorem machine_output (e : Postfix.Expr) (lo cap : Nat) (m : Memory) (a c : Word)
+    (top : lo + 8 * cap < 2^64) (space : need e ≤ cap) (h : (Postfix.code e).length ≤ 31)
+    (ret : Nat) :
+    ∃ n : Memory,
+      Runs lo (lo + 8 * cap) (encode e) ⟨a,c,lo + 8 * cap,m⟩
+        ⟨finalRax e a c,finalRcx e a c,lo + 8 * cap - 8,n⟩ ∧
+      (∀ addr, addr < lo ∨ lo + 8 * cap ≤ addr → n addr = m addr) ∧
+      PostfixChecked.run (PostfixChecked.link (encode e)) a c [] ret =
+        some ((if ret ≤ 8 then (bytes n (lo + 8 * cap - 8)).take ret else []),
+          if ret = 8 then 0 else 1) := by
+  obtain ⟨n,steps,stored,frame⟩ := machine e lo cap m a c top space
+  refine ⟨n,steps,frame,?_⟩
+  rw [stored, PostfixChecked.observed e h]
+  rfl
+
+#print axioms machine_output
 #print axioms simulate
 #print axioms machine
 end PostfixRefine

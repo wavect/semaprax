@@ -27,9 +27,9 @@ theorem load_store (m : Memory) (p : Nat) (w : Word) :
     load (store m p w) p = w.toNat := by
   rw [load, bytes_store, read_word]
 
-theorem load_above (m : Memory) (p q : Nat) (w : Word)
-    (h : p + 8 ≤ q) : load (store m p w) q = load m q := by
-  unfold load bytes
+theorem bytes_above (m : Memory) (p q : Nat) (w : Word)
+    (h : p + 8 ≤ q) : bytes (store m p w) q = bytes m q := by
+  unfold bytes
   rw [store_outside m p q w (by omega),
       store_outside m p (q + 1) w (by omega),
       store_outside m p (q + 2) w (by omega),
@@ -42,7 +42,7 @@ theorem load_above (m : Memory) (p q : Nat) (w : Word)
 -- A list's head occupies the lowest live slot. The list is top-first.
 def represents (m : Memory) (p : Nat) : List Word → Prop
   | [] => True
-  | w :: rest => load m p = w.toNat ∧ represents m (p + 8) rest
+  | w :: rest => bytes m p = le64 w.toNat ∧ represents m (p + 8) rest
 
 theorem preserve_above (m : Memory) (p q : Nat) (w : Word) (xs : List Word)
     (h : p + 8 ≤ q) (rep : represents m q xs) :
@@ -52,7 +52,7 @@ theorem preserve_above (m : Memory) (p q : Nat) (w : Word) (xs : List Word)
   | cons x xs ih =>
     simp only [represents] at rep ⊢
     constructor
-    · rw [load_above m p q w h]
+    · rw [bytes_above m p q w h]
       exact rep.1
     · exact ih (q + 8) (by omega) rep.2
 
@@ -67,7 +67,7 @@ theorem push_refines (m : Memory) (p : Nat) (w : Word) (xs : List Word)
     (∀ a, a < p - 8 ∨ p ≤ a → store m (p - 8) w a = m a) := by
   have offset : p - 8 + 8 = p := by omega
   constructor
-  · simp only [represents, load_store, true_and, offset]
+  · simp only [represents, bytes_store, true_and, offset]
     apply preserve_above m (p - 8) p w xs
     · omega
     · exact rep
@@ -83,7 +83,7 @@ theorem pop_refines (m : Memory) (p : Nat) (w : Word) (xs : List Word)
     (bounds : region p (w :: xs)) (rep : represents m p (w :: xs)) :
     load m p = w.toNat ∧ represents m (p + 8) xs ∧ region (p + 8) xs := by
   simp only [represents] at rep
-  refine ⟨rep.1, rep.2, ?_⟩
+  refine ⟨by rw [load, rep.1, read_word], rep.2, ?_⟩
   unfold region at *
   simp only [List.length_cons] at bounds
   omega

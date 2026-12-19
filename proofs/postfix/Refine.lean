@@ -66,7 +66,7 @@ theorem runs_outside {low high : Nat} {code : List Nat} {s t : Concrete}
 -- A pop on a represented nonempty stack reads its exact top word.
 theorem pop_loaded (s : Concrete) (w : Word) (tail : List Word)
     (rep : represents s.mem s.ptr (w :: tail)) : loaded s = w := by
-  have h : load s.mem s.ptr = w.toNat := rep.1
+  have h : load s.mem s.ptr = w.toNat := by rw [load, rep.1, PostfixLinux.read_word]
   simp [loaded, h, BitVec.ofNat_toNat]
 
 #print axioms step_outside

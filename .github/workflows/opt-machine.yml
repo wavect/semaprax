@@ -64,7 +64,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -eo pipefail
-          for unit in Model X86 Linux Stack Memory Refine Checked; do
+          for unit in Model X86 Linux Stack Memory Refine Checked Simulation; do
             sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
               -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
               --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
@@ -82,10 +82,3 @@ jobs:
             --semaprax "$RUNNER_TEMP/verified/semaprax" --lean "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" \
             --runner "$RUNNER_TEMP/x86-run-3237c14-linux-x86_64/bin/x86-run" > "$RUNNER_TEMP/write.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/write.json" | sed 's/^/WRITE_TRACE /'
-      - name: Prove stack accesses and frame preservation
-        if: ${{ !cancelled() }}
-        run: |
-          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-            --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
-            "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 Simulation.lean

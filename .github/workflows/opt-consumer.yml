@@ -1,9 +1,6 @@
 name: OPT offline consumer
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-consumer.yml]
 permissions:
   contents: read
 jobs:

@@ -134,3 +134,16 @@ of 87.178 ms comes from this sample. Repeat on controlled hosts before
 setting a threshold. The [raw observations](local-refresh.json) include
 warmup, serialization, round trip and tool identity. These timings end at
 workspace feedback. They exclude proof, independent acceptance and builds.
+
+## Paired qualification replay
+
+[Qualification](fixtures/qualified.fixture.json) and [recount](fixtures/recount.fixture.json)
+are the frozen outputs of the two commands above. On
+[an independent Linux runner](https://github.com/wavect/semaprax/actions/runs/50524912733)
+each reproduced byte for byte from the same raw synthetic inputs as on
+arm64 macOS. This qualifies the offline accounting experiment only. The
+real Rattle lane is unavailable without a reviewed tool image, matched
+reference solutions, isolated caches and authorization for real trials.
+Running `qualify` without `--evidence` reports these lanes as unavailable.
+No fixture admits scoring. A future real comparison requires separate
+preregistration and authorization.

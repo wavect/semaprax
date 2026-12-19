@@ -1,0 +1,58 @@
+name: OPT independent byte validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/rattle-opt]
+    paths: [.github/workflows/opt-independent.yml]
+permissions:
+  contents: read
+jobs:
+  expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/postfix
+            proofs/shifted-wasm
+            benchmarks/cross-language-v1/repair_context
+            scripts
+      - name: Provision verified SEMAPRAX release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Inventory the released native and Core Wasm output
+        run: |
+          cd benchmarks/cross-language-v1/repair_context
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            /usr/bin/python3 -B - "$RUNNER_TEMP/verified/semaprax" <<'PY'
+          from exprc_pair import CASES
+          from common import run_ok,REPO_ROOT
+          from pathlib import Path
+          import sys,tempfile,subprocess
+          spx=sys.argv[1]
+          with tempfile.TemporaryDirectory() as tmp:
+              root=Path(tmp)
+              run_ok([spx,"build",str(REPO_ROOT/"proofs/postfix/compiler.spx"),"--target","native","-o",str(root/"compiler")],root,timeout=60)
+              for i,(name,source,value) in enumerate(CASES):
+                  d=root/name
+                  d.mkdir()
+                  (d/"input.post").write_bytes(source)
+                  mod=run_ok([str(root/"compiler"),"input.post"],d,timeout=10)
+                  (d/"test.spx").write_bytes(mod)
+                  for target,out in (("native","app"),("wasm","pkg")):
+                      run_ok([spx,"build","test.spx","--target",target,"-o",str(d/out)],d,timeout=60)
+                  print("MODULE",i,mod.hex())
+                  print("WASM",i,(d/"pkg/app.wasm").read_bytes().hex())
+                  print("MAIN",i,run_ok(["objdump","-d","--disassemble=main","app"],d,timeout=10).decode()[:2500])
+                  if i==0:
+                      print(run_ok(["nm","-S","app"],d,timeout=10).decode()[:4500])
+                      print(run_ok(["clang","--version"],d,timeout=10).decode())
+          PY

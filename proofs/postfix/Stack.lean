@@ -38,8 +38,8 @@ theorem need_leaves (e : Postfix.Expr) : need e ≤ Postfix.leaves e := by
   | neg a ih => simpa [need, Postfix.leaves] using ih
   | add a b ia ib | sub a b ia ib | mul a b ia ib =>
     have hp := Postfix.positive_leaves a
-    simp only [need, Postfix.leaves, Nat.max_le]
-    omega
+    simp only [need, Postfix.leaves]
+    exact Nat.max_le.mpr ⟨by omega,by omega⟩
 
 theorem need_sixteen (e : Postfix.Expr) (h : (Postfix.code e).length ≤ 31) :
     need e ≤ 16 := by

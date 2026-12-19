@@ -114,7 +114,7 @@ def document(template, body, rows, expected):
 def verify(spx, lean, sources, root):
     from pathlib import Path
     import shutil
-    from common import run, run_ok, file_sha256, sha256
+    from common import run_ok, file_sha256, sha256
     from exprc_pair import CASES
     from postfix_oracle import validate
     from build_roots import RUNNER, observe
@@ -140,22 +140,16 @@ def verify(spx, lean, sources, root):
         blob = (work / "web/app.wasm").read_bytes()
         body = expected_envelope(sections(blob))
         text = document(template, body, rows, answer)
-        (work / "Check.lean").write_bytes(text)
-        result = run([str(lean), "Check.lean"], work, timeout=90, max_stdout=8192)
-        from process_proof import audit
+        from process_proof import audit, lean_run
 
-        require(result.status == 0 and not result.stderr, (result.stdout + result.stderr)[:2000])
-        axioms = audit(
-            result.stdout.decode(), ["encoding", "source_result", "machine_result", "checked"]
-        )
+        text += b"""theorem rejected : ProductionWasm.machine (submitted.set (submitted.length - 2) 1) = none := by decide +kernel
+#print axioms rejected
+"""
+        log = lean_run(lean, work, "Check.lean", text.decode())
+        axioms = audit(log, ["encoding", "source_result", "machine_result", "checked", "rejected"])
         observe(
             [node, NODE_FLAG, str(RUNNER), str(work / "web/app.wasm"), "1"], work, "wasm", answer
         )
-        mutated = bytearray(body)
-        mutated[-2] ^= 1
-        (work / "Bad.lean").write_bytes(document(template, bytes(mutated), rows, answer))
-        bad = run([str(lean), "Bad.lean"], work, timeout=90, max_stdout=8192)
-        require(bad.status != 0, "mutation_accepted")
         evidence.append(
             {
                 "name": name,

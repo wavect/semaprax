@@ -34,7 +34,7 @@ jobs:
       - name: Check both compilers on the independent x86 model
         run: |
           cd benchmarks/cross-language-v1/repair_context
-          python3 -B -m unittest test_model_guest test_checked_kernel test_x86_image
+          python3 -B -m unittest test_model_guest test_checked_kernel test_x86_image test_model_evidence
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
             -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
@@ -70,3 +70,7 @@ jobs:
             --semaprax "$RUNNER_TEMP/verified/semaprax" --lean "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" \
             --runner "$RUNNER_TEMP/x86-run-3237c14-linux-x86_64/bin/x86-run" > "$RUNNER_TEMP/write.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/write.json" | sed 's/^/WRITE_TRACE /'
+      - name: Require both recorded inventories and all output and failure controls
+        run: |
+          python3 -B benchmarks/cross-language-v1/repair_context/model_evidence.py \
+            "$RUNNER_TEMP/model.json" "$RUNNER_TEMP/write.json"

@@ -286,11 +286,33 @@ impl StrictSnapshot {
             if status["law_id"] != id {
                 return Err(invalid("inconsistent strict law order"));
             }
-            let summary = json!({
+            let mut summary = json!({
                 "semantic_digest":row["semantic_digest"], "obligation_id":row["obligation_id"],
                 "satisfied":row["satisfied"], "failure":row["failure"],
                 "status":status["status"],"reason":status["reason"],
             });
+            if let Some(super::LawSelector::Contract {
+                declaration_id,
+                clause,
+                proposition,
+            }) = laws
+                .payload
+                .laws
+                .iter()
+                .find(|r| r.definition.law_id == id)
+                .map(|r| &r.definition.selector)
+            {
+                let mut context =
+                    contract_context(revision, declaration_id, clause.clone(), proposition)?;
+                if let Some(fields) = context.as_object_mut() {
+                    // A location-only move must not invalidate an unchanged goal.
+                    fields.remove("implementation");
+                    summary["context_digest"] = json!(wire::digest(
+                        b"semaprax.strict-context.v1\0",
+                        &wire::canonical(&context)?
+                    ));
+                }
+            }
             if rows.insert(id.to_owned(), summary).is_some() {
                 return Err(invalid("duplicate strict law"));
             }
@@ -467,7 +489,7 @@ impl StrictSnapshot {
     }
 }
 
-fn contract_context(
+pub(super) fn contract_context(
     revision: &ProjectRevision,
     id: &str,
     clause: super::ContractKind,
@@ -536,5 +558,38 @@ impl StrictSnapshot {
             return Err(super::drift("retained candidate or policy changed"));
         }
         Ok(())
+    }
+}
+
+/// This secondary explanation never changes the independently replayed
+/// inventory. An abstract model does not become a concrete counterexample.
+impl StrictSnapshot {
+    pub fn guarded_call_detail(
+        &self,
+        revision: &ProjectRevision,
+        laws: &LawSet,
+        expected: &str,
+        law: &str,
+        solver: &crate::assurance_manifest::smt_discharge::Provisioning,
+        limits: &crate::assurance_manifest::smt_discharge::RunLimits,
+        max_bytes: usize,
+    ) -> Result<String> {
+        let detail = self.expand(revision, laws, expected, law, max_bytes)?;
+        let mut view: Value =
+            serde_json::from_str(&detail).map_err(|_| invalid("invalid expansion"))?;
+        let goal = &view["goal"];
+        if goal["clause"] != "postcondition" || view["row"]["satisfied"] != false {
+            return Err(invalid("expected one open source postcondition"));
+        }
+        let owner = goal["owner"]
+            .as_str()
+            .ok_or_else(|| invalid("missing guarded caller"))?;
+        let failure = crate::assurance_manifest::modular_law::certificate::first_guarded_failure(
+            revision, owner, solver, limits,
+        )
+        .map_err(|_| invalid("guarded profile refused this subject"))?;
+        view["schema"] = json!("semaprax.guarded-law-detail.v1");
+        view["first_function_failure"] = failure;
+        bounded(&view, max_bytes)
     }
 }

@@ -140,3 +140,64 @@ fn selected_law_edit_times() {
     drop(input);
     assert!(daemon.wait().unwrap().success());
 }
+
+#[test]
+#[ignore = "explicit local Z3, selected proof redaction and source-goal binding"]
+fn strict_delta_checked_attempts_bind_the_source_slot() {
+    use semaprax::assurance_manifest::law_set::installed_workflow::{
+        check_with_snapshot, Request, SourceGoal, View,
+    };
+    let project = fresh_project("snapshot-attempt", false);
+    let load = || project.revision();
+    let revision = load();
+    let set = laws(&revision, ToolKind::Z3);
+    let law = "fresh.law.seventeen";
+    let tool = provisioned(&project, ToolKind::Z3);
+    let policy = StrictLawPolicy::new(
+        set.clone(),
+        BTreeMap::from([(law.into(), requirement(&tool))]),
+    )
+    .unwrap();
+    let request = |index| Request {
+        law_id: law,
+        source_goal: Some(SourceGoal {
+            path: "src/app.spx",
+            declaration: "fresh.seventeen",
+            ensures_index: index,
+        }),
+        view: View::Detail,
+        max_bytes: 65536,
+        show_witness_values: false,
+        expected_candidate_revision: None,
+    };
+    assert!(check_with_snapshot(&revision, &set, &policy, &tool, &request(1)).is_err());
+    assert_eq!(tool.work_snapshot().reserved_solver_queries, 0);
+    let (ok, before) = check_with_snapshot(&revision, &set, &policy, &tool, &request(0)).unwrap();
+    assert!(ok.accepted);
+    let file = project.path().join("src/app.spx");
+    let original = std::fs::read_to_string(&file).unwrap();
+    let edited = original.replacen("\n    a + 17\n", "\n    a + 16\n", 1);
+    assert_ne!(original, edited);
+    std::fs::write(&file, edited).unwrap();
+    let current = load();
+    let next = laws(&current, ToolKind::Z3);
+    let tool = provisioned(&project, ToolKind::Z3);
+    let (failed, now) = check_with_snapshot(&current, &next, &policy, &tool, &request(0)).unwrap();
+    assert!(!failed.accepted);
+    let delta = now
+        .changes_from(&before, before.id(), now.id(), 0, 1, 4096)
+        .unwrap();
+    let page: Value = serde_json::from_str(&delta).unwrap();
+    assert_eq!(
+        page["changes"][0]["current"]["attempt"],
+        "disproved_concrete"
+    );
+    assert!(!delta.contains("counterexample"));
+    assert!(before
+        .expand(&current, &next, before.id(), law, 4096)
+        .is_err());
+    let detail: Value =
+        serde_json::from_str(&now.expand(&current, &next, now.id(), law, 4096).unwrap()).unwrap();
+    assert_eq!(detail["goal"]["guards"], json!(["a >= 0", "a <= 100"]));
+    assert_eq!(detail["witness_values"], "redacted");
+}

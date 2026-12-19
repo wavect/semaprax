@@ -33,11 +33,13 @@ jobs:
           export SEMAPRAX_SMT_Z3_PATH="$(readlink -f "$(command -v z3)")"
           export SEMAPRAX_LAW_Z3_VERSION="$(z3 -version)"
           cargo test --locked --offline -p semaprax --test project -- \
-            real_z3_guarded_summary_checks_only_reached_calls_and_replays guarded_inventory_and_cache_replay \
+            real_z3_guarded_summary_checks_only_reached_calls_and_replays guarded_inventory_ \
             --ignored --nocapture --test-threads=1
       - name: Check opt-in host and strict law comparisons
         run: |
           cargo check --offline --locked -p semaprax --example strict_delta
+          export SEMAPRAX_LAW_Z3="$(readlink -f "$(command -v z3)")"
+          export SEMAPRAX_LAW_Z3_VERSION="$(z3 -version)"
           export SEMAPRAX_PRINT_DELTA_TRACE=1
           cargo test --offline --locked -p semaprax --test workspace -- strict_delta_ \
             --include-ignored --nocapture --test-threads=1 > "$RUNNER_TEMP/trace.log" || {

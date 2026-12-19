@@ -61,6 +61,36 @@ pub fn check_with_snapshot(
     tool: &InstalledProofTool,
     request: &Request<'_>,
 ) -> Result<(Outcome, workflow::StrictSnapshot)> {
+    if let Some(source) = request.source_goal {
+        let selector = laws
+            .payload
+            .laws
+            .iter()
+            .find(|r| r.definition.law_id == request.law_id)
+            .map(|r| &r.definition.selector);
+        let Some(super::LawSelector::Contract {
+            declaration_id,
+            clause: super::ContractKind::Postcondition,
+            proposition,
+        }) = selector
+        else {
+            return Err(super::invalid("selected law has no source postcondition"));
+        };
+        let goal = workflow::contract_context(
+            revision,
+            declaration_id,
+            super::ContractKind::Postcondition,
+            proposition,
+        )?;
+        if declaration_id != source.declaration
+            || goal["index"].as_u64() != Some(source.ensures_index as u64)
+            || goal["implementation"]["path"] != source.path
+        {
+            return Err(super::drift(
+                "selected attempt does not match the retained law",
+            ));
+        }
+    }
     let mut retained = None;
     let out = evaluate(revision, laws, policy, tool, request, Some(&mut retained))?;
     Ok((

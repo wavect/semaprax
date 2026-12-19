@@ -1223,3 +1223,70 @@ fn guarded_inventory_and_cache_replay() {
         assert!(replay_guarded(&doc, &f.project.revision(), id, &solver, &limits).is_err());
     }
 }
+
+#[test]
+#[ignore = "guarded read-only failure path, requires provisioned Z3"]
+fn guarded_inventory_explains_first_call_without_satisfying_the_law() {
+    use semaprax::assurance_manifest::{
+        law_set::{
+            self as l,
+            strict::{self, RequiredLawEvidence, StrictLawPolicy},
+            workflow::StrictSnapshot,
+        },
+        smt_discharge as smt,
+    };
+    let solver = smt::provision_from_env().unwrap();
+    let extra="@id(\"accounting.unreached\") fn unreached(value: i64) -> bool requires value <= 100 ensures result == true { value >= 1 || base(value) > value }\n";
+    let f = Fixture::with_main(
+        "first-reached",
+        &CORE.replace("requires value >= 0", "requires value >= 1"),
+        extra,
+        "if unreached(1) { total(1) } else { 0 }",
+    );
+    let rev = f.project.revision();
+    let law = "accounting.reached";
+    let group = l::LawModule {
+        module_id: "accounting.laws".into(),
+        source_path: "src/app.spx".into(),
+        assumptions: vec![],
+        laws: vec![l::LawDefinition {
+            law_id: law.into(),
+            selector: l::LawSelector::Contract {
+                declaration_id: "accounting.unreached".into(),
+                clause: l::ContractKind::Postcondition,
+                proposition: "result == true".into(),
+            },
+            assumption_ids: vec![],
+            requires_laws: vec![],
+            evidence: l::EvidenceRequirement::SmtProved,
+        }],
+    };
+    let laws = l::LawSet::derive(&rev, "checked-v1", vec![group]).unwrap();
+    let policy = StrictLawPolicy::new(
+        laws.clone(),
+        std::collections::BTreeMap::from([(law.into(), RequiredLawEvidence::SmtSource)]),
+    )
+    .unwrap();
+    let report = strict::derive(&rev, &laws, &policy, &[]).unwrap();
+    let state = StrictSnapshot::capture(&report, &rev, &laws, &policy, &[], &[]).unwrap();
+    let view = state
+        .guarded_call_detail(
+            &rev,
+            &laws,
+            state.id(),
+            law,
+            &solver,
+            &smt::RunLimits::default(),
+            8192,
+        )
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&view).unwrap();
+    assert_eq!(value["accepted"], false);
+    assert_eq!(value["goal"]["guards"][0], "value <= 100");
+    let failure = &value["first_function_failure"];
+    assert_eq!(failure["stage"], "call", "{value}");
+    assert_eq!(failure["path"]["path_id"], "accounting.unreached/call/0");
+    assert_eq!(failure["path"]["guards"][0][1], false);
+    assert_eq!(failure["disposition"], "abstract_counterexample");
+    assert_eq!(value["witness_values"], "redacted");
+}

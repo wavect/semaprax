@@ -18,6 +18,7 @@ jobs:
             proofs/shifted-wasm
             proofs/postfix
             proofs/rattle-list
+            scripts
             benchmarks/cross-language-v1/repair_context
       - name: Acquire the pinned verified release
         env:
@@ -32,20 +33,35 @@ jobs:
             --setenv=PATH="$PATH" --working-directory="$PWD/proofs/postfix" \
             /bin/bash -euc '
               compiler="$1"
-              cp compiler.spx normalized.spx
-              "$compiler" fmt normalized.spx
-              cat normalized.spx
+              "$compiler" fmt compiler.spx --check
               "$compiler" check compiler.spx
               "$compiler" build compiler.spx --target native -o "$PWD/translator"
               ./translator sample.post > observed.spx
               diff -u sample.spx observed.spx
+              status=0
+              ./translator rejected.post > rejected.out 2> rejected.err || status=$?
+              test "$status" = 2 && test ! -s rejected.out || exit 1
+              printf "invalid expression\n" | diff -u - rejected.err
               "$compiler" check observed.spx
               "$compiler" fmt observed.spx --check
             ' _ "$RUNNER_TEMP/verified/semaprax"
       - name: Verify the independent reader and trace
         if: ${{ !cancelled() }}
         working-directory: benchmarks/cross-language-v1/repair_context
-        run: python3 -B -m unittest test_postfix_oracle test_postfix_trace
+        run: python3 -B -m unittest test_postfix_oracle test_postfix_trace test_postfix_cost
+      - name: Provision the pinned vocabularies before isolation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tokens"
+          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
+          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
+      - name: Validate translations, execute the checked corpus and measure response framing
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
+            "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/postfix_cost.py \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" > "$RUNNER_TEMP/observations.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/observations.json" | sed 's/^/POSTFIX_TRACE /'
   model:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -66,7 +82,11 @@ jobs:
           tar --zstd -xf lean-4.34.0-linux.tar.zst
       - name: Check expression semantics and integer bounds offline
         run: |
-          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-            --working-directory="$PWD/proofs/postfix" \
-            "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 Model.lean
+          set -eo pipefail
+          for file in Model.lean Registers.lean; do
+            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+              --working-directory="$PWD/proofs/postfix" \
+              "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 "$file" 2>&1 | tee "$RUNNER_TEMP/$file.log"
+            if grep -E 'sorryAx|declaration uses .sorry.' "$RUNNER_TEMP/$file.log"; then exit 1; fi
+          done

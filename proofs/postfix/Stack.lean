@@ -27,7 +27,7 @@ def execBounded : Nat → List Nat → State → Option State
 
 theorem bounded_agrees (cap : Nat) (bytes : List Nat) (s t : State)
     (h : execBounded cap bytes s = some t) : exec bytes s = some t := by
-  fun_induction execBounded cap bytes s <;> simp_all [execBounded, exec]
+  fun_induction execBounded cap bytes s <;> simp_all [exec]
 
 theorem need_positive (e : Postfix.Expr) : 1 ≤ need e := by
   induction e <;> simp_all [need] <;> omega
@@ -64,20 +64,20 @@ theorem bounded_continuation (e : Postfix.Expr) (tail : List Word) (a c : Word)
     simp [encode, List.append_assoc, ih _ _ _ _ h, execBounded, finalRax, finalRcx,
       Postfix.value, BitVec.ofInt_neg, show tail.length < cap by omega]
   | add x y ix iy =>
-    simp only [need, Nat.max_le] at h
+    simp only [need] at h
     have hx : tail.length + need x ≤ cap := by omega
     have hy : (BitVec.ofInt 64 (Postfix.value x) :: tail).length + need y ≤ cap := by simp; omega
     simp [encode, List.append_assoc, ix _ _ _ _ hx, iy _ _ _ _ hy, execBounded,
       finalRax, finalRcx, Postfix.value, BitVec.ofInt_add, show tail.length < cap by have := need_positive x; omega]
   | sub x y ix iy =>
-    simp only [need, Nat.max_le] at h
+    simp only [need] at h
     have hx : tail.length + need x ≤ cap := by omega
     have hy : (BitVec.ofInt 64 (Postfix.value x) :: tail).length + need y ≤ cap := by simp; omega
     simp [encode, List.append_assoc, ix _ _ _ _ hx, iy _ _ _ _ hy, execBounded,
       finalRax, finalRcx, Postfix.value, Int.sub_eq_add_neg, BitVec.ofInt_add,
       BitVec.ofInt_neg, BitVec.sub_eq_add_neg, show tail.length < cap by have := need_positive x; omega]
   | mul x y ix iy =>
-    simp only [need, Nat.max_le] at h
+    simp only [need] at h
     have hx : tail.length + need x ≤ cap := by omega
     have hy : (BitVec.ofInt 64 (Postfix.value x) :: tail).length + need y ≤ cap := by simp; omega
     simp [encode, List.append_assoc, ix _ _ _ _ hx, iy _ _ _ _ hy, execBounded,

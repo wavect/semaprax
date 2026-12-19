@@ -30,7 +30,14 @@ theorem load_store (m : Memory) (p : Nat) (w : Word) :
 theorem load_above (m : Memory) (p q : Nat) (w : Word)
     (h : p + 8 ≤ q) : load (store m p w) q = load m q := by
   unfold load bytes
-  congr 2 <;> apply store_outside <;> omega
+  rw [store_outside m p q w (by omega),
+      store_outside m p (q + 1) w (by omega),
+      store_outside m p (q + 2) w (by omega),
+      store_outside m p (q + 3) w (by omega),
+      store_outside m p (q + 4) w (by omega),
+      store_outside m p (q + 5) w (by omega),
+      store_outside m p (q + 6) w (by omega),
+      store_outside m p (q + 7) w (by omega)]
 
 -- A list's head occupies the lowest live slot. The list is top-first.
 def represents (m : Memory) (p : Nat) : List Word → Prop

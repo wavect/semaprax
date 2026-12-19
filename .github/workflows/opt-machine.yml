@@ -30,7 +30,7 @@ jobs:
           curl -fsSL --retry 3 "https://github.com/mikamika06/rattleup/releases/download/x86-run-3237c14/$pkg.tar.gz" -o runner.tar.gz
           echo '1d419a92a1f742a33b39fe442ee5ff79b6cacd874c6ba266f2ca203ef5053112  runner.tar.gz' | sha256sum -c -
           tar xzf runner.tar.gz "$pkg/bin/x86-run"
-          sha256sum "$pkg/bin/x86-run"
+          echo "c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b  $pkg/bin/x86-run" | sha256sum -c -
       - name: Check both compilers on the independent x86 model
         run: |
           cd benchmarks/cross-language-v1/repair_context
@@ -58,7 +58,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -eo pipefail
-          for unit in Model X86 Linux Stack Memory; do
+          for unit in Model X86 Linux Stack Memory Checked Refine; do
             sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
               -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
               --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \

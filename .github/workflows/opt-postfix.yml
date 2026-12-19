@@ -35,7 +35,7 @@ jobs:
       - name: Verify the independent reader and trace
         if: ${{ !cancelled() }}
         working-directory: benchmarks/cross-language-v1/repair_context
-        run: python3 -B -m unittest test_postfix_oracle test_postfix_trace test_postfix_cost test_postfix_grammar test_postfix_recipe
+        run: python3 -B -m unittest test_postfix_oracle test_postfix_trace test_postfix_cost test_postfix_grammar test_postfix_recipe test_postfix_evidence
       - name: Check the finite grammar against the native translator
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
@@ -57,6 +57,10 @@ jobs:
             "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/postfix_cost.py \
             --semaprax "$RUNNER_TEMP/verified/semaprax" > "$RUNNER_TEMP/observations.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/observations.json" | sed 's/^/POSTFIX_TRACE /'
+      - name: Check published grammar, semantic results and token counts
+        run: |
+          python3 -B benchmarks/cross-language-v1/repair_context/postfix_evidence.py \
+            "$RUNNER_TEMP/grammar.json" "$RUNNER_TEMP/observations.json"
   model:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

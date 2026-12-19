@@ -74,7 +74,9 @@ class SummaryTests(unittest.TestCase):
         seq = self.doc["sequences"][0]
         seq["fresh_process"]["diagnostics_sha256"] = "different"
         self.assertEqual(resolve_sequence(seq)["verdict"], "fresh_process_mismatch")
+        self.assertFalse(resolve_sequence(seq)["publishable"])
         del seq["fresh_process"]
+        self.assertFalse(resolve_sequence(seq)["publishable"])
         self.assertEqual(resolve_sequence(seq)["verdict"], "fresh_process_missing")
         self.assertFalse(summarize(self.doc)["all_sequences_consistent"])
 

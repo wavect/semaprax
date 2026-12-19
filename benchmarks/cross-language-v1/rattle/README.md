@@ -147,3 +147,72 @@ reference solutions, isolated caches and authorization for real trials.
 Running `qualify` without `--evidence` reports these lanes as unavailable.
 No fixture admits scoring. A future real comparison requires separate
 preregistration and authorization.
+
+## Paired edit and delivery measurements
+
+Use Python 3.11+ and a prebuilt compiler. Run each experiment separately.
+All times below are external monotonic wall times on a shared arm64 Mac.
+The [service data](local-edit-matrix.json) binds the compiler and OS.
+These development binaries predate the optional guarded transcript and
+snapshot additions. Timing is excluded from canonical compiler output.
+
+`python3 edit_matrix.py --compiler "$SPX"` creates one- and 100-caller
+Projects plus the repository's three-file calculator. For each of six
+replacements it records an independent fresh response, one warmup, and
+30 retained responses. Fresh tuples contain setup, encoding and total
+request microseconds. Retained tuples omit setup. The timer includes JSON
+serialization and reading the complete reply. Each success matches the
+fresh Project revision, workspace revision and image digest. Each malformed
+edit matches the full fresh error. The second overlapping request is sent
+before consuming the first reply. Its predecessor is malformed and cannot
+advance the revision. Only the second result is used. Cache hits are
+unavailable for this method. No solver runs during refresh.
+
+| Retained feedback | One caller p50 / p95 ms | Calculator p50 / p95 ms | 100 callers p50 / p95 ms |
+| --- | ---: | ---: | ---: |
+| Comment | 13.279 / 15.014 | 56.959 / 60.327 | 508.089 / 526.246 |
+| Body independent of add | 13.671 / 14.740 | 57.562 / 59.143 | 505.486 / 526.310 |
+| Shared helper | 13.275 / 14.355 | 56.648 / 58.663 | 508.825 / 527.635 |
+| Precondition | 14.406 / 15.832 | 57.798 / 67.205 | 508.608 / 527.689 |
+| First syntax error | 0.319 / 0.368 | 0.452 / 0.627 | 1.416 / 1.486 |
+| Repair | 13.976 / 15.050 | 57.629 / 62.035 | 507.981 / 529.652 |
+
+All 180 samples in each smaller Project met 100 ms. Only 30 of 180 did
+at high fanout, all syntax errors. The 100-caller valid refresh is the
+largest retained delay here. Even a comment costs about the same as a
+shared helper edit. Profile whole-image reconstruction first. This
+comparison alone cannot isolate that phase. For a tested counterfactual
+on the separate proof path see the [opaque reuse measurements](../../../docs/RATTLE-OPT-V1.md#paired-edit-latency).
+Peak sampled group RSS was 288848 KiB. Per-cell review budgets in the raw
+data use p95 plus three times the median absolute deviation scaled by 1.4826.
+
+The ignored `selected_law_edit_times` test in the Workspace harness
+uses explicit `SEMAPRAX_LAW_Z3` and `SEMAPRAX_LAW_Z3_VERSION` pins
+(Z3 4.12.5). [Raw observations](selected-times.csv) include two warmups
+then 30 pairs. The prebuilt daemon took 6347.157 ms to start and negotiate
+the protocol. Each request includes framing. Every full decoded result
+equaled a fresh CLI execution. This single-law policy delivers its complete
+verdict and selected disposition in the same response. None grants
+publication. A stale request reserved zero solver queries. Measured values
+are host reservations. Actual process starts are unavailable. The daemon
+retains no proof across edits. Sampled group RSS peaked at 149216 KiB.
+
+| Body | Status p50 / p95 ms | Check p50 / p95 ms | Combined p50 / p95 ms | Fresh CLI p50 / p95 ms | Reserved queries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wrong | 119.215 / 134.891 | 266.710 / 296.377 | 390.555 / 424.723 | 606.356 / 634.480 | 3 |
+| Repaired | 120.130 / 126.600 | 228.842 / 249.922 | 350.849 / 375.134 | 569.654 / 598.107 | 2 |
+
+No selected-law timing here met 100 ms. Combined p95 review budgets are
+469.865 and 404.153 ms respectively. The other three fixtures have no
+installed law policy. The daemon cannot build executables, and refresh
+cannot produce a strict proof. The sequence controls in `test_latency.py`
+reject a selected success with a second required failure, missing fresh
+results, and disagreements with fresh diagnostics.
+
+`python3 cold_build.py --compiler "$SPX"` makes disposable copies and
+performs one [cold native build](local-build.json) per repaired Project.
+Time to ready / independently checked output was 84.864 / 470.002 ms,
+123.300 / 314.326 ms and 724.917 / 1037.880 ms in table column order.
+The oracle requires exact stdout (42, 42, 4200), empty stderr and successful
+exit. Sampled peak was 106912 KiB. These are individual cold observations
+with no warm build claims. No cross-host or language ranking follows.

@@ -51,7 +51,7 @@ Follow each linked directory for its inputs and focused replay instructions.
 | #1018 | [Target review](../benchmarks/cross-language-v1/boundary_review/README.md) derives per-entry changes and checks physical transcripts, pipe failure and repeated cleanup. | Preserve explicit target refusals. The observed paths have no authority over other targets. |
 | #1019 | [Consumer replay](../proofs/shifted-wasm/README.md) rebuilds locally and can require an exact caller-supplied artifact. | Released v0.10.1 compilers on macOS and Linux reproduced the exact bytes. CI rejected nine corrupt packs including rehashed changes. |
 | #1020 | [Proof search](../proofs/rattle-list/comparison.json) established five goals automatically and ten with one supplied step. Median kernel time was 2.472 s against 0.219 s by hand. | Stop rule reached. Keep the experiment disabled by default. Both harness arms used zero model calls. External authoring cost is unknown. |
-| #1021 | [Thirty paired edits](../benchmarks/cross-language-v1/rattle/local-refresh.json) had median/p95 refresh of 67.479/78.692 ms retained and 614.458/745.272 ms including fresh setup. | Repeat across hosts and corpus sizes, measure diagnostic, complete proof and build endpoints separately. |
+| #1021 | [Thirty paired edits](../benchmarks/cross-language-v1/rattle/local-refresh.json) had median/p95 refresh of 67.479/78.692 ms retained and 614.458/745.272 ms including fresh setup. | [540 measured refreshes](../benchmarks/cross-language-v1/rattle/README.md#paired-edit-and-delivery-measurements), 60 measured law comparisons and three cold native builds. Profile high-fanout refresh. No cross-host ranking. |
 
 ## Request tokens
 

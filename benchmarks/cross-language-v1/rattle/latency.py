@@ -166,13 +166,13 @@ def resolve_sequence(seq: dict) -> dict:
     keys = ("status", "output_sha256", "diagnostics_sha256")
     if fresh is None:
         verdict = "fresh_process_missing"
-    elif any(fresh.get(k) != final.get(k) for k in keys):
+    elif any(not final.get(k) or fresh.get(k) != final.get(k) for k in keys):
         verdict = "fresh_process_mismatch"
     else:
         verdict = "consistent"
     return {"id": sid, "final": {k: final.get(k) for k in keys + ("check_scope",)},
             "final_generation": latest, "dropped_stale": dropped,
-            "publishable": publishable, "verdict": verdict}
+            "publishable": publishable and verdict == "consistent", "verdict": verdict}
 
 
 _STAGES = (("start", "first_useful_diagnostic"),) + tuple(zip(MILESTONES, MILESTONES[1:]))

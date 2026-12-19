@@ -35,10 +35,10 @@ def rpc(proc, method, params):
 
 
 @contextmanager
-def session(exe):
+def session(exe, project=PROJECT):
     start = time.monotonic_ns()
-    with subprocess.Popen([exe, "service", PROJECT], env={"LC_ALL": "C"},
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+    with subprocess.Popen([exe, "service", project], env={"LC_ALL": "C"},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as proc:
         try:
             opened, _ = rpc(proc, "workspace/open", {})
             yield proc, opened["workspace_revision"], (time.monotonic_ns()-start)//1000

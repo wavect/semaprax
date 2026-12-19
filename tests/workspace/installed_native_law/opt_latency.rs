@@ -201,3 +201,123 @@ fn strict_delta_checked_attempts_bind_the_source_slot() {
     assert_eq!(detail["goal"]["guards"], json!(["a >= 0", "a <= 100"]));
     assert_eq!(detail["witness_values"], "redacted");
 }
+
+#[test]
+#[ignore = "explicit installed Z3, exact restart and opt-in diagnostic model"]
+fn strict_delta_resume_and_witness_pages() {
+    use semaprax::assurance_manifest::law_set::installed_workflow::{
+        held::HeldCheck, Request, SourceGoal, View,
+    };
+    let project = fresh_project("held-pages", false);
+    let params = (0..12).map(|i| format!(", p{i}: i64")).collect::<String>();
+    let guards = (0..12)
+        .map(|i| format!(" requires p{i} == {i}\n"))
+        .collect::<String>();
+    let args = (0..12).map(|i| format!(", {i}")).collect::<String>();
+    let source = format!(
+        r#"module app.fresh;
+@id("fresh.seventeen")
+fn seventeen(a: i64{params}) -> i64
+ requires a == 0
+ {guards}
+ ensures result == a + 17
+{{ a + 16 }}
+@id("fresh.main")
+fn main() -> i64 {{ seventeen(0{args}) }}
+"#
+    );
+    let path = "src/app.spx";
+    project.write_source(path, &source);
+    let rev = project.revision();
+    let set = laws(&rev, ToolKind::Z3);
+    let law = "fresh.law.seventeen";
+    let tool = || provisioned(&project, ToolKind::Z3);
+    let policy = StrictLawPolicy::new(
+        set.clone(),
+        BTreeMap::from([(law.into(), requirement(&tool()))]),
+    )
+    .unwrap();
+    let capture = |show, resume: Option<&str>| {
+        let r = project.revision();
+        let s = laws(&r, ToolKind::Z3);
+        HeldCheck::capture(
+            &r,
+            &s,
+            &policy,
+            &tool(),
+            &Request {
+                law_id: law,
+                source_goal: Some(SourceGoal {
+                    path,
+                    declaration: "fresh.seventeen",
+                    ensures_index: 0,
+                }),
+                view: View::Detail,
+                max_bytes: 65536,
+                show_witness_values: show,
+                expected_candidate_revision: Some(r.project_revision()),
+            },
+            resume,
+        )
+    };
+    let hidden = capture(false, None).unwrap();
+    let doc: Value = serde_json::from_str(&hidden.receipt(&rev, &set, 65536).unwrap()).unwrap();
+    assert!(doc.get("witness").is_none());
+    assert_eq!(doc["witness_values"], "redacted");
+    assert!(hidden
+        .witness_page(hidden.snapshot().id(), law, "", 0, 1, 4096)
+        .is_err());
+    let shown = capture(true, Some(hidden.checkpoint())).unwrap();
+    let receipt: Value = serde_json::from_str(&shown.receipt(&rev, &set, 65536).unwrap()).unwrap();
+    assert_eq!(receipt["row"]["attempt"], "disproved_concrete");
+    assert_eq!(receipt["witness"]["count"], 13);
+    let token = receipt["witness"]["token"].as_str().unwrap();
+    let id = shown.snapshot().id();
+    assert!(shown.witness_page(id, "other", token, 0, 1, 4096).is_err());
+    assert!(shown.witness_page(id, law, "wrong", 0, 1, 4096).is_err());
+    assert!(shown.witness_page("stale", law, token, 0, 1, 4096).is_err());
+    for (offset, limit, bytes) in [
+        (0, 0, 4096),
+        (0, 65, 4096),
+        (13, 1, 4096),
+        (0, 13, 256),
+        (0, 1, 65537),
+    ] {
+        assert!(shown
+            .witness_page(id, law, token, offset, limit, bytes)
+            .is_err());
+    }
+    let mut offset = 0;
+    let mut values = BTreeMap::new();
+    loop {
+        let page: Value =
+            serde_json::from_str(&shown.witness_page(id, law, token, offset, 5, 4096).unwrap())
+                .unwrap();
+        let rows = page["rows"].as_array().unwrap();
+        assert_eq!(page["omitted"], 13 - rows.len());
+        for row in rows {
+            assert!(values
+                .insert(row[0].as_str().unwrap().to_string(), row[1].clone())
+                .is_none());
+        }
+        let Some(next) = page["next_offset"].as_u64() else {
+            break;
+        };
+        assert_eq!(next as usize, offset + rows.len());
+        offset = next as usize;
+    }
+    assert_eq!(values.len(), 13);
+    assert_eq!(values["a"]["value"], "0");
+    for i in 0..12 {
+        assert_eq!(values[&format!("p{i}")]["value"], json!(i.to_string()));
+    }
+    project.write_source(path, &source.replace("a + 16", "a + 17"));
+    assert!(capture(false, Some(hidden.checkpoint())).is_err());
+    let repaired = capture(false, None).unwrap();
+    let resumed = capture(false, Some(repaired.checkpoint())).unwrap();
+    let r = project.revision();
+    let s = laws(&r, ToolKind::Z3);
+    let ok: Value = serde_json::from_str(&resumed.receipt(&r, &s, 65536).unwrap()).unwrap();
+    assert_eq!(ok["accepted"], true);
+    assert_eq!(ok["row"]["attempt"], "proved");
+}

@@ -355,3 +355,5 @@ mod refusal_tests;
 mod before_writer;
 /// Shared borrowed diagnostic output; caller storage remains ordinary output.
 pub mod writer;
+
+pub mod positions;

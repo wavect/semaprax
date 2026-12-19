@@ -558,6 +558,7 @@ fn strict_delta_five_edit_trace() {
             workflow::StrictSnapshot::capture(&initial, &current, &baseline, &policy, &[], &[])
                 .unwrap();
         let original = std::fs::read_to_string(f.source("src/core.spx")).unwrap();
+        let mut retained = wire(&held.full_verdicts(held.id(), 65536).unwrap())["rows"].clone();
         let mut prior = BTreeMap::new();
         for row in wire(&initial)["laws"].as_array().unwrap() {
             prior.insert(
@@ -641,6 +642,59 @@ fn strict_delta_five_edit_trace() {
                 delta.push(
                     now.expand(&rev, &laws, now.id(), "calculator.reach000", 65536)
                         .unwrap(),
+                );
+            }
+            let update = now.update_from(&held, held.id(), now.id(), 65536).unwrap();
+            let received = wire(&update);
+            assert_eq!(received["accepted"], cold["accepted"]);
+            assert_eq!(received["counts"], cold["counts"]);
+            assert_eq!(received["omitted"], 0);
+            if index == 0 && density == 100 {
+                assert_eq!(received["mode"], "replace");
+            }
+            if density == 1 || index == 1 {
+                assert_eq!(received["mode"], "patch");
+            }
+            if received["mode"] == "replace" {
+                retained = received["rows"].clone();
+            } else {
+                for id in received["removed"].as_array().unwrap() {
+                    retained
+                        .as_object_mut()
+                        .unwrap()
+                        .remove(id.as_str().unwrap());
+                }
+                for (id, row) in received["rows"].as_object().unwrap() {
+                    retained[id] = row.clone();
+                }
+            }
+            assert_eq!(
+                retained,
+                wire(&now.full_verdicts(now.id(), 65536).unwrap())["rows"]
+            );
+            for row in cold["laws"].as_array().unwrap() {
+                let key = row["law_id"].as_str().unwrap();
+                for (i, column) in ["satisfied", "failure", "obligation_id"].iter().enumerate() {
+                    assert_eq!(retained[key][i], row[*column]);
+                }
+            }
+            assert_code(
+                now.update_from(&held, "wrong", now.id(), 65536),
+                "SPX-LW104",
+            );
+            assert_code(
+                now.update_from(&held, held.id(), now.id(), update.len() - 1),
+                "SPX-LW130",
+            );
+            assert_eq!(
+                now.update_from(&held, held.id(), now.id(), update.len())
+                    .unwrap(),
+                update
+            );
+            if std::env::var_os("SEMAPRAX_PRINT_UPDATE_TRACE").is_some() {
+                println!(
+                    "UPDATE_TRACE {}",
+                    serde_json::json!({"density":density,"index":index,"update":update})
                 );
             }
             trace.push(serde_json::json!({"density":density,"index":index,"accepted":cold["accepted"],"ordinary":ordinary,"delta":delta}));

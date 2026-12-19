@@ -14,7 +14,7 @@ pub const STRICT_DETAIL_SCHEMA: &str = "semaprax.strict-law-workflow-detail.v1";
 const MAX_PAGE: usize = 64;
 const MAX_VIEW_BYTES: usize = 64 * 1024;
 
-fn bounded(value: &Value, max_bytes: usize) -> Result<String> {
+pub(super) fn bounded(value: &Value, max_bytes: usize) -> Result<String> {
     if !(256..=MAX_VIEW_BYTES).contains(&max_bytes) {
         return Err(vec![Diagnostic::io(
             "SPX-LW130",
@@ -593,3 +593,5 @@ impl StrictSnapshot {
         bounded(&view, max_bytes)
     }
 }
+
+mod delivery;

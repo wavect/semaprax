@@ -1,10 +1,7 @@
 //! Explicit local NDJSON host for one pinned postcondition and two retained views.
 use semaprax::{
     agent_runtime::AgentCancellation,
-    assurance_manifest::law_set::{
-        installed_workflow::{check_with_snapshot, Request, SourceGoal, View},
-        workflow::StrictSnapshot,
-    },
+    assurance_manifest::law_set::installed_workflow::{held::HeldCheck, Request, SourceGoal, View},
     project::with_selected_law_diagnostics,
     proof_export::installed::{HostProfile, InstalledProofTool, Limits, ToolKind},
 };
@@ -19,6 +16,27 @@ use std::{
 enum Command {
     Capture {
         revision: String,
+    },
+    Full {
+        current: String,
+        max_bytes: usize,
+    },
+    Update {
+        base: String,
+        current: String,
+        max_bytes: usize,
+    },
+    Resume {
+        revision: String,
+        checkpoint: String,
+    },
+    Witness {
+        current: String,
+        law: String,
+        token: String,
+        offset: usize,
+        limit: usize,
+        max_bytes: usize,
     },
     Delta {
         base: String,
@@ -36,7 +54,9 @@ enum Command {
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [manifest, exe, version, law, path, declaration, index] = args.as_slice() else {
+    let opt_in = args.first().is_some_and(|s| s == "--allow-witness-values");
+    let [manifest, exe, version, law, path, declaration, index] = &args[usize::from(opt_in)..]
+    else {
         return Err(
             "expected manifest, absolute Z3, version, law, source, declaration and ensures index"
                 .into(),
@@ -48,7 +68,7 @@ fn main() -> Result<(), String> {
         .filter(|p| p.is_absolute())
         .ok_or("absolute manifest required")?;
     let index = index.parse().map_err(|_| "invalid index")?;
-    let (mut prior, mut current): (Option<StrictSnapshot>, Option<StrictSnapshot>) = (None, None);
+    let (mut prior, mut current): (Option<HeldCheck>, Option<HeldCheck>) = (None, None);
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     loop {
@@ -72,8 +92,42 @@ fn main() -> Result<(), String> {
                     "refresh retained views",
                 )]
             };
+            let live = || {
+                let now = current.as_ref().ok_or_else(stale)?;
+                now.snapshot().require_current(revision, laws, policy)?;
+                Ok::<_, Vec<semaprax::diagnostic::Diagnostic>>(now)
+            };
+            let resume = match &request {
+                Command::Resume { checkpoint, .. } => Some(checkpoint.clone()),
+                _ => None,
+            };
             match request {
-                Command::Capture { revision: expected } => {
+                Command::Full {
+                    current: token,
+                    max_bytes,
+                } => live()?.snapshot().full_verdicts(&token, max_bytes),
+                Command::Update {
+                    base,
+                    current: token,
+                    max_bytes,
+                } => live()?.snapshot().update_from(
+                    prior.as_ref().ok_or_else(stale)?.snapshot(),
+                    &base,
+                    &token,
+                    max_bytes,
+                ),
+                Command::Witness {
+                    current: handle,
+                    law,
+                    token,
+                    offset,
+                    limit,
+                    max_bytes,
+                } => live()?.witness_page(&handle, &law, &token, offset, limit, max_bytes),
+                Command::Resume {
+                    revision: expected, ..
+                }
+                | Command::Capture { revision: expected } => {
                     if expected != revision.project_revision() {
                         return Err(stale());
                     }
@@ -87,7 +141,7 @@ fn main() -> Result<(), String> {
                         AgentCancellation::new(),
                     )
                     .map_err(|e| vec![e])?;
-                    let (_, new) = check_with_snapshot(
+                    let new = HeldCheck::capture(
                         revision,
                         laws,
                         policy,
@@ -101,11 +155,12 @@ fn main() -> Result<(), String> {
                             }),
                             view: View::Detail,
                             max_bytes: 65536,
-                            show_witness_values: false,
+                            show_witness_values: opt_in,
                             expected_candidate_revision: Some(&expected),
                         },
+                        resume.as_deref(),
                     )?;
-                    let reply = new.expand(revision, laws, new.id(), law, 65536)?;
+                    let reply = new.receipt(revision, laws, 65536)?;
                     prior = current.replace(new);
                     Ok(reply)
                 }
@@ -116,10 +171,9 @@ fn main() -> Result<(), String> {
                     limit,
                     max_bytes,
                 } => {
-                    let now = current.as_ref().ok_or_else(stale)?;
-                    now.require_current(revision, laws, policy)?;
+                    let now = live()?.snapshot();
                     now.changes_from(
-                        prior.as_ref().ok_or_else(stale)?,
+                        prior.as_ref().ok_or_else(stale)?.snapshot(),
                         &base,
                         &token,
                         offset,
@@ -132,8 +186,7 @@ fn main() -> Result<(), String> {
                     law,
                     max_bytes,
                 } => {
-                    let now = current.as_ref().ok_or_else(stale)?;
-                    now.require_current(revision, laws, policy)?;
+                    let now = live()?.snapshot();
                     now.expand(revision, laws, &token, &law, max_bytes)
                 }
             }

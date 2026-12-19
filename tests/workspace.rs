@@ -1169,3 +1169,6 @@ mod test_allocation_observer;
 mod source_binding_reader;
 #[path = "../src/source_reflows/ci_inputs.rs"]
 mod source_reflows;
+
+#[path = "workspace/editor_positions.rs"]
+mod editor_positions;

@@ -93,10 +93,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax check [<file>|semaprax.toml|--manifest-path path] [--json]\n",
         ),
         (
-            "semaprax fmt <file>|<dir>|semaprax.toml [--check [--json]]\n",
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check]\n",
             "semaprax fmt <file> [--check]\n",
         ),
-        ("semaprax fmt --manifest <semaprax.toml> [--check [--json]]\n", ""),
+        ("semaprax fmt --manifest <semaprax.toml> [--check]\n", ""),
         (
             "semaprax project-scaffold --name project-name [--template calculator|library|service|stdin-stream-text|stdin-stream-data|stdin-stream-collection-record|source-command-file-text] [--layout frozen|tables|current]\n",
             "semaprax project-scaffold --name project-name [--template calculator]\n",
@@ -136,8 +136,21 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
     ];
     let mut stdout = String::from_utf8(output.stdout).unwrap();
-    // Authenticate the COMPLETE current catalog before entering the unchanged
-    // historical47-line inverse and every original whole-output pin below.
+    // Authenticate the two new usage lines and invert just that extension
+    // before comparing every byte with the previous full catalog.
+    for (current, previous) in [
+        (
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check [--json]]\n",
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check]\n",
+        ),
+        (
+            "semaprax fmt --manifest <semaprax.toml> [--check [--json]]\n",
+            "semaprax fmt --manifest <semaprax.toml> [--check]\n",
+        ),
+    ] {
+        assert_eq!(stdout.matches(current).count(), 1);
+        stdout = stdout.replacen(current, previous, 1);
+    }
     assert_eq!(
         stdout,
         include_str!("../../docs/evidence/sourceguard-input-domains-7a87/current-help-all.txt")

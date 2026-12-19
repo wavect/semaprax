@@ -28,7 +28,7 @@ jobs:
 
       - name: Run formatter, diagnostics and usage checks only
         run: |
-          cargo test --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
+          cargo test --no-fail-fast --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
             cli::fmt:: fmt_comments:: fmt_check_is_read_only fmt_and_context_failures \
             legacy_diagnostic_text_and_json_bytes_are_unchanged \
             help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot \

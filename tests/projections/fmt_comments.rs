@@ -268,10 +268,12 @@ fn fmt_preflights_links_and_preserves_mode_and_long_names() {
 fn rebuild(row: &serde_json::Value, source: &str) -> String {
     use sha2::{Digest, Sha256};
     let hash = |s: &str| {
-        format!(
-            "sha256:{}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(s.as_bytes()))
-        )
+        use std::fmt::Write as _;
+        let mut text = String::from("sha256:");
+        for byte in Sha256::digest(s.as_bytes()) {
+            write!(&mut text, "{byte:02x}").unwrap();
+        }
+        text
     };
     assert_eq!(row["source_sha256"], hash(source));
     let mut rebuilt = source.to_owned();

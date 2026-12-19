@@ -17,16 +17,7 @@ fn operator(code: i64) -> string
 @id("postfix.expression")
 fn expression(code: i64, left: i64, right: i64) -> string
 {
-    if code >= 48 && code <= 57 {
-        string_from_i64(code - 48)
-    } else {
-        if code == 126 {
-            string_concat("0 - ", variable(right))
-        } else {
-            let prefix = string_concat(variable(left), operator(code));
-            string_concat(prefix, variable(right))
-        }
-    }
+    if code >= 48 && code <= 57 { string_from_i64(code - 48) } else { if code == 126 { string_concat("0 - ", variable(right)) } else { let prefix = string_concat(variable(left), operator(code)); string_concat(prefix, variable(right)) } }
 }
 
 @id("postfix.binding")
@@ -80,16 +71,7 @@ fn translate() -> i64
         pos = pos + 1;
         0
     }
-    if valid && depth == 1 {
-        let end = string_concat("    ", variable(stack % 32));
-        let body = string_concat(output, end);
-        let program = string_concat(body, "\n}\n");
-        let view = string_as_str(program);
-        let written = stdout_write(str_as_bytes(view));
-        0
-    } else {
-        reject()
-    }
+    if valid && depth == 1 { let end = string_concat("    ", variable(stack % 32)); let body = string_concat(output, end); let program = string_concat(body, "\n}\n"); let view = string_as_str(program); let written = stdout_write(str_as_bytes(view)); 0 } else { reject() }
 }
 
 @id("postfix.main")

@@ -1,6 +1,8 @@
 //! Single-file source checking, build, execution, and diagnostic publication.
 
 use super::*;
+#[path = "source_execution/diagnostic_pages.rs"]
+pub(super) mod diagnostic_pages;
 #[path = "source_execution/fused_profile.rs"]
 mod fused_profile;
 

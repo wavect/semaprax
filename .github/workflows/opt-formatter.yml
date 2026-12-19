@@ -1,6 +1,9 @@
 name: OPT formatter and diagnostic replay
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/rattle-opt]
+    paths: [.github/workflows/opt-formatter.yml]
 permissions:
   contents: read
 jobs:
@@ -25,8 +28,9 @@ jobs:
 
       - name: Verify the independent reconstruction controls
         working-directory: benchmarks/cross-language-v1/repair_context
-        run: python3 -m unittest test_edits_cost
+        run: python3 -m unittest test_edits_cost test_batch_replay
       - name: Run formatter, diagnostics and usage checks only
+        id: rust
         run: |
           cargo test --no-fail-fast --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
             cli::fmt:: fmt_comments:: fmt_check_is_read_only fmt_and_context_failures \
@@ -44,3 +48,25 @@ jobs:
         run: |
           python3 benchmarks/cross-language-v1/repair_context/edits_cost.py \
             --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --capture
+      - name: Provision pinned tokenizers separately for the comparison
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tokens"
+          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
+          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
+      - name: Compare Project roots and densities under a memory limit
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --working-directory="$PWD" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
+            "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/batch_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" > "$RUNNER_TEMP/counts.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/counts.json" | sed 's/^/COUNT_TRACE /'
+      - name: Check all raw and escaped scalar forms against the branch compiler
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --setenv=PATH="$PATH" --working-directory="$PWD" \
+            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/scalar_spellings.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" > "$RUNNER_TEMP/scalars.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/scalars.json" | sed 's/^/SCALAR_TRACE /'

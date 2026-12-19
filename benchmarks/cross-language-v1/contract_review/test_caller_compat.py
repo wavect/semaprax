@@ -77,6 +77,30 @@ class Surface(unittest.TestCase):
             cc.classify(self.old, graph, IDS[1], self.solver)["reason"], "empty_result_intersection"
         )
 
+    def test_wider_guard_and_stronger_exit(self):
+        # Adapt the two changes from anthropics/rattle#90 to checked i64.
+        # The lower bound keeps the admitted input domains nonnegative.
+        before = b"""module releases;
+@id("api.next")
+fn next(x: i64) -> i64
+    requires x >= 0
+    requires x < 100
+    ensures result >= x
+{ x + 1 }
+@id("app.main")
+fn main() -> i64 { next(4) }
+"""
+        after = before.replace(b"x < 100", b"x < 200").replace(b"result >= x", b"result > x")
+        old, new = [
+            cc.graph_ir.load_graph_bytes(review.compile_graph(self.compiler, src, "api.spx"))
+            for src in (before, after)
+        ]
+        self.assertEqual(cc.classify(old, new, "api.next", self.solver)["status"], "refines")
+        self.assertEqual(
+            cc.classify(new, old, "api.next", self.solver)["replayed"],
+            ["inputs.lost.rejected", "results.newly_allowed.rejected"],
+        )
+
     def test_refusals(self):
         with self.assertRaises(review.InputError):
             cc.compare(FILES, self.pins[::-1], IDS, self.compiler, self.z3)

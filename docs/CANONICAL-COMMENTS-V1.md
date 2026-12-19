@@ -103,3 +103,53 @@ formatter remains unchanged and independently executable. This removes only
 the temporary final comparison output backing. Placement, traversal and other
 formatter scratch remain, and no reservation discount, whole-app saving or
 executable qualification is claimed by this private implementation note.
+
+## Read-only edit preview
+
+Append `--json` to a formatter check to get a machine-readable edit plan.
+
+```sh
+semaprax fmt app.spx --check --json
+semaprax fmt . --check --json
+semaprax fmt --manifest semaprax.toml --check --json
+```
+
+The check parses every selected file before emitting a result. It never writes
+a file. A successful parse emits one `semaprax.fmt-check.v1` JSON line on
+stdout. `checked` counts all files, `canonical` is true exactly when `changes`
+is empty, and changed sources appear in manifest order. The manifest-only
+form canonicalizes its table layout. Source checks retain comments.
+
+Each row contains the path, one-based first differing line, SHA-256 digests
+of exact source and canonical bytes, half-open byte offsets `start` and
+`end`, and `replacement_bytes`. The two digests have a `sha256:` prefix.
+The edit trims the common Unicode scalar prefix and non-overlapping suffix.
+Preserve the bytes outside that range. The edit can span multiple separated
+differences. An empty replacement string deletes the range. If replacement
+text exceeds `max_replacement_bytes` (4096 UTF-8 bytes), the row has
+`omitted` set to `replacement_too_large` and no `replacement`. This is a
+per-file text limit. JSON escaping, paths and other files add bytes.
+
+A client must match `source_sha256` before using the offsets, require the
+replacement, and verify `canonical_sha256` after reconstructing the file.
+Discard a stale edit. A digest conveys no write permission or guarantee that
+the path still contains those bytes. The command returns 0 for clean input,
+1 for drift or read/parse failure, and 2 for usage errors. Read and parse
+failures produce the usual JSON diagnostic lines in place of a partial
+preview. Usage errors stay on stderr. A lone `--json` never enables writes.
+
+## Staging boundaries
+
+The shared CLI writer uses a short, exclusively created sibling and only
+attempts cleanup after successful creation. On Unix existing files must
+be regular, singly linked and free of special mode bits. A different staged
+owner or group refuses replacement. The writer copies ordinary mode bits.
+The formatter screens changed project sources for type, link count and
+special bits before the first write. The writer inspects the target again
+before rename. Other users of this writer include lock and resolution files.
+
+This is single-file replacement in a trusted working directory. There is
+no cross-file commit, lock against concurrent changes, crash-durability
+guarantee for the parent directory, or preservation contract for ACLs,
+extended attributes or timestamps. Later I/O or metadata failures can leave
+earlier files formatted. Unix metadata checks do not apply on Windows.

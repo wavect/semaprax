@@ -48,3 +48,16 @@ The full location/JSON/Display/Debug parity owners are in
 This storage change preserves this presentation contract and schema versions.
 Rendering and report-vector allocation have separate owners and are not made
 funded by zero-allocation fixed refusal messages. Qualification is pending.
+
+## Terminal controls in diagnostic fields
+
+Human `Diagnostic` display escapes Unicode control characters, directional
+marks and overrides, isolates and Unicode line/paragraph separators with
+Rust-style escapes. Code and path fields occupy a single line. Messages and
+help retain authored line feeds. When a message repeats a path with a line
+feed, the message also escapes line feeds. Ordinary Unicode remains readable.
+The formatter uses the single-field renderer for direct drift paths and
+unknown options. Structured diagnostics preserve the underlying fields.
+Consumers must treat decoded JSON as data before printing it to a terminal.
+This change covers the shared display and formatter, without making claims
+about unrelated direct output or user program stdout.

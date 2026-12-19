@@ -252,3 +252,10 @@ input. Check the per-ID statuses even on a breaking result. The
 refinements. Reversing the stricter guard and weaker exit examples gave two
 refinements. Tests also cover contradictory inputs and exits, a missing ID,
 changed signature, unsupported effects, uncertain solver and stale pins.
+
+The focused test also adapts the example from
+[Rattle discussion #90](https://github.com/anthropics/rattle/issues/90)
+to nonnegative i64 inputs. Changing the upper bound from 100 to 200
+while strengthening the result from at least the input to strictly above
+it refines in the forward direction. The reverse order replays two breaks,
+one for an excluded input and one for a newly allowed result.

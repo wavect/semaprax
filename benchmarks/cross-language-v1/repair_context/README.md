@@ -315,3 +315,32 @@ measures transport, not kernel or solver work. Each density has five edits.
 No production frequency distribution is assumed. The tool exits 0 for a
 valid report, including an inspect decision, and 2 for invalid input.
 It confers no release authority.
+
+### Formatter edit costs (#1030)
+
+Run `python3 formatter_cost.py --semaprax "$SPX"` with the branch CLI and
+both cached tokenizers. The script generates six cases in a temporary
+directory and verifies their canonical input using the compiler. For
+each drifted source it checks read-only behavior, both source hashes, byte
+boundaries, unchanged surrounding text and the independently reconstructed
+result or explicit omission. Run `python3 test_formatter_cost.py` for
+bad pins, invalid offsets, corrupt payloads, and 4096/4097-byte controls.
+
+The [local response counts](formatter-cost.json) use a narrower setup.
+Canonical text came from the same existing 0.11.0 compiler identified in
+[the contract review](contract-focus.json). A standalone Rust harness
+compiled the branch's `src/cli/fmt/preview.rs` with its exact digest and
+line-number helpers. Two passes gave identical outputs. This isolates
+the encoder from CLI dispatch. It does not measure end-to-end CLI runtime.
+All paths are `demo.spx`. The cost of the request, process and retries is
+excluded. Compare the complete canonical source with the complete JSON reply.
+
+| Helpers | Whole o200k | One local edit | Edits at both ends |
+| ---: | ---: | ---: | ---: |
+| 1 | 58 | 145 | 213 |
+| 16 | 568 | 148 | 826 |
+| 128 | 4376 | 157 | Omitted, 161 tokens of metadata |
+
+Five usable edits reconstructed exactly. The last row's scattered edit
+exceeded the cap. A client must obtain the omitted content through another
+route. For tiny files and distant changes, the full text can be cheaper.

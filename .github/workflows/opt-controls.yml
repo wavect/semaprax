@@ -1,9 +1,6 @@
 name: OPT source controls
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-controls.yml]
 permissions:
   contents: read
 jobs:

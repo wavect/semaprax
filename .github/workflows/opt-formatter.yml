@@ -33,3 +33,7 @@ jobs:
             legacy_diagnostic_text_and_json_bytes_are_unchanged \
             help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot \
             --test-threads=1 --nocapture
+      - name: Replay six formatter responses without tokenizer downloads
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/formatter_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes

@@ -70,7 +70,7 @@ def cases():
         )
 
 
-def measure(compiler, preview):
+def measure(compiler, preview, *, count_tokens=True):
     counts = TokenCounter()
     observations = []
     with tempfile.TemporaryDirectory() as work:
@@ -99,12 +99,10 @@ def measure(compiler, preview):
                     status=outcome,
                 )
                 for key, data in [("whole", canonical), ("preview", reply)]:
-                    row[key] = dict(
-                        bytes=len(data),
-                        **{
-                            encoding: counts.count(data, encoding) for encoding in PINNED_TOKENIZERS
-                        },
-                    )
+                    row[key] = dict(bytes=len(data))
+                    if count_tokens:
+                        for encoding in PINNED_TOKENIZERS:
+                            row[key][encoding] = counts.count(data, encoding)
                 observations.append(row)
     return observations
 
@@ -112,11 +110,28 @@ def measure(compiler, preview):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--semaprax", type=Path, required=True)
-    compiler = compiler_argv(parser.parse_args().semaprax)
+    parser.add_argument(
+        "--verify-bytes",
+        action="store_true",
+        help="compare whole-response digests without a tokenizer",
+    )
+    args = parser.parse_args()
+    compiler = compiler_argv(args.semaprax)
 
     def preview(root, path, canonical):
         result = run([*compiler, "fmt", path.name, "--check", "--json"], root, timeout=15)
         require(result.status == 1 and not result.stderr)
         return result.stdout
 
-    print(dumps(measure(compiler, preview)).decode(), end="")
+    if args.verify_bytes:
+        expected = strict_json(
+            Path(__file__).with_name("formatter-cost.json").read_bytes(), "recorded counts"
+        )
+        for row in expected:
+            for field in ("whole", "preview"):
+                for encoding in PINNED_TOKENIZERS:
+                    del row[field][encoding]
+        require(dumps(expected) == dumps(measure(compiler, preview, count_tokens=False)))
+        print("Verified six source, canonical and reply digests against the live formatter")
+    else:
+        print(dumps(measure(compiler, preview)).decode(), end="")

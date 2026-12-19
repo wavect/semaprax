@@ -400,7 +400,10 @@ fn fmt_terminal_controls_and_json_paths_are_distinct() {
     }
     let (status, _, err) = cli(&["fmt", "--bad\n\u{1b}"]);
     assert_eq!(status, 2);
-    assert_eq!(err.lines().count(), 1);
+    assert_eq!(
+        err,
+        "unknown fmt option `--bad\\n\\u{1b}`\nhint: run `semaprax fmt --help` for usage\n"
+    );
     assert!(!err.contains('\u{1b}'));
     let diag =
         semaprax::diagnostic::Diagnostic::io("SPX-I001", "λ\u{9b}\r").with_help("a\u{202d}b");

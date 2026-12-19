@@ -6,6 +6,9 @@ uses SEMAPRAX main at `b9da4c83f`. The original comparison used `6564903`.
 The [Rattle preview](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
 is pinned throughout. No matched Rattle worker or paid model trial has run.
 
+The [second review](RATTLE-SECOND-REVIEW.md) covers #1023 through #1028,
+including the compact verdict response to the dense-edit regression.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

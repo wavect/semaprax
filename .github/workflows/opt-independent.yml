@@ -6,6 +6,7 @@ on:
     paths: [.github/workflows/opt-independent.yml]
 permissions:
   contents: read
+  actions: read
 jobs:
   expression:
     runs-on: ubuntu-24.04
@@ -49,10 +50,43 @@ jobs:
                   (d/"test.spx").write_bytes(mod)
                   for target,out in (("native","app"),("wasm","pkg")):
                       run_ok([spx,"build","test.spx","--target",target,"-o",str(d/out)],d,timeout=60)
-                  print("MODULE",i,mod.hex())
-                  print("WASM",i,(d/"pkg/app.wasm").read_bytes().hex())
-                  print("MAIN",i,run_ok(["objdump","-d","--disassemble=main","app"],d,timeout=10).decode()[:2500])
-                  if i==0:
-                      print(run_ok(["nm","-S","app"],d,timeout=10).decode()[:4500])
-                      print(run_ok(["clang","--version"],d,timeout=10).decode())
+                  import zlib,base64
+                  print("NATIVE",i,base64.b64encode(zlib.compress((d/"app").read_bytes())).decode())
+                  if i in (0,5,6,7):
+                      print(run_ok(["objdump","-d","--disassemble=main","app"],d,timeout=10).decode())
+                      for op in ("add","mul","sub"):
+                          print(run_ok(["objdump","-d","--disassemble=spx_rt_"+op,"app"],d,timeout=10).decode()[:2000])
           PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: x86-model
+      - name: Verify Lean for the upstream x86 model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v4.33.1 -R leanprover/lean4 -p lean-4.33.1-linux.tar.zst
+          echo '890afd185370f85666025b883914ab4f4b339136f8c96167b69cfb62aecaf235  lean-4.33.1-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.33.1-linux.tar.zst
+          echo "$RUNNER_TEMP/lean-4.33.1-linux/bin" >> "$GITHUB_PATH"
+      - name: Recover the exact prior proof closure for development replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50552410901 -n upstream-lean-closure -D "$RUNNER_TEMP"
+          echo '738fff89ab5dc8e660dd244733e0c8b3b1f6eed340b5d7947973054746bc2cb4  '"$RUNNER_TEMP/closure.tar.zst" | sha256sum -c -
+          tar --zstd -C upstream/x86-model -xf "$RUNNER_TEMP/closure.tar.zst"
+      - name: Check encoder and stack bound
+        run: |
+          cd proofs/postfix
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=4000M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            /bin/bash -ec 'lean -j1 -o Portable.olean Portable.lean && lean -j1 Independent.lean'

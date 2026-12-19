@@ -107,6 +107,15 @@ reply took 97 and the generated source took just 79. If you only need
 to read this short program, start with the source. Ask for the trace
 when you need to connect an input position to a generated value.
 
+**Can the receiver rebuild the trace?** A [follow-up experiment](https://github.com/wavect/semaprax/blob/02c7b526fb1e0104355693fe452b0e751ddc6bcd/benchmarks/cross-language-v1/repair_context/postfix_recipe.py)
+sends the original expression and a value that ties it to the generated
+code. The reader reconstructs the assignments and their dependencies.
+For example, changing the order of the inputs to subtraction can change
+the result. The reader must check which value came first. The [register
+model](https://github.com/wavect/semaprax/blob/02c7b526fb1e0104355693fe452b0e751ddc6bcd/proofs/postfix/Bindings.lean)
+also covers missing operands. This later experiment is separate from the
+nine measurements above.
+
 ## Choose your next question
 
 - **Can I build for this target?** [Check the project’s allowed targets](../projects/targets.md) before choosing an output.

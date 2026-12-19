@@ -1036,3 +1036,106 @@ fn opaque_caller_requires_fresh_callee_and_matches_cold_replay() {
     change("{ 1 + value }");
     assert_eq!(prove(&mut cache).unwrap().work.fresh, 0);
 }
+
+#[test]
+#[cfg(unix)]
+#[ignore = "100 callers, explicit local Z3, measures elapsed time without timing assertions"]
+fn one_hundred_opaque_callers_recheck_the_leaf_before_reuse() {
+    use semaprax::agent_runtime::AgentCancellation;
+    use semaprax::assurance_manifest::modular_law::cache::{
+        prove_with_opaque_callees_cached, ProofTaskCache,
+    };
+    use semaprax::proof_export::installed::{HostProfile, InstalledProofTool, Limits};
+    use std::fmt::Write;
+    let mut extra = String::new();
+    let mut entry = String::new();
+    for n in 0..100 {
+        writeln!(extra, "@id(\"accounting.client{n}\") fn client{n}(x: i64) -> i64 requires x >= 0 requires x <= 100 ensures result == x + 1 {{ base(x) }}").unwrap();
+        writeln!(entry, "let observed{n} = client{n}(1);").unwrap();
+    }
+    entry.push_str("total(1)");
+    let fixture = Fixture::with_main("opaque-fanout", CORE, &extra, &entry);
+    let path = std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").unwrap());
+    let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").unwrap();
+    // Every caller is a separate proof request with the standard host budget.
+    let open_tool = || {
+        InstalledProofTool::open_modular_scalar(
+            &path,
+            fixture.path(),
+            &version,
+            HostProfile::TrustedLocal,
+            Limits::default(),
+            AgentCancellation::new(),
+        )
+        .unwrap()
+    };
+    let run = |cache: &mut ProofTaskCache, label: &str| {
+        let start = std::time::Instant::now();
+        let revision = fixture.project.revision();
+        let mut fresh = 0;
+        let mut reused = 0;
+        let mut queries = 0;
+        let mut plans = Vec::new();
+        for n in 0..100 {
+            let tool = open_tool();
+            let proof = prove_with_opaque_callees_cached(
+                fixture.path(),
+                &revision,
+                &format!("accounting.client{n}"),
+                &tool,
+                cache,
+            )
+            .unwrap();
+            queries += tool.work_snapshot().reserved_solver_queries;
+            fresh += proof.work.fresh;
+            reused += proof.work.reused;
+            plans.push(proof.proof.plan);
+        }
+        eprintln!(
+            "fanout={label} fresh={fresh} reused={reused} reserved_queries={queries} elapsed_ms={}",
+            start.elapsed().as_millis()
+        );
+        (plans, fresh, queries)
+    };
+    let mut cache = ProofTaskCache::for_project(fixture.path()).unwrap();
+    let (before, _, _) = run(&mut cache, "initial");
+    fixture.project.write_source(
+        "src/core.spx",
+        &CORE.replace("{ value + 1 }", "{ 1 + value }"),
+    );
+    let (warm, changed, warm_queries) = run(&mut cache, "equivalent");
+    let (cold, isolated, cold_queries) = run(
+        &mut ProofTaskCache::for_project(fixture.path()).unwrap(),
+        "cold",
+    );
+    assert_ne!(before[0].project_revision, warm[0].project_revision);
+    assert_eq!(cold, warm);
+    assert_eq!(changed, 1);
+    assert!(isolated >= 100);
+    assert!(warm_queries > 0 && warm_queries < cold_queries);
+    fixture
+        .project
+        .write_source("src/core.spx", &CORE.replace("{ value + 1 }", "{ value }"));
+    let revision = fixture.project.revision();
+    use semaprax::assurance_manifest::modular_law::summary::ModularFailure;
+    // The installed tool only accepts the complete expected proof transcript.
+    // It reports the same refusal for SAT and inconclusive solver output.
+    let refusal = "installed proof tool refused: solver returned false, unknown, malformed or partial evidence";
+    let mut cold_cache = ProofTaskCache::for_project(fixture.path()).unwrap();
+    for n in 0..100 {
+        for candidate in [&mut cache, &mut cold_cache] {
+            let failure = prove_with_opaque_callees_cached(
+                fixture.path(),
+                &revision,
+                &format!("accounting.client{n}"),
+                &open_tool(),
+                candidate,
+            )
+            .err();
+            assert!(
+                matches!(&failure, Some(ModularFailure::CalleeProof(reason)) if reason == refusal),
+                "client{n}: {failure:?}"
+            );
+        }
+    }
+}

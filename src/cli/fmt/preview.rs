@@ -72,7 +72,7 @@ fn lines<'a>(a: &str, b: &'a str) -> Option<Vec<Edit<'a>>> {
 fn candidate(base: &Value, mode: &str, edits: &[Edit<'_>]) -> Value {
     let mut row = base.clone();
     row["mode"] = json!(mode);
-    row["replacement_bytes"] = json!(edits.iter().map(|e| e.2.len()).sum::<usize>());
+    row["replacement_bytes"] = json!(inserted(edits));
     row["edits"] = json!(edits);
     row
 }
@@ -120,6 +120,10 @@ pub(super) fn check(files: &[Formatted], output: Output) -> Result<(), u8> {
         result["schema"] = json!("semaprax.fmt-edits.v1");
         result["max_edits"] = json!(MAX_EDITS);
     }
+    emit(&result, clean)
+}
+
+fn emit(result: &Value, clean: bool) -> Result<(), u8> {
     let mut out = io::stdout().lock();
     writeln!(out, "{result}")
         .and_then(|_| out.flush())
@@ -129,6 +133,87 @@ pub(super) fn check(files: &[Formatted], output: Output) -> Result<(), u8> {
     } else {
         Err(1)
     }
+}
+
+// Exact manifest bytes bind both the names and their manifest order.
+// No host path, clock, or directory metadata enters either inventory.
+fn inventory(manifest: &str, files: &[Formatted], canonical: bool) -> String {
+    fn frame(hash: &mut Sha256, bytes: &str) {
+        hash.update((bytes.len() as u64).to_be_bytes());
+        hash.update(bytes.as_bytes());
+    }
+    let mut hash = Sha256::new();
+    hash.update(b"semaprax.fmt-batch.v1\0");
+    frame(&mut hash, manifest);
+    hash.update((files.len() as u64).to_be_bytes());
+    for file in files {
+        frame(
+            &mut hash,
+            if canonical {
+                &file.canonical
+            } else {
+                &file.source
+            },
+        );
+    }
+    format!(
+        "sha256:{:x}",
+        semaprax::digest_hex::LowerHex(hash.finalize())
+    )
+}
+
+fn batch_changes(files: &[Formatted]) -> Option<Vec<Value>> {
+    let (mut slots, mut bytes) = (MAX_EDITS, MAX_EDIT);
+    let mut changes = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        let (a, b) = (file.source.as_str(), file.canonical.as_str());
+        if a == b {
+            continue;
+        }
+        if slots == 0 {
+            return None;
+        }
+        let one = trim(a, b);
+        let range = (one.2.len() <= bytes).then(|| vec![one]);
+        let paired = lines(a, b).filter(|edits| edits.len() <= slots && inserted(edits) <= bytes);
+        let edits = match (range, paired) {
+            (Some(one), Some(many)) => {
+                if json!(many).to_string().len() < json!(one).to_string().len() {
+                    many
+                } else {
+                    one
+                }
+            }
+            (Some(edits), None) | (None, Some(edits)) => edits,
+            (None, None) => return None,
+        };
+        slots -= edits.len();
+        bytes -= inserted(&edits);
+        changes.push(json!([index, edits]));
+    }
+    Some(changes)
+}
+
+fn inserted(edits: &[Edit<'_>]) -> usize {
+    edits.iter().map(|edit| edit.2.len()).sum()
+}
+
+fn batch_result(files: &[Formatted], manifest: &str) -> Value {
+    let mut result = json!({"schema":"semaprax.fmt-batch.v1","checked":files.len(),
+        "source_sha256":inventory(manifest,files,false),
+        "canonical_sha256":inventory(manifest,files,true)});
+    if let Some(changes) = batch_changes(files) {
+        result["changes"] = Value::Array(changes);
+    } else {
+        result["omitted"] = json!("edit_budget_exceeded");
+    }
+    result
+}
+
+pub(super) fn batch(files: &[Formatted], manifest: &str) -> Result<(), u8> {
+    let result = batch_result(files, manifest);
+    let clean = result["changes"].as_array().is_some_and(Vec::is_empty);
+    emit(&result, clean)
 }
 
 #[cfg(test)]
@@ -195,5 +280,44 @@ mod tests {
             response(&"x\n".repeat(65), &"y\n".repeat(65))["mode"],
             "range"
         );
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    fn file(source: &str, canonical: &str) -> Formatted {
+        Formatted {
+            path: "ignored.spx".into(),
+            source: source.into(),
+            canonical: canonical.into(),
+        }
+    }
+
+    #[test]
+    fn total_budget_omits_every_change_when_any_file_cannot_fit() {
+        let left = file("", &"λ".repeat(1024));
+        let right = file("", &"x".repeat(2048));
+        let overflow = file("a", "b");
+        let files = [left, right, overflow];
+        let exact = batch_result(&files[..2], "manifest");
+        assert_eq!(exact["changes"].as_array().unwrap().len(), 2);
+        let refused = batch_result(&files, "manifest");
+        assert_eq!(refused["omitted"], "edit_budget_exceeded");
+        assert!(refused.get("changes").is_none());
+        let line = format!("{}\n", "z".repeat(160));
+        let a = line.repeat(32);
+        let b = format!(" {line}").repeat(32);
+        let files = [file(&a, &b), file(&a, &b), file("x", "")];
+        let exact = batch_result(&files[..2], "manifest");
+        assert_eq!(exact["changes"][1][1].as_array().unwrap().len(), 32);
+        assert!(batch_result(&files, "manifest").get("changes").is_none());
+    }
+
+    #[test]
+    fn inventory_binds_boundaries_and_order() {
+        let pair = |a, b| inventory("manifest", &[file(a, ""), file(b, "")], false);
+        assert_ne!(pair("a", "bc"), pair("ab", "c"));
+        assert_ne!(pair("a", "bc"), pair("bc", "a"));
     }
 }

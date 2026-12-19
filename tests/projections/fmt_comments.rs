@@ -616,3 +616,68 @@ fn rejected_scalar_help_preserves_byte_spans_and_scalar_columns() {
     success(&["fmt", p, "--check"]);
     assert_eq!(graph, success(&["graph", p]));
 }
+
+#[test]
+fn batch_preview_is_portable_and_covers_unchanged_files() {
+    let a = fixture("batch");
+    let b = fixture("longer-absolute-batch-root");
+    write_project(&a);
+    write_project(&b);
+    let response = |path: &std::path::Path| {
+        let (status, bytes, err) = cli(&["fmt", path.to_str().unwrap(), "--check", "--batch"]);
+        assert_eq!(status, 1, "{err}");
+        assert!(err.is_empty());
+        bytes
+    };
+    let bytes = response(&a);
+    assert_eq!(bytes, response(&b.join("semaprax.toml")));
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["schema"], "semaprax.fmt-batch.v1");
+    assert_eq!(doc["checked"], 3);
+    assert_eq!(doc["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(doc["changes"][0][0], 0);
+    assert_eq!(doc["changes"][1][0], 2);
+    assert_ne!(doc["source_sha256"], doc["canonical_sha256"]);
+    assert!(!String::from_utf8(bytes.clone()).unwrap().contains(".spx"));
+    let p = a.to_str().unwrap();
+    for args in [
+        vec!["fmt", p, "--batch"],
+        vec!["fmt", p, "--check", "--edits", "--batch"],
+        vec!["fmt", p, "--check", "--batch", "--json"],
+        vec!["fmt", "standalone.spx", "--check", "--batch"],
+        vec!["fmt", "--manifest", "semaprax.toml", "--check", "--batch"],
+    ] {
+        assert_eq!(cli(&args).0, 2, "{args:?}");
+    }
+    assert_eq!(read(&a, "src/app.spx"), APP_DRIFTED);
+    assert_eq!(read(&a, "src/tests.spx"), TESTS_DRIFTED);
+    let manifest = a.join("semaprax.toml");
+    std::fs::write(
+        &manifest,
+        PROJECT_MANIFEST.replace("\"notes\"", "\"more-notes\""),
+    )
+    .unwrap();
+    let renamed: serde_json::Value = serde_json::from_slice(&response(&a)).unwrap();
+    assert_ne!(doc["source_sha256"], renamed["source_sha256"]);
+    assert_ne!(doc["canonical_sha256"], renamed["canonical_sha256"]);
+    std::fs::write(&manifest, PROJECT_MANIFEST).unwrap();
+    std::fs::write(
+        a.join("src/core.spx"),
+        CORE_CANONICAL.replace("two numbers", "two inputs"),
+    )
+    .unwrap();
+    let changed: serde_json::Value = serde_json::from_slice(&response(&a)).unwrap();
+    assert_eq!(doc["changes"], changed["changes"]);
+    assert_ne!(doc["source_sha256"], changed["source_sha256"]);
+    assert_ne!(doc["canonical_sha256"], changed["canonical_sha256"]);
+    std::fs::write(a.join("src/tests.spx"), "invalid").unwrap();
+    let invalid: serde_json::Value = serde_json::from_slice(&response(&a)).unwrap();
+    assert_eq!(invalid["code"], "SPX-P104");
+    assert!(invalid.get("changes").is_none());
+    assert_eq!(read(&a, "src/app.spx"), APP_DRIFTED);
+    let q = b.to_str().unwrap();
+    success(&["fmt", q]);
+    let clean = projection(&["fmt", q, "--check", "--batch"]);
+    assert_eq!(clean["changes"], serde_json::json!([]));
+    assert_eq!(clean["source_sha256"], doc["canonical_sha256"]);
+}

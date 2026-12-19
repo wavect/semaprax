@@ -136,7 +136,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
     ];
     let mut stdout = String::from_utf8(output.stdout).unwrap();
-    // Authenticate the two new usage lines and invert just that extension
+    // Authenticate the three new usage lines and invert just that extension
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
         (
@@ -147,6 +147,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax fmt --manifest <semaprax.toml> [--check [--json|--edits]]\n",
             "semaprax fmt --manifest <semaprax.toml> [--check]\n",
         ),
+        ("semaprax fmt <dir>|semaprax.toml --check --batch\n", ""),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);
         stdout = stdout.replacen(current, previous, 1);

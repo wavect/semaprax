@@ -22,6 +22,7 @@ pub(crate) enum Output {
     Human,
     Json,
     Edits,
+    Batch,
 }
 
 impl Output {
@@ -34,6 +35,7 @@ pub(crate) fn invocation(args: &[String]) -> Result<(FmtOptions, Output), u8> {
     let output = match args.last().map(String::as_str) {
         Some("--json") => Output::Json,
         Some("--edits") => Output::Edits,
+        Some("--batch") => Output::Batch,
         _ => return Ok((parse(args)?, Output::Human)),
     };
     let (option, args) = args.split_last().unwrap();
@@ -41,7 +43,12 @@ pub(crate) fn invocation(args: &[String]) -> Result<(FmtOptions, Output), u8> {
         eprintln!("fmt {option} requires --check");
         return Err(2);
     }
-    Ok((parse(args)?, output))
+    let options = parse(args)?;
+    if output == Output::Batch && !matches!(options.input, FmtInput::Project(_)) {
+        eprintln!("fmt --batch requires a Project directory or semaprax.toml");
+        return Err(2);
+    }
+    Ok((options, output))
 }
 
 fn human_path(path: &Path) -> String {
@@ -123,9 +130,12 @@ pub(crate) fn run(
     report: impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<(), u8> {
     let FmtOptions { input, check } = options;
-    let paths = match input {
-        FmtInput::Source(path) => vec![path],
-        FmtInput::Project(manifest_path) => project_sources(&manifest_path, &report)?,
+    let (paths, manifest) = match input {
+        FmtInput::Source(path) => (vec![path], None),
+        FmtInput::Project(manifest_path) => {
+            let (paths, bytes) = project_sources(&manifest_path, &report)?;
+            (paths, Some(bytes))
+        }
         FmtInput::Manifest(manifest_path) => {
             return format_manifest(&manifest_path, check, output, &report);
         }
@@ -148,6 +158,9 @@ pub(crate) fn run(
             source,
             canonical,
         });
+    }
+    if output == Output::Batch {
+        return preview::batch(&formatted, manifest.as_deref().ok_or(2u8)?);
     }
     if output.json() {
         return preview::check(&formatted, output);
@@ -253,7 +266,7 @@ fn first_differing_line(source: &str, canonical: &str) -> usize {
 fn project_sources(
     manifest_path: &Path,
     report: &impl Fn(&[Diagnostic]) -> u8,
-) -> Result<Vec<PathBuf>, u8> {
+) -> Result<(Vec<PathBuf>, String), u8> {
     reject_symlink_components(manifest_path).map_err(|diagnostic| report(&[diagnostic]))?;
     let manifest_source = std::fs::read_to_string(manifest_path).map_err(|error| {
         report(&[Diagnostic::io(
@@ -268,11 +281,12 @@ fn project_sources(
     })?;
     let manifest = ProjectManifest::parse(&manifest_source).map_err(|errors| report(&errors))?;
     let root = manifest_path.parent().unwrap_or_else(|| Path::new(""));
-    Ok(manifest
+    let paths = manifest
         .sources()
         .iter()
         .map(|relative| root.join(relative))
-        .collect())
+        .collect();
+    Ok((paths, manifest_source))
 }
 
 /// Formatting is a write-capable Project command, so it rejects the same

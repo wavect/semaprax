@@ -376,3 +376,26 @@ the wrong expectation here. The [release results](variant-linux.json) and
 requirement that executables from different toolchains match. See the
 [fourth review](../../../docs/RATTLE-FOURTH-REVIEW.md) for expectations,
 negative controls and scope.
+
+### Project inventories and Unicode spellings (#1040–#1042)
+
+Run `python3 -m unittest test_batch_replay` for refusal controls, then
+`python3 batch_cost.py --semaprax "$SPX"` to regenerate the
+[Project response measurements](batch-cost.json) with cached tokenizers.
+The comparison uses identical synthetic files under two roots with
+one or all files changed. The Linux trial used `--scratch /tmp/opt-project`
+in an isolated temporary filesystem. This option creates a new directory
+and retains the fixtures. It refuses to reuse an existing directory.
+Without it, the tool uses a fresh temporary directory and removes it
+afterward. The old response contains absolute paths, so counts and hashes
+of that response vary if the path changes. The [consumer](batch_replay.py) accepts the
+client's exact manifest, ordered sources and response bytes. It does no
+filesystem selection and returns no partial reconstruction. Only the
+compiler supplies the reference formatted bytes. The [wire contract](../../../docs/CANONICAL-COMMENTS-V1.md#project-batch-preview)
+defines the inventory and the client obligations.
+
+Run `python3 scalar_spellings.py --semaprax "$SPX"` for the separate
+[character replay](scalar-spellings.json). This requires Clang and Node
+with inline Wasm bounds checks. Both the raw and escaped forms execute
+before formatting. The [fifth review](../../../docs/RATTLE-FIFTH-REVIEW.md)
+records the observations and their limits.

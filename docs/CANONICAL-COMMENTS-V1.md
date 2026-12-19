@@ -173,6 +173,58 @@ edits from last to first. Verify each complete canonical digest before
 using the reconstructed files. The response grants no write authority.
 The [six-case replay](RATTLE-FOURTH-REVIEW.md) measures the entire reply.
 
+### Project batch preview
+
+`semaprax fmt <dir>|semaprax.toml --check --batch` selects the opt-in
+`semaprax.fmt-batch.v1` response. This is a separate branch extension with
+[focused evidence](RATTLE-FIFTH-REVIEW.md). It requires a Project source
+selection and `--check`. The final flag cannot be combined with `--json`,
+`--edits` or the manifest-layout option `--manifest`. It never writes.
+The command uses the same Project source loader, link checks, parse errors
+and exit statuses as the other formatter previews. A valid preview checks
+formatting, without establishing that the Project links or type-checks.
+
+A single JSON line contains `schema`, `checked` (number of selected files),
+`source_sha256`, `canonical_sha256` and `changes`. No absolute root or path
+is included in this success response. The two hashes bind **every** source
+in manifest order, including unchanged files. The manifest determines the
+relative names. For each inventory compute SHA-256 over these concatenated
+bytes in order.
+
+1. ASCII `semaprax.fmt-batch.v1` and a single zero byte.
+2. The exact manifest framed as an unsigned 64-bit big-endian byte length
+   followed by those bytes.
+3. The file count as an unsigned 64-bit big-endian integer.
+4. Each file in order using the same length framing as the manifest.
+
+Use original bytes for the first digest and canonical UTF-8 bytes for the
+second. Both use the same unmodified manifest. Encode each digest as
+`sha256:` followed by 64 lowercase hex digits.
+
+Each row is `[index,edits]` with a zero-based manifest source index.
+Indices strictly increase. Each nonempty edit list contains ordered
+`[start,end,text]` triples in original byte coordinates, with the same
+half-open and UTF-8 rules as `--edits`. An empty `changes` array means
+all sources are canonical. Process files in order with **64 edits and
+4096 inserted UTF-8 bytes shared across the entire Project**. At each
+file choose the shorter serialized edit vector among the range and
+paired-line candidates that fit the remaining limits, preferring the
+range on a tie. The selection is greedy. It does not revisit prior choices.
+If a changed file has no remaining candidate, omit `changes` entirely and
+emit `"omitted":"edit_budget_exceeded"`. Both inventory hashes remain.
+No prefix of the changes is usable. JSON overhead is outside the insertion
+limit. Repeated paths in diagnostics are outside this response contract.
+
+A client must already have the exact manifest and all ordered source bytes.
+Require the correct count, schema and original inventory digest. Refuse an
+omission, malformed, duplicated or unordered entries, overlapping ranges,
+invalid scalar boundaries and budget violations. Reconstruct in memory and
+verify the complete canonical inventory digest before returning any result.
+[Independent consumer](../benchmarks/cross-language-v1/repair_context/batch_replay.py)
+demonstrates this with a 64 KiB wire read limit. The hashes detect drift.
+They grant no write permission and cannot establish compiler origin or
+provide an atomic snapshot of a changing directory.
+
 ## Staging boundaries
 
 The shared CLI writer uses a short, exclusively created sibling and only

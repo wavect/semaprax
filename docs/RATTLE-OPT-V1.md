@@ -16,6 +16,10 @@ The [fourth review](RATTLE-FOURTH-REVIEW.md) covers #1034 through #1038.
 It tests projection boundaries, comment-preserving Project revisions,
 distant formatter edits and checked variant selection across three engines.
 
+The [fifth review](RATTLE-FIFTH-REVIEW.md) covers #1039 through #1043.
+It tests Unicode diagnostics, invisible characters, scalar spelling and
+portable Project edit batches at two checkout roots.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

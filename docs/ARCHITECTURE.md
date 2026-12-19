@@ -4213,8 +4213,12 @@ the runtime or ecosystem feature it describes.
 ## Private host and proof boundaries
 
 The CLI formatter parses all selected inputs before projecting changes.
-`cli/fmt/preview.rs` owns both read-only formatter envelopes and compares
+`cli/fmt/preview.rs` owns the read-only formatter envelopes and compares
 the serialized single-range and paired-line candidates for `--edits`.
+The Project `--batch` route keeps the exact manifest from source selection
+and binds both complete inventories with length framing in the same module.
+It publishes no changes. The independent Python reader consumes supplied
+bytes in manifest order without opening source paths.
 `cli/fmt/staged_write.rs` owns the shared single-file replacement boundary
 for write mode and selected package commands. [Canonical Comments
 v1](CANONICAL-COMMENTS-V1.md#staging-boundaries) records filesystem limits.

@@ -1,9 +1,6 @@
 name: OPT formatter and diagnostic replay
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-formatter.yml]
 permissions:
   contents: read
 jobs:
@@ -29,18 +26,21 @@ jobs:
       - name: Verify the independent reconstruction controls
         working-directory: benchmarks/cross-language-v1/repair_context
         run: python3 -m unittest test_edits_cost test_batch_replay
-      - name: Build only the branch CLI for the Project trial
-        run: cargo build --locked --offline -p semaprax --bin semaprax
-      - name: Provision pinned tokenizers separately for the comparison
+      - name: Run formatter, diagnostics and usage checks only
         run: |
-          python3 -m venv "$RUNNER_TEMP/tokens"
-          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
-          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
-      - name: Compare Project roots and densities under a memory limit
+          cargo test --no-fail-fast --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
+            cli::fmt:: fmt_comments:: fmt_check_is_read_only fmt_and_context_failures \
+            markdown_is_the_pinned_deterministic_projection json_is_one_line_of_the_same_facts \
+            project_query_finds_library_declarations cli_prints_the_library_text_and_json \
+            sg24_project_documentation unknown_kinds_and_identities_fail_closed \
+            legacy_diagnostic_text_and_json_bytes_are_unchanged \
+            help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot \
+            --test-threads=1 --nocapture
+      - name: Replay six formatter responses without tokenizer downloads
         run: |
-          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-            -p PrivateTmp=yes --working-directory="$PWD" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
-            "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/batch_cost.py \
-            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --scratch /tmp/opt-project > "$RUNNER_TEMP/counts.json"
-          python3 -m json.tool --compact "$RUNNER_TEMP/counts.json" | sed 's/^/COUNT_TRACE /'
+          python3 benchmarks/cross-language-v1/repair_context/formatter_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes
+      - name: Reconstruct six deterministic edit lists against their checked canonical files
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/edits_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --capture

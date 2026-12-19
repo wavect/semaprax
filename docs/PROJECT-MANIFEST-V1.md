@@ -137,7 +137,12 @@ before writing any, and with `--check` print one
 `<path>:<line> is not canonically formatted` line per drifting file, naming
 its first differing line, and exit one; a manifest that cannot be read is
 reported as `cannot read
-<path>`. Project builds publish two explicit targets:
+<path>`. For read-only [batch previews](CANONICAL-COMMENTS-V1.md#project-batch-preview),
+the exact manifest binds the ordered source list. Each change uses a source
+index and original byte ranges. Retain the complete original inventory for
+reconstruction.
+
+Project builds publish two explicit targets:
 
 - `--target web` (the default) publishes the digest-bound scalar Web package;
 - `--target native` publishes one linked entry-closure executable compiled by

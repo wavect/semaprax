@@ -1,0 +1,1086 @@
+{
+  "schema": "semaprax.strict-law-token-trace.v1",
+  "sha256": "8b0c59f8005c786d16c79e7b544354c9878c4e286078b8372fc33bbc678edaca",
+  "tokenizers": {
+    "cl100k_base": {
+      "edits": [
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 723,
+            "sent": 165
+          },
+          "density": 1,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6512,
+            "sent": 197
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 605,
+            "sent": 164
+          },
+          "density": 1,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6505,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 400,
+            "sent": 98
+          },
+          "density": 1,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5984,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 699,
+            "sent": 163
+          },
+          "density": 1,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6468,
+            "sent": 164
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 393,
+            "sent": 101
+          },
+          "density": 1,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5984,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 838,
+            "sent": 162
+          },
+          "density": 2,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6511,
+            "sent": 197
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 605,
+            "sent": 172
+          },
+          "density": 2,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6483,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 524,
+            "sent": 109
+          },
+          "density": 2,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5986,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 820,
+            "sent": 166
+          },
+          "density": 2,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6458,
+            "sent": 164
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 510,
+            "sent": 105
+          },
+          "density": 2,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5986,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 1855,
+            "sent": 161
+          },
+          "density": 10,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6542,
+            "sent": 197
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 597,
+            "sent": 160
+          },
+          "density": 10,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6565,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 1466,
+            "sent": 107
+          },
+          "density": 10,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5984,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 1835,
+            "sent": 163
+          },
+          "density": 10,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6504,
+            "sent": 164
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 1454,
+            "sent": 105
+          },
+          "density": 10,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5984,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 3730,
+            "sent": 162
+          },
+          "density": 25,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6638,
+            "sent": 197
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 598,
+            "sent": 159
+          },
+          "density": 25,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6640,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 3202,
+            "sent": 105
+          },
+          "density": 25,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5974,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 3718,
+            "sent": 172
+          },
+          "density": 25,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6579,
+            "sent": 164
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 3196,
+            "sent": 109
+          },
+          "density": 25,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5974,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 6868,
+            "sent": 159
+          },
+          "density": 50,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6751,
+            "sent": 197
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 598,
+            "sent": 163
+          },
+          "density": 50,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6759,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 6119,
+            "sent": 104
+          },
+          "density": 50,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5982,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 6852,
+            "sent": 165
+          },
+          "density": 50,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6716,
+            "sent": 164
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 6109,
+            "sent": 104
+          },
+          "density": 50,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5982,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 3,
+            "received": 13473,
+            "sent": 269
+          },
+          "density": 100,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6998,
+            "sent": 197
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 599,
+            "sent": 158
+          },
+          "density": 100,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 7018,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 2,
+            "received": 12256,
+            "sent": 200
+          },
+          "density": 100,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5972,
+            "sent": 118
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 3,
+            "received": 13437,
+            "sent": 266
+          },
+          "density": 100,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6969,
+            "sent": 164
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 2,
+            "received": 12242,
+            "sent": 206
+          },
+          "density": 100,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5972,
+            "sent": 118
+          }
+        }
+      ],
+      "identity": {
+        "name": "cl100k_base",
+        "package_version": "0.12.0",
+        "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+        "vocabulary_size": 100277
+      },
+      "totals": [
+        {
+          "delta": {
+            "calls": 8,
+            "received": 2820,
+            "sent": 691
+          },
+          "density": 1,
+          "ordinary": {
+            "calls": 13,
+            "received": 31453,
+            "sent": 791
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 3297,
+            "sent": 714
+          },
+          "density": 2,
+          "ordinary": {
+            "calls": 13,
+            "received": 31424,
+            "sent": 791
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 7207,
+            "sent": 696
+          },
+          "density": 10,
+          "ordinary": {
+            "calls": 13,
+            "received": 31579,
+            "sent": 791
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 14444,
+            "sent": 707
+          },
+          "density": 25,
+          "ordinary": {
+            "calls": 13,
+            "received": 31805,
+            "sent": 791
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 26546,
+            "sent": 695
+          },
+          "density": 50,
+          "ordinary": {
+            "calls": 13,
+            "received": 32190,
+            "sent": 791
+          }
+        },
+        {
+          "delta": {
+            "calls": 12,
+            "received": 52007,
+            "sent": 1099
+          },
+          "density": 100,
+          "ordinary": {
+            "calls": 13,
+            "received": 32929,
+            "sent": 791
+          }
+        }
+      ]
+    },
+    "o200k_base": {
+      "edits": [
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 725,
+            "sent": 163
+          },
+          "density": 1,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6327,
+            "sent": 200
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 608,
+            "sent": 165
+          },
+          "density": 1,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6316,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 403,
+            "sent": 99
+          },
+          "density": 1,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5792,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 705,
+            "sent": 165
+          },
+          "density": 1,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6283,
+            "sent": 167
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 397,
+            "sent": 102
+          },
+          "density": 1,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5792,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 839,
+            "sent": 162
+          },
+          "density": 2,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6326,
+            "sent": 200
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 605,
+            "sent": 172
+          },
+          "density": 2,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6294,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 524,
+            "sent": 109
+          },
+          "density": 2,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5792,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 823,
+            "sent": 168
+          },
+          "density": 2,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6270,
+            "sent": 167
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 512,
+            "sent": 106
+          },
+          "density": 2,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5792,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 1852,
+            "sent": 162
+          },
+          "density": 10,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6354,
+            "sent": 200
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 603,
+            "sent": 164
+          },
+          "density": 10,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6379,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 1463,
+            "sent": 110
+          },
+          "density": 10,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5790,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 1832,
+            "sent": 164
+          },
+          "density": 10,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6316,
+            "sent": 167
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 1450,
+            "sent": 106
+          },
+          "density": 10,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5790,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 3710,
+            "sent": 162
+          },
+          "density": 25,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6453,
+            "sent": 200
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 600,
+            "sent": 159
+          },
+          "density": 25,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6448,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 3180,
+            "sent": 105
+          },
+          "density": 25,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5780,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 3698,
+            "sent": 172
+          },
+          "density": 25,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6394,
+            "sent": 167
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 3175,
+            "sent": 109
+          },
+          "density": 25,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5780,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 6820,
+            "sent": 159
+          },
+          "density": 50,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6563,
+            "sent": 200
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 598,
+            "sent": 163
+          },
+          "density": 50,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6567,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 6070,
+            "sent": 104
+          },
+          "density": 50,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5786,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 6804,
+            "sent": 165
+          },
+          "density": 50,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6528,
+            "sent": 167
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 1,
+            "received": 6061,
+            "sent": 104
+          },
+          "density": 50,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5786,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 3,
+            "received": 13391,
+            "sent": 271
+          },
+          "density": 100,
+          "index": 0,
+          "ordinary": {
+            "calls": 3,
+            "received": 6813,
+            "sent": 200
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 2,
+            "received": 599,
+            "sent": 158
+          },
+          "density": 100,
+          "index": 1,
+          "ordinary": {
+            "calls": 3,
+            "received": 6826,
+            "sent": 194
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 2,
+            "received": 12172,
+            "sent": 202
+          },
+          "density": 100,
+          "index": 2,
+          "ordinary": {
+            "calls": 2,
+            "received": 5778,
+            "sent": 120
+          }
+        },
+        {
+          "accepted": false,
+          "delta": {
+            "calls": 3,
+            "received": 13355,
+            "sent": 268
+          },
+          "density": 100,
+          "index": 3,
+          "ordinary": {
+            "calls": 3,
+            "received": 6781,
+            "sent": 167
+          }
+        },
+        {
+          "accepted": true,
+          "delta": {
+            "calls": 2,
+            "received": 12160,
+            "sent": 208
+          },
+          "density": 100,
+          "index": 4,
+          "ordinary": {
+            "calls": 2,
+            "received": 5778,
+            "sent": 120
+          }
+        }
+      ],
+      "identity": {
+        "name": "o200k_base",
+        "package_version": "0.12.0",
+        "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+        "vocabulary_size": 200019
+      },
+      "totals": [
+        {
+          "delta": {
+            "calls": 8,
+            "received": 2838,
+            "sent": 694
+          },
+          "density": 1,
+          "ordinary": {
+            "calls": 13,
+            "received": 30510,
+            "sent": 801
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 3303,
+            "sent": 717
+          },
+          "density": 2,
+          "ordinary": {
+            "calls": 13,
+            "received": 30474,
+            "sent": 801
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 7200,
+            "sent": 706
+          },
+          "density": 10,
+          "ordinary": {
+            "calls": 13,
+            "received": 30629,
+            "sent": 801
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 14363,
+            "sent": 707
+          },
+          "density": 25,
+          "ordinary": {
+            "calls": 13,
+            "received": 30855,
+            "sent": 801
+          }
+        },
+        {
+          "delta": {
+            "calls": 8,
+            "received": 26353,
+            "sent": 695
+          },
+          "density": 50,
+          "ordinary": {
+            "calls": 13,
+            "received": 31230,
+            "sent": 801
+          }
+        },
+        {
+          "delta": {
+            "calls": 12,
+            "received": 51677,
+            "sent": 1107
+          },
+          "density": 100,
+          "ordinary": {
+            "calls": 13,
+            "received": 31976,
+            "sent": 801
+          }
+        }
+      ]
+    }
+  }
+}

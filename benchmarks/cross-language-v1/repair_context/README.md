@@ -137,3 +137,50 @@ the pinned tokenizer assets for preflight. Pass `--execute-local` only with
 the pinned qwen2.5:0.5b digest installed on an idle local Ollama server.
 The client has no model download path. The sampled local process group and
 Ollama peak was 1,148,144 KiB with zero swap.
+
+## Authenticated proof-goal changes
+
+The [Linux replay](https://github.com/wavect/semaprax/actions/runs/50528997501)
+ran three guarded proof tests and four strict comparison tests, and compiled
+the opt-in NDJSON host. It captured 30 edits on a real 100-law calculator
+Project. The [compressed raw trace](fixtures/strict-law-trace.log.gz)
+holds exact library replies. The [counts](law-tokens.json) include requests,
+replies and expansion calls under both pinned tiktoken 0.12.0 vocabularies.
+
+Each trace begins with the same held all-passing inventory. The helper is
+edited to introduce a forbidden dependency, edited again while it remains
+broken, repaired, broken, then repaired. Between 1 and 100 rules depend on
+that edge. The ordinary client reads two 50-row summary pages each time.
+The delta client reads every changed page. Both expand the same affected
+law on each of the three failed edits. Both reconstruct the same 100
+satisfaction decisions at every step. Two of five edits restore full
+acceptance per trace. These are scripted repairs. No model chose the edits.
+
+| Affected laws | cl100k full / delta replies | o200k full / delta replies | o200k full / delta incl. requests |
+| ---: | ---: | ---: | ---: |
+| 1 | 31453 / 2820 | 30510 / 2838 | 31311 / 3532 |
+| 2 | 31424 / 3297 | 30474 / 3303 | 31275 / 4020 |
+| 10 | 31579 / 7207 | 30629 / 7200 | 31430 / 7906 |
+| 25 | 31805 / 14444 | 30855 / 14363 | 31656 / 15070 |
+| 50 | 32190 / 26546 | 31230 / 26353 | 32031 / 27048 |
+| 100 | 32929 / 52007 | 31976 / 51677 | 32777 / 52784 |
+
+Both tokenizers exceeded 50% reply savings through 25 affected laws in
+the measured set. At 50 the delta still saved tokens. At 100 it cost
+57.94% on cl100k and 61.61% on o200k extra relative to sending summaries. The
+crossover lies between those sampled densities. Do not select deltas
+automatically. Request counts use compact NDJSON models of the corresponding
+library calls, including both handles on every delta request. The comparison
+starts after authenticated capture in both arms. It excludes host setup,
+capture, provider framing and any internal solver work. Each view retains
+the full strict verdict even if a failure is on a different page.
+
+From this directory use an isolated scratch directory and the offline
+tokenizer cache. The test invocation below is optional for regeneration.
+
+```sh
+gzip -dc fixtures/strict-law-trace.log.gz > "$TMPDIR/strict-trace.log"
+python3 law_trace.py "$TMPDIR/strict-trace.log" > "$TMPDIR/strict-recount.json"
+cmp law-tokens.json "$TMPDIR/strict-recount.json"
+SEMAPRAX_PRINT_DELTA_TRACE=1 cargo test --offline --locked -p semaprax --test workspace strict_delta_five_edit_trace -- --ignored --nocapture --test-threads=1
+```

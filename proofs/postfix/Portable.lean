@@ -93,7 +93,7 @@ theorem decoded (t : Tree) : decode t.plan = some t.expr.code := by
     have upper : 48 + n.val < 58 := by have := n.isLt; omega
     have digit : instruction (48 + n.val) =
         some (movImm .rax (Int64.ofNat n.val).toBitVec) := by
-      rw [instruction, if_pos ⟨lower, upper⟩, Nat.add_sub_cancel_left]
+      rw [instruction, if_pos ⟨lower, upper⟩, Nat.add_sub_cancel_left] <;> omega
     simp only [Tree.plan, Tree.expr, Expr.code, decode, digit]
   | neg a ih =>
     exact decode_append a.plan [126] a.expr.code [UnOp.neg.instr .rax] ih rfl
@@ -118,7 +118,7 @@ theorem certified (t : Tree) (plan : List Nat) (image : List X86.Byte)
   have same : image = X86.Demo.executable t.expr := by
     rw [hp, plan_executable] at hi
     exact hi.symm
-  subst image
+  rw [same] at hf ⊢
   exact X86.Demo.compilerCorrect t.expr hf
 
 -- The result refers to the source even when an external tool suggests the tree.

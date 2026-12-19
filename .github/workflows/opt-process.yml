@@ -66,6 +66,7 @@ jobs:
             --setenv=LEAN_PATH="$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
             /usr/bin/python3 -B process_proof.py --semaprax "$RUNNER_TEMP/verified/semaprax" \
             --lean "$RUNNER_TEMP/lean-4.33.1-linux/bin/lean" --images "$RUNNER_TEMP/results/images.json" > "$RUNNER_TEMP/proof.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/results/images.json" | sed 's/^/IMAGE_TRACE /'
           python3 -m json.tool --compact "$RUNNER_TEMP/proof.json" | sed 's/^/PROOF_TRACE /'
       - name: Build the unchanged upstream expression CLI in isolation
         run: |

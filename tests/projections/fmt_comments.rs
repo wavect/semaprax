@@ -562,3 +562,57 @@ fn edits_are_opt_in_read_only_and_fail_closed_across_a_project() {
     assert!(diagnostic.get("changes").is_none());
     assert_eq!(read(&root, "src/app.spx"), APP_DRIFTED);
 }
+
+#[test]
+fn rejected_scalar_help_preserves_byte_spans_and_scalar_columns() {
+    let dir = fixture("scalar-help");
+    let file = dir.join("demo.spx");
+    let p = file.to_str().unwrap();
+    let prefix = "module demo;\nfn main() -> i64 { let face = '😀'; let ";
+    for c in ['π', '𝑥', 'п', '\u{301}', '\u{200b}', '\u{feff}', '\u{202e}'] {
+        let start = format!("{prefix}a");
+        std::fs::write(&file, format!("{start}{c} = 4; 4 }}\n")).unwrap();
+        let (status, bytes, err) = cli(&["check", p, "--json"]);
+        assert_eq!(status, 1, "{err}");
+        let d: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(d["code"], "SPX-P001");
+        assert_eq!(d["message"], format!("unexpected character `{c}`"));
+        assert_eq!(
+            d["location"],
+            serde_json::json!({"line":2,"column":start.lines().nth(1).unwrap().chars().count()+1,"start":start.len(),"end":start.len()+c.len_utf8()})
+        );
+        let code = format!("U+{:04X}", c as u32);
+        let help = d["help"].as_str().unwrap();
+        assert!(help.contains(&code));
+        if matches!(c, '\u{200b}' | '\u{feff}' | '\u{202e}') {
+            assert!(help.contains("inspect"));
+        } else {
+            assert!(
+                help.contains("[A-Za-z_][A-Za-z0-9_]*") && help.contains("literals and comments")
+            );
+        }
+        let (status, _, text) = cli(&["check", p]);
+        assert_eq!(status, 1);
+        assert!(text.contains(&code), "{text}");
+        assert!(!text.contains('\u{202e}'));
+    }
+    for (input, expected) in [
+        (
+            "\u{feff}module demo;",
+            Some("remove the UTF-8 byte-order mark before the `module` header"),
+        ),
+        ("#", None),
+    ] {
+        std::fs::write(&file, input).unwrap();
+        let (_, bytes, _) = cli(&["check", p, "--json"]);
+        let d: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(d["code"], "SPX-P001");
+        assert_eq!(d["help"].as_str(), expected);
+    }
+    std::fs::write(&file,"module demo;\n// π and 𝑥\n@id(\"demo.main\")\nfn main() -> i64 { let x_2 = 4; if 'π' == '\\u{3c0}' { x_2 } else { 0 } }\n").unwrap();
+    success(&["check", p]);
+    let graph = success(&["graph", p]);
+    success(&["fmt", p]);
+    success(&["fmt", p, "--check"]);
+    assert_eq!(graph, success(&["graph", p]));
+}

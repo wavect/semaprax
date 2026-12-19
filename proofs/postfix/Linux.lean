@@ -106,7 +106,9 @@ theorem signed_result (e : Postfix.Expr) (h : (Postfix.code e).length ≤ 31)
   change some (BitVec.ofNat 64 (readLE (le64 w.toNat))).toInt = _
   rw [read_word, BitVec.ofNat_toNat, BitVec.setWidth_eq]
   unfold w
-  rw [BitVec.toInt_ofInt_eq_self (by decide : 0 < 64) (by change -9223372036854775808 ≤ Postfix.value e; omega)\n    (by change Postfix.value e < 9223372036854775808; omega)]
+  have low : -9223372036854775808 ≤ Postfix.value e := by omega
+  have high : Postfix.value e < 9223372036854775808 := by omega
+  exact congrArg some (BitVec.toInt_ofInt_eq_self (by decide : 0 < 64) low high)
 
 example : receive ([235,255,255,255,255,255,255,255], 0) = some (-21) := by decide
 example : receive ([235], 0) = none := by decide

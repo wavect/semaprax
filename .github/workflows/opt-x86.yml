@@ -20,16 +20,16 @@ jobs:
             benchmarks/cross-language-v1/repair_context
             scripts
       - name: Build the unchanged upstream expression CLI in isolation
-        run: bash proofs/postfix/build-exprc.sh "$RUNNER_TEMP/rattle"
+        run: |
+          bash proofs/postfix/build-exprc.sh "$RUNNER_TEMP/rattle"
+          echo "624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d  $RUNNER_TEMP/rattle/out/exprc" | sha256sum -c -
       - name: Provision verified SEMAPRAX release
-        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/verified"
           proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
       - name: Check source and validate machine bytes for the finite grammar
-        if: ${{ !cancelled() }}
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
@@ -42,7 +42,6 @@ jobs:
               python3 -B x86_grammar.py --semaprax "$1"
             ' _ "$RUNNER_TEMP/verified/semaprax"
       - name: Verify the pinned Lean distribution
-        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -53,7 +52,6 @@ jobs:
           echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
           tar --zstd -xf lean-4.34.0-linux.tar.zst
       - name: Prove the ELF images and signed output before execution
-        if: ${{ !cancelled() }}
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
@@ -65,13 +63,11 @@ jobs:
             --lean "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" > "$RUNNER_TEMP/machine.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/machine.json" | sed 's/^/X86_TRACE /'
       - name: Provision the pinned vocabularies before isolation
-        if: ${{ !cancelled() }}
         run: |
           python3 -m venv "$RUNNER_TEMP/tokens"
           "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
           TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
       - name: Compare matched spacing and minimal separators with upstream exprc offline
-        if: ${{ !cancelled() }}
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \

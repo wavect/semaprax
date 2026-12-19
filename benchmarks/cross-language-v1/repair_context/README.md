@@ -347,3 +347,32 @@ excluded. Compare the complete canonical source with the complete JSON reply.
 Five usable edits reconstructed exactly. The last row's scattered edit
 exceeded the cap. A client must obtain the omitted content through another
 route. For tiny files and distant changes, the full text can be cheaper.
+
+### Distant formatter edits (#1036)
+
+Run `python3 edits_cost.py --semaprax "$SPX"` on the same six workloads.
+The compiler checks canonical source first. Each read-only response must
+repeat byte for byte and reconstruct the exact canonical file. The
+[observations](edits-cost.json) use the helper count and edit pattern as
+keys into [the original trial](formatter-cost.json). Each response is
+counted with both pinned vocabularies, including its terminating newline.
+
+`--capture` skips tokenization and emits only validated synthetic responses,
+each prefixed with `EDITS_TRACE `. Strip this prefix to obtain one JSON
+string per line. `python3 edits_cost.py --trace edits-trace.jsonl` recounts
+the [captured replies](edits-trace.jsonl) without executing the compiler.
+The trace reader checks the digest fields against the original trial.
+Only the live run checks the actual input, replay and read-only behavior.
+Run `python3 -m unittest test_edits_cost` for negative controls.
+
+### Variant execution (#1037)
+
+`python3 variant_cases.py --semaprax "$SPX"` requires Clang and Node with
+`--disable-wasm-trap-handler`. It reuses the restricted Core Wasm runner
+and checks ordinary native process results. The aggregate Wasm selector
+for a false precondition is 9. The scalar replay's raw code 1 would give
+the wrong expectation here. The [release results](variant-linux.json) and
+[branch results](variant-branch-linux.json) identify the exact tools. Hashes identify each run's artifacts, with no
+requirement that executables from different toolchains match. See the
+[fourth review](../../../docs/RATTLE-FOURTH-REVIEW.md) for expectations,
+negative controls and scope.

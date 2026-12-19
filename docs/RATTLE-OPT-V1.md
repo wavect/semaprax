@@ -12,6 +12,10 @@ The [third review](RATTLE-THIRD-REVIEW.md) covers #1029 through #1033,
 including caller compatibility, read-only formatter edits, filesystem
 staging, human diagnostic fields and per-density cost checks.
 
+The [fourth review](RATTLE-FOURTH-REVIEW.md) covers #1034 through #1038.
+It tests projection boundaries, comment-preserving Project revisions,
+distant formatter edits and checked variant selection across three engines.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

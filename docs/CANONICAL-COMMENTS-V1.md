@@ -138,6 +138,41 @@ the path still contains those bytes. The command returns 0 for clean input,
 failures produce the usual JSON diagnostic lines in place of a partial
 preview. Usage errors stay on stderr. A lone `--json` never enables writes.
 
+### Bounded multi-edit preview
+
+This opt-in branch extension has separate [focused evidence](RATTLE-FOURTH-REVIEW.md).
+
+Use `semaprax fmt app.spx --check --edits`, `semaprax fmt . --check --edits`
+or `semaprax fmt --manifest semaprax.toml --check --edits`. The final option
+selects `semaprax.fmt-edits.v1` instead of `--json`. Supplying both, repeating
+the option or omitting `--check` is a usage error. Selection, read-only
+behavior, error handling, exit status, ordering, line and digest fields
+follow the single-range contract above.
+
+For each changed file the formatter compares two candidate rows.
+
+- `range` trims one common prefix and suffix over the complete file.
+- `lines` pairs LF-inclusive lines by position when both inputs have the same
+  number of lines. It trims each differing pair independently. A final LF
+  contributes no extra empty line. There is no search for matching blocks.
+
+Each row carries `mode`, `edits` and `replacement_bytes`. Each edit is
+`[start,end,text]` in original UTF-8 bytes with an exclusive end. Ranges
+are ordered and nonoverlapping. Equal offsets insert text and empty text
+deletes bytes. The envelope's `max_edits` (64) and `max_replacement_bytes`
+(4096, summed across insertions before JSON escaping) apply per changed
+file. Of the admitted candidates, the shorter serialized JSON row wins,
+with `range` winning ties. This minimizes bytes between those two options
+only. A row with no admitted candidate has `omitted` set to
+`edit_budget_exceeded` and omits the three candidate fields. No partial
+edit list is emitted.
+
+Before using a response, require every needed row and check the original
+source digest. Copy unchanged segments and replacements in order or apply
+edits from last to first. Verify each complete canonical digest before
+using the reconstructed files. The response grants no write authority.
+The [six-case replay](RATTLE-FOURTH-REVIEW.md) measures the entire reply.
+
 ## Staging boundaries
 
 The shared CLI writer uses a short, exclusively created sibling and only

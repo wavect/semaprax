@@ -51,6 +51,7 @@ fn ast_type(ty: &ResolvedType) -> Result<Type, Refusal> {
 
 #[derive(Clone)]
 struct Frame {
+    path: Vec<(Expr, bool)>,
     callee: ResolvedFunction,
     args: Vec<Expr>,
     output: String,
@@ -58,12 +59,49 @@ struct Frame {
 }
 
 struct Symbolic<'a> {
+    guarded: bool,
+    path: Vec<(Expr, bool)>,
     functions: BTreeMap<String, &'a ResolvedFunction>,
     reserved: BTreeSet<String>,
     frames: Vec<Frame>,
 }
 
+// Build a lazy implication as nested conditionals. Even evaluating an
+// inner guard can fail, so testing a conjunction eagerly would be unsound.
+fn under(path: &[(Expr, bool)], fact: Expr) -> Expr {
+    path.iter().rev().fold(fact, |fact, (test, positive)| {
+        let skip = node(ExprKind::Bool(true));
+        let (yes, no) = if *positive {
+            (fact, skip)
+        } else {
+            (skip, fact)
+        };
+        node(ExprKind::If {
+            condition: Box::new(test.clone()),
+            then_branch: Box::new(yes),
+            else_branch: Box::new(no),
+        })
+    })
+}
+
 impl Symbolic<'_> {
+    fn branch(
+        &mut self,
+        test: &Expr,
+        positive: bool,
+        expr: &ResolvedExpr,
+        scope: &Scope,
+        owner: &str,
+    ) -> Result<Expr, Refusal> {
+        if self.path.len() >= 2 {
+            return Err(Refusal::Capacity);
+        }
+        self.path.push((test.clone(), positive));
+        let answer = self.expression(expr, scope, owner);
+        self.path.pop();
+        answer
+    }
+
     fn expression(
         &mut self,
         expr: &ResolvedExpr,
@@ -90,17 +128,36 @@ impl Symbolic<'_> {
                 return self.expression(tail, scope, owner)
             }
             ResolvedExprKind::Binary { op, left, right } => {
-                // Calls under lazy operands need a path-sensitive summary
-                // predicate. Keep that extension outside this first profile.
-                if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                let lazy = matches!(op, BinaryOp::And | BinaryOp::Or);
+                if lazy && !self.guarded {
                     return Err(Refusal::LazySummary {
                         owner: owner.into(),
                     });
                 }
+                let left = self.expression(left, scope, owner)?;
+                let right = if lazy {
+                    self.branch(&left, *op == BinaryOp::And, right, scope, owner)?
+                } else {
+                    self.expression(right, scope, owner)?
+                };
                 ExprKind::Binary {
                     op: *op,
-                    left: Box::new(self.expression(left, scope, owner)?),
-                    right: Box::new(self.expression(right, scope, owner)?),
+                    left: Box::new(left),
+                    right: Box::new(right),
+                }
+            }
+            ResolvedExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } if self.guarded => {
+                let condition = self.expression(condition, scope, owner)?;
+                let yes = self.branch(&condition, true, then_branch, scope, owner)?;
+                let no = self.branch(&condition, false, else_branch, scope, owner)?;
+                ExprKind::If {
+                    condition: Box::new(condition),
+                    then_branch: Box::new(yes),
+                    else_branch: Box::new(no),
                 }
             }
             ResolvedExprKind::Call {
@@ -130,7 +187,11 @@ impl Symbolic<'_> {
                     }
                     index += 1;
                 };
+                if self.guarded && self.frames.len() >= 16 {
+                    return Err(Refusal::Capacity);
+                }
                 self.frames.push(Frame {
+                    path: self.path.clone(),
                     callee,
                     args,
                     output: output.clone(),
@@ -238,7 +299,18 @@ fn boolean_subject(
 /// A consumer must stop at the first non-proof and must not use later
 /// summaries to justify an earlier precondition.
 pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepared, Refusal> {
-    let plan = plan(revision, target)?;
+    prepare_profile(revision, target, false)
+}
+
+pub(super) fn prepare_profile(
+    revision: &ProjectRevision,
+    target: &str,
+    guarded: bool,
+) -> Result<Prepared, Refusal> {
+    let mut plan = plan(revision, target)?;
+    if guarded {
+        plan.profile = "semaprax.modular-scalar-guarded.v1";
+    }
     let target_fn = functions(revision)
         .get(target)
         .copied()
@@ -278,6 +350,8 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
         scope.insert(resolved_param.id.clone(), var(&source_param.name));
     }
     let mut symbolic = Symbolic {
+        guarded,
+        path: Vec::new(),
         functions: functions(revision),
         reserved,
         frames: Vec::new(),
@@ -321,6 +395,11 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
     let mut preconditions = Vec::new();
     for frame in &frames {
         let id = frame.callee.id.as_str();
+        // An argument or precondition query must establish that evaluating
+        // the guard is defined before any guarded postcondition is assumed.
+        if !frame.path.is_empty() && frame.args.is_empty() && frame.callee.requires.is_empty() {
+            return Err(unsupported(id));
+        }
         let mut call_scope = Scope::new();
         for (arg_index, (formal, actual)) in frame.callee.params.iter().zip(&frame.args).enumerate()
         {
@@ -331,7 +410,12 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
                 right: Box::new(actual.clone()),
             });
             preconditions.push(Query {
-                function: boolean_subject(&template, &params, &assumptions, tautology),
+                function: boolean_subject(
+                    &template,
+                    &params,
+                    &assumptions,
+                    under(&frame.path, tautology),
+                ),
                 index: 0,
                 obligation_id: obligation_id(
                     ObligationKind::Precondition,
@@ -343,7 +427,7 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
             });
         }
         for (require_index, require) in frame.callee.requires.iter().enumerate() {
-            let instantiated = instantiate(require, &call_scope, id)?;
+            let instantiated = under(&frame.path, instantiate(require, &call_scope, id)?);
             preconditions.push(Query {
                 function: boolean_subject(&template, &params, &assumptions, instantiated.clone()),
                 index: 0,
@@ -359,7 +443,7 @@ pub(super) fn prepare(revision: &ProjectRevision, target: &str) -> Result<Prepar
         }
         call_scope.insert(frame.callee.result_id.clone(), var(&frame.output));
         for ensure in &frame.callee.ensures {
-            assumptions.push(instantiate(ensure, &call_scope, id)?);
+            assumptions.push(under(&frame.path, instantiate(ensure, &call_scope, id)?));
         }
     }
     template.params = params;

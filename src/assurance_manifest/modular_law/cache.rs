@@ -403,6 +403,30 @@ pub fn prove_straight_line_installed_cached(
     tool: &InstalledProofTool,
     cache: &mut ProofTaskCache,
 ) -> Result<CachedProof, ModularFailure> {
+    prove_cached(project_root, revision, target, tool, cache, false)
+}
+
+/// Only the final caller uses opaque summaries. The callee queries are
+/// inlined, so their keys always retain the complete transitive dependency.
+/// A changed callee must succeed before the first caller lookup.
+pub fn prove_with_opaque_callees_cached(
+    project_root: &std::path::Path,
+    revision: &ProjectRevision,
+    target: &str,
+    tool: &InstalledProofTool,
+    cache: &mut ProofTaskCache,
+) -> Result<CachedProof, ModularFailure> {
+    prove_cached(project_root, revision, target, tool, cache, true)
+}
+
+fn prove_cached(
+    project_root: &std::path::Path,
+    revision: &ProjectRevision,
+    target: &str,
+    tool: &InstalledProofTool,
+    cache: &mut ProofTaskCache,
+    opaque: bool,
+) -> Result<CachedProof, ModularFailure> {
     cache
         .require_project(project_root)
         .map_err(ModularFailure::CalleeProof)?;
@@ -417,7 +441,38 @@ pub fn prove_straight_line_installed_cached(
         ));
     }
     let prepared = summary::prepare(revision, target).map_err(ModularFailure::Refused)?;
-    let keys = summary_keys(&prepared, tool).map_err(ModularFailure::CalleeProof)?;
+    let mut keys = summary_keys(&prepared, tool).map_err(ModularFailure::CalleeProof)?;
+    if opaque {
+        // The target is translated from fresh output variables and guarded
+        // formal contracts alone. Its complete ordered scripts contain every
+        // instantiated precondition, argument check, range and postcondition.
+        // Never omit dependency keys for a callee that itself uses inlining.
+        let row = prepared
+            .plan
+            .summaries
+            .last()
+            .filter(|row| row.declaration_id == target)
+            .ok_or_else(|| ModularFailure::CalleeProof("missing summary owner".into()))?;
+        let mut parts = vec![
+            "opaque-caller-v1".to_owned(),
+            target.to_owned(),
+            row.local_digest.clone(),
+        ];
+        for dep in &row.dependencies {
+            parts.push(dep.callee.clone());
+        }
+        for query in prepared.preconditions.iter().chain(&prepared.caller) {
+            parts.push(query.declaration_id.clone());
+            parts.push(query.obligation_id.clone());
+            parts.push(smt::script_digest(
+                &script(query, tool).map_err(ModularFailure::CalleeProof)?,
+            ));
+        }
+        keys.insert(
+            target.into(),
+            digest(&parts.iter().map(String::as_str).collect::<Vec<_>>()),
+        );
+    }
     let mut work = WorkMetrics::default();
     // A selected law is one cache transaction. Even a proved early query is
     // not published when a later dependency, budget, or cancellation fails.

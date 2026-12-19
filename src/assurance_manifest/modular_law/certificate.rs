@@ -248,3 +248,62 @@ pub fn replay_installed(
     }
     Ok(proof)
 }
+
+/// Opt-in guarded summary profile. Reuse the complete v2 transcript format,
+/// with a distinct plan profile and boundary. No fallback from straight-line.
+fn guarded(
+    revision: &ProjectRevision,
+    target: &str,
+    provisioning: &Provisioning,
+    limits: &RunLimits,
+) -> Result<(String, ModularProof), ReplayFailure> {
+    let prepared =
+        super::summary::prepare_profile(revision, target, true).map_err(ReplayFailure::Refused)?;
+    let proof = super::summary::prove_prepared(prepared, |_, query| {
+        Ok(smt::discharge_postcondition(
+            &query.function,
+            query.index,
+            Some(provisioning),
+            limits,
+        ))
+    })
+    .map_err(ReplayFailure::Proof)?;
+    let version = smt::solver_version(provisioning).ok_or(ReplayFailure::Malformed)?;
+    let document = envelope(
+        &proof,
+        provisioning.identity,
+        &version,
+        "trusted_local_explicit_z3_guarded_v1",
+    )?;
+    Ok((document, proof))
+}
+
+pub fn export_guarded(
+    revision: &ProjectRevision,
+    target: &str,
+    provisioning: &Provisioning,
+    limits: &RunLimits,
+) -> Result<String, ReplayFailure> {
+    guarded(revision, target, provisioning, limits).map(|(document, _)| document)
+}
+
+pub fn replay_guarded(
+    document: &str,
+    revision: &ProjectRevision,
+    target: &str,
+    provisioning: &Provisioning,
+    limits: &RunLimits,
+) -> Result<ModularProof, ReplayFailure> {
+    let value = decode(document)?;
+    if value["payload"]["profile"] != "semaprax.modular-scalar-guarded.v1"
+        || value["payload"]["project_revision"] != revision.project_revision()
+        || value["payload"]["target"] != target
+    {
+        return Err(ReplayFailure::Stale);
+    }
+    let (fresh, proof) = guarded(revision, target, provisioning, limits)?;
+    if document != fresh {
+        return Err(ReplayFailure::Stale);
+    }
+    Ok(proof)
+}

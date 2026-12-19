@@ -435,3 +435,76 @@ fn strict_law_false_static_claim_cannot_be_repaired_with_success_metadata() {
     );
     assert_eq!(wire(&report)["accepted"], false);
 }
+
+#[test]
+fn strict_delta_holds_exact_reports_and_keeps_failures_visible() {
+    use workflow::StrictSnapshot;
+    let fixture = Fixture::new("strict-delta");
+    let current = revision(&fixture);
+    let mut group = architecture_module();
+    let template = group.laws[0].clone();
+    let mut requirements = BTreeMap::new();
+    group.laws = (0..100)
+        .map(|index| {
+            let mut law = template.clone();
+            law.law_id = format!("calculator.architecture{index:03}");
+            if let LawSelector::ForbidReaches { claim_id, .. } = &mut law.selector {
+                *claim_id = format!("claim-{index}");
+            }
+            requirements.insert(law.law_id.clone(), RequiredLawEvidence::CompilerStatic);
+            law
+        })
+        .collect();
+    let set = LawSet::derive(&current, "checked-v1", vec![group.clone()]).unwrap();
+    let policy = StrictLawPolicy::new(set.clone(), requirements).unwrap();
+    let capture = |laws: &LawSet| {
+        let report = strict::derive(&current, laws, &policy, &[]).unwrap();
+        StrictSnapshot::capture(&report, &current, laws, &policy, &[], &[]).unwrap()
+    };
+    let base = capture(&set);
+    let unchanged = wire(
+        &base
+            .changes_from(&base, base.id(), base.id(), 0, 1, 4096)
+            .unwrap(),
+    );
+    assert_eq!(unchanged["unchanged"], 100);
+    assert_eq!(unchanged["accepted"], true);
+    group.laws.truncate(98);
+    let changed = LawSet::derive(&current, "checked-v1", vec![group]).unwrap();
+    let now = capture(&changed);
+    let first = wire(
+        &now.changes_from(&base, base.id(), now.id(), 0, 1, 4096)
+            .unwrap(),
+    );
+    let last = wire(
+        &now.changes_from(&base, base.id(), now.id(), 1, 1, 4096)
+            .unwrap(),
+    );
+    assert_eq!(first["counts"]["required"], 100);
+    assert_eq!(first["counts"]["satisfied"], 98);
+    assert_eq!(first["omitted"], 1);
+    assert_eq!(first["next_offset"], 1);
+    assert_eq!(first["accepted"], false);
+    assert_eq!(last["accepted"], false);
+    assert_eq!(last["changes"][0]["law_id"], "calculator.architecture099");
+    assert_eq!(last["next_offset"], Value::Null);
+    let repaired = wire(
+        &base
+            .changes_from(&now, now.id(), base.id(), 0, 2, 4096)
+            .unwrap(),
+    );
+    assert_eq!(repaired["changes"][0]["change"], "resolved");
+    assert_code(
+        now.changes_from(&base, now.id(), now.id(), 0, 2, 4096),
+        "SPX-LW104",
+    );
+    assert_code(
+        now.changes_from(&base, base.id(), now.id(), 0, 2, 256),
+        "SPX-LW130",
+    );
+    assert_code(
+        now.changes_from(&base, base.id(), now.id(), 3, 2, 4096),
+        "SPX-LW130",
+    );
+    assert!(StrictSnapshot::capture("{}", &current, &changed, &policy, &[], &[]).is_err());
+}

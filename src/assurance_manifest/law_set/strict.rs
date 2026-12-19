@@ -157,6 +157,16 @@ pub fn derive_with_native_proofs(
     proofs: &[VerifiedProjectProof],
     native_proofs: &[super::native_proof::VerifiedLawProof],
 ) -> Result<String> {
+    derive_with_inventory(revision, laws, policy, proofs, native_proofs).map(|(report, _)| report)
+}
+
+pub(super) fn derive_with_inventory(
+    revision: &ProjectRevision,
+    laws: &LawSet,
+    policy: &StrictLawPolicy,
+    proofs: &[VerifiedProjectProof],
+    native_proofs: &[super::native_proof::VerifiedLawProof],
+) -> Result<(String, Value)> {
     if proofs.len() > super::MAX_LAWS {
         return Err(super::capacity());
     }
@@ -184,14 +194,15 @@ pub fn derive_with_native_proofs(
         rows.push(json!({"law_id":id,"obligation_id":row["obligation_id"],"semantic_digest":row["semantic_digest"],"satisfied":reason.is_none(),"failure":reason,"requirement":policy.requirements.get(id),"evidence":row["evidence"]}));
     }
     let satisfied = rows.iter().filter(|row| row["satisfied"] == true).count();
-    wire::canonical(&json!({
+    let report = wire::canonical(&json!({
         "schema":SCHEMA,"project_revision":revision.project_revision(),"program_root":laws.payload.program_root,
         "policy_digest":policy.digest,"baseline_law_digest":policy.baseline.digest(),"law_digest":laws.digest(),
         "inventory_report_digest":wire::digest(b"semaprax.strict-law-inventory.v1\0",&inventory),
         "accepted":!rows.is_empty() && satisfied == rows.len(),"counts":{"required":rows.len(),"satisfied":satisfied},
         "laws":rows,"source_authority":false,"execution_authority":false,"publication_authority":false,
         "nonclaims":["source_proof_is_not_proved_lowering","no_external_tool_invoked","opaque_kernel_evidence_requires_a_trusted_host_capability"]
-    }))
+    }))?;
+    Ok((report, inventory_value))
 }
 
 /// Exact rederivation rejects altered/partial rows, forged success, stale source,

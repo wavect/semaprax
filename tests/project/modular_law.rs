@@ -919,3 +919,120 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     );
     assert!(load_modular_proofs(&cancel_root, before_cancel.entry_digest()).is_ok());
 }
+
+#[test]
+#[ignore = "requires explicitly provisioned installed Z3"]
+fn real_z3_guarded_summary_checks_only_reached_calls_and_replays() {
+    use semaprax::assurance_manifest::modular_law::certificate::{export_guarded, replay_guarded};
+    use semaprax::assurance_manifest::smt_discharge::{provision_from_env, RunLimits};
+    let solver = provision_from_env().unwrap();
+    let limits = RunLimits::default();
+    for (n, (body, valid)) in [
+        ("value < 0 || base(value) > value", true),
+        ("if value >= 0 { base(value) > value } else { true }", true),
+        (
+            "if value >= 0 { base(value) > value } else { base(0) == 1 }",
+            true,
+        ),
+        ("value < 0 || (value <= 100 && base(value) > value)", true),
+        ("value >= 0 || base(value) > value", false),
+        ("value >= 0 && base(value) > value", false),
+        ("if value < 0 { true } else { base(value) == value }", false),
+        (
+            "value < 0 || base(value + 9223372036854775807) > value",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let extra = format!("@id(\"accounting.guarded\")\nfn guarded(value: i64) -> bool\n requires value <= 100\n ensures result == true\n{{ {body} }}\n");
+        let fixture = Fixture::with_main(
+            &format!("guarded-{n}"),
+            CORE,
+            &extra,
+            "if guarded(1) { total(1) } else { 0 }",
+        );
+        let revision = fixture.project.revision();
+        let exported = export_guarded(&revision, "accounting.guarded", &solver, &limits);
+        assert_eq!(exported.is_ok(), valid, "{body}: {exported:?}");
+        if let Ok(doc) = exported {
+            let proof =
+                replay_guarded(&doc, &revision, "accounting.guarded", &solver, &limits).unwrap();
+            assert!(proof.caller_precondition_scripts.len() >= 3);
+            let tampered = doc.replacen("accounting.guarded", "accounting.changed", 1);
+            assert!(
+                replay_guarded(&tampered, &revision, "accounting.guarded", &solver, &limits)
+                    .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "requires explicitly provisioned installed Z3"]
+fn opaque_caller_requires_fresh_callee_and_matches_cold_replay() {
+    use semaprax::agent_runtime::AgentCancellation;
+    use semaprax::assurance_manifest::modular_law::cache::{
+        prove_with_opaque_callees_cached, ProofTaskCache,
+    };
+    use semaprax::proof_export::installed::{HostProfile, InstalledProofTool, Limits};
+    let fixture = Fixture::with_repeat("opaque-cache", CORE, REPEATED_CALLS);
+    let path = std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").unwrap());
+    let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").unwrap();
+    let prove = |cache: &mut ProofTaskCache| {
+        let tool = InstalledProofTool::open_modular_scalar(
+            &path,
+            fixture.path(),
+            &version,
+            HostProfile::TrustedLocal,
+            Limits::default(),
+            AgentCancellation::new(),
+        )
+        .unwrap();
+        prove_with_opaque_callees_cached(
+            fixture.path(),
+            &fixture.project.revision(),
+            "accounting.repeat",
+            &tool,
+            cache,
+        )
+    };
+    let mut cache = ProofTaskCache::for_project(fixture.path()).unwrap();
+    let baseline = prove(&mut cache).unwrap();
+    let change = |body: &str| {
+        fixture
+            .project
+            .write_source("src/core.spx", &CORE.replace("{ value + 1 }", body))
+    };
+    change("{ 1 + value }");
+    let warm = prove(&mut cache).unwrap();
+    let cold = prove(&mut ProofTaskCache::for_project(fixture.path()).unwrap()).unwrap();
+    assert_eq!(warm.work.fresh, 1, "only the callee needs new proof work");
+    assert!(warm.work.reused > 0 && cold.work.fresh > warm.work.fresh);
+    assert_ne!(
+        baseline.proof.plan.project_revision,
+        warm.proof.plan.project_revision
+    );
+    assert_eq!(warm.proof.plan, cold.proof.plan);
+    assert_eq!(
+        warm.proof.caller_postcondition_scripts,
+        cold.proof.caller_postcondition_scripts
+    );
+    change("{ value + 2 }");
+    assert!(
+        prove(&mut cache).is_err(),
+        "an unchanged interface cannot mask a wrong body"
+    );
+    fixture.project.write_source(
+        "src/core.spx",
+        &CORE.replace("requires value >= 0", "requires value >= 1"),
+    );
+    assert!(
+        prove(&mut cache).is_err(),
+        "a stronger precondition must be rechecked"
+    );
+    change("{ 1 + value }");
+    assert_eq!(prove(&mut cache).unwrap().work.fresh, 0);
+}

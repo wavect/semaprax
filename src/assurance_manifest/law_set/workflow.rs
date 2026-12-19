@@ -235,3 +235,147 @@ pub fn strict_detail(
         max_bytes,
     )
 }
+
+/// Snapshot of *diagnostic facts* from strict replay. It contains neither
+/// proof tokens nor witness values and has no wire constructor.
+pub struct StrictSnapshot {
+    id: String,
+    revision: String,
+    policy: String,
+    accepted: bool,
+    counts: Value,
+    rows: std::collections::BTreeMap<String, Value>,
+}
+
+impl StrictSnapshot {
+    pub fn capture(
+        report: &str,
+        revision: &ProjectRevision,
+        laws: &LawSet,
+        policy: &super::strict::StrictLawPolicy,
+        proofs: &[VerifiedProjectProof],
+        native_proofs: &[super::native_proof::VerifiedLawProof],
+    ) -> Result<Self> {
+        if report.len() > super::MAX_BYTES {
+            return Err(super::capacity());
+        }
+        let (expected, statuses) =
+            super::strict::derive_with_inventory(revision, laws, policy, proofs, native_proofs)?;
+        if expected != report {
+            return Err(super::drift(
+                "law snapshot differs from strict evidence replay",
+            ));
+        }
+        let checked: Value =
+            serde_json::from_str(&expected).map_err(|_| invalid("malformed strict report"))?;
+        let entries = statuses["laws"]
+            .as_array()
+            .ok_or_else(|| invalid("missing law statuses"))?;
+        let strict_rows = checked["laws"]
+            .as_array()
+            .ok_or_else(|| invalid("missing strict laws"))?;
+        if entries.len() != strict_rows.len() {
+            return Err(invalid("law inventory differs from strict report"));
+        }
+        let mut rows = std::collections::BTreeMap::new();
+        for (row, status) in strict_rows.iter().zip(entries) {
+            let id = row["law_id"]
+                .as_str()
+                .ok_or_else(|| invalid("missing law id"))?;
+            if status["law_id"] != id {
+                return Err(invalid("inconsistent strict law order"));
+            }
+            let summary = json!({
+                "semantic_digest":row["semantic_digest"], "obligation_id":row["obligation_id"],
+                "satisfied":row["satisfied"], "failure":row["failure"],
+                "status":status["status"],"reason":status["reason"],
+            });
+            if rows.insert(id.to_owned(), summary).is_some() {
+                return Err(invalid("duplicate strict law"));
+            }
+        }
+        Ok(Self {
+            id: wire::digest(b"semaprax.strict-law-snapshot.v1\0", report),
+            revision: revision.project_revision().to_owned(),
+            policy: policy.digest().to_owned(),
+            accepted: checked["accepted"] == true,
+            counts: checked["counts"].clone(),
+            rows,
+        })
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The caller holds both snapshots. The two handles bind every page to the
+    /// same pair, including two attempts at the same revision with different evidence.
+    pub fn changes_from(
+        &self,
+        base: &Self,
+        expected_base: &str,
+        expected_current: &str,
+        offset: usize,
+        limit: usize,
+        max_bytes: usize,
+    ) -> Result<String> {
+        if base.id != expected_base || self.id != expected_current || self.policy != base.policy {
+            return Err(super::drift("law delta snapshot or host policy changed"));
+        }
+        if !(1..=MAX_PAGE).contains(&limit) {
+            return Err(vec![Diagnostic::io(
+                "SPX-LW130",
+                "invalid law delta page limit",
+            )]);
+        }
+        let ids = self
+            .rows
+            .keys()
+            .chain(base.rows.keys())
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut page = Vec::new();
+        let mut unchanged = 0;
+        let mut total = 0;
+        for id in ids {
+            let old = base.rows.get(id);
+            let current = self.rows.get(id);
+            let kind = match (old, current) {
+                (None, Some(_)) => "added",
+                (Some(_), None) => "removed",
+                (Some(a), Some(b)) if a == b => {
+                    unchanged += 1;
+                    continue;
+                }
+                (Some(a), Some(b)) if a["semantic_digest"] != b["semantic_digest"] => "replaced",
+                (Some(_), Some(b)) if b["status"] == "unsupported" => "unsupported",
+                (Some(a), Some(b)) if a["satisfied"] == false && b["satisfied"] == true => {
+                    "resolved"
+                }
+                _ => "changed",
+            };
+            if total >= offset && page.len() < limit {
+                page.push(json!({"law_id":id,"change":kind,"current":current}));
+            }
+            total += 1;
+        }
+        if offset > total {
+            return Err(vec![Diagnostic::io(
+                "SPX-LW130",
+                "invalid law delta offset",
+            )]);
+        }
+        let end = offset + page.len();
+        bounded(
+            &json!({
+                "schema":"semaprax.strict-law-delta.v1","base":base.id,"current":self.id,
+                "base_revision":base.revision,"candidate_revision":self.revision,"policy_digest":self.policy,
+                "accepted":self.accepted,"counts":self.counts,"unchanged":unchanged,
+                "offset":offset,"total_changes":total,"omitted":total-page.len(),
+                "next_offset":(end<total).then_some(end),"changes":page,
+                "detail_method":"law_set::workflow::strict_detail","source_authority":false,
+                "publication_authority":false
+            }),
+            max_bytes,
+        )
+    }
+}

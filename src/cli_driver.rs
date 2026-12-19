@@ -781,8 +781,8 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             }
         }
         CommandId::Fmt => {
-            let (options, json) = cli::fmt::invocation(&args[1..])?;
-            cli::fmt::run(options, json, |errors| report(errors, json))
+            let (options, mode) = cli::fmt::invocation(&args[1..])?;
+            cli::fmt::run(options, mode, |errors| report(errors, mode.json()))
         }
         CommandId::Patch => {
             if args.len() != 3 {

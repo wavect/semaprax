@@ -140,11 +140,11 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
         (
-            "semaprax fmt <file>|<dir>|semaprax.toml [--check [--json]]\n",
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check [--json|--edits]]\n",
             "semaprax fmt <file>|<dir>|semaprax.toml [--check]\n",
         ),
         (
-            "semaprax fmt --manifest <semaprax.toml> [--check [--json]]\n",
+            "semaprax fmt --manifest <semaprax.toml> [--check [--json|--edits]]\n",
             "semaprax fmt --manifest <semaprax.toml> [--check]\n",
         ),
     ] {

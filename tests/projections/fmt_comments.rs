@@ -513,3 +513,51 @@ fn commented_project_projections_bind_exact_source_and_keep_columns() {
     assert!(failure["code"].as_str().unwrap().starts_with("SPX-"));
     assert!(failure.get("matches").is_none());
 }
+
+#[test]
+fn edits_are_opt_in_read_only_and_fail_closed_across_a_project() {
+    let root = fixture("edits");
+    write_project(&root);
+    let p = root.to_str().unwrap();
+    let args = ["fmt", p, "--check", "--edits"];
+    let result = cli(&args);
+    assert_eq!(result, cli(&args));
+    let (status, bytes, err) = result;
+    assert_eq!(status, 1, "{err}");
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["schema"], "semaprax.fmt-edits.v1");
+    assert_eq!(doc["checked"], 3);
+    assert_eq!(doc["max_edits"], 64);
+    assert_eq!(doc["changes"].as_array().unwrap().len(), 2);
+    for (i, (source, expected)) in [
+        (APP_DRIFTED, APP_CANONICAL),
+        (TESTS_DRIFTED, TESTS_CANONICAL),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut rebuilt = source.to_string();
+        for edit in doc["changes"][i]["edits"].as_array().unwrap().iter().rev() {
+            rebuilt.replace_range(
+                edit[0].as_u64().unwrap() as usize..edit[1].as_u64().unwrap() as usize,
+                edit[2].as_str().unwrap(),
+            );
+        }
+        assert_eq!(&rebuilt, expected);
+    }
+    assert_eq!(cli(&["fmt", p, "--edits"]).0, 2);
+    assert_eq!(cli(&["fmt", p, "--check", "--json", "--edits"]).0, 2);
+    assert_eq!(cli(&["fmt", p, "--check", "--edits", "--json"]).0, 2);
+    assert_eq!(read(&root, "src/app.spx"), APP_DRIFTED);
+    assert_eq!(read(&root, "src/tests.spx"), TESTS_DRIFTED);
+    success(&["fmt", p]);
+    assert_eq!(projection(&args)["changes"], serde_json::json!([]));
+    std::fs::write(root.join("src/tests.spx"), "invalid").unwrap();
+    std::fs::write(root.join("src/app.spx"), APP_DRIFTED).unwrap();
+    let (status, bytes, _) = cli(&args);
+    assert_eq!(status, 1);
+    let diagnostic: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(diagnostic["code"], "SPX-P104");
+    assert!(diagnostic.get("changes").is_none());
+    assert_eq!(read(&root, "src/app.spx"), APP_DRIFTED);
+}

@@ -17,14 +17,31 @@ mod preview;
 pub(crate) mod staged_write;
 use semaprax::diagnostic::terminal_field;
 
-pub(crate) fn invocation(args: &[String]) -> Result<(FmtOptions, bool), u8> {
-    let json = args.last().is_some_and(|s| s == "--json");
-    let args = if json { &args[..args.len() - 1] } else { args };
-    if json && !args.iter().any(|s| s == "--check") {
-        eprintln!("fmt --json requires --check");
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Output {
+    Human,
+    Json,
+    Edits,
+}
+
+impl Output {
+    pub(crate) fn json(self) -> bool {
+        self != Self::Human
+    }
+}
+
+pub(crate) fn invocation(args: &[String]) -> Result<(FmtOptions, Output), u8> {
+    let output = match args.last().map(String::as_str) {
+        Some("--json") => Output::Json,
+        Some("--edits") => Output::Edits,
+        _ => return Ok((parse(args)?, Output::Human)),
+    };
+    let (option, args) = args.split_last().unwrap();
+    if !args.iter().any(|s| s == "--check") {
+        eprintln!("fmt {option} requires --check");
         return Err(2);
     }
-    Ok((parse(args)?, json))
+    Ok((parse(args)?, output))
 }
 
 fn human_path(path: &Path) -> String {
@@ -102,7 +119,7 @@ struct Formatted {
 /// `report`, which returns the exit status for a failed run.
 pub(crate) fn run(
     options: FmtOptions,
-    json: bool,
+    output: Output,
     report: impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<(), u8> {
     let FmtOptions { input, check } = options;
@@ -110,7 +127,7 @@ pub(crate) fn run(
         FmtInput::Source(path) => vec![path],
         FmtInput::Project(manifest_path) => project_sources(&manifest_path, &report)?,
         FmtInput::Manifest(manifest_path) => {
-            return format_manifest(&manifest_path, check, json, &report);
+            return format_manifest(&manifest_path, check, output, &report);
         }
     };
     let mut formatted = Vec::with_capacity(paths.len());
@@ -132,8 +149,8 @@ pub(crate) fn run(
             canonical,
         });
     }
-    if json {
-        return preview::check(&formatted);
+    if output.json() {
+        return preview::check(&formatted, output);
     }
     if check {
         let mut drifted = false;
@@ -172,7 +189,7 @@ pub(crate) fn run(
 fn format_manifest(
     path: &Path,
     check: bool,
-    json: bool,
+    output: Output,
     report: &impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<(), u8> {
     reject_symlink_components(path).map_err(|diagnostic| report(&[diagnostic]))?;
@@ -189,12 +206,15 @@ fn format_manifest(
     })?;
     let manifest = ProjectManifest::parse_for_format(&source).map_err(|errors| report(&errors))?;
     let canonical = manifest.to_canonical_toml();
-    if json {
-        return preview::check(&[Formatted {
-            path: path.to_path_buf(),
-            source,
-            canonical,
-        }]);
+    if output.json() {
+        return preview::check(
+            &[Formatted {
+                path: path.to_path_buf(),
+                source,
+                canonical,
+            }],
+            output,
+        );
     }
     if source == canonical {
         return Ok(());
@@ -408,14 +428,14 @@ mod tests {
             "SPX-J100"
         );
         let options = parse(&strings(&["--manifest", path.to_str().unwrap(), "--check"])).unwrap();
-        assert_eq!(run(options, false, |_| 1), Err(1));
+        assert_eq!(run(options, Output::Human, |_| 1), Err(1));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             NONCANONICAL_TABLE_MANIFEST
         );
 
         let options = parse(&strings(&["--manifest", path.to_str().unwrap()])).unwrap();
-        run(options, false, |_| 1).unwrap();
+        run(options, Output::Human, |_| 1).unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             CANONICAL_TABLE_MANIFEST
@@ -431,7 +451,7 @@ mod tests {
         );
         let (directory, path) = scratch_manifest("invalid", &invalid);
         let options = parse(&strings(&["--manifest", path.to_str().unwrap()])).unwrap();
-        let status = run(options, false, |diagnostics| {
+        let status = run(options, Output::Human, |diagnostics| {
             assert!(diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.message.contains("2..=16")));
@@ -460,9 +480,9 @@ mod tests {
         .unwrap();
 
         let options = parse(&[manifest_path.to_string_lossy().into_owned()]).unwrap();
-        run(options, false, |_| 1).unwrap();
+        run(options, Output::Human, |_| 1).unwrap();
         let options = parse(&[directory.to_string_lossy().into_owned()]).unwrap();
-        run(options, false, |_| 1).unwrap();
+        run(options, Output::Human, |_| 1).unwrap();
         assert_eq!(
             std::fs::read_to_string(&manifest_path).unwrap(),
             CANONICAL_TABLE_MANIFEST
@@ -484,7 +504,7 @@ mod tests {
         std::fs::write(&tests_path, tests_before).unwrap();
 
         let options = parse(&[manifest_path.to_string_lossy().into_owned()]).unwrap();
-        let status = run(options, false, |diagnostics| {
+        let status = run(options, Output::Human, |diagnostics| {
             assert!(diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.code == "SPX-J100"));
@@ -527,7 +547,7 @@ mod tests {
         }
 
         let options = parse(&strings(&["--manifest", alias.to_str().unwrap()])).unwrap();
-        let status = run(options, false, |diagnostics| {
+        let status = run(options, Output::Human, |diagnostics| {
             assert!(diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.code == "SPX-J102"));

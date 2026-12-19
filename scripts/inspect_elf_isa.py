@@ -3,38 +3,21 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
-import stat
 import struct
 import sys
 
+from artifact_reader import MAX_BYTES, Refusal, read_regular
+
 LEVELS = ("x86-64-baseline", "x86-64-v2", "x86-64-v3", "x86-64-v4")
 SCHEMA = "semaprax.elf-isa.v1"
-MAX_BYTES = 64 * 1024 * 1024
 PT_GNU_PROPERTY = 0x6474E553
 ISA_NEEDED = 0xC0008002
-
-
-class Refusal(ValueError):
-    pass
 
 
 def require(condition, reason="malformed_elf"):
     if not condition:
         raise Refusal(reason)
-
-
-def read_regular(path):
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    require(stat.S_ISREG(path.lstat().st_mode), "regular_file_required")
-    with os.fdopen(os.open(path, flags | getattr(os, "O_NOFOLLOW", 0)), "rb") as f:
-        info = os.fstat(f.fileno())
-        require(stat.S_ISREG(info.st_mode), "regular_file_required")
-        require(info.st_size <= MAX_BYTES, "artifact_limit")
-        data = f.read(info.st_size + 1)
-        require(len(data) == info.st_size, "artifact_changed")
-        return data
 
 
 def needed(data):

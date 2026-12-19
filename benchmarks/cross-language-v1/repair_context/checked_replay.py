@@ -14,6 +14,42 @@ from x86_image import link_checked
 from x86_replay import reference, require
 
 
+from x86_kernel import run_lean, check_axioms
+
+# Explicit independent inventory. A deleted axiom report must fail replay.
+INVENTORY = {
+    "Model": ("Postfix", "bounded_translation code_correct magnitude i64_magnitude"),
+    "X86": ("PostfixX86", "encode_continuation encode_correct"),
+    "Linux": ("PostfixLinux", "read_word signed_result writes_word compiled"),
+    "Stack": ("PostfixStack", "bounded_agrees need_leaves need_sixteen encode_bounded"),
+    "Memory": (
+        "PostfixMemory",
+        "store_outside load_store push_refines pop_refines compiled_result_slot",
+    ),
+    "Refine": ("PostfixRefine", "step_outside runs_outside pop_loaded"),
+    "Checked": (
+        "PostfixChecked",
+        "decoded finish delivered write_result observed compiled exact_result",
+    ),
+    "Simulation": ("PostfixRefine", "machine_output simulate machine"),
+}
+
+
+def compile_sources(lean, workspace):
+    modules = {}
+    for unit, (namespace, names) in INVENTORY.items():
+        name = f"{unit}.lean"
+        data = (SOURCE.parent / name).read_bytes()
+        require(all(token not in data for token in (b"sorry", b"native_decide", b"axiom ")), name)
+        (workspace / name).write_bytes(data)
+        modules[unit] = sha256(data)
+        result = run_lean(lean, workspace, name, f"{unit}.olean")
+        messages = (result.stdout + result.stderr).decode(errors="replace")
+        require(result.returncode == 0, f"{name} failed {messages[:3200]}")
+        check_axioms(result.stdout, [f"{namespace}.{key}" for key in names.split()])
+    return modules
+
+
 def execute(args, root):
     reference()
     argv = compiler_argv(args.semaprax)
@@ -31,12 +67,10 @@ def execute(args, root):
         pairs.append((source, image))
     workspace = root / "kernel"
     workspace.mkdir()
-    modules = {}
-    for unit in ("Model", "X86", "Linux", "Stack", "Memory", "Refine", "Checked"):
-        # The workflow has just checked the sources, one at a time, in a clean checkout.
-        compiled = SOURCE.parent / f"{unit}.olean"
-        (workspace / compiled.name).symlink_to(compiled)
-        modules[unit] = file_sha256(SOURCE.parent / f"{unit}.lean")
+    lean = args.lean.resolve(strict=True)
+    version = run_ok([str(lean), "--version"], workspace, timeout=10).decode().strip()
+    require(version.startswith("Lean (version 4.34.0,"), "Lean version")
+    modules = compile_sources(lean, workspace)
     proof = verify(args.lean.resolve(strict=True), workspace, pairs)
     rows = []
     for (name, original, value), (source, image) in zip(CASES, pairs, strict=True):
@@ -80,6 +114,7 @@ def execute(args, root):
         compiler=compiler_identity(argv, root, 30),
         source=file_sha256(SOURCE),
         modules=modules,
+        lean=version,
         kernel=proof,
         cases=rows,
     )

@@ -50,7 +50,6 @@ jobs:
           mkdir "$RUNNER_TEMP/verified"
           proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
       - name: Verify the pinned Lean distribution
-        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,21 +59,10 @@ jobs:
           gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
           echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
           tar --zstd -xf lean-4.34.0-linux.tar.zst
-      - name: Check stack access and the nine-instruction write routine offline
-        if: ${{ !cancelled() }}
-        run: |
-          set -eo pipefail
-          for unit in Model X86 Linux Stack Memory Refine Checked Simulation; do
-            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-              -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-              --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
-              "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 -o "$unit.olean" "$unit.lean" 2>&1 | tee "$RUNNER_TEMP/$unit.log"
-            if grep -E 'sorryAx|declaration uses .sorry.' "$RUNNER_TEMP/$unit.log"; then exit 1; fi
-          done
-      - name: Require exact output and nonzero exit on a failed write
+      - name: Rebuild Lean modules in isolation and require exact output and nonzero exit on a failed write
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
             -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
             -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
             --working-directory="$PWD" --setenv=PATH="$PATH" \

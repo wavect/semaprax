@@ -32,6 +32,18 @@ theorem failure{index} (a c : PostfixX86.Word) (tail : List PostfixX86.Word) (re
     some (PostfixChecked.delivered (BitVec.ofInt 64 (Postfix.value expression{index})) ret, 1) := by
   rw [image{index}, PostfixChecked.observed expression{index} (by decide)]
   simp [h]
+theorem frame{index} (lo : Nat) (m : PostfixMemory.Memory) (a c : PostfixX86.Word)
+    (top : lo + 8 * 8 < 2^64) (ret : Nat) :
+    ∃ n : PostfixMemory.Memory,
+      PostfixRefine.Runs lo (lo + 8 * 8) (PostfixX86.encode expression{index}) ⟨a,c,lo + 8 * 8,m⟩
+        ⟨PostfixX86.finalRax expression{index} a c,PostfixX86.finalRcx expression{index} a c,lo + 8 * 8 - 8,n⟩ ∧
+      (∀ addr, addr < lo ∨ lo + 8 * 8 ≤ addr → n addr = m addr) ∧
+      PostfixChecked.run {literal(image)} a c [] ret =
+        some ((if ret ≤ 8 then (PostfixMemory.bytes n (lo + 8 * 8 - 8)).take ret else []),
+          if ret = 8 then 0 else 1) := by
+  rw [image{index}]
+  exact PostfixRefine.machine_output expression{index} lo 8 m a c top capacity{index} (by decide) ret
+#print axioms frame{index}
 #print axioms image{index}
 #print axioms capacity{index}
 #print axioms bounded{index}
@@ -63,10 +75,10 @@ def negative_cases(cases):
 def verify(lean: Path, root: Path, cases: list[tuple[bytes, bytes]]) -> dict:
     require(lean.is_absolute() and lean.is_file() and root.is_dir(), "invalid paths")
     require(len(cases) == 9, "expected nine cases")
-    for module in ("Model", "X86", "Linux", "Stack", "Memory", "Refine", "Checked"):
+    for module in ("Model", "X86", "Linux", "Stack", "Memory", "Refine", "Checked", "Simulation"):
         require((root / f"{module}.olean").is_file(), f"missing compiled {module}")
     code = (
-        "import Checked\nimport Stack\nset_option maxRecDepth 2048\n"
+        "import Simulation\nset_option maxRecDepth 2048\n"
         "set_option maxHeartbeats 1500000\n"
         + "\n".join(source_for_case(i, s, image) for i, (s, image) in enumerate(cases))
     )
@@ -81,7 +93,7 @@ def verify(lean: Path, root: Path, cases: list[tuple[bytes, bytes]]) -> dict:
         [
             f"{kind}{i}"
             for i in range(9)
-            for kind in ("image", "capacity", "bounded", "execution", "result", "failure")
+            for kind in ("image", "capacity", "bounded", "execution", "result", "failure", "frame")
         ],
     )
     for i, (source, image, offset) in enumerate(negative_cases(cases)):

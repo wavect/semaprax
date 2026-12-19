@@ -26,36 +26,53 @@ structure StateIO where
 def delivered (w : Word) (ret : Nat) :=
   if ret ≤ 8 then (le64 w.toNat).take ret else []
 
--- One instruction consumes one unit of fuel. This terminal block contains
--- nine instructions and cannot branch. The final syscall must be exit.
-def step (w : Word) (ret : Nat) : Nat → List Nat → StateIO → Option (List Nat × Nat)
-  | 0, _, _ => none
-  | fuel + 1, code, s =>
-    match code with
-    | 184 :: n :: 0 :: 0 :: 0 :: rest => step w ret fuel rest {s with ax := n}
-    | 191 :: n :: 0 :: 0 :: 0 :: rest => step w ret fuel rest {s with fd := n}
-    | 72 :: 137 :: 230 :: rest => step w ret fuel rest {s with ptr := true}
-    | 186 :: n :: 0 :: 0 :: 0 :: rest => step w ret fuel rest {s with count := n}
-    | 72 :: 131 :: 248 :: 8 :: rest => step w ret fuel rest {s with zero := s.ax == 8}
-    | 64 :: 15 :: 149 :: 199 :: rest =>
-      step w ret fuel rest {s with fd := s.fd / 256 * 256 + if s.zero then 0 else 1}
-    | [15,5] => if s.ax = 60 then some (s.output, s.fd % 256) else none
-    | 15 :: 5 :: rest =>
-      if s.ax = 1 ∧ s.fd = 1 ∧ s.ptr ∧ s.count = 8 then
-        step w ret fuel rest {s with ax := ret, output := s.output ++ delivered w ret}
-      else none
-    | _ => none
+-- Decode a straight-line block, rejecting unknown bytes and extra instructions.
+inductive Op
+  | movA (n : Nat) | movD (n : Nat) | movPtr | movCount (n : Nat)
+  | cmpEight | setNotEqual | syscall
+  deriving DecidableEq
 
-def finish (w : Word) (ret : Nat) := step w ret 9
+def decode : Nat → List Nat → Option (List Op)
+  | 0, [] => some []
+  | k+1, 184 :: n :: 0 :: 0 :: 0 :: rest => (decode k rest).map (.movA n :: ·)
+  | k+1, 191 :: n :: 0 :: 0 :: 0 :: rest => (decode k rest).map (.movD n :: ·)
+  | k+1, 72 :: 137 :: 230 :: rest => (decode k rest).map (.movPtr :: ·)
+  | k+1, 186 :: n :: 0 :: 0 :: 0 :: rest => (decode k rest).map (.movCount n :: ·)
+  | k+1, 72 :: 131 :: 248 :: 8 :: rest => (decode k rest).map (.cmpEight :: ·)
+  | k+1, 64 :: 15 :: 149 :: 199 :: rest => (decode k rest).map (.setNotEqual :: ·)
+  | k+1, 15 :: 5 :: rest => (decode k rest).map (.syscall :: ·)
+  | _, _ => none
+
+theorem decoded : decode 9 suffix =
+    some [.movA 1,.movD 1,.movPtr,.movCount 8,.syscall,.cmpEight,.setNotEqual,.movA 60,.syscall] := by
+  decide
+
+def execute (w : Word) (ret : Nat) : List Op → StateIO → Option (List Nat × Nat)
+  | .movA n :: rest, s => execute w ret rest {s with ax := n}
+  | .movD n :: rest, s => execute w ret rest {s with fd := n}
+  | .movPtr :: rest, s => execute w ret rest {s with ptr := true}
+  | .movCount n :: rest, s => execute w ret rest {s with count := n}
+  | .cmpEight :: rest, s => execute w ret rest {s with zero := s.ax == 8}
+  | .setNotEqual :: rest, s =>
+    execute w ret rest {s with fd := s.fd / 256 * 256 + if s.zero then 0 else 1}
+  | [.syscall], s => if s.ax = 60 then some (s.output, s.fd % 256) else none
+  | .syscall :: rest, s =>
+    if s.ax = 1 ∧ s.fd = 1 ∧ s.ptr ∧ s.count = 8 then
+      execute w ret rest {s with ax := ret, output := s.output ++ delivered w ret}
+    else none
+  | [], _ => none
+
+def finish (w : Word) (ret : Nat) (code : List Nat) (s : StateIO) :=
+  (decode 9 code).bind fun ops => execute w ret ops s
 
 theorem write_result (w : Word) (ret : Nat) :
     finish w ret suffix {} = some (delivered w ret, if ret = 8 then 0 else 1) := by
-  simp only [finish, suffix, step, true_and, and_true, ite_true, List.nil_append,
-    beq_iff_eq, Bool.true_eq, Nat.reduceDiv, Nat.zero_mul, Nat.zero_add]
-  cases Nat.decEq ret 8 with
-  | isTrue h => simp only [h, ite_true]; try rfl
-  | isFalse h => simp only [ite_eq_right h]; try rfl
+  rw [finish, decoded]
+  change some (delivered w ret, (0 + (if (ret == 8) = true then 0 else 1)) % 256) = _
+  rw [beq_iff_eq]
+  split <;> rfl
 
+#print axioms decoded
 #print axioms finish
 #print axioms delivered
 

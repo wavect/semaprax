@@ -198,6 +198,41 @@ matrix excludes rejects with `SPX-J122` after project admission and before any
 output effect. The matrix is a declaration of intended targets, not proof
 that a target builds, runs, or is supported on any host.
 
+### Read-only target query
+
+```sh
+semaprax check examples/calculator-project --targets
+semaprax check examples/source-command-project --targets --target oci
+```
+
+Pass a Project directory or `semaprax.toml`, followed by `--targets` and
+optionally `--target <name>`. The query always emits JSON. It uses the
+same authenticated Project check, including the final recheck, as
+`check <project> --json`. It creates no build output and does not probe
+a C toolchain, hardware or deployment environment.
+
+A successful lookup writes one `semaprax.project-targets.v1` object and
+LF. `scope` is `manifest_only`. `revision` is the checked Project revision.
+`matrix` is the declared family list or null when the table is absent.
+`default` is the build parser's default name, even if the matrix excludes
+it. `targets` maps each visible name to `[required_family, refusal_code]`.
+A null code means this matrix permits the family. `SPX-J122` means the
+matrix excludes it. The standalone catalog contains `native`, `web`,
+`wasm`, `npm` and `oci`. Only a private toolchain host also exposes `rust`.
+
+An inventory returns exit 0 even when it contains refusals. A focused
+query returns only that row and exits 1 for an excluded family or 0
+for an allowed one. Invalid selection, unavailable names and extra flags
+return 2 on stderr. A failed Project check returns 1 with ordinary
+structured diagnostics and no matrix response. Require the exact schema
+and scope before interpreting the status. Never combine observations
+across revisions or toolchain classes.
+
+Profile-specific backend checks, platform restrictions, tool availability
+and publication rules remain in force during an actual build. The matrix
+does not specify a CPU instruction level. The [separate ELF metadata
+reader](ELF-ISA-V1.md) inspects a supplied x86-64 artifact after a build.
+
 ## Diagnostics
 
 | Code | Meaning |

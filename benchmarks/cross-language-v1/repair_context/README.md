@@ -427,3 +427,26 @@ even when the first response already contained the answer. These are
 alternative reads of the same file. Calls exclude the reference and
 validation probes. Input prompts, process overhead, latency, model quality
 and billing are outside the measurement.
+
+### Project target decisions
+
+From this directory use the standalone CLI and run each check separately.
+
+```sh
+python3 -m unittest test_target_cost
+python3 target_cost.py --semaprax "$SPX" --verify-bytes
+python3 target_cost.py --semaprax "$SPX"
+```
+
+The last command needs both pinned tokenizer caches. The [reader](target_cost.py)
+copies three calculator sources into a fresh root and writes one of four
+canonical manifests at a time. It validates [matrix decisions](../../../docs/PACKAGE-MANIFEST-V1.md#read-only-target-query)
+against the ordinary checked revision and an independent mapping for the
+five public names. It verifies deterministic repeated responses and exact
+input preservation. One inventory, each focused call and all five individual
+calls are counted separately. Refusals include their decision rows. The
+ordinary check and extra validation calls are excluded from the scenarios.
+Each stdout response is tokenized with its own framing and final LF.
+The [recorded observations](target-cost.json) include executable and
+tokenizer identities. No tool startup, request prompt, latency, billing or
+actual artifact builds are included in these counts.

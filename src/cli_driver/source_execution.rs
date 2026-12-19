@@ -5,6 +5,8 @@ use super::*;
 pub(super) mod diagnostic_pages;
 #[path = "source_execution/fused_profile.rs"]
 mod fused_profile;
+#[path = "source_execution/matrix.rs"]
+pub(super) mod matrix;
 
 pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
     checked_for_output(path, false)

@@ -167,6 +167,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             print!("{output}");
             Ok(())
         }
+        CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check => {
             let options = cli::project::parse_check_options(&args[1..])?;

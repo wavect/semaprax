@@ -594,7 +594,7 @@ pub(crate) fn parse_with_capabilities(
     }
     let target = target.unwrap_or_else(|| {
         if matches!(&input, BuildInput::Project(_)) {
-            "web".to_owned()
+            PROJECT_DEFAULT.to_owned()
         } else {
             "native".to_owned()
         }
@@ -704,11 +704,20 @@ pub(crate) fn parse_with_capabilities(
     })
 }
 
+pub(crate) const PROJECT_DEFAULT: &str = "web";
+
 fn target_catalog(input: &BuildInput, private_toolchain: bool) -> &'static [&'static str] {
-    match (input, private_toolchain) {
-        (BuildInput::Source(_), _) => &["native", "native-callable", "web", "wasm"],
-        (BuildInput::Project(_), false) => &["native", "web", "wasm", "npm", "oci"],
-        (BuildInput::Project(_), true) => &["native", "web", "wasm", "npm", "oci", "rust"],
+    match input {
+        BuildInput::Source(_) => &["native", "native-callable", "web", "wasm"],
+        BuildInput::Project(_) => project_targets(private_toolchain),
+    }
+}
+
+pub(crate) fn project_targets(private_toolchain: bool) -> &'static [&'static str] {
+    if private_toolchain {
+        &["native", "web", "wasm", "npm", "oci", "rust"]
+    } else {
+        &["native", "web", "wasm", "npm", "oci"]
     }
 }
 

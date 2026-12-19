@@ -223,3 +223,30 @@ expectation for every spelling. Seven malformed or mistyped inputs must
 repeat their exact JSON diagnostic, including the expected stable code.
 This probes the interpreter and shared frontend. It cannot establish
 agreement for every grammar production or every backend.
+
+### Whole artifacts and behavior (#1028)
+
+`python3 build_roots.py --semaprax "$SPX" --node "$(command -v node)"`
+uses a local compiler, clang and Node. [Observed output](build-roots.json)
+records tool hashes, build time, first process time and ten successful
+process samples per spelling and lane in alternating forward and reverse
+order. A process observation includes host launch, file access and capture.
+The first observation does not imply cold filesystem caches. Do not rank
+backends by these times. The closed Wasm runner is used only for the small,
+non-overflowing arithmetic and the explicit precondition failure.
+
+The second directory changes the absolute input and output paths. The
+layout case adds a comment, line breaks and redundant parentheses. The
+control changes both the implementation and contract from 3x+1 to 3x+2.
+All three lanes returned 124 or 125 as appropriate, and rejected -1 at the
+first guard. A null expected value denotes this checked rejection. The
+interpreter identifies contract status 1, the native program exits 70
+and names the failing guard, and the Wasm host observes contract code 1.
+
+On this arm64 Mac, both whole artifacts were identical across directories
+and layout. The successful control changed both. On the failing input, the
+two native executables for the original and the control were identical
+and the Wasm bytes differed. Execution stops before the changed arithmetic.
+Never identify a specification by executable hash alone. There is no
+cross-host reproducibility or compiler correctness conclusion from this run.
+Unexpected failures or unsupported imports stop the script without a report.

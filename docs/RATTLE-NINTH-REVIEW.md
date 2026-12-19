@@ -1,5 +1,9 @@
 # From an expression to a running Linux executable
 
+Status: experiment record covering generated x86-64 executable bytes and measured behavior.
+
+Audience: compiler contributors, tool authors and reviewers.
+
 19 December 2026 · [Reproduce the comparison](../proofs/postfix/README.md#build-and-check-actual-x86-64-programs) · [SEMAPRAX record](../proofs/postfix/x86-observations.json) · [Rattle record](../proofs/postfix/exprc-observations.json)
 
 The [eighth review](RATTLE-EIGHTH-REVIEW.md) ended at mathematical models,

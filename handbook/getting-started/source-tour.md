@@ -120,4 +120,4 @@ nine measurements above.
 
 - **Can I build for this target?** [Check the project’s allowed targets](../projects/targets.md) before choosing an output.
 - **Are shorter replies cheaper?** [Compare three ways of sending results](../practices/context-performance.md).
-- **What did the experiments establish?** [Read the evidence and limits](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RATTLE-OPT-V1.md). No matched trial ranks Semaprax against Rattle.
+- **What did the experiments establish?** [Read the evidence and limits](https://github.com/wavect/semaprax/blob/3c933a9b05df099a54ddee4c821993058b94d42e/docs/RATTLE-OPT-V1.md). No matched trial ranks Semaprax against Rattle.

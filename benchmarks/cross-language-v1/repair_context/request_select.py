@@ -176,10 +176,12 @@ def choose(requests: dict[str, bytes], counter: TokenCounter, tokenizer: str,
             for entry in counts.values():
                 entry["request_tokens"] = None
     if unavailable is not None:
-        selected = "json" if "json" in requests else next(iter(requests))
+        feasible = [key for key, data in requests.items()
+                    if max_request_tokens is None or len(data) <= max_request_tokens]
         # Byte length bounds tokens from above for byte-level BPE vocabularies.
-        if max_request_tokens is not None and len(requests[selected]) > max_request_tokens:
+        if not feasible:
             raise CheckedFailure("request_too_large", "scoring unavailable and the byte upper bound exceeds the request limit")
+        selected = "json" if "json" in feasible else feasible[0]
         return {"selected": selected, "reason": f"fallback_{unavailable}", "admission_basis": "utf8-bytes-upper-bound",
                 "tokenizer": None, "counts": counts}
     fitting = [name for name in requests if max_request_tokens is None or counts[name]["request_tokens"] <= max_request_tokens]
@@ -204,11 +206,20 @@ def select(args: argparse.Namespace, counter: TokenCounter | None = None, argv: 
     admitted, ignored_offers = admitted_encodings(args.peer_accepts.split(","))
     if args.encoding != "auto" and args.encoding not in admitted:
         raise CheckedFailure("peer_incompatible", f"peer does not accept explicit encoding {args.encoding}")
-    task_text = args.task_file.read_text(encoding="utf-8") if args.task_file else ""
+    if not admitted:
+        raise CheckedFailure("no_admitted_encoding", "peer admits neither json nor model-text/2")
+    try:
+        task_text = read_source(args.task_file).decode("utf-8") if args.task_file else ""
+    except UnicodeDecodeError as exc:
+        raise CheckedFailure("invalid_task", "task must be UTF-8") from exc
     view = produce(argv, pathlib.Path.cwd(), args.profile, args.input.resolve(), args.selection,
                    args.producer_option or [], args.timeout, args.expected_revision)
     if args.encoding != "auto":
         request = frame_request(args.encoding, view, args.frame, task_text)
+        if args.max_request_tokens is not None:
+            decision = choose({args.encoding: request}, counter, args.tokenizer,
+                              args.max_request_tokens, args.scoring_max_bytes)
+            return request, {"schema": SCHEMA, "profile": view.profile, **decision}
         return request, {"schema": SCHEMA, "profile": view.profile, "selected": args.encoding,
                          "reason": "explicit_encoding", "tokenizer": None,
                          "counts": {args.encoding: {"request_bytes": len(request), "request_tokens": None}}}
@@ -320,7 +331,7 @@ def main() -> int:
         sys.stdout.buffer.write(dumps(report))
         return 0 if report["all_selected_cheapest"] else 1
     except CheckedFailure as error:
-        sys.stdout.buffer.write(dumps({"schema": SCHEMA, "refused": error.reason, "detail": error.detail}))
+        sys.stdout.buffer.write(dumps({"schema": SCHEMA, "refused": error.reason}))
         return 2
 
 

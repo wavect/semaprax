@@ -1,0 +1,576 @@
+{
+  "all_selected_cheapest": true,
+  "cases": [
+    {
+      "case": "examples/banking_ledger.spx",
+      "compiler_seconds": {
+        "produce": 0.544882,
+        "replay": 0.536675,
+        "revalidate": 0.473104
+      },
+      "json_matches_saved": true,
+      "model_text_matches_saved": true,
+      "profile": "graph",
+      "selection": null,
+      "tokenizers": {
+        "cl100k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 158884,
+                "request_tokens": 40205
+              },
+              "model-text": {
+                "request_bytes": 120862,
+                "request_tokens": 34465
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.018539,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 37846,
+            "model_text_tokens": 32486,
+            "saved_json_tokens": 37846,
+            "saved_model_text_tokens": 32486
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 139903,
+                "request_tokens": 37903
+              },
+              "model-text": {
+                "request_bytes": 104809,
+                "request_tokens": 32542
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.017894,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          }
+        },
+        "o200k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 158884,
+                "request_tokens": 40670
+              },
+              "model-text": {
+                "request_bytes": 120862,
+                "request_tokens": 34625
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.027486,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 38779,
+            "model_text_tokens": 33052,
+            "saved_json_tokens": 38779,
+            "saved_model_text_tokens": 33052
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 139903,
+                "request_tokens": 38836
+              },
+              "model-text": {
+                "request_bytes": 104809,
+                "request_tokens": 33108
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.026211,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          }
+        }
+      }
+    },
+    {
+      "case": "examples/banking_ledger.spx",
+      "compiler_seconds": {
+        "produce": 0.497982,
+        "replay": 0.493936,
+        "revalidate": 0.511255
+      },
+      "json_matches_saved": false,
+      "model_text_matches_saved": false,
+      "profile": "task-context",
+      "selection": "ledger.apply",
+      "tokenizers": {
+        "cl100k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 7197,
+                "request_tokens": 1973
+              },
+              "model-text": {
+                "request_bytes": 7544,
+                "request_tokens": 2090
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.000993,
+            "selected": "json",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 1751,
+            "model_text_tokens": 1869,
+            "saved_json_tokens": 1679,
+            "saved_model_text_tokens": 1802
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 6382,
+                "request_tokens": 1810
+              },
+              "model-text": {
+                "request_bytes": 6722,
+                "request_tokens": 1925
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.000921,
+            "selected": "json",
+            "selected_is_cheapest": true
+          }
+        },
+        "o200k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 7197,
+                "request_tokens": 1985
+              },
+              "model-text": {
+                "request_bytes": 7544,
+                "request_tokens": 2103
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.001462,
+            "selected": "json",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 1794,
+            "model_text_tokens": 1913,
+            "saved_json_tokens": 1721,
+            "saved_model_text_tokens": 1844
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 6382,
+                "request_tokens": 1853
+              },
+              "model-text": {
+                "request_bytes": 6722,
+                "request_tokens": 1969
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.001377,
+            "selected": "json",
+            "selected_is_cheapest": true
+          }
+        }
+      }
+    },
+    {
+      "case": "examples/http_app_routing.spx",
+      "compiler_seconds": {
+        "produce": 0.697747,
+        "replay": 0.969093,
+        "revalidate": 0.846938
+      },
+      "json_matches_saved": false,
+      "model_text_matches_saved": false,
+      "profile": "graph",
+      "selection": null,
+      "tokenizers": {
+        "cl100k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 703078,
+                "request_tokens": 175469
+              },
+              "model-text": {
+                "request_bytes": 520208,
+                "request_tokens": 146215
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.080184,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 165645,
+            "model_text_tokens": 137864,
+            "saved_json_tokens": 161861,
+            "saved_model_text_tokens": 134165
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 624071,
+                "request_tokens": 165706
+              },
+              "model-text": {
+                "request_bytes": 452754,
+                "request_tokens": 137920
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.085679,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          }
+        },
+        "o200k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 703078,
+                "request_tokens": 176905
+              },
+              "model-text": {
+                "request_bytes": 520208,
+                "request_tokens": 146296
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.143561,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 169136,
+            "model_text_tokens": 139682,
+            "saved_json_tokens": 165329,
+            "saved_model_text_tokens": 135959
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 624071,
+                "request_tokens": 169197
+              },
+              "model-text": {
+                "request_bytes": 452754,
+                "request_tokens": 139738
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.130459,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          }
+        }
+      }
+    },
+    {
+      "case": "examples/http_app_routing.spx",
+      "compiler_seconds": {
+        "produce": 0.703027,
+        "replay": 0.652651,
+        "revalidate": 0.691477
+      },
+      "json_matches_saved": false,
+      "model_text_matches_saved": false,
+      "profile": "task-context",
+      "selection": "app.main",
+      "tokenizers": {
+        "cl100k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 22901,
+                "request_tokens": 6158
+              },
+              "model-text": {
+                "request_bytes": 18979,
+                "request_tokens": 5563
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.002828,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 5669,
+            "model_text_tokens": 5073,
+            "saved_json_tokens": 5602,
+            "saved_model_text_tokens": 5010
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 20106,
+                "request_tokens": 5732
+              },
+              "model-text": {
+                "request_bytes": 16374,
+                "request_tokens": 5129
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.002674,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          }
+        },
+        "o200k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 22901,
+                "request_tokens": 6198
+              },
+              "model-text": {
+                "request_bytes": 18979,
+                "request_tokens": 5569
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.004112,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 5787,
+            "model_text_tokens": 5145,
+            "saved_json_tokens": 5718,
+            "saved_model_text_tokens": 5080
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 20106,
+                "request_tokens": 5850
+              },
+              "model-text": {
+                "request_bytes": 16374,
+                "request_tokens": 5201
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.003889,
+            "selected": "model-text",
+            "selected_is_cheapest": true
+          }
+        }
+      }
+    },
+    {
+      "case": "examples/calculator-project/semaprax.toml",
+      "compiler_seconds": {
+        "produce": 0.079821,
+        "replay": 0.078767,
+        "revalidate": 0.138767
+      },
+      "json_matches_saved": false,
+      "model_text_matches_saved": false,
+      "profile": "graph",
+      "selection": null,
+      "tokenizers": {
+        "cl100k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 11313,
+                "request_tokens": 2614
+              },
+              "model-text": {
+                "request_bytes": 11662,
+                "request_tokens": 2736
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.001385,
+            "selected": "json",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 2499,
+            "model_text_tokens": 2614,
+            "saved_json_tokens": 2500,
+            "saved_model_text_tokens": 2615
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 10026,
+                "request_tokens": 2551
+              },
+              "model-text": {
+                "request_bytes": 10368,
+                "request_tokens": 2670
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.001313,
+            "selected": "json",
+            "selected_is_cheapest": true
+          }
+        },
+        "o200k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 11313,
+                "request_tokens": 2632
+              },
+              "model-text": {
+                "request_bytes": 11662,
+                "request_tokens": 2756
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.002091,
+            "selected": "json",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 2520,
+            "model_text_tokens": 2637,
+            "saved_json_tokens": 2521,
+            "saved_model_text_tokens": 2639
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 10026,
+                "request_tokens": 2573
+              },
+              "model-text": {
+                "request_bytes": 10368,
+                "request_tokens": 2693
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.00203,
+            "selected": "json",
+            "selected_is_cheapest": true
+          }
+        }
+      }
+    },
+    {
+      "case": "examples/frame-payload-project/semaprax.toml",
+      "compiler_seconds": {
+        "produce": 0.297395,
+        "replay": 0.265023,
+        "revalidate": 0.244389
+      },
+      "json_matches_saved": false,
+      "model_text_matches_saved": false,
+      "profile": "graph",
+      "selection": null,
+      "tokenizers": {
+        "cl100k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 7587,
+                "request_tokens": 1887
+              },
+              "model-text": {
+                "request_bytes": 7936,
+                "request_tokens": 2011
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.001049,
+            "selected": "json",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 1767,
+            "model_text_tokens": 1888,
+            "saved_json_tokens": 1766,
+            "saved_model_text_tokens": 1886
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 6748,
+                "request_tokens": 1823
+              },
+              "model-text": {
+                "request_bytes": 7090,
+                "request_tokens": 1944
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.000952,
+            "selected": "json",
+            "selected_is_cheapest": true
+          }
+        },
+        "o200k_base": {
+          "json-string": {
+            "counts": {
+              "json": {
+                "request_bytes": 7587,
+                "request_tokens": 1901
+              },
+              "model-text": {
+                "request_bytes": 7936,
+                "request_tokens": 2027
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.001477,
+            "selected": "json",
+            "selected_is_cheapest": true
+          },
+          "payload": {
+            "json_tokens": 1785,
+            "model_text_tokens": 1907,
+            "saved_json_tokens": 1784,
+            "saved_model_text_tokens": 1905
+          },
+          "raw": {
+            "counts": {
+              "json": {
+                "request_bytes": 6748,
+                "request_tokens": 1841
+              },
+              "model-text": {
+                "request_bytes": 7090,
+                "request_tokens": 1963
+              }
+            },
+            "reason": "fewest_tokens",
+            "scoring_seconds": 0.00142,
+            "selected": "json",
+            "selected_is_cheapest": true
+          }
+        }
+      }
+    }
+  ],
+  "children_max_rss_bytes": 70615040,
+  "schema": "semaprax.repair-context.request-selection-replay.v1",
+  "self_max_rss_bytes": 163545088,
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+}

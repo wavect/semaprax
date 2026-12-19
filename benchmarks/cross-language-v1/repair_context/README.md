@@ -18,8 +18,8 @@ complete request (`json-string`, a JSON message with escaping, or `raw`)
 including model-text decoding instructions, then counts it. Plain JSON wins
 ties.
 
-- `--encoding json|model-text` (default `json`) is returned unchanged and unscored. Only `auto` selects.
-- An unknown tokenizer is refused. An unavailable or fingerprint-mismatched tokenizer, or input over `--scoring-max-bytes`, falls back to JSON with a `fallback_*` reason. Fit is then judged on the UTF-8 byte upper bound.
+- `--encoding json|model-text` (default `json`) is preserved. A supplied request cap is enforced even for an explicit encoding. Only `auto` selects.
+- An unknown tokenizer is refused. An unavailable or fingerprint-mismatched tokenizer, or input over `--scoring-max-bytes`, prefers JSON among safe fits with a `fallback_*` reason. Fit is then judged on the UTF-8 byte upper bound.
 - `--max-request-tokens` refuses when no admitted choice fits. `--peer-accepts` admits only `json` and `model-text/2`. v1 `text` and `binary` are never sent.
 - Cost diagnostics on stdout contain only counts, reason, profile, tokenizer identity and overhead (compiler phase seconds, scoring seconds, max RSS). They never contain source, root, revision or paths. Compiler children run with CPU and address-space rlimits (`RLIMIT_AS` is not enforced on macOS) and bounded output.
 
@@ -79,3 +79,13 @@ Limits:
 - Facts are caller-supplied. They are not derived from compiler type or ownership output.
 - The selector is an external adapter, not wired into the compiler's request builder or `workspace/compact-projection`.
 - No held-out #1005 accuracy, repair-success or omission-rate data exists yet. Defaults are unchanged.
+
+## Local qualification
+
+The [six live replays](local-selection.json) cover 24 combinations of view,
+frame and tokenizer. Three views favored ordinary JSON and three favored
+model-text in each pairing. Only the banking ledger graph still matched the
+historical bytes in both formats. The selector used freshly replayed bytes for
+every comparison. These six inputs are a qualification set, not a held-out
+repair trial. The local suite also covers a multilingual and escaping fixture,
+peer incompatibility, and a hard token cap on explicit requests.

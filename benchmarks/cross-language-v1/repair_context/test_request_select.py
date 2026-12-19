@@ -47,6 +47,10 @@ class StubCounter:
 
 
 class ChooseRules(unittest.TestCase):
+    def test_fallback_keeps_the_only_safe_fit(self) -> None:
+        decision = rs.choose({"json": b"long", "model-text": b"x"}, StubCounter({}), "o200k_base", 1, 0)
+        self.assertEqual(decision["selected"], "model-text")
+
     def test_tie_prefers_plain_json(self) -> None:
         decision = rs.choose({"json": b"a", "model-text": b"b"}, StubCounter({b"a": 5, b"b": 5}), "o200k_base", None, 100)
         self.assertEqual((decision["selected"], decision["reason"]), ("json", "tie_prefers_json"))
@@ -133,6 +137,12 @@ class FixtureCompiler(unittest.TestCase):
                       scoring_max_bytes=rs.MAX_OUTPUT_BYTES, timeout=30.0, output=None)
         values.update(overrides)
         return argparse.Namespace(**values)
+
+    def test_explicit_encoding_cannot_bypass_request_limit(self) -> None:
+        args = self.args(self.spec({}), encoding="json", max_request_tokens=1, scoring_max_bytes=0)
+        with self.assertRaises(CheckedFailure) as caught:
+            rs.select(args, argv=FAKE)
+        self.assertEqual(caught.exception.reason, "request_too_large")
 
     def test_replayed_view_binds_profile_root_and_revision(self) -> None:
         view = rs.produce(FAKE, self.root, "graph", self.spec({"a": "naïve"}), None, [], 30.0, "rev-1")

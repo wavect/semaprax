@@ -30,7 +30,6 @@ HEADER = """import Portable
 open X86 X86.User X86.User.Linux X86.Demo Portable
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 8192
-set_option pp.width 240
 """
 
 
@@ -84,7 +83,7 @@ def lean_run(lean, root, filename, program, output=None, reject=False):
             result.stdout[:900],
         )
     else:
-        require(result.returncode == 0, result.stdout[:2600])
+        require(result.returncode == 0, result.stdout[:4000])
     return result.stdout
 
 
@@ -123,13 +122,13 @@ def image{index} : List X86.Byte := {literal(image)}
 theorem parsing{index} : Portable.parse input{index} = some tree{index} := by rfl
 theorem lowering{index} : plan{index} = tree{index}.plan := by rfl
 theorem artifact{index} : assemblePlan plan{index} = image{index} := by kernel_rfl
-theorem fits{index} : fits (File.ofList image{index}).size := by decide
+theorem fits{index} : fits (File.ofList image{index}).size := by decide +kernel
 theorem prints{index} : PrintsWhenRun (.ofList image{index}) "{answer}\\n" := by
-  have line : s!"{{tree{index}.expr.eval}}\\n" = "{answer}\\n" := by decide
+  have line : s!"{{tree{index}.expr.eval}}\\n" = "{answer}\\n" := by decide +kernel
   rw [← line]
   exact certified tree{index} plan{index} image{index} lowering{index} artifact{index} fits{index}
 theorem source{index} : SourceCorrect input{index} image{index} "{answer}\\n" := by
-  exact ⟨tree{index}, parsing{index}, by decide, prints{index}⟩
+  exact ⟨tree{index}, parsing{index}, by decide +kernel, prints{index}⟩
 #print axioms parsing{index}
 #print axioms source{index}
 #print axioms lowering{index}

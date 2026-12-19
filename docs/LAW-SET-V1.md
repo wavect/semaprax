@@ -224,7 +224,7 @@ unknown intent changes at configured managed publication boundaries.
 derived strict report. The host retains the complete diagnostic inventory
 and exact report digest. `changes_from` requires both held snapshots, both
 expected digests and one policy identity. It walks the union of stable law
-IDs in order. Changed semantic digests are replacements. An absent law is
+IDs in order. Changed semantic digests emit removal followed by addition. An absent law is
 an addition or removal. Expression IDs never establish correspondence.
 
 Each `semaprax.strict-law-delta.v1` page retains the current verdict and
@@ -233,3 +233,52 @@ number omitted from this page and next offset. Invalid offsets and page
 sizes fail. A byte budget applies to the whole response. Witness values and
 proof handles stay out of the comparison. A detail read still requires
 normal replay. This library experiment adds no mutation or publication route.
+
+### Held context and local transport
+
+`installed_workflow::check_with_snapshot` uses the ordinary strict evaluator.
+It first matches a selected source postcondition to the retained declaration,
+file, exact predicate and clause position. It binds the installed disposition
+to the snapshot ID. A concrete refutation, inconclusive query, unsupported
+subject, timeout and missing proof remain distinct when the installed tool
+can distinguish them. Capturing a snapshot does not confer any proof token.
+Protected intent drift is rejected upstream. A deleted protected law remains
+a failing requirement, even when it disappears from the current source.
+
+`expand` requires the exact laws, revision, snapshot handle and stable law ID.
+A unique contract supplies the canonical predicate, relevant declaration's
+typed parameters, postcondition result, prior preconditions in execution
+order and a location for editing the implementation. A relational law has
+no editable implementation. Ambiguous source correspondence supplies no
+guessed context. The comparison hashes the typed contract and guards
+separately from source coordinates. Reordering clauses can change the
+obligation ID. Renaming a stable owner cannot silently retarget protected
+intent. No expression identity is used as a cross-revision key.
+
+`guarded_call_detail` is an explicit, additional solver request for an open
+postcondition. It explains the first failure in the entire caller proof.
+The returned path identifies an argument or precondition when applicable.
+A callee or final caller failure has no guessed branch. The strict acceptance
+bit remains unchanged. An abstract counterexample still requires separate
+concrete replay.
+
+The [local NDJSON example](../examples/strict_delta.rs) takes an absolute
+manifest with installed host policy, an absolute Z3 path, its exact version
+line, law ID, source path, declaration and zero-based ensures index. Use
+`cargo run --locked --offline --example strict_delta --` followed by those
+seven arguments. Each request is one JSON line, limited to 8192 bytes.
+For the first two requests use the current revision from `law/status`
+before and after the edit. Substitute the corresponding returned handles.
+
+```json
+{"method":"capture","revision":"REVISION_A"}
+{"method":"capture","revision":"REVISION_B"}
+{"method":"delta","base":"HANDLE_A","current":"HANDLE_B","offset":0,"limit":50,"max_bytes":8192}
+{"method":"expand","current":"HANDLE_B","law":"fresh.law.seventeen","max_bytes":4096}
+```
+
+The example keeps only the two latest successful captures, reopens the host
+policy on every request and exits on a stale or malformed request. Restart
+with a new authenticated base. The legacy CLI and daemon response formats
+are unchanged. The example uses explicit local solver authority. It offers
+no editing, approval or publication operation.

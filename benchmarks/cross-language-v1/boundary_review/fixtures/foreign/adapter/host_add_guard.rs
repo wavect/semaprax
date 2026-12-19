@@ -2,5 +2,9 @@
 // The boundary review binds these exact bytes by digest to show that a changed
 // adapter invalidates a review. It does not authenticate adapter provenance.
 pub fn guard_i64_return(value: i64) -> Result<i64, u32> {
-    if (0..=50).contains(&value) { Ok(value) } else { Err(40909) }
+    if (0..=50).contains(&value) {
+        Ok(value)
+    } else {
+        Err(40909)
+    }
 }

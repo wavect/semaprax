@@ -8,6 +8,9 @@ is pinned throughout. No matched Rattle worker or paid model trial has run.
 
 The [second review](RATTLE-SECOND-REVIEW.md) covers #1023 through #1028,
 including the compact verdict response to the dense-edit regression.
+The [third review](RATTLE-THIRD-REVIEW.md) covers #1029 through #1033,
+including caller compatibility, read-only formatter edits, filesystem
+staging, human diagnostic fields and per-density cost checks.
 
 ## What to take from Rattle
 

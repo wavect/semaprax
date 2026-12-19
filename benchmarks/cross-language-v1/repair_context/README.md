@@ -331,7 +331,10 @@ Canonical text came from the same existing 0.11.0 compiler identified in
 [the contract review](contract-focus.json). A standalone Rust harness
 compiled the branch's `src/cli/fmt/preview.rs` with its exact digest and
 line-number helpers. Two passes gave identical outputs. This isolates
-the encoder from CLI dispatch. It does not measure end-to-end CLI runtime.
+the encoder from CLI dispatch. A [separate Linux run](https://github.com/wavect/semaprax/actions/runs/50535837823)
+then reproduced every recorded source, canonical and reply digest with the
+live CLI. Append `--verify-bytes` to repeat that check without a tokenizer.
+This does not measure end-to-end CLI runtime.
 All paths are `demo.spx`. The cost of the request, process and retries is
 excluded. Compare the complete canonical source with the complete JSON reply.
 

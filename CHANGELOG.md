@@ -1,5 +1,6 @@
 ## Rattle comparison experiments (2026-12-19)
 
+- Add [formatter edit previews, staging checks and diagnostic escaping](docs/RATTLE-THIRD-REVIEW.md), a scalar contract compatibility reviewer and exact per-density token comparisons.
 - Add [compact law delivery and restart](docs/RATTLE-SECOND-REVIEW.md), opt-in model pages, a UTF-16 position index and focused checks for result constraints, grammar and build reproducibility.
 - Compare strictly replayed law snapshots, check guarded scalar calls and reuse opaque caller obligations after rechecking edited callees.
 - Add a source evaluator and read-only review tools for contract changes, foreign assumptions, target effects, diagnostic examples and complete model request costs.

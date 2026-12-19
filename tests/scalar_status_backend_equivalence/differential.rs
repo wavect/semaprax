@@ -33,6 +33,8 @@ mod observe;
 mod report;
 #[path = "differential/shrink.rs"]
 mod shrink;
+#[path = "differential/source_oracle.rs"]
+mod source_oracle;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -131,6 +133,7 @@ fn case_set(module: &Module) -> Vec<Case> {
 
 /// Run one module through every requested lane and classify the result.
 fn run_module(module: &Module, root: &Path, lanes: Lanes) -> Run {
+    let expected = source_oracle::evaluate(module);
     let source = module.render();
     let path = root.join(format!("s{:016x}.spx", module.seed));
     std::fs::write(&path, &source).expect("the generated module is writable");
@@ -165,7 +168,12 @@ fn run_module(module: &Module, root: &Path, lanes: Lanes) -> Run {
             }
         }
     }
-    let comparison = observe::compare(&reference, &others);
+    let mut comparison = observe::compare(&reference, &others);
+    for lane in std::iter::once(&reference).chain(&others) {
+        comparison
+            .findings
+            .extend(source_oracle::compare(&expected, lane));
+    }
     Run {
         frontend: frontend.findings,
         reference,
@@ -188,6 +196,18 @@ fn describe(module: &Module, run: &Run, root: &Path, lanes: Lanes) -> String {
         let _ = std::fs::remove_dir_all(&candidate_root);
         let observed = outcome.signature();
         wanted.iter().all(|class| observed.contains(class))
+            && run
+                .comparison
+                .findings
+                .iter()
+                .filter(|finding| finding.class == source_oracle::MISMATCH)
+                .all(|finding| {
+                    outcome.comparison.findings.iter().any(|other| {
+                        other.class == finding.class
+                            && other.case == finding.case
+                            && other.lane == finding.lane
+                    })
+                })
     });
     RunReport {
         seed: module.seed,

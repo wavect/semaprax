@@ -1,0 +1,185 @@
+# Contract review: semantic deltas and law non-vacuity (Rattle comparison, #1004)
+
+A read-only, deterministic Python (stdlib) laboratory with two tools:
+
+- `delta`: for one stable function ID with an unchanged signature, reports
+  which concrete inputs a contract edit loses or gains and which typed results
+  it newly allows or excludes.
+- `laws`: tests what a frozen requirement rules out by checking it against a
+  bounded bank of plausible wrong implementations and degenerate inputs.
+
+Both read authentic `semaprax graph` output (`semaprax.graph.v10`). Neither
+executes supplied code. Reports carry `"authority":"none"` and
+`"approval":"not_granted"`. They never approve a specification, relax a guard
+or bypass #378.
+
+## Admitted subset
+
+This is the direct, pure, call-free scalar subset of
+[Bounded SMT Discharge v1](../../../docs/SMT-DISCHARGE-V1.md): `i64 i32 u8 usize bool`;
+`+ -`; `*` with a literal operand; comparisons; lazy `&& ||`; `! -`; `if`;
+immutable `let`. Non-generic records with scalar leaves are also admitted,
+but only for field reads and construction. Calls, `/ %`, nonlinear `*`,
+variants/`match`, mutation, loops and effects each produce one explicit
+`unsupported` reason. A function is never partially translated.
+
+## Semantics
+
+- **Valid inputs.** An input is valid when every `requires` clause evaluates,
+  in order, to `true` without a checked fault. The first clause that is not
+  true decides the outcome. A *Boolean rejection* (`rejected`) is kept
+  separate from a *predicate fault* (`fault`, such as overflow in
+  `x + 1 > 0`).
+- **SMT encoding.** Each expression is encoded as a value plus a definedness
+  term. The definedness term is guarded on its path, so an operand skipped by
+  short-circuit evaluation or an untaken branch cannot fault.
+- **Delta queries.**
+  - `inputs.lost.{rejected,fault}`: accepted before, excluded now.
+  - `inputs.gained.{rejected,fault}`: the reverse direction.
+  - `exclusions.{now_fault,no_longer_fault}`: inputs excluded on both sides
+    whose exclusion changed between a Boolean rejection and a fault.
+  - `results.{newly_allowed,lost}.{rejected,fault}`: over the common domain,
+    a typed result one postcondition accepts and the other excludes.
+  - `domain.{old,new,common}`: each domain is reported as `nonempty`,
+    `empty` or `unestablished`.
+- **Replay.** Before any `sat` model is reported, it is replayed by
+  `checked_eval.py`, an independent checked evaluator (left-to-right, lazy,
+  trapping). A result witness is labeled `specification_witness`, because
+  neither implementation need ever produce it.
+- **Outcomes stay distinct:**
+  - `witness`: a difference is disproved-equivalent
+  - `established_none`: `unsat`
+  - `vacuous`: the gating domain is empty
+  - `unknown`
+  - `timeout`
+  - `unsupported`
+  - `replay_mismatch`
+  - `solver_failure`
+  - `not_provisioned`
+  - `unestablished_domain`
+
+  The overall status is one of `different`, `equivalent_established`,
+  `vacuous`, `inconclusive`, `unsupported` or `inconsistent`.
+  `inconsistent` means a finite enumeration contradicted an `unsat`.
+- **Redaction.** Values are redacted by default. Pass `--reveal-values` to
+  include them.
+- **Reviewer explanation.** The report lists changed clause slots with their
+  rendered checked expressions, links in the form `<source>#requires.0`, and
+  the fault expression IDs.
+- **Structural report.** The structural per-slot projection digests are
+  retained.
+- **Law assessment.** Mutants are type-preserving rewrites of the checked
+  body, held only in memory: `noop`, `constant_success`, `drop_operand`,
+  `swap_operands`, `commute`, `wrong_boundary`, `omit_then`/`omit_else` and
+  `identity_swap`. The bank holds at most 64. Invalid mutants (type error,
+  identical to the original, no parameter of the result type) are rejected
+  before scoring.
+  - **Mutant statuses:**
+    - `killed`: lists each protected clause, or `checked_operation_failure`
+    - `surviving_with_difference`: with a distinguishing example
+    - `equivalent_within_enumerated_domain`
+    - `equivalent_within_approved_domain_smt`
+    - `invalid`
+    - `inconclusive`: empty domain, timeout or unknown
+    - `unsupported`
+  - **Independent scenarios** are reported separately from the protected
+    clauses. An `expected_result` scenario lists which mutants it rejects.
+    For an `undesirable_result` or an `excluded_input` scenario, the report
+    says whether the specification allows it.
+  - **Branch reachability** is reported over the enumerated approved domain.
+  - `missing_distinctions` lists the review questions, highest value first,
+    and links to #1011.
+
+## Binding and replay
+
+Each `.spx` source is read once and its bytes are hashed. A copy is then
+compiled in a private temporary directory, so the graph always belongs to the
+hashed bytes. The report binds:
+
+- source and graph digests, the graph revision, the function ID and the policy;
+- the requirement digest (`laws` only);
+- the analyzer file digest, compiler binary digest, and Z3 path, digest and
+  version.
+
+`verify-delta` and `verify-laws` first compare the current input digests
+(exit 3, `source_drift`). They then recompute from the explicitly supplied
+inputs and compare every byte (exit 4, `report_mismatch`). Facts inside a
+submitted report are never trusted.
+
+## Commands
+
+```sh
+CR=benchmarks/cross-language-v1/contract_review
+python3 $CR/review.py delta --function review.ge_to_gt \
+  --old-source $CR/fixtures/delta_old.spx --new-source $CR/fixtures/delta_new.spx \
+  --semaprax "$PWD/target/debug/semaprax" --z3 /absolute/path/to/z3 \
+  --finite-bound 3 --output /tmp/delta.json
+python3 $CR/review.py verify-delta --report /tmp/delta.json [same inputs as above, without --output]
+python3 $CR/review.py laws --source examples/law-packs/money-state.spx \
+  --requirement $CR/fixtures/transfer_exact.json --semaprax "$PWD/target/debug/semaprax"
+```
+
+`--old-graph/--new-graph/--graph` accept a pre-rendered graph. That binds only
+the graph bytes (`"binding":"graph_only"`).
+
+## Tests
+
+```sh
+# Offline: authentic snapshot + labeled JSON mutants; no compiler or solver.
+python3 -m unittest discover -s benchmarks/cross-language-v1/contract_review -p 'test_*.py' -v
+
+# Full: real compiler and Z3 (both absolute paths; otherwise those classes skip).
+cargo build --locked -p semaprax
+SEMAPRAX_BIN="$PWD/target/debug/semaprax" SEMAPRAX_SMT_Z3_PATH=/absolute/path/to/z3 \
+  python3 -m unittest discover -s benchmarks/cross-language-v1/contract_review -p 'test_*.py' -v
+```
+
+**Fixtures:**
+
+- `delta_old.spx` and `delta_new.spx` cover these cases:
+  - `x >= 0` changed to `x > 0` loses the input 0
+  - an exact result weakened to a range
+  - an equivalent reordering of total clauses
+  - contradictory preconditions
+  - disjoint domains
+  - overflow inside a predicate
+  - a skipped failing operand (lazy) versus an eager faulting operand
+- `conservation_only.spx` is a hypothetical specification edit of the
+  money/state `law07.transfer`. It keeps only the conservation clause.
+- The `transfer_*.json` and `attempt_*.json` files are frozen requirements.
+  They cover an empty domain and an unreachable success branch.
+
+## Project candidate cross-check
+
+Run the ignored test with both executables explicitly provisioned.
+
+```sh
+SEMAPRAX_OPT_PYTHON="$(command -v python3)" SEMAPRAX_SMT_Z3_PATH="$(command -v z3)" \
+  cargo test --locked -p semaprax --test project_candidate semantic_delta_lost_input -- --ignored
+```
+
+The existing Project candidate harness checks the redacted solver witness and
+enumeration counts against concrete interpreter outcomes from both sources at
+every integer in [-3, 3]. The structural candidate report remains available
+unchanged. The semantic report is a separate read-only consumer.
+
+## Limits
+
+- The mutation bank rewrites typed expressions in memory. Re-admission in
+  disposable Projects and integration with Requirement Traceability v1 remain open.
+- **Dependencies are trivial.** Dependency and protected-dependency lists are
+  empty by construction, because the admitted subset is call-free.
+- **Source links point to slots.** Source links name clause slots
+  (`file#requires.0`), not byte spans; the graph carries no spans. Clause text
+  is rendered from the checked graph, not taken from source.
+- **Weak process bounds.** Z3 output is capped after capture (not streamed).
+  There are no memory or process-tree limits, only `-T` and a wall clock.
+- **Timeout control is a test double.** The deterministic timeout control
+  injects a runner that raises the timeout; it is not a real slow solver.
+- **Reachability is enumeration-only.** Branch reachability is computed only
+  over an enumerated domain (the cap is 200,000 inputs). Larger domains report
+  `not_enumerated`.
+- **Shared loader.** Replay is independent of the SMT encoder but shares the
+  graph loader.
+- **Scores are not proofs.** A finite score establishes neither completeness
+  nor intent.

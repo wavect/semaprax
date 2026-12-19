@@ -90,7 +90,7 @@ semaprax add . std.num "^0.1.0"   # appends one [dependencies] row
 
 | Version | Example | Meaning |
 | --- | --- | --- |
-| Compiler | `0.9.0` | `semaprax version`. |
+| Compiler | `0.11.0` | `semaprax version`. |
 | Manifest schema | `semaprax.manifest.v1` | Grammar of this file. |
 | Your package | `version = "0.1.0"` | Your project's own version. |
 
@@ -102,7 +102,7 @@ not mean you change your manifest schema.
 Native law files need `schema = "semaprax.manifest.v2"` and
 `[modules] law_sources`. A law file also appears in `sources`. See
 [Laws and proofs](../language/laws.md) and the
-[native-law example](https://github.com/wavect/semaprax/tree/main/examples/native-law-project).
+[native-law example](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/examples/native-law-project).
 
 ## Recognize the older frozen layout
 
@@ -113,6 +113,6 @@ projects use `semaprax new`. `add` and `[dependencies]` need the table layout
 (`SPX-J127` otherwise).
 
 **Next:** [Choose a profile](profiles.md), then [build a target](targets.md).
-References: [Package Manifest v1](https://github.com/wavect/semaprax/blob/main/docs/PACKAGE-MANIFEST-V1.md),
-[v2](https://github.com/wavect/semaprax/blob/main/docs/PACKAGE-MANIFEST-V2.md),
-[Project Dependencies v1](https://github.com/wavect/semaprax/blob/main/docs/PROJECT-DEPENDENCIES-V1.md).
+References: [Package Manifest v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PACKAGE-MANIFEST-V1.md),
+[v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PACKAGE-MANIFEST-V2.md),
+[Project Dependencies v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROJECT-DEPENDENCIES-V1.md).

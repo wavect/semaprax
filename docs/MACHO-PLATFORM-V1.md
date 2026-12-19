@@ -1,5 +1,9 @@
 # Inspecting Mach-O platform metadata
 
+Status: development source reference for the checks described below.
+
+Audience: contributors, tool authors and reviewers.
+
 Run the reader with an explicit expected CPU and Apple platform.
 
 ```sh

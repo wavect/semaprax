@@ -3,7 +3,9 @@
 <img src="assets/ernesto/ernesto.png" alt="Ernesto, the official Semaprax mascot" width="180">
 
 Ernesto, the Semaprax mascot, guides you from one `.spx` file to a checked,
-tested project. This handbook matches Semaprax **0.9.0**.
+tested project. This handbook follows the **0.11.0 development source**.
+See the [source tour](getting-started/source-tour.md) for the exact checkout and
+features you may be missing in a downloaded compiler.
 
 > Semaprax is **beta software**. Syntax, protocols, and binary interfaces can
 > change. Use it to experiment and prototype, not for production or
@@ -11,8 +13,8 @@ tested project. This handbook matches Semaprax **0.9.0**.
 
 ## Start here
 
-1. [Install Semaprax](getting-started/install.md). It has a one-command
-   installer and a Homebrew formula.
+1. [Install Semaprax](getting-started/install.md). Choose a source build for this edition
+   or a published binary for the first program.
 2. [Write and run your first program](getting-started/first-program.md).
 3. [Create a project](getting-started/first-project.md) with modules and tests.
 

@@ -1,5 +1,9 @@
 # Windows checkout path audit
 
+Status: development source reference for the checks described below.
+
+Audience: contributors, tool authors and reviewers.
+
 Run this read-only audit from a Git checkout to inspect its tracked path list.
 
 ```sh

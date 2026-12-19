@@ -5,10 +5,9 @@ keep the handbook complete when a release adds commands or features.
 
 ## Source baseline
 
-This edition describes Semaprax 0.9.0, tag
-[`v0.9.0`](https://github.com/wavect/semaprax/tree/v0.9.0). Implementation links
-below point at that tag. Topic guides link to the living specifications on
-`main`. When you reproduce a result, record the version and the commit.
+This edition follows [development commit `f76d70a56`](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2)
+on `codex/rattle-opt`. Use the [source tour](../getting-started/source-tour.md)
+to reproduce it. The package version alone cannot identify a checkout.
 
 ## Follow a source file through the compiler
 
@@ -28,25 +27,25 @@ different objects: keep the producing command and revision with each.
 
 | Topic | Code and spec | Handbook page |
 | --- | --- | --- |
-| Commands and flags | [CLI catalog](https://github.com/wavect/semaprax/blob/v0.9.0/src/cli/help.rs), [dispatch](https://github.com/wavect/semaprax/blob/v0.9.0/src/cli_driver.rs) | [Command catalog](commands.md) |
-| Single-file run and stdout | [Source execution](https://github.com/wavect/semaprax/blob/v0.9.0/src/cli_driver/source_execution.rs) | [First program](../getting-started/first-program.md) |
-| Project creation | [Project creator](https://github.com/wavect/semaprax/blob/v0.9.0/src/project/create.rs) | [First project](../getting-started/first-project.md) |
-| Linked functions and profiles | [HIR linker](https://github.com/wavect/semaprax/blob/v0.9.0/src/hir/workspace_link.rs) | [Profiles](../projects/profiles.md) |
-| Law declarations and proof binding | [Law parser](https://github.com/wavect/semaprax/blob/v0.9.0/src/native_law_source.rs), [proof binding](https://github.com/wavect/semaprax/blob/v0.9.0/src/assurance_manifest/law_set/native_proof.rs), [example manifest](https://github.com/wavect/semaprax/blob/v0.9.0/examples/native-law-project/semaprax.toml) | [Laws](../language/laws.md) |
-| Agent runtime, recovery, migration | [Runtime v2](https://github.com/wavect/semaprax/blob/v0.9.0/src/agent_runtime_v2.rs), [lifecycle](https://github.com/wavect/semaprax/blob/v0.9.0/docs/AGENT-ITERATIVE-LIFECYCLE-V2.md) | [Agent programs](../agents/programs.md), [Recovery](../agents/recovery.md) |
-| Rust API index and bindings | [Index](https://github.com/wavect/semaprax/blob/v0.9.0/src/rust_api_index/mod.rs), [binding](https://github.com/wavect/semaprax/blob/v0.9.0/src/native_rust_binding.rs), [builder](https://github.com/wavect/semaprax/tree/v0.9.0/crates/semaprax-native-rust-interop-builder) | [Integrations](../projects/integrations.md) |
-| Token reports | [Report helper](https://github.com/wavect/semaprax/blob/v0.9.0/scripts/token_report.py), [measurement](https://github.com/wavect/semaprax/blob/v0.9.0/scripts/token_measurement.py) | [Context performance](../practices/context-performance.md) |
-| Semantic cache | [Cache contract](https://github.com/wavect/semaprax/blob/v0.9.0/docs/PERSISTENT-SEMANTIC-CACHE-V1.md) | [Context performance](../practices/context-performance.md) |
-| Registry front | [Registry CLI](https://github.com/wavect/semaprax/blob/v0.9.0/src/cli/registry.rs), [registry rules](https://github.com/wavect/semaprax/tree/v0.9.0/src/package_registry) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
-| Audit capsules and workflows | [Capsule](https://github.com/wavect/semaprax/blob/v0.9.0/src/audit_capsule.rs), [workflow engine](https://github.com/wavect/semaprax/tree/v0.9.0/src/typed_workflow) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
-| Harness | [Harness crate](https://github.com/wavect/semaprax/tree/v0.9.0/crates/semaprax-harness), [adapters](https://github.com/wavect/semaprax/tree/v0.9.0/packages/semaprax-harness-adapters) | [Harness](../tools/harness.md) |
-| Editor | [Extension guide](https://github.com/wavect/semaprax/blob/v0.9.0/editors/vscode/README.md) | [VS Code](../getting-started/editor.md) |
-| Documentation tests | [Harness](https://github.com/wavect/semaprax/blob/v0.9.0/tests/documentation.rs), [examples](https://github.com/wavect/semaprax/blob/v0.9.0/examples/README.md) | [Testing](../practices/testing.md) |
+| Commands and flags | [CLI catalog](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli/help.rs), [dispatch](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli_driver.rs) | [Command catalog](commands.md) |
+| Single-file run and stdout | [Source execution](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli_driver/source_execution.rs) | [First program](../getting-started/first-program.md) |
+| Project creation | [Project creator](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/project/create.rs) | [First project](../getting-started/first-project.md) |
+| Linked functions and profiles | [HIR linker](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/hir/workspace_link.rs) | [Profiles](../projects/profiles.md) |
+| Law declarations and proof binding | [Law parser](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/native_law_source.rs), [proof binding](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/assurance_manifest/law_set/native_proof.rs), [example manifest](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/examples/native-law-project/semaprax.toml) | [Laws](../language/laws.md) |
+| Agent runtime, recovery, migration | [Runtime v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/agent_runtime_v2.rs), [lifecycle](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AGENT-ITERATIVE-LIFECYCLE-V2.md) | [Agent programs](../agents/programs.md), [Recovery](../agents/recovery.md) |
+| Rust API index and bindings | [Index](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/rust_api_index/mod.rs), [binding](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/native_rust_binding.rs), [builder](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/crates/semaprax-native-rust-interop-builder) | [Integrations](../projects/integrations.md) |
+| Token reports | [Report helper](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token_report.py), [measurement](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token_measurement.py) | [Context performance](../practices/context-performance.md) |
+| Semantic cache | [Cache contract](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PERSISTENT-SEMANTIC-CACHE-V1.md) | [Context performance](../practices/context-performance.md) |
+| Registry front | [Registry CLI](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli/registry.rs), [registry rules](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/src/package_registry) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
+| Audit capsules and workflows | [Capsule](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/audit_capsule.rs), [workflow engine](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/src/typed_workflow) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
+| Harness | [Harness crate](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/crates/semaprax-harness), [adapters](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/packages/semaprax-harness-adapters) | [Harness](../tools/harness.md) |
+| Editor | [Extension guide](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/editors/vscode/README.md) | [VS Code](../getting-started/editor.md) |
+| Documentation tests | [Harness](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/tests/documentation.rs), [examples](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/examples/README.md) | [Testing](../practices/testing.md) |
 
-The [architecture map](https://github.com/wavect/semaprax/blob/main/docs/ARCHITECTURE.md)
+The [architecture map](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/ARCHITECTURE.md)
 has the full module map. The
-[completion matrix](https://github.com/wavect/semaprax/blob/main/docs/COMPLETION-MATRIX.md)
-and [quality gates](https://github.com/wavect/semaprax/blob/main/docs/QUALITY-GATES.md)
+[completion matrix](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/COMPLETION-MATRIX.md)
+and [quality gates](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/QUALITY-GATES.md)
 say what is implemented and how it is tested. Read a gate for its named subject
 and target; a module name does not prove a test result.
 
@@ -92,16 +91,16 @@ for c in $(cat commands.txt); do
 done
 ```
 
-The 0.9.0 audit lists 132 commands and no missing name. [Command catalog](commands.md)
+The source catalog has 135 public and three full-toolchain command names. [Command catalog](commands.md)
 spells every command in full, so a new command must be added there with its
 page. A hit in `grep` shows a mention, not an explanation; open the page.
 Also read `crates/semaprax-harness/src/cli.rs` for harness verbs, which `help all`
 does not list.
 
 **2. Features.** Read the new rows and status changes in the
-[completion matrix](https://github.com/wavect/semaprax/blob/main/docs/COMPLETION-MATRIX.md)
+[completion matrix](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/COMPLETION-MATRIX.md)
 and the release section of the
-[changelog](https://github.com/wavect/semaprax/blob/main/CHANGELOG.md). Give each
+[changelog](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/CHANGELOG.md). Give each
 user-visible item a row in the tables below.
 
 **3. Language and library.** Compare `semaprax help language` and `semaprax help
@@ -114,14 +113,14 @@ to [Diagnostics reference](diagnostics.md).
 
 **5. Examples.** Run the compiler-backed check above.
 
-### Coverage by area (0.9.0)
+### Coverage by area (development source)
 
 "Page" is where a reader learns it. "Overview" means one section or a short entry
 with a link to the spec. "Not in the handbook" means private, internal or not shipped.
 
 | Area | Page | Depth |
 | --- | --- | --- |
-| Install by archive, Homebrew, release verify | [Install](../getting-started/install.md), [Shipping](../projects/shipping.md) | Full for 0.8.0 archives. The 0.9.0 installers, five targets and WinGet are pending the post-release install rewrite. |
+| Install by archive, Homebrew, release verify | [Install](../getting-started/install.md), [Shipping](../projects/shipping.md) | Five archive targets and installer instructions. Check the package manager separately. |
 | First program, project, editor, Configure Compiler | [Getting started](../getting-started/first-program.md), [VS Code](../getting-started/editor.md) | Full |
 | Language: scalars, control flow, records, variants, classes, generics, closures, matching, loops, iterators, collections, Box | [Language chapters](../language/essentials.md) | Full |
 | Ownership, borrow, strings, bytes, resources, cleanup, `unsafe`, session protocols, laws | [Ownership](../language/ownership.md), [Resources](../language/resources.md), [Contracts and effects](../language/contracts-effects.md), [Laws](../language/laws.md) | Full |
@@ -139,7 +138,7 @@ with a link to the spec. "Not in the handbook" means private, internal or not sh
 | Capability manifest, protocol check, SIMD, region report, hygienic generation, plugin manifest, UI schema | [Specialist commands](../tools/specialist-commands.md) | Overview |
 | WIT and components | [Specialist commands](../tools/specialist-commands.md) | Overview, labeled not a product |
 | Assurance policy, proofs, property tests | [Shipping](../projects/shipping.md), [Laws](../language/laws.md), [Testing](../practices/testing.md) | Full |
-| Standard library | [Standard library](stdlib.md) | All 47 packages listed |
+| Standard library | [Standard library](stdlib.md) | 52 packages across 53 modules |
 | Diagnostics and fixes, `fix`, `repair` | [Diagnostics](diagnostics.md), [Debugging](../practices/debugging.md) | Full |
 | Doctor, version, quality plan | [Targets](../projects/targets.md#check-the-environment), [Specialist commands](../tools/specialist-commands.md) | Full |
 | Retention metadata stores | [Specialist commands](../tools/specialist-commands.md) | Overview |
@@ -151,8 +150,8 @@ with a link to the spec. "Not in the handbook" means private, internal or not sh
 
 | Changelog item | Page |
 | --- | --- |
-| One-command installers, version pinning, receipts, uninstall | [Install](../getting-started/install.md), pending rewrite |
-| `aarch64-unknown-linux-gnu` and `x86_64-apple-darwin` archives, glibc 2.35 baseline | [Install](../getting-started/install.md), pending rewrite |
+| One-command installers, version pinning, receipts, uninstall | [Install](../getting-started/install.md) |
+| `aarch64-unknown-linux-gnu` and `x86_64-apple-darwin` archives, glibc 2.35 baseline | [Install](../getting-started/install.md) |
 | Homebrew tap (covered), WinGet manifests (pending) | [Install](../getting-started/install.md) |
 | VS Code Configure Compiler and status item | [VS Code](../getting-started/editor.md) |
 | Hot-reload stdin and framing fixes | [Targets](../projects/targets.md#edit-and-re-run-hot-reload) |

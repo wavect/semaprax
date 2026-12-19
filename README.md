@@ -26,9 +26,13 @@ Build runtime agents whose proposals must pass checked code before they can act.
 
 <div align="center">
 
-Follow his [two-minute visual tour](handbook/getting-started/see-it-in-action.md), then try the commands yourself.
+Follow the [two-minute visual tour](handbook/getting-started/see-it-in-action.md), then try the commands yourself.
 
 </div>
+
+**Working from source?** [Follow one edit through the compiler](handbook/getting-started/source-tour.md).
+See how to preview formatting, find one error among 33 and tell whether a
+shorter proof report still answers your question.
 
 ## Why Semaprax?
 
@@ -63,7 +67,7 @@ without an AI model or API key.
 ### Install a published release and run your first project
 
 Download the archive for your computer from the
-[latest release](https://github.com/wavect/semaprax/releases/latest) (the v0.9.0
+[latest release](https://github.com/wavect/semaprax/releases/latest) (the v0.10.1
 archives cover Apple Silicon and Intel macOS, x86-64 and ARM64 GNU/Linux,
 and x86-64 Windows), verify it
 against `SHA256SUMS`, and put it on your `PATH`. The
@@ -86,16 +90,17 @@ packages, or access the network. The
 [full quickstart](handbook/getting-started/first-project.md) takes the project
 further.
 
-### Build from source (latest `main`, contributors)
+### Build from source (development snapshot)
 
 Source builds need **Git and Rust/Cargo 1.88+**. The two commands below use the
 checker and interpreter; they do not require Clang, Node.js, or a model
 provider. Cargo may download Rust dependencies and compile the toolchain on the
-first run. `main` can contain features that no published release has yet.
+first run. The checkout below reproduces the source used in this guide.
 
 ```sh
 git clone https://github.com/wavect/semaprax.git
 cd semaprax
+git switch --detach f76d70a561c95028a336f20f7c83df85c88710b2
 
 cargo run --locked -p semaprax -- check examples/meaning.spx
 cargo run --locked -p semaprax -- run examples/meaning.spx
@@ -387,7 +392,7 @@ build, payment, or publication authority.
 There is executable language, graph, semantic-change, runtime, and host-integration
 work to explore today. There is not yet a production application toolchain,
 a stable general ownership/lifetime system or public ABI, a complete package
-ecosystem, or universal target support. Latest `main` also contains work beyond
+ecosystem, or universal target support. The development branch also contains work beyond
 the published release; a development-tree capability is not automatically
 available in a downloaded archive.
 

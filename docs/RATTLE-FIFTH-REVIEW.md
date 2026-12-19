@@ -1,5 +1,9 @@
 # Fifth Rattle review, 19 December 2026
 
+Status: branch experiment record. Results apply only to the cases described here.
+
+Audience: contributors, tool authors and reviewers.
+
 **A client that already holds an entire Project can avoid receiving the
 same paths and digests for every edit.** A client that has only one source
 needs a different response. This review tests that distinction and checks

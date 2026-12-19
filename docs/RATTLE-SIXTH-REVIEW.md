@@ -1,5 +1,9 @@
 # Sixth Rattle review, 19 December 2026
 
+Status: branch experiment record. Results apply only to the cases described here.
+
+Audience: contributors, tool authors and reviewers.
+
 **When the first 32 diagnostics describe one mistake, how does an agent
 find the 33rd?** Our test case has 32 functions with the wrong return
 type and a final reference to an unknown value. The ordinary SEMAPRAX

@@ -42,6 +42,6 @@ or physical-device evidence needs its own record. The same honesty applies to
 this handbook: where a feature is private, experimental or main-only, the page
 says so.
 
-Specs: [Audit Capsule v1](https://github.com/wavect/semaprax/blob/main/docs/AUDIT-CAPSULE-V1.md),
-[Release signing policy](https://github.com/wavect/semaprax/blob/main/docs/RELEASE-SIGNING-POLICY-V1.md),
-[Registry trust](https://github.com/wavect/semaprax/blob/main/docs/PACKAGE-REGISTRY-TRUST-V2.md).
+Specs: [Audit Capsule v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AUDIT-CAPSULE-V1.md),
+[Release signing policy](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RELEASE-SIGNING-POLICY-V1.md),
+[Registry trust](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PACKAGE-REGISTRY-TRUST-V2.md).

@@ -1,7 +1,7 @@
 # Diagnostics reference
 
-Every diagnostic carries a stable code, `SPX-` plus a family letter and digits.
-Match on the code, not the message wording. The letter says which part of the
+Every diagnostic carries a stable code, `SPX-` followed by a family such as `T` or `LW` and a number.
+Match on the code, not the message wording. The family says which part of the
 toolchain refused your input.
 
 ```text
@@ -10,7 +10,8 @@ error[SPX-U103]: `mut` is only allowed on local `let` bindings; parameters are i
 ```
 
 The `help:` line is usually the fix. Fix the first diagnostic first; later ones
-often follow from it.
+often follow from it. [Filter a long report](../practices/debugging.md) to
+find a particular code while keeping the total count visible.
 
 ## Look a code up
 

@@ -1,5 +1,9 @@
 # Seventh Rattle review, 19 December 2026
 
+Status: branch experiment record. Results apply only to the cases described here.
+
+Audience: contributors, tool authors and reviewers.
+
 **A target name answers too few questions for deployment.** An agent
 choosing `native` needs to know whether the Project permits the family,
 whether this particular profile can build it, what the artifact requires

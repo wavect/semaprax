@@ -1,5 +1,9 @@
 # Second Rattle review, 19 December 2026
 
+Status: branch experiment record. Results apply only to the cases described here.
+
+Audience: contributors, tool authors and reviewers.
+
 **Make the next correct edit cheaper while keeping its evidence inspectable.**
 On the 100-law trace, sending the changed proof details can cost more than
 asking for everything again. An agent deciding *where* to work needs verdicts

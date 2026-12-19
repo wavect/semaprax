@@ -1,6 +1,6 @@
 # Changelog summary
 
-Status: public release summary; v0.9.0 was published on 11 October 2026.
+Status: development overview and historical release notes.
 Audience: users and contributors who need the recent changes.
 
 This is a quick orientation, not a feature-support claim. For exact changes, read
@@ -8,7 +8,15 @@ the [full changelog](https://github.com/wavect/semaprax/blob/main/CHANGELOG.md).
 For implementation status and required evidence, use the
 [completion matrix](COMPLETION-MATRIX.md).
 
-Published release and exact-tag evidence: [v0.9.0](https://github.com/wavect/semaprax/releases/tag/v0.9.0),
+## Development source (0.11.0)
+
+Start with [one edit](../handbook/getting-started/source-tour.md). The CLI can
+preview formatting and show diagnostic pages. The [Rattle experiments](RATTLE-OPT-V1.md)
+measure how much information an agent needs after a change. Their results
+are specific to the tested tasks. The [v0.10.1 release](https://github.com/wavect/semaprax/releases/tag/v0.10.1)
+is a separate download.
+
+Historical release and exact-tag evidence: [v0.9.0](https://github.com/wavect/semaprax/releases/tag/v0.9.0),
 [hosted gate](https://github.com/wavect/semaprax/actions/runs/38131350918).
 
 ## 0.9.0 highlights
@@ -27,7 +35,7 @@ Published release and exact-tag evidence: [v0.9.0](https://github.com/wavect/sem
   status names, a native `let mut` Copy operand-order fix, and harness
   hardening. See the changelog for the exact list.
 
-The source package version is `0.9.0`. Check the tag and hosted release
+The source package version at that tag was `0.9.0`. Check the tag and hosted release
 workflow for tag and archive status.
 
 ## v0.8.0 historical summary
@@ -120,13 +128,12 @@ attempts are recorded separately. See
   owner identities in the signing certificate. This implementation does not
   establish a signed release before the exact tag gate passes.
 
-## Latest published archives: v0.9.0
+## Published archives for v0.10.1
 
-The [v0.9.0 release page](https://github.com/wavect/semaprax/releases/tag/v0.9.0)
+The [v0.10.1 release page](https://github.com/wavect/semaprax/releases/tag/v0.10.1)
 lists native archives for Apple Silicon and Intel macOS, x86-64 and ARM64
 GNU/Linux, and Windows x86-64, alongside both installers, checksums and
-per-target release attestations. Homebrew serves v0.9.0 on both macOS
-architectures; WinGet public indexing is pending Microsoft review.
+per-target release attestations. Check package manager versions separately.
 
 ## Earlier milestones
 

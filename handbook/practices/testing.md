@@ -162,5 +162,5 @@ It formats temporary copies, checks and runs every marked example, compares
 output, and verifies links and chapter navigation. `--structure-only` skips the
 compiler. Unmarked snippets are not run.
 
-References: [Project Test Cases v1](https://github.com/wavect/semaprax/blob/main/docs/PROJECT-TEST-CASES-V1.md),
-[Property-Test Generation v1](https://github.com/wavect/semaprax/blob/main/docs/PROPERTY-TESTS-V1.md).
+References: [Project Test Cases v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROJECT-TEST-CASES-V1.md),
+[Property-Test Generation v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROPERTY-TESTS-V1.md).

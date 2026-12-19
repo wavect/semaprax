@@ -1,5 +1,9 @@
 # Fourth Rattle review, 19 December 2026
 
+Status: branch experiment record. Results apply only to the cases described here.
+
+Audience: contributors, tool authors and reviewers.
+
 **A compact answer is useful only if it preserves what the next tool needs.**
 In the previous trial, two whitespace changes could exhaust a 4 KiB
 replacement budget. In this pass, one legal declaration could become two

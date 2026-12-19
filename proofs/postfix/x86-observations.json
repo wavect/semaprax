@@ -1,0 +1,119 @@
+{
+  "cases": [
+    {
+      "exit": 0,
+      "image": "sha256:0312b421ada395e7f1ebed3a6145a9ca462a576856151e7dbe9e7751b625e382",
+      "name": "sample",
+      "size": 173,
+      "source": "sha256:7c28614451bd1f13437af0b796e2d9ea7c2304106f27131a009c2ffcfdc71d40",
+      "stdout": "ebffffffffffffff",
+      "value": -21
+    },
+    {
+      "exit": 0,
+      "image": "sha256:c8554655fa3962c8eff0981fda5b89b72d4bcd76b65c30178e08929d37b831e4",
+      "name": "subtract",
+      "size": 159,
+      "source": "sha256:f3ee29d4a24172db400811073260bcae6c1ca23fcc5d145a7a1068f75b50b0d0",
+      "stdout": "0500000000000000",
+      "value": 5
+    },
+    {
+      "exit": 0,
+      "image": "sha256:aaf3fafd1d690c2837b28fb932ac83969bd660f949b14ecf77cc3e08969e5a69",
+      "name": "negative",
+      "size": 159,
+      "source": "sha256:297436df7c80cee38d6427ebd9d3cda36ad254c91d3f3ea60dfb0454b5394e60",
+      "stdout": "fbffffffffffffff",
+      "value": -5
+    },
+    {
+      "exit": 0,
+      "image": "sha256:c95c830c9cb79a1b247e8a1117d1249e222b78291ade2db2ebb1d6906d3b7421",
+      "name": "balanced",
+      "size": 176,
+      "source": "sha256:24026c60284c5cf01213ae49d9bbc1f442179f85048def3da3b189ddf451918f",
+      "stdout": "f9ffffffffffffff",
+      "value": -7
+    },
+    {
+      "exit": 0,
+      "image": "sha256:2aec248bfbc97659a26e93275febc710c4a6a15e52322fc6a1d0739af5ee68f4",
+      "name": "zero",
+      "size": 151,
+      "source": "sha256:5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+      "stdout": "0000000000000000",
+      "value": 0
+    },
+    {
+      "exit": 0,
+      "image": "sha256:1b63e2264b666f9eb49e3bcb478b0ebd93ae4270bf925c6af40db560e97c6348",
+      "name": "depth",
+      "size": 207,
+      "source": "sha256:1a2712eb37b0e8090bb6230af39e987877c5a1b2fe7eafd02a938f6aef166f20",
+      "stdout": "2c00000000000000",
+      "value": 44
+    },
+    {
+      "exit": 0,
+      "image": "sha256:253744afd073e1ed2ca09cc311e5b0d82ebbc1bf5061b519fcb1bac4785584ef",
+      "name": "multiplication",
+      "size": 286,
+      "source": "sha256:78b2a41b028523651f3fc5c86abe5106dc368a4b9bbad8d616736e39badd8200",
+      "stdout": "813e1ee24f950600",
+      "value": 1853020188851841
+    },
+    {
+      "exit": 0,
+      "image": "sha256:59b27c99221cb22e68a552e0c1909bde47b0a6e9f147a3eff1dd9b492cee3662",
+      "name": "token_limit",
+      "size": 301,
+      "source": "sha256:2c124e92010db8ceaa8ec97b214316a6f9a4738d5a72e69df854faa93e92771a",
+      "stdout": "0100000000000000",
+      "value": 1
+    },
+    {
+      "exit": 0,
+      "image": "sha256:b096879ec8e303d82d67f7723dbf75c6a34cbdd7d8c87c524dc4cebb5fb0e9aa",
+      "name": "whitespace",
+      "size": 151,
+      "source": "sha256:126d46c9b760bf66da91e9246a6a3f503481a4fa3478174e402349e2b7484dde",
+      "stdout": "0100000000000000",
+      "value": 1
+    }
+  ],
+  "compiler": {
+    "agent_skill_digest": "sha256:9001b7e1a93f5551007a8309bea2c917dd59f3d64c98990c3ac08e002f98556a",
+    "commit": "d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd",
+    "executable_sha256": "sha256:ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59",
+    "version": "0.10.1"
+  },
+  "kernel": {
+    "cases": 9,
+    "images": [
+      "0312b421ada395e7f1ebed3a6145a9ca462a576856151e7dbe9e7751b625e382",
+      "c8554655fa3962c8eff0981fda5b89b72d4bcd76b65c30178e08929d37b831e4",
+      "aaf3fafd1d690c2837b28fb932ac83969bd660f949b14ecf77cc3e08969e5a69",
+      "c95c830c9cb79a1b247e8a1117d1249e222b78291ade2db2ebb1d6906d3b7421",
+      "2aec248bfbc97659a26e93275febc710c4a6a15e52322fc6a1d0739af5ee68f4",
+      "1b63e2264b666f9eb49e3bcb478b0ebd93ae4270bf925c6af40db560e97c6348",
+      "253744afd073e1ed2ca09cc311e5b0d82ebbc1bf5061b519fcb1bac4785584ef",
+      "59b27c99221cb22e68a552e0c1909bde47b0a6e9f147a3eff1dd9b492cee3662",
+      "b096879ec8e303d82d67f7723dbf75c6a34cbdd7d8c87c524dc4cebb5fb0e9aa"
+    ],
+    "negative_probes": 4,
+    "schema": "semaprax.postfix-kernel-replay.v1"
+  },
+  "layout_checks": 18,
+  "lean": "Lean (version 4.34.0, x86_64-unknown-linux-gnu, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+  "modules": {
+    "Cases.lean": "sha256:73018a774e390bfa366f7372969eebda5b24d1e2c4afe8417eda108b94bb9385",
+    "Linux.lean": "sha256:efcdfcf06250b31ec1de0f546281b9586339e2c4023e90e63f47a146c1f81667",
+    "Model.lean": "sha256:e99043c7992b9ae142a64e713f0ef6a834bbed9652c5d6d06db0a31c19ed4e33",
+    "X86.lean": "sha256:f2c4bc1a79321502978e5f353970ed13a2a238bc88365fc49bed54ebc0de5ae1"
+  },
+  "reference": "sha256:0c778f6bec9c2d17e5b7d7d7272dca78fbb3e313bb2497fd9aa19b5ae979d010",
+  "schema": "semaprax.postfix-linux.v1",
+  "translator": "sha256:530fa5b58d75889c94f3cab4c42e4bcb57afe1709dc5fc72bd01b3de782b2265",
+  "translator_source": "sha256:781f97df5118499d809926b126fe0821e6cdf4710eb63ffd586423f0e0b3bf7c"
+}

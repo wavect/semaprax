@@ -15,6 +15,7 @@ from common import (
     dumps,
     file_sha256,
     sha256,
+    strict_json,
 )
 from postfix_oracle import evaluate
 
@@ -103,7 +104,12 @@ def measure(exprc=None, counter=None):
                 exprc.is_absolute() and exprc.is_file() and os.access(exprc, os.X_OK),
                 "exprc must be an absolute executable",
             )
-        for name, source, expected in CASES:
+            prior = strict_json(
+                (sample.parent / "exprc-observations.json").read_bytes(), "exprc record"
+            )
+            require(file_sha256(exprc) == prior["exprc"], "unexpected Rattle CLI build")
+            require(len(prior["cases"]) == len(CASES), "Rattle case count")
+        for index, (name, source, expected) in enumerate(CASES):
             rattle = notation(source, expected)
             spaced, compact = layouts(source)
 
@@ -140,9 +146,16 @@ def measure(exprc=None, counter=None):
                     run_fixed([str(exprc)], rattle[:-1], root) == (0, elf, b""),
                     f"{name} Rattle terminator changed the image",
                 )
-                artifact = root / "generated"
-                artifact.write_bytes(elf)
-                artifact.chmod(0o700)
+                pinned = prior["cases"][index]
+                require(
+                    pinned["name"] == name and sha256(elf) == pinned["execution"]["elf_sha256"],
+                    f"{name} unrecognized Rattle executable",
+                )
+                artifact = root / name
+                with artifact.open("xb") as out:
+                    out.write(elf)
+                artifact.chmod(0o500)
+                require(artifact.read_bytes() == elf, f"{name} executable changed")
                 status, out, err = run_fixed([str(artifact)], b"", root)
                 require(
                     status == 0 and not err and out == f"{expected}\n".encode("ascii"),

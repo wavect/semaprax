@@ -190,8 +190,10 @@ scalar Project's generated Native Rust SDK. Neither route performs implicit
 network access. [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md) owns the
 complete semantics and authority boundary.
 
-`[targets] matrix` gates the CLI `build` route: `web`, `wasm`, and `npm`
-require `wasm32`, and every other target requires `native64`. A target the
+`[targets] matrix` gates Project builds. `web`, `wasm`, `npm` and `oci`
+require `wasm32`. The [OCI artifact](OCI-DEPLOYABLE-ARTIFACT-V1.md)
+carries a Wasm module and lacks a runnable operating system image.
+`native` and the private toolchain's `rust` target require `native64`. A target the
 matrix excludes rejects with `SPX-J122` after project admission and before any
 output effect. The matrix is a declaration of intended targets, not proof
 that a target builds, runs, or is supported on any host.

@@ -1209,16 +1209,25 @@ impl ProjectManifest {
         self.target_matrix.as_deref()
     }
 
+    /// Manifest family for a known Project build name. CLI availability,
+    /// profile admission and machine compatibility are separate questions.
+    pub fn build_target_family(target: &str) -> Option<&'static str> {
+        match target {
+            "web" | "wasm" | "npm" | "oci" => Some(PACKAGE_TARGET_WASM32),
+            "native" | "rust" => Some(PACKAGE_TARGET_NATIVE64),
+            _ => None,
+        }
+    }
+
     /// Reject a CLI build target that the declared `[targets] matrix` excludes.
     /// A manifest without the table admits every target.
     pub fn admit_build_target(&self, target: &str) -> Result<(), Vec<Diagnostic>> {
         let Some(matrix) = &self.target_matrix else {
             return Ok(());
         };
-        let required = match target {
-            "web" | "wasm" | "npm" | "oci" => PACKAGE_TARGET_WASM32,
-            _ => PACKAGE_TARGET_NATIVE64,
-        };
+        // The CLI validates names before this family-level check. Preserve
+        // the legacy native fallback for direct callers of this method.
+        let required = Self::build_target_family(target).unwrap_or(PACKAGE_TARGET_NATIVE64);
         if matrix.iter().any(|declared| declared == required) {
             return Ok(());
         }

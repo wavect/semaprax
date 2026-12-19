@@ -82,8 +82,8 @@ def steps (op : Op) (ctx limit fnAddr : Nat) (value : Int) (bytes : Bytes) :
         let r ← if k = 12 then consume ([190] ++ word 729) tail else some tail
         pure ((if k = 12 then 729 else value) * 9, r)
       | .negate, tail => do
-        let r ← if k = 28 then consume ([190] ++ word 1) tail else some tail
-        pure (-(if k = 28 then 1 else value), r)
+        let r ← if k = 27 then consume ([190] ++ word 1) tail else some tail
+        pure (-(if k = 27 then 1 else value), r)
       | _,_ => none
     guard (inRange answer)
     let 232 :: a :: b :: c :: d :: 133 :: 192 :: branch := callBytes | none
@@ -101,7 +101,7 @@ def chain (entry fmt plt fnAddr : Nat) (op : Op) (text body : Bytes) : Option In
   let (frame,ctx,scratch,count) := match op with
     | .add => (1504,48,144,5)
     | .timesNine => (1568,112,208,13)
-    | .negate => (1680,0,320,29)
+    | .negate => (1680,0,320,28)
   let start ← consume (setup frame ctx scratch) text
   let limit := entry + text.length
   let (value,tail) ← steps op ctx limit fnAddr 0 start count

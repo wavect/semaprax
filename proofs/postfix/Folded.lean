@@ -94,7 +94,7 @@ theorem certified (text : String) (bytes : List X86.Byte)
   cases l.interpreter.static rfl
   cases l.placed.2 rfl
   have apart := wellFormed.spaceApart rfl
-  simp only [fits, base, stackSize, stackTop, ELF_ET_DYN_BASE, pageBytes, File.ofList] at size
+  simp only [fits, base, stackSize, stackTop, ELF_ET_DYN_BASE, pageBytes] at size
   refine Halts.total (X := ⟨h.config, .alone, _, file, by omega, _⟩) ?_
     pages.space.footprint_valid (ProcessImage.alone _ ()) ProcessImage.ready l.regs.plain
     (ProcessImage.plain ⟨writes, exits⟩ output)

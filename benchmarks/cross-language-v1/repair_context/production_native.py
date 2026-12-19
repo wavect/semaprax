@@ -74,6 +74,7 @@ def verify(spx, lean, sources, root):
         image = binary.read_bytes()
         facts = inspect_elf(image)
         program, names = proof(facts, source, expected, generated)
+        print("Checking native", name, file=__import__("sys").stderr)
         output = lean_run(lean, root, "CheckNative.lean", program)
         axioms = audit(output, names)
         require(image == binary.read_bytes(), "binary changed during proof")

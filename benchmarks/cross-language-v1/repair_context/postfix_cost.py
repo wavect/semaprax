@@ -18,6 +18,7 @@ from common import (
 )
 import postfix_oracle
 import postfix_replay
+import postfix_recipe
 import postfix_trace
 
 
@@ -67,6 +68,7 @@ def measure_case(name, source, generated, graph, root, counter):
         output_path.write_bytes(generated)
         cmd = [
             sys.executable,
+            "-B",
             str(Path(postfix_trace.__file__).resolve()),
             str(input_path),
             str(output_path),
@@ -79,6 +81,26 @@ def measure_case(name, source, generated, graph, root, counter):
             check_trace(result.stdout, source, generated, at)
             wires.append(result.stdout)
         original = postfix_trace.binding(source, generated)
+        recipe_cmd = [sys.executable, "-B", str(Path(postfix_recipe.__file__).resolve())]
+        packed = run(
+            [*recipe_cmd, "--pack", str(input_path), str(output_path)],
+            directory,
+            timeout=30,
+            max_stdout=2048,
+        )
+        require(packed.status == 0 and not packed.stderr)
+        rebuilt_source, rebuilt_program, full = postfix_recipe.unpack(packed.stdout, original)
+        require((source, generated) == (rebuilt_source, rebuilt_program))
+        require(postfix_recipe.encode(full) == wires[0])
+        recipe_path = directory / "recipe.json"
+        recipe_path.write_bytes(packed.stdout)
+        unpacked = run(
+            [*recipe_cmd, "--unpack", str(recipe_path), "--expect", original],
+            directory,
+            timeout=30,
+            max_stdout=8192,
+        )
+        require(unpacked.status == 0 and not unpacked.stderr and unpacked.stdout == wires[0])
         # At the byte ceiling preserve length so this tests identity, not size refusal.
         drift = source + b" " if len(source) < 128 else source[:-1] + b"\t"
         require(source != drift)
@@ -107,6 +129,7 @@ def measure_case(name, source, generated, graph, root, counter):
         "generated": cost(generated),
         "graph": cost(graph),
         "trace": cost(wires[0]),
+        "recipe": cost(packed.stdout),
         "focused": cost(wires[1]),
         "final": cost(wires[2]),
     }

@@ -27,6 +27,13 @@ class PostfixOracleTests(unittest.TestCase):
             validate(source, b"broken")
         self.assertIsNone(failure.exception.ordinal)
 
+    def test_equal_results_do_not_excuse_swapped_dependencies(self):
+        generated = HEADER + b"    let v0 = 5;\n    let v1 = 5;\n    let v2 = v0 - v1;\n    v2\n}\n"
+        self.assertEqual(validate(b"55-", generated)[-1]["value"], 0)
+        with self.assertRaises(Refusal) as failure:
+            validate(b"55-", generated.replace(b"v0 - v1", b"v1 - v0"))
+        self.assertEqual(failure.exception.ordinal, 2)
+
     def test_bounds_and_invalid_sources(self):
         cases = [
             (b"", None),

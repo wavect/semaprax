@@ -1,5 +1,6 @@
 ## Rattle comparison experiments (2026-12-19)
 
+- Add a [postfix compiler written in SEMAPRAX](docs/RATTLE-EIGHTH-REVIEW.md), Lean models, finite grammar checks, three-engine replay and measured compact trace reconstruction.
 - Add [read-only Project target decisions, checkout audits and ELF and Mach-O metadata readers](docs/RATTLE-SEVENTH-REVIEW.md), correct the OCI family in the manifest guide and measure matrix response costs.
 - Add [bounded check pages and per-code diagnostic retrieval](docs/RATTLE-SIXTH-REVIEW.md), preserve check and build terminal fields and require each named test in the focused OPT workflow.
 - Add [portable Project formatting previews and Unicode review](docs/RATTLE-FIFTH-REVIEW.md), targeted lexer help and independent cross-root reconstruction checks.

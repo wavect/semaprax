@@ -29,6 +29,10 @@ It separates Project target policy from CPU requirements, corrects the
 OCI mapping and compares focused decisions with an entire inventory.
 It also tests checkout paths, indexed bytes and Apple platform selection.
 
+The [eighth review](RATTLE-EIGHTH-REVIEW.md) covers #1055 through #1064.
+It follows a small compiler from the input file to checked generated source,
+compares three execution engines and measures the cost of replaying traces.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

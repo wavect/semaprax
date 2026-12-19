@@ -450,3 +450,30 @@ Each stdout response is tokenized with its own framing and final LF.
 The [recorded observations](target-cost.json) include executable and
 tokenizer identities. No tool startup, request prompt, latency, billing or
 actual artifact builds are included in these counts.
+
+### Postfix compiler and trace costs
+
+Start with the [checked walkthrough](../../../proofs/postfix/README.md).
+For the Linux measurements use a fresh temporary directory, the pinned
+SEMAPRAX v0.10.1 executable, Node, Clang and Python with tiktoken 0.12.0
+and both vocabularies cached. From the repository root, run one script at a time.
+
+```sh
+(
+  set -eu
+  demo=$(mktemp -d)
+  trap 'rm -rf -- "$demo"' EXIT
+  tools=benchmarks/cross-language-v1/repair_context
+  python3 -B "$tools/postfix_grammar.py" --semaprax "$SPX" > "$demo/grammar.json"
+  python3 -B "$tools/postfix_cost.py" --semaprax "$SPX" > "$demo/linux.json"
+  python3 -B "$tools/postfix_evidence.py" "$demo/grammar.json" "$demo/linux.json"
+)
+```
+
+The grammar check compares the actual translator with a separate evaluator
+without running generated programs. The cost check executes only nine known
+examples after structural validation. It records exact response sizes and
+checks reconstruction before crediting compact delivery. The final script
+compares reproducible fields with the two published Linux records. See the
+[eighth review](../../../docs/RATTLE-EIGHTH-REVIEW.md) for the token counts
+and the host-dependent fingerprints excluded from this comparison.

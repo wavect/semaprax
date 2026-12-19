@@ -1,9 +1,6 @@
 name: OPT postfix translation
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-postfix.yml]
 permissions:
   contents: read
 jobs:

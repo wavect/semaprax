@@ -209,7 +209,7 @@ pub(crate) fn build_success(
     format!(
         "built {} {}",
         build_product(target, profile),
-        output.display()
+        semaprax::diagnostic::terminal_field(&output.to_string_lossy())
     )
 }
 
@@ -276,6 +276,19 @@ fn report(errors: &[Diagnostic], json: bool) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_build_status_keeps_the_output_in_one_field() {
+        let message = build_success(
+            "rust",
+            project::ProjectProfile::ScalarV1,
+            Path::new("dir\n\t\u{202e}π"),
+        );
+        assert_eq!(
+            message,
+            r"built Project v1 Native Rust SDK package dir\n\t\u{202e}π"
+        );
+    }
 
     #[test]
     fn profile_selected_success_labels_are_exact() {

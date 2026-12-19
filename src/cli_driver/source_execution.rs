@@ -121,7 +121,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             } else {
                 println!(
                     "built native-callable bundle {} (manifest sha256:{})",
-                    bundle.output_directory().display(),
+                    terminal_field(&bundle.output_directory().to_string_lossy()),
                     bundle.manifest_sha256()
                 );
             }
@@ -182,7 +182,10 @@ pub(super) fn report_source_build_success(
         }
         println!("{value}");
     } else {
-        println!("built {product} {}", output.display());
+        println!(
+            "built {product} {}",
+            terminal_field(&output.to_string_lossy())
+        );
     }
 }
 

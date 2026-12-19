@@ -563,7 +563,10 @@ pub(crate) fn parse_with_capabilities(
             continue;
         }
         if argument.starts_with('-') {
-            eprintln!("unknown build option `{argument}`");
+            eprintln!(
+                "unknown build option `{}`",
+                semaprax::diagnostic::terminal_field(argument)
+            );
             return Err(2);
         }
         if input.replace(PathBuf::from(argument)).is_some() {
@@ -649,7 +652,8 @@ pub(crate) fn parse_with_capabilities(
     let available_targets = target_catalog(&input, private_toolchain);
     if !available_targets.contains(&target.as_str()) {
         eprintln!(
-            "unsupported target `{target}`; available: {}",
+            "unsupported target `{}`; available: {}",
+            semaprax::diagnostic::terminal_field(&target),
             available_targets.join(", ")
         );
         return Err(2);

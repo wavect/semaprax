@@ -3,7 +3,7 @@
     reason = "the CLI preserves structured Diagnostic values across command boundaries"
 )]
 
-use semaprax::diagnostic::{Diagnostic, Severity};
+use semaprax::diagnostic::{terminal_field, Diagnostic, Severity};
 use semaprax::{
     abi_report, agent_economics, agent_transport, c_header, capability_manifest, codegen, cxx_shim,
     freestanding_object, graph, hir, hosted_interpreter, hygienic, impact, interpreter, openapi,
@@ -213,11 +213,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         semaprax::diagnostic::quote_json(&graph::revision(&program))
                     );
                 } else {
-                    println!(
-                        "verified {} ({})",
-                        path.display(),
-                        graph::revision(&program)
-                    );
+                    let name = path.to_string_lossy();
+                    let name = terminal_field(&name);
+                    println!("verified {name} ({})", graph::revision(&program));
                 }
                 Ok(())
             }

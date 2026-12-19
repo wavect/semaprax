@@ -45,7 +45,10 @@ pub(crate) fn parse_check_options(args: &[String]) -> Result<CheckOptions, u8> {
                 return Err(2);
             }
             option if option.starts_with('-') => {
-                eprintln!("unknown check option `{option}`");
+                eprintln!(
+                    "unknown check option `{}`",
+                    semaprax::diagnostic::terminal_field(option)
+                );
                 return Err(2);
             }
             path if positional.is_none() => {

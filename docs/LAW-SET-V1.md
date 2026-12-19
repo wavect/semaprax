@@ -282,3 +282,53 @@ policy on every request and exits on a stale or malformed request. Restart
 with a new authenticated base. The legacy CLI and daemon response formats
 are unchanged. The example uses explicit local solver authority. It offers
 no editing, approval or publication operation.
+
+### Experimental verdicts, restart and witness pages
+
+The local example accepts the following additional commands. One JSON
+object occupies a line, including its terminating newline. Request lines
+are limited to 8192 bytes and response budgets to 256 through 65536 bytes.
+Use the larger `delta` view when changes to context or evidence matter.
+The following handles are placeholders.
+
+```json
+{"method":"full","current":"HANDLE_A","max_bytes":65536}
+{"method":"update","base":"HANDLE_A","current":"HANDLE_B","max_bytes":65536}
+{"method":"resume","revision":"REVISION_B","checkpoint":"CHECKPOINT_B"}
+{"method":"witness","current":"HANDLE_B","law":"fresh.law.seventeen","token":"MODEL_B","offset":0,"limit":8,"max_bytes":4096}
+```
+
+`full_verdicts` establishes a map from stable law ID to the tuple
+`[satisfied, failure, obligation_id, attempt]`. Missing attempts are null.
+After the next capture, `update_from` chooses the shorter complete
+`semaprax.strict-verdicts.v1` document by encoded bytes. A tie favors
+`replace`. Discard the previous map on replacement. For `patch`, check the
+base and policy, erase the IDs in `removed`, then assign each returned
+tuple. The host compares the original retained rows, so a change can
+invalidate a prior expansion even if its compact tuple is identical.
+Never carry a prior expansion into a new revision. Both modes return the
+current counts, verdict, policy, revisions and snapshot IDs. An oversized
+result refuses with SPX-LW130. Library callers can retry with paged
+`changes_from`. The example exits on a refusal, so choose the paged
+method up front for large inventories.
+
+Capture and resume return a redacted `semaprax.held-check.v1` expansion
+with a checkpoint. Preserve that checkpoint and revision outside the
+process for restart. Resume requires the same pinned source goal and
+rechecks the current project through the installed evaluator. It compares
+the resulting snapshot, laws, policy, goal, package version, tool version,
+proof options and executable digest with the checkpoint. A changed
+binding refuses with SPX-LW104. Replay reconstructs one snapshot only.
+No stored proof or previous session is loaded.
+
+Only the explicit startup switch `--allow-witness-values`, before the
+manifest path, enables model retention. It applies to the whole process.
+Use it only for clients permitted to read local input values. A checked
+concrete replay may then add a model token and count to the receipt.
+The token binds the checkpoint and exact validated model. Refresh the
+token from the new receipt after restart. A model may differ between runs.
+The host retains only models that fit the evaluator's 65536-byte envelope.
+Witness pages contain lexically sorted name and typed value pairs with
+a zero-based offset, total, omitted count and next offset or null. Use
+limits 1 through 64. No values are returned by ordinary expansion or
+verdict delivery. These data have no proof or write authority.

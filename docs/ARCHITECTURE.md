@@ -4214,7 +4214,14 @@ the runtime or ecosystem feature it describes.
 
 The [Rattle comparison](RATTLE-OPT-V1.md) adds opt-in proof and diagnostic
 paths. `assurance_manifest::law_set::workflow` owns the host-held strict
-snapshots. `assurance_manifest::modular_law` owns the guarded translation,
+snapshots and complete verdict delivery. Its sibling
+`installed_workflow::held` binds restart to a fresh selected check and
+separately retains checked model values only under host consent. The
+[experiment protocol](LAW-SET-V1.md#experimental-verdicts-restart-and-witness-pages)
+describes the local example. `diagnostic::positions` borrows one document
+and indexes UTF-16 coordinates for read-only consumers. Callers must retain
+the revision alongside each diagnostic when it is produced.
+`assurance_manifest::modular_law` owns the guarded translation,
 transcript replay and opaque caller cache keys. The comparison adapters
 under `benchmarks/cross-language-v1` and the proof experiments under
 `proofs/` have no authority over publication, source, policy or approval.

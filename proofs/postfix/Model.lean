@@ -79,11 +79,11 @@ theorem magnitude (e : Expr) : (value e).natAbs ≤ 9 ^ leaves e := by
   | neg a ih => simpa [value, leaves] using ih
   | add a b ia ib =>
     simp only [value, leaves, Nat.pow_add]
-    exact le_trans (Int.natAbs_add_le _ _) (le_trans (Nat.add_le_add ia ib)
+    exact Nat.le_trans (Int.natAbs_add_le _ _) (Nat.le_trans (Nat.add_le_add ia ib)
       (Nat.add_le_mul (power_at_least_two a) (power_at_least_two b)))
   | sub a b ia ib =>
     simp only [value, leaves, Nat.pow_add]
-    exact le_trans (Int.natAbs_sub_le _ _) (le_trans (Nat.add_le_add ia ib)
+    exact Nat.le_trans (Int.natAbs_sub_le _ _) (Nat.le_trans (Nat.add_le_add ia ib)
       (Nat.add_le_mul (power_at_least_two a) (power_at_least_two b)))
   | mul a b ia ib =>
     simp only [value, leaves, Nat.pow_add, Int.natAbs_mul]
@@ -93,9 +93,34 @@ theorem i64_magnitude (e : Expr) (h : leaves e ≤ 16) :
     (value e).natAbs < 9223372036854775808 := by
   have hp : 9 ^ leaves e ≤ 9 ^ 16 := Nat.pow_le_pow_right (by decide) h
   have hb : 9 ^ 16 < 9223372036854775808 := by decide
-  exact lt_of_le_of_lt (le_trans (magnitude e) hp) hb
+  exact Nat.lt_of_le_of_lt (Nat.le_trans (magnitude e) hp) hb
+
+theorem leaves_bound (e : Expr) : 2 * leaves e ≤ (code e).length + 1 := by
+  induction e <;> simp [leaves, code] <;> omega
+
+def fits : Expr → Prop
+  | .digit _ => True
+  | .neg a => (value (.neg a)).natAbs < 9223372036854775808 ∧ fits a
+  | .add a b => (value (.add a b)).natAbs < 9223372036854775808 ∧ fits a ∧ fits b
+  | .sub a b => (value (.sub a b)).natAbs < 9223372036854775808 ∧ fits a ∧ fits b
+  | .mul a b => (value (.mul a b)).natAbs < 9223372036854775808 ∧ fits a ∧ fits b
+
+theorem all_intermediates_fit (e : Expr) (h : leaves e ≤ 16) : fits e := by
+  induction e with
+  | digit n => trivial
+  | neg a ih => exact ⟨i64_magnitude _ h, ih h⟩
+  | add a b ia ib | sub a b ia ib | mul a b ia ib =>
+    have bound := i64_magnitude _ h
+    simp only [leaves] at h
+    exact ⟨bound, ia (by omega), ib (by omega)⟩
+
+theorem bounded_translation (e : Expr) (s : List Int) (h : (code e).length ≤ 31) :
+    run (code e) s = some (value e :: s) ∧ fits e := by
+  have := leaves_bound e
+  exact ⟨code_correct e s, all_intermediates_fit e (by omega)⟩
 
 example : (7 : Int) - 2 ≠ 2 - 7 := by decide
+#print axioms bounded_translation
 #print axioms code_correct
 #print axioms magnitude
 #print axioms i64_magnitude

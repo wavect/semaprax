@@ -239,6 +239,7 @@ pub fn strict_detail(
 /// Snapshot of *diagnostic facts* from strict replay. It contains neither
 /// proof tokens nor witness values and has no wire constructor.
 pub struct StrictSnapshot {
+    laws_digest: String,
     id: String,
     revision: String,
     policy: String,
@@ -295,6 +296,7 @@ impl StrictSnapshot {
             }
         }
         Ok(Self {
+            laws_digest: laws.digest().into(),
             id: wire::digest(b"semaprax.strict-law-snapshot.v1\0", report),
             revision: revision.project_revision().to_owned(),
             policy: policy.digest().to_owned(),
@@ -339,6 +341,18 @@ impl StrictSnapshot {
         for id in ids {
             let old = base.rows.get(id);
             let current = self.rows.get(id);
+            // Reusing a spelling with different checked meaning is two events.
+            if let (Some(a), Some(b)) = (old, current) {
+                if a["semantic_digest"] != b["semantic_digest"] {
+                    for (change, value) in [("removed", None), ("added", Some(b))] {
+                        if total >= offset && page.len() < limit {
+                            page.push(json!({"law_id":id,"change":change,"current":value}));
+                        }
+                        total += 1;
+                    }
+                    continue;
+                }
+            }
             let kind = match (old, current) {
                 (None, Some(_)) => "added",
                 (Some(_), None) => "removed",
@@ -346,8 +360,11 @@ impl StrictSnapshot {
                     unchanged += 1;
                     continue;
                 }
-                (Some(a), Some(b)) if a["semantic_digest"] != b["semantic_digest"] => "replaced",
-                (Some(_), Some(b)) if b["status"] == "unsupported" => "unsupported",
+                (Some(_), Some(b))
+                    if b["status"] == "unsupported" || b["attempt"] == "unsupported" =>
+                {
+                    "unsupported"
+                }
                 (Some(a), Some(b)) if a["satisfied"] == false && b["satisfied"] == true => {
                     "resolved"
                 }
@@ -377,5 +394,147 @@ impl StrictSnapshot {
             }),
             max_bytes,
         )
+    }
+}
+
+impl StrictSnapshot {
+    // Only the installed evaluator can attach its own disposition. No client
+    // JSON or witness value is ever used to construct a retained row.
+    pub(super) fn record_attempt(&mut self, law: &str, outcome: &str) -> Result<()> {
+        let row = self
+            .rows
+            .get_mut(law)
+            .ok_or_else(|| invalid("missing selected law"))?;
+        row["attempt"] = json!(outcome);
+        self.id = wire::digest(
+            b"semaprax.strict-law-attempt.v1\0",
+            &wire::canonical(&json!([self.id, law, outcome]))?,
+        );
+        Ok(())
+    }
+
+    /// Expand exactly one current row. The host retains both the revision and
+    /// LawSet, so even the same law ID cannot be expanded from unrelated bytes.
+    pub fn expand(
+        &self,
+        revision: &ProjectRevision,
+        laws: &LawSet,
+        expected: &str,
+        law: &str,
+        max_bytes: usize,
+    ) -> Result<String> {
+        if self.id != expected
+            || self.revision != revision.project_revision()
+            || self.laws_digest != laws.digest()
+        {
+            return Err(super::drift("law expansion requires the retained view"));
+        }
+        let row = self
+            .rows
+            .get(law)
+            .ok_or_else(|| invalid("unknown snapshot law"))?;
+        let definition = laws
+            .payload
+            .laws
+            .iter()
+            .find(|r| r.definition.law_id == law);
+        let mut goal = Value::Null;
+        if let Some(record) = definition {
+            match &record.definition.selector {
+                super::LawSelector::Contract {
+                    declaration_id,
+                    clause,
+                    proposition,
+                } => {
+                    goal = contract_context(revision, declaration_id, clause.clone(), proposition)?;
+                }
+                super::LawSelector::ScalarRelational {
+                    binders,
+                    proposition,
+                } => {
+                    goal = json!({"predicate":proposition,"bindings":binders,"guards":[],"prior_facts":[],"implementation":null});
+                }
+                _ => {}
+            }
+        }
+        bounded(
+            &json!({"schema":"semaprax.strict-law-expansion.v1","current":self.id,
+            "candidate_revision":self.revision,"policy_digest":self.policy,"accepted":self.accepted,
+            "counts":self.counts,"law_id":law,"row":row,"goal":goal,"omitted":self.rows.len().saturating_sub(1),
+            "witness_values":"redacted","source_authority":false,"publication_authority":false}),
+            max_bytes,
+        )
+    }
+}
+
+fn contract_context(
+    revision: &ProjectRevision,
+    id: &str,
+    clause: super::ContractKind,
+    predicate: &str,
+) -> Result<Value> {
+    use super::ContractKind;
+    let mut answer = None;
+    for src in revision.sources() {
+        if src.source_graph_schema() == "semaprax.native-law.v1" {
+            continue;
+        }
+        let program = crate::parse(src.source(), src.path())
+            .map_err(|_| invalid("unreadable checked source"))?;
+        for f in program.functions.iter().filter(|f| f.stable_id == id) {
+            let post = clause == ContractKind::Postcondition;
+            let clauses = if post { &f.ensures } else { &f.requires };
+            let matches = clauses
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| crate::format::expr(e, 0) == predicate)
+                .collect::<Vec<_>>();
+            if matches.len() != 1 || answer.is_some() {
+                return Ok(Value::Null);
+            }
+            let index = matches[0].0;
+            let ty = |ty: &crate::ast::Type| {
+                let mut out = String::new();
+                crate::format::write_type(&mut out, ty);
+                out
+            };
+            let mut bindings = f
+                .params
+                .iter()
+                .map(|p| json!({"name":p.name,"type":ty(&p.ty)}))
+                .collect::<Vec<_>>();
+            if post {
+                bindings.push(json!({"name":"result","type":ty(&f.return_type)}));
+            }
+            let guards = f
+                .requires
+                .iter()
+                .take(if post { f.requires.len() } else { index })
+                .map(|e| crate::format::expr(e, 0))
+                .collect::<Vec<_>>();
+            answer = Some(
+                json!({"owner":id,"clause":clause,"index":index,"predicate":predicate,
+                "bindings":bindings,"guards":guards,"prior_facts":guards,
+                "implementation":{"path":src.path(),"line":f.body.span.line,"column":f.body.span.column}}),
+            );
+        }
+    }
+    Ok(answer.unwrap_or(Value::Null))
+}
+
+impl StrictSnapshot {
+    pub fn require_current(
+        &self,
+        revision: &ProjectRevision,
+        laws: &LawSet,
+        policy: &super::strict::StrictLawPolicy,
+    ) -> Result<()> {
+        if self.revision != revision.project_revision()
+            || self.laws_digest != laws.digest()
+            || self.policy != policy.digest()
+        {
+            return Err(super::drift("retained candidate or policy changed"));
+        }
+        Ok(())
     }
 }

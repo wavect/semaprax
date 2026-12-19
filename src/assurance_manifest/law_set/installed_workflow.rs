@@ -50,6 +50,33 @@ pub fn check(
     tool: &InstalledProofTool,
     request: &Request<'_>,
 ) -> Result<Outcome> {
+    evaluate(revision, laws, policy, tool, request, None)
+}
+
+/// Opt in to a host-held delta base without changing the legacy document.
+pub fn check_with_snapshot(
+    revision: &ProjectRevision,
+    laws: &LawSet,
+    policy: &strict::StrictLawPolicy,
+    tool: &InstalledProofTool,
+    request: &Request<'_>,
+) -> Result<(Outcome, workflow::StrictSnapshot)> {
+    let mut retained = None;
+    let out = evaluate(revision, laws, policy, tool, request, Some(&mut retained))?;
+    Ok((
+        out,
+        retained.ok_or_else(|| super::invalid("missing retained view"))?,
+    ))
+}
+
+fn evaluate(
+    revision: &ProjectRevision,
+    laws: &LawSet,
+    policy: &strict::StrictLawPolicy,
+    tool: &InstalledProofTool,
+    request: &Request<'_>,
+    retain: Option<&mut Option<workflow::StrictSnapshot>>,
+) -> Result<Outcome> {
     if !(2048..=65_536).contains(&request.max_bytes)
         || request.show_witness_values && !matches!(request.view, View::Detail)
     {
@@ -179,6 +206,23 @@ pub fn check(
             "SPX-LW130",
             "workflow envelope exceeds selected byte budget",
         )]);
+    }
+    if let Some(slot) = retain {
+        let mut snapshot = workflow::StrictSnapshot::capture(
+            &report,
+            revision,
+            laws,
+            policy,
+            &proofs,
+            &native_proofs,
+        )?;
+        snapshot.record_attempt(
+            law_id,
+            attempt["outcome"]
+                .as_str()
+                .ok_or_else(|| super::invalid("missing proof disposition"))?,
+        )?;
+        *slot = Some(snapshot);
     }
     Ok(Outcome { document, accepted })
 }

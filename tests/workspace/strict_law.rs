@@ -508,3 +508,148 @@ fn strict_delta_holds_exact_reports_and_keeps_failures_visible() {
     );
     assert!(StrictSnapshot::capture("{}", &current, &changed, &policy, &[], &[]).is_err());
 }
+
+#[test]
+fn strict_delta_expands_the_bound_scalar_without_unrelated_bodies() {
+    let f = Fixture::new("delta-scalar");
+    let rev = revision(&f);
+    let set = LawSet::derive(&rev, "checked-v1", vec![module()]).unwrap();
+    let law = "calculator.divide.nonzero";
+    let p = policy(&set, law, RequiredLawEvidence::CompilerStatic);
+    let report = strict::derive(&rev, &set, &p, &[]).unwrap();
+    let state = workflow::StrictSnapshot::capture(&report, &rev, &set, &p, &[], &[]).unwrap();
+    let detail = state.expand(&rev, &set, state.id(), law, 4096).unwrap();
+    assert_eq!(wire(&detail)["goal"]["bindings"][1]["type"], "i64");
+    assert_eq!(wire(&detail)["goal"]["predicate"], "right != 0");
+    assert!(!detail.contains("left / right"));
+    assert_code(state.expand(&rev, &set, "stale", law, 4096), "SPX-LW104");
+    let other = policy(&set, law, RequiredLawEvidence::SmtSource);
+    assert_code(state.require_current(&rev, &set, &other), "SPX-LW104");
+}
+
+#[test]
+#[ignore = "measure five real helper edits at each of six densities"]
+fn strict_delta_five_edit_trace() {
+    let mut trace = Vec::new();
+    for density in [1, 2, 10, 25, 50, 100] {
+        let f = Fixture::new("delta-edits");
+        let current = revision(&f);
+        let mut group = architecture_module();
+        let mut requirements = BTreeMap::new();
+        let template = group.laws[0].clone();
+        group.laws = (0..100)
+            .map(|i| {
+                let mut def = template.clone();
+                def.law_id = format!("calculator.reach{i:03}");
+                if let LawSelector::ForbidReaches { claim_id, to, .. } = &mut def.selector {
+                    *claim_id = format!("rule-{i}");
+                    if i >= density {
+                        *to = "calculator.multiply".into();
+                    }
+                }
+                requirements.insert(def.law_id.clone(), RequiredLawEvidence::CompilerStatic);
+                def
+            })
+            .collect();
+        let baseline = LawSet::derive(&current, "checked-v1", vec![group.clone()]).unwrap();
+        let policy = StrictLawPolicy::new(baseline.clone(), requirements).unwrap();
+        let initial = strict::derive(&current, &baseline, &policy, &[]).unwrap();
+        let mut held =
+            workflow::StrictSnapshot::capture(&initial, &current, &baseline, &policy, &[], &[])
+                .unwrap();
+        let original = std::fs::read_to_string(f.source("src/core.spx")).unwrap();
+        let mut prior = BTreeMap::new();
+        for row in wire(&initial)["laws"].as_array().unwrap() {
+            prior.insert(
+                row["law_id"].as_str().unwrap().to_string(),
+                row["satisfied"].clone(),
+            );
+        }
+        for (index, body) in [
+            "divide(value, 1) < 0",
+            "divide(value, 2) < 0",
+            "value < 0",
+            "divide(value, 3) < 0",
+            "value < 0",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            f.0.write_source("src/core.spx", &original.replace("value < 0", body));
+            let rev = revision(&f);
+            let laws = LawSet::derive(&rev, "checked-v1", vec![group.clone()]).unwrap();
+            let report = strict::derive(&rev, &laws, &policy, &[]).unwrap();
+            let cold = wire(&report);
+            let now =
+                workflow::StrictSnapshot::capture(&report, &rev, &laws, &policy, &[], &[]).unwrap();
+            assert_eq!(cold["accepted"], body == "value < 0");
+            let mut ordinary = Vec::new();
+            for offset in [0, 50] {
+                ordinary.push(
+                    workflow::strict_summary(
+                        &report,
+                        &rev,
+                        &laws,
+                        &policy,
+                        &[],
+                        &[],
+                        offset,
+                        50,
+                        65536,
+                    )
+                    .unwrap(),
+                );
+            }
+            let mut delta = Vec::new();
+            let mut offset = 0;
+            loop {
+                let page = now
+                    .changes_from(&held, held.id(), now.id(), offset, 50, 65536)
+                    .unwrap();
+                let doc = wire(&page);
+                assert_eq!(doc["accepted"], cold["accepted"]);
+                assert_eq!(doc["counts"], cold["counts"]);
+                for row in doc["changes"].as_array().unwrap() {
+                    prior.insert(
+                        row["law_id"].as_str().unwrap().to_owned(),
+                        row["current"]["satisfied"].clone(),
+                    );
+                }
+                delta.push(page);
+                let Some(next) = doc["next_offset"].as_u64() else {
+                    break;
+                };
+                offset = next as usize;
+            }
+            for row in cold["laws"].as_array().unwrap() {
+                assert_eq!(prior[row["law_id"].as_str().unwrap()], row["satisfied"]);
+            }
+            if cold["accepted"] == false {
+                ordinary.push(
+                    workflow::strict_detail(
+                        &report,
+                        &rev,
+                        &laws,
+                        &policy,
+                        &[],
+                        &[],
+                        "calculator.reach000",
+                        65536,
+                    )
+                    .unwrap(),
+                );
+                delta.push(
+                    now.expand(&rev, &laws, now.id(), "calculator.reach000", 65536)
+                        .unwrap(),
+                );
+            }
+            trace.push(serde_json::json!({"density":density,"index":index,"accepted":cold["accepted"],"ordinary":ordinary,"delta":delta}));
+            held = now;
+        }
+    }
+    if std::env::var_os("SEMAPRAX_PRINT_DELTA_TRACE").is_some() {
+        for row in trace {
+            println!("DELTA_TRACE {row}");
+        }
+    }
+}

@@ -35,3 +35,14 @@ jobs:
           cargo test --locked --offline -p semaprax --test project -- \
             real_z3_guarded_summary_checks_only_reached_calls_and_replays guarded_inventory_and_cache_replay \
             --ignored --nocapture --test-threads=1
+      - name: Check opt-in host and strict law comparisons
+        run: |
+          cargo check --offline --locked -p semaprax --example strict_delta
+          export SEMAPRAX_PRINT_DELTA_TRACE=1
+          cargo test --offline --locked -p semaprax --test workspace -- strict_delta_ \
+            --include-ignored --nocapture --test-threads=1 > "$RUNNER_TEMP/trace.log" || {
+              tail -c 2000 "$RUNNER_TEMP/trace.log"
+              exit 1
+            }
+          tail -n 3 "$RUNNER_TEMP/trace.log"
+          grep -o 'DELTA_TRACE .*' "$RUNNER_TEMP/trace.log" | gzip -n | base64 -w 2000 | sed 's/^/TRACE_B64 /'

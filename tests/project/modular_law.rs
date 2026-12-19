@@ -936,6 +936,20 @@ fn real_z3_guarded_summary_checks_only_reached_calls_and_replays() {
         ),
         ("value < 0 || (value <= 100 && base(value) > value)", true),
         ("value >= 0 || base(value) > value", false),
+        ("!(value >= 0) || base(value) > value", true),
+        ("if value < 0 { true } else { base(value) > value }", true),
+        (
+            "if value >= 0 { base(value) > value } else { false }",
+            false,
+        ),
+        (
+            "if value + 9223372036854775807 > 0 { base(0) == 1 } else { true }",
+            false,
+        ),
+        (
+            "value < 0 || (value < 1 || (value < 2 || base(value) > value))",
+            false,
+        ),
         ("value >= 0 && base(value) > value", false),
         ("if value < 0 { true } else { base(value) == value }", false),
         (
@@ -1143,3 +1157,69 @@ fn one_hundred_opaque_callers_recheck_the_leaf_before_reuse() {
 #[cfg(unix)]
 #[path = "modular_law/opaque_edits.rs"]
 mod opaque_edits;
+
+#[test]
+#[cfg(unix)]
+#[ignore = "focused guarded path and query inventory, explicit Z3"]
+fn guarded_inventory_and_cache_replay() {
+    use semaprax::agent_runtime::AgentCancellation;
+    use semaprax::assurance_manifest::modular_law::{
+        cache::{prove_guarded_cached, ProofTaskCache},
+        certificate::{export_guarded, replay_guarded},
+        inline::inline_subject,
+    };
+    use semaprax::assurance_manifest::smt_discharge as smt;
+    use semaprax::proof_export::installed::{HostProfile, InstalledProofTool, Limits};
+    let solver = smt::provision_from_env().unwrap();
+    let limits = smt::RunLimits::default();
+    let id = "accounting.paths";
+    for n in [1, 2, 4] {
+        let terms = vec!["(if value >= 0 { base(value) } else { base(0) })"; n].join(" + ");
+        let extra=format!("@id(\"{id}\") fn paths(value: i64) -> i64 requires value <= 100 ensures result >= 1 {{ {terms} }}\n");
+        let f = Fixture::with_main("guard-inventory", CORE, &extra, "paths(0) + total(1)");
+        let rev = f.project.revision();
+        let doc = export_guarded(&rev, id, &solver, &limits).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&doc).unwrap();
+        let inventory = &value["payload"]["guarded"];
+        let paths = inventory["paths"].as_array().unwrap();
+        assert_eq!(paths.len(), 2 * n);
+        assert_ne!(paths[0]["path_id"], paths[1]["path_id"]);
+        assert_ne!(paths[0]["guards"], paths[1]["guards"]);
+        let changed = doc.replacen("accounting.paths/call/0", "accounting.paths/call/1", 1);
+        assert_ne!(doc, changed);
+        assert!(replay_guarded(&changed, &rev, id, &solver, &limits).is_err());
+        let inline = inline_subject(&rev, id).unwrap();
+        let encoding = smt::translate_function(&inline).unwrap();
+        let bytes = smt::render_postcondition_script(&encoding, 0, 5000).len();
+        assert!(matches!(
+            smt::discharge_postcondition(&inline, 0, Some(&solver), &limits),
+            smt::DischargeOutcome::Proved { .. }
+        ));
+        eprintln!(
+            "fanout={n} guarded_bytes={} guarded_queries={} inline_bytes={bytes} inline_queries=1",
+            inventory["query_bytes"], inventory["queries"]
+        );
+        if n != 1 {
+            continue;
+        }
+        let mut cache = ProofTaskCache::for_project(f.path()).unwrap();
+        let verify = |cache: &mut ProofTaskCache| {
+            let tool = InstalledProofTool::open_modular_scalar(
+                &solver.binary,
+                f.path(),
+                &std::env::var("SEMAPRAX_LAW_Z3_VERSION").unwrap(),
+                HostProfile::TrustedLocal,
+                Limits::default(),
+                AgentCancellation::new(),
+            )
+            .unwrap();
+            prove_guarded_cached(f.path(), &f.project.revision(), id, &tool, cache)
+        };
+        assert!(verify(&mut cache).unwrap().work.fresh > 0);
+        assert_eq!(verify(&mut cache).unwrap().work.fresh, 0);
+        f.project
+            .write_source("src/core.spx", &CORE.replace("{ value + 1 }", "{ value }"));
+        assert!(verify(&mut cache).is_err());
+        assert!(replay_guarded(&doc, &f.project.revision(), id, &solver, &limits).is_err());
+    }
+}

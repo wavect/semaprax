@@ -96,6 +96,10 @@ fn envelope(
     boundary: &str,
 ) -> Result<String, ReplayFailure> {
     let payload = payload(proof, identity, version, boundary);
+    encode_payload(payload)
+}
+
+fn encode_payload(payload: Value) -> Result<String, ReplayFailure> {
     let canonical_payload =
         serde_json::to_string(&payload).map_err(|_| ReplayFailure::Malformed)?;
     let mut document = serde_json::to_string(&json!({
@@ -259,6 +263,11 @@ fn guarded(
 ) -> Result<(String, ModularProof), ReplayFailure> {
     let prepared =
         super::summary::prepare_profile(revision, target, true).map_err(ReplayFailure::Refused)?;
+    let mut inventory = prepared
+        .guard_inventory(u64::try_from(limits.timeout.as_millis()).unwrap_or(u64::MAX))
+        .map_err(ReplayFailure::Refused)?;
+    inventory["timeout_ns"] = json!(limits.timeout.as_nanos().to_string());
+    inventory["max_output_bytes"] = json!(limits.max_output_bytes);
     let proof = super::summary::prove_prepared(prepared, |_, query| {
         Ok(smt::discharge_postcondition(
             &query.function,
@@ -269,13 +278,14 @@ fn guarded(
     })
     .map_err(ReplayFailure::Proof)?;
     let version = smt::solver_version(provisioning).ok_or(ReplayFailure::Malformed)?;
-    let document = envelope(
+    let mut contents = payload(
         &proof,
         provisioning.identity,
         &version,
         "trusted_local_explicit_z3_guarded_v1",
-    )?;
-    Ok((document, proof))
+    );
+    contents["guarded"] = inventory;
+    Ok((encode_payload(contents)?, proof))
 }
 
 pub fn export_guarded(

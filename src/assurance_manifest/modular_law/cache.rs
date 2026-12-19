@@ -403,7 +403,7 @@ pub fn prove_straight_line_installed_cached(
     tool: &InstalledProofTool,
     cache: &mut ProofTaskCache,
 ) -> Result<CachedProof, ModularFailure> {
-    prove_cached(project_root, revision, target, tool, cache, false)
+    prove_cached(project_root, revision, target, tool, cache, Route::Straight)
 }
 
 /// Only the final caller uses opaque summaries. The callee queries are
@@ -416,7 +416,24 @@ pub fn prove_with_opaque_callees_cached(
     tool: &InstalledProofTool,
     cache: &mut ProofTaskCache,
 ) -> Result<CachedProof, ModularFailure> {
-    prove_cached(project_root, revision, target, tool, cache, true)
+    prove_cached(project_root, revision, target, tool, cache, Route::Opaque)
+}
+
+/// Guarded calls always retain their full dependencies. Never alias straight-line slots.
+pub fn prove_guarded_cached(
+    project_root: &std::path::Path,
+    revision: &ProjectRevision,
+    target: &str,
+    tool: &InstalledProofTool,
+    cache: &mut ProofTaskCache,
+) -> Result<CachedProof, ModularFailure> {
+    prove_cached(project_root, revision, target, tool, cache, Route::Guarded)
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Straight,
+    Opaque,
+    Guarded,
 }
 
 fn prove_cached(
@@ -425,7 +442,7 @@ fn prove_cached(
     target: &str,
     tool: &InstalledProofTool,
     cache: &mut ProofTaskCache,
-    opaque: bool,
+    route: Route,
 ) -> Result<CachedProof, ModularFailure> {
     cache
         .require_project(project_root)
@@ -440,9 +457,19 @@ fn prove_cached(
             "proof task was cancelled".into(),
         ));
     }
-    let prepared = summary::prepare(revision, target).map_err(ModularFailure::Refused)?;
+    let prepared = summary::prepare_profile(revision, target, route == Route::Guarded)
+        .map_err(ModularFailure::Refused)?;
     let mut keys = summary_keys(&prepared, tool).map_err(ModularFailure::CalleeProof)?;
-    if opaque {
+    if route == Route::Guarded {
+        let inventory = prepared
+            .guard_inventory(tool.proof_timeout_ms())
+            .map_err(ModularFailure::Refused)?
+            .to_string();
+        for key in keys.values_mut() {
+            *key = digest(&[prepared.plan.profile, &inventory, key]);
+        }
+    }
+    if route == Route::Opaque {
         // The target is translated from fresh output variables and guarded
         // formal contracts alone. Its complete ordered scripts contain every
         // instantiated precondition, argument check, range and postcondition.
@@ -530,7 +557,11 @@ fn prove_cached(
         .digest();
         // Logical work excludes revision-scoped expression IDs. Current
         // obligation IDs remain in the newly constructed proof record.
-        let slot = format!("{target}:{kind}:{ordinal}");
+        let slot = if route == Route::Guarded {
+            format!("guarded:{target}:{kind}:{ordinal}")
+        } else {
+            format!("{target}:{kind}:{ordinal}")
+        };
         if let Some(entry) = pending.get(&slot).or_else(|| cache.entries.get(&slot)) {
             if entry_matches(entry, &task_key, &script_digest, tool.expected_version()) {
                 work.reused += 1;

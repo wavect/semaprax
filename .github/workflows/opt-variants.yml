@@ -1,9 +1,6 @@
 name: OPT variant replay
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-variants.yml]
 permissions:
   contents: read
 jobs:

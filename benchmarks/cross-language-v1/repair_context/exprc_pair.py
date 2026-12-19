@@ -1,7 +1,6 @@
 """Compare fixed postfix expressions in SEMAPRAX and Rattle exprc notation."""
 
 import argparse
-import json
 import os
 from pathlib import Path
 import resource
@@ -53,6 +52,11 @@ def notation(source, expected):
     return (" ".join(words) + "\n").encode("ascii")
 
 
+def layouts(source):
+    tokens = [r["token"].encode("ascii") for r in evaluate(source)]
+    return b" ".join(tokens) + b"\n", b"".join(tokens)
+
+
 def limits():
     resource.setrlimit(resource.RLIMIT_CPU, (15, 15))
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_ELF, MAX_ELF))
@@ -101,6 +105,7 @@ def measure(exprc=None, counter=None):
             )
         for name, source, expected in CASES:
             rattle = notation(source, expected)
+            spaced, compact = layouts(source)
 
             def cost(data):
                 result = {"bytes": len(data), "sha256": sha256(data)}
@@ -113,6 +118,9 @@ def measure(exprc=None, counter=None):
                 "value": expected,
                 "semaprax_input": cost(source),
                 "rattle_input": cost(rattle),
+                "semaprax_spaced": cost(spaced),
+                "semaprax_compact": cost(compact),
+                "rattle_compact": cost(rattle[:-1]),
                 "execution": None,
             }
             if exprc is not None:
@@ -127,6 +135,10 @@ def measure(exprc=None, counter=None):
                 require(
                     elf[18:20] == b"\x3e\x00" and elf[16:18] in (b"\x02\x00", b"\x03\x00"),
                     f"{name} architecture",
+                )
+                require(
+                    run_fixed([str(exprc)], rattle[:-1], root) == (0, elf, b""),
+                    f"{name} Rattle terminator changed the image",
                 )
                 artifact = root / "generated"
                 artifact.write_bytes(elf)

@@ -70,7 +70,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/tokens"
           "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
           TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
-      - name: Run matched expression CLI inputs offline
+      - name: Compare matched spacing and minimal separators with upstream exprc offline
         if: ${{ !cancelled() }}
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \

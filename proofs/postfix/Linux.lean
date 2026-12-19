@@ -80,6 +80,40 @@ theorem compiled (e : Postfix.Expr) (h : (Postfix.code e).length ≤ 31)
   have hsize : (encode e).length ≤ 217 := by have := size_bound e; omega
   simp only [run, hn, hb, hsize, and_self, ite_true, encode_correct, writes_word]
 
+-- A receiver reconstructs a little-endian word. The machine writes exactly
+-- eight bytes, so high bits cannot be silently discarded by the receiver.
+def readLE : List Nat → Nat
+  | [] => 0
+  | x :: xs => x + 256 * readLE xs
+
+theorem read_word (w : Word) : readLE (le64 w.toNat) = w.toNat := by
+  have bound : w.toNat < 18446744073709551616 := w.isLt
+  simp only [le64, readLE]
+  omega
+
+def receive (outcome : List Nat × Nat) : Option Int :=
+  if outcome.2 = 0 ∧ outcome.1.length = 8 then
+    some (BitVec.ofNat 64 (readLE outcome.1)).toInt
+  else none
+
+theorem signed_result (e : Postfix.Expr) (h : (Postfix.code e).length ≤ 31)
+    (a c : Word) (tail : List Word) :
+    (run (link (encode e)) a c tail).bind receive = some (Postfix.value e) := by
+  have hl := Postfix.leaves_bound e
+  have hm := Postfix.i64_magnitude e (by omega)
+  rw [compiled e h]
+  let w := BitVec.ofInt 64 (Postfix.value e)
+  change some (BitVec.ofNat 64 (readLE (le64 w.toNat))).toInt = _
+  rw [read_word, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  unfold w
+  rw [BitVec.toInt_ofInt_eq_self (by decide : 0 < 64) (by change -9223372036854775808 ≤ Postfix.value e; omega)\n    (by change Postfix.value e < 9223372036854775808; omega)]
+
+example : receive ([235,255,255,255,255,255,255,255], 0) = some (-21) := by decide
+example : receive ([235], 0) = none := by decide
+example : receive (le64 0, 1) = none := by decide
+
+#print axioms read_word
+#print axioms signed_result
 #print axioms writes_word
 #print axioms compiled
 end PostfixLinux

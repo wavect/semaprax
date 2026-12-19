@@ -138,7 +138,12 @@ def verify(lean: Path, root: Path, cases: list[tuple[bytes, bytes]]) -> dict:
                 for name in ("bounded_translation", "code_correct", "magnitude", "i64_magnitude")
             ],
             "X86": ["PostfixX86.encode_continuation", "PostfixX86.encode_correct"],
-            "Linux": ["PostfixLinux.writes_word", "PostfixLinux.compiled"],
+            "Linux": [
+                "PostfixLinux.writes_word",
+                "PostfixLinux.compiled",
+                "PostfixLinux.read_word",
+                "PostfixLinux.signed_result",
+            ],
         }
         check_axioms(result.stdout, expected[module])
     text = (

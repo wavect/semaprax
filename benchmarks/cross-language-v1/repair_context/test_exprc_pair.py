@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from common import CheckedFailure
-from exprc_pair import CASES, measure, notation
+from exprc_pair import CASES, measure, notation, layouts
 from postfix_oracle import Refusal
 
 
@@ -21,6 +21,13 @@ class Pair(unittest.TestCase):
         result = measure()
         self.assertEqual(len(result["cases"]), 9)
         self.assertTrue(all(case["execution"] is None for case in result["cases"]))
+
+    def test_controlled_layouts(self):
+        self.assertEqual(layouts(b"2\t7\r\n-"), (b"2 7 -\n", b"27-"))
+        for _, source, value in CASES:
+            spaced, compact = layouts(source)
+            self.assertEqual(notation(spaced, value), notation(compact, value))
+            self.assertEqual(notation(source, value), notation(compact, value))
 
     def test_invalid_and_wrong_value(self):
         with self.assertRaises(Refusal):

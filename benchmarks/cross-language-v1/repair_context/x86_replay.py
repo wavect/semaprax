@@ -15,7 +15,7 @@ from common import (
     sha256,
     strict_json,
 )
-from exprc_pair import CASES
+from exprc_pair import CASES, layouts
 from x86_grammar import SOURCE, verify
 from x86_image import link, validate
 from x86_kernel import verify as prove
@@ -51,6 +51,10 @@ def replay(argv, lean, root):
         require(verify(source, result), "expression refused")
         image = link(bytes.fromhex(result.stdout.decode("ascii")))
         validate(source, image)
+        for alternate in layouts(source):
+            (root / "input.post").write_bytes(alternate)
+            again = run([str(translator), "input.post"], root, timeout=5, max_stdout=512)
+            require(verify(alternate, again) and again.stdout == result.stdout, "layout drift")
         pairs.append((source, image))
     workspace = root / "model"
     workspace.mkdir()
@@ -88,7 +92,7 @@ def replay(argv, lean, root):
         "compiler": compiler_identity(argv, root, 30),
         "translator_source": file_sha256(SOURCE),
         "translator": file_sha256(translator),
-        "reference": file_sha256(prior),
+        "reference": file_sha256(prior),\n        "layout_checks": 2 * len(CASES),
         "lean": version,
         "modules": {
             name: file_sha256(workspace / name)

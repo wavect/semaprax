@@ -1,0 +1,16 @@
+{
+  "schema": "semaprax.rattle-list-bench-plan.v1",
+  "frozen_before_tuning": true,
+  "chunk": 32,
+  "max_steps": 50000000,
+  "process_timeout_seconds": 600,
+  "repetitions": 5,
+  "interpreter_repetitions": 3,
+  "model_max_size": 512,
+  "ladder": [0, 1, 2, 3, 4, 8, 16, 32, 64, 96, 128, 160, 192, 224, 256, 384, 512, 1024, 8192, 8193],
+  "secondary": {"repeated": [0, 1, 2, 3, 32, 128], "extreme": [1, 2, 3, 5, 32, 128]},
+  "quick_ladder": [0, 1, 2, 3, 8, 32],
+  "slope_min_size": 16,
+  "held_out": {"distribution": "lcg", "seed": 1017, "size": 197},
+  "mutant_cases": [["ramp", 0], ["ramp", 1], ["ramp", 2], ["ramp", 3], ["ramp", 17], ["extreme", 5]]
+}

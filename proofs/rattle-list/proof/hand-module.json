@@ -1,0 +1,10 @@
+{
+  "schema": "semaprax.rattle-list-hand-module.v1",
+  "tactics": {
+    "reverse_onto_eq": "induction input generalizing acc with\n| nil => simp [reverse_onto, reverse_eq]\n| cons item rest ih => simp [reverse_onto, reverse_eq, ih]",
+    "reverse_fast_eq": "simp [reverse_fast, reverse_onto_eq]",
+    "reverse_fast_spec": "simp [reverse_fast_eq, reverse_eq]",
+    "reverse_fast_length": "simp [reverse_fast_spec]",
+    "reverse_fast_involution": "simp [reverse_fast_spec]"
+  }
+}

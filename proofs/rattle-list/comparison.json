@@ -1,0 +1,191 @@
+[
+  {
+    "auto": {
+      "accepted_goals": 10,
+      "attempted_tokens": 813,
+      "candidate_attempts": 32,
+      "complete": true,
+      "generated_tokens": 158,
+      "kernel_processes": 12,
+      "kernel_seconds": 3.249,
+      "model_requests_by_harness": 0,
+      "proof_bytes": 3141,
+      "proof_module_sha256": "sha256:1849756c4292628454099be0f0f03060841cc63ecf18cea7a1f1b78def08d624",
+      "replay_kernel_seconds": 0.237,
+      "residual_goals": [],
+      "search_kernel_seconds": 3.012,
+      "supplied_steps_consumed": 1,
+      "supplied_tokens": 30,
+      "wall_seconds": 3.266
+    },
+    "change_tokens": 105,
+    "checked_subject": {
+      "compiler_sha256": "sha256:4400b4e889d6ca2669a84f4a131b2d930acf75f16c43e03fd07381ce13720860",
+      "graph_revision": "sha256:9c3eda3cb57e8f0a80b0bdfa5e1059beaefbf3b8974bf94a7ecb60e98de0bcf5",
+      "graph_sha256": "sha256:e3807026ce42860f73da6b8f26ba9c98bb85bd2fbf5bec460d2118e703f9d37b"
+    },
+    "common_setup_seconds": 0.562,
+    "comparison": {
+      "auto_kernel_seconds": 3.249,
+      "defaults_changed": false,
+      "external_authoring_requests": null,
+      "hand_kernel_seconds": 0.219,
+      "hand_tokens_new_goals": 50,
+      "local_threshold_met": false,
+      "model_requests": 0,
+      "rule": "automation saves only if supplied tokens < hand tokens for the new goals and its kernel time is at most 3x the hand replay",
+      "supplied_steps": 1,
+      "supplied_tokens": 30,
+      "verdict": "retain_as_experiment"
+    },
+    "evidence_class": "static_kernel",
+    "hand": {
+      "accepted_goals": 10,
+      "authored_tokens_new_goals": 50,
+      "kernel_processes": 1,
+      "kernel_seconds": 0.219,
+      "model_requests_by_harness": 0,
+      "proof_bytes": 2603,
+      "proof_module_sha256": "sha256:8a6b8fb0917c80e2ad37d1bdad3be5032f62afdb2b901aaba4ead1e83911c19d",
+      "protected_tokens": 62,
+      "wall_seconds": 0.221
+    },
+    "lean_version": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+    "mode": "compare",
+    "replay": {
+      "kernel_seconds": 0.272,
+      "lean_version": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+      "proof_module_sha256": "sha256:1849756c4292628454099be0f0f03060841cc63ecf18cea7a1f1b78def08d624",
+      "status": "replayed"
+    },
+    "schema": "semaprax.rattle-list-proof-report.v1",
+    "source_sha256": "sha256:17a5e2abfab66104333ab40bac881e0cd70fcdd4b3a983cfe7e7459b23a5ca38",
+    "wall_seconds": 4.05
+  },
+  {
+    "auto": {
+      "accepted_goals": 10,
+      "attempted_tokens": 813,
+      "candidate_attempts": 32,
+      "complete": true,
+      "generated_tokens": 158,
+      "kernel_processes": 12,
+      "kernel_seconds": 2.466,
+      "model_requests_by_harness": 0,
+      "proof_bytes": 3141,
+      "proof_module_sha256": "sha256:1849756c4292628454099be0f0f03060841cc63ecf18cea7a1f1b78def08d624",
+      "replay_kernel_seconds": 0.22,
+      "residual_goals": [],
+      "search_kernel_seconds": 2.246,
+      "supplied_steps_consumed": 1,
+      "supplied_tokens": 30,
+      "wall_seconds": 2.479
+    },
+    "change_tokens": 105,
+    "checked_subject": {
+      "compiler_sha256": "sha256:4400b4e889d6ca2669a84f4a131b2d930acf75f16c43e03fd07381ce13720860",
+      "graph_revision": "sha256:9c3eda3cb57e8f0a80b0bdfa5e1059beaefbf3b8974bf94a7ecb60e98de0bcf5",
+      "graph_sha256": "sha256:e3807026ce42860f73da6b8f26ba9c98bb85bd2fbf5bec460d2118e703f9d37b"
+    },
+    "common_setup_seconds": 0.522,
+    "comparison": {
+      "auto_kernel_seconds": 2.466,
+      "defaults_changed": false,
+      "external_authoring_requests": null,
+      "hand_kernel_seconds": 0.242,
+      "hand_tokens_new_goals": 50,
+      "local_threshold_met": false,
+      "model_requests": 0,
+      "rule": "automation saves only if supplied tokens < hand tokens for the new goals and its kernel time is at most 3x the hand replay",
+      "supplied_steps": 1,
+      "supplied_tokens": 30,
+      "verdict": "retain_as_experiment"
+    },
+    "evidence_class": "static_kernel",
+    "hand": {
+      "accepted_goals": 10,
+      "authored_tokens_new_goals": 50,
+      "kernel_processes": 1,
+      "kernel_seconds": 0.242,
+      "model_requests_by_harness": 0,
+      "proof_bytes": 2603,
+      "proof_module_sha256": "sha256:8a6b8fb0917c80e2ad37d1bdad3be5032f62afdb2b901aaba4ead1e83911c19d",
+      "protected_tokens": 62,
+      "wall_seconds": 0.244
+    },
+    "lean_version": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+    "mode": "compare",
+    "replay": {
+      "kernel_seconds": 0.241,
+      "lean_version": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+      "proof_module_sha256": "sha256:1849756c4292628454099be0f0f03060841cc63ecf18cea7a1f1b78def08d624",
+      "status": "replayed"
+    },
+    "schema": "semaprax.rattle-list-proof-report.v1",
+    "source_sha256": "sha256:17a5e2abfab66104333ab40bac881e0cd70fcdd4b3a983cfe7e7459b23a5ca38",
+    "wall_seconds": 3.246
+  },
+  {
+    "auto": {
+      "accepted_goals": 10,
+      "attempted_tokens": 813,
+      "candidate_attempts": 32,
+      "complete": true,
+      "generated_tokens": 158,
+      "kernel_processes": 12,
+      "kernel_seconds": 2.472,
+      "model_requests_by_harness": 0,
+      "proof_bytes": 3141,
+      "proof_module_sha256": "sha256:1849756c4292628454099be0f0f03060841cc63ecf18cea7a1f1b78def08d624",
+      "replay_kernel_seconds": 0.202,
+      "residual_goals": [],
+      "search_kernel_seconds": 2.27,
+      "supplied_steps_consumed": 1,
+      "supplied_tokens": 30,
+      "wall_seconds": 2.484
+    },
+    "change_tokens": 105,
+    "checked_subject": {
+      "compiler_sha256": "sha256:4400b4e889d6ca2669a84f4a131b2d930acf75f16c43e03fd07381ce13720860",
+      "graph_revision": "sha256:9c3eda3cb57e8f0a80b0bdfa5e1059beaefbf3b8974bf94a7ecb60e98de0bcf5",
+      "graph_sha256": "sha256:e3807026ce42860f73da6b8f26ba9c98bb85bd2fbf5bec460d2118e703f9d37b"
+    },
+    "common_setup_seconds": 0.499,
+    "comparison": {
+      "auto_kernel_seconds": 2.472,
+      "defaults_changed": false,
+      "external_authoring_requests": null,
+      "hand_kernel_seconds": 0.202,
+      "hand_tokens_new_goals": 50,
+      "local_threshold_met": false,
+      "model_requests": 0,
+      "rule": "automation saves only if supplied tokens < hand tokens for the new goals and its kernel time is at most 3x the hand replay",
+      "supplied_steps": 1,
+      "supplied_tokens": 30,
+      "verdict": "retain_as_experiment"
+    },
+    "evidence_class": "static_kernel",
+    "hand": {
+      "accepted_goals": 10,
+      "authored_tokens_new_goals": 50,
+      "kernel_processes": 1,
+      "kernel_seconds": 0.202,
+      "model_requests_by_harness": 0,
+      "proof_bytes": 2603,
+      "proof_module_sha256": "sha256:8a6b8fb0917c80e2ad37d1bdad3be5032f62afdb2b901aaba4ead1e83911c19d",
+      "protected_tokens": 62,
+      "wall_seconds": 0.204
+    },
+    "lean_version": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+    "mode": "compare",
+    "replay": {
+      "kernel_seconds": 0.227,
+      "lean_version": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+      "proof_module_sha256": "sha256:1849756c4292628454099be0f0f03060841cc63ecf18cea7a1f1b78def08d624",
+      "status": "replayed"
+    },
+    "schema": "semaprax.rattle-list-proof-report.v1",
+    "source_sha256": "sha256:17a5e2abfab66104333ab40bac881e0cd70fcdd4b3a983cfe7e7459b23a5ca38",
+    "wall_seconds": 3.188
+  }
+]

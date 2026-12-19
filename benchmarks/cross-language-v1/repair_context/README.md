@@ -250,3 +250,41 @@ and the Wasm bytes differed. Execution stops before the changed arithmetic.
 Never identify a specification by executable hash alone. There is no
 cross-host reproducibility or compiler correctness conclusion from this run.
 Unexpected failures or unsupported imports stop the script without a report.
+
+### Complete compact verdicts (#1023)
+
+The [hosted replay](https://github.com/wavect/semaprax/actions/runs/50532483531)
+emitted 30 exact replies from the library under
+`SEMAPRAX_PRINT_UPDATE_TRACE=1`. The manual workflow emits the compressed
+lines as `UPDATE_B64`. Decode the concatenated base64 payload into
+`fixtures/strict-update.log.gz`. The earlier detailed trace supplies matching
+ordinary views, old deltas and expansions. The recount rejects handle, policy,
+revision, order, count and verdict drift. It reconstructs the original
+inventory from the verified return to baseline at edit five, then applies
+each patch or replacement and compares all 100 tuples with fresh summaries.
+These architecture laws have no installed attempt, so the fourth tuple
+element is null. Run `python3 test_update_trace.py` for hostile controls
+and `python3 update_trace.py` with the two cached tokenizers for the
+[totals and direction breakdown](update-tokens.json).
+
+Each cell includes framed requests, replies and three selected expansions
+over five edits. The base is already held, so initial capture and tool
+setup are excluded. The test uses synthetic requests for the library
+methods, with the same compact framing as the prior comparison. A detailed
+delta carries reasons and semantic change kinds, which cost more. The
+compact map suffices for tracking status and choosing what to open.
+
+| Affected laws | cl100k ordinary | Detailed | Compact | o200k ordinary | Detailed | Compact |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 32244 | 3511 | 3075 | 31311 | 3532 | 3092 |
+| 2 | 32215 | 4011 | 3277 | 31275 | 4020 | 3282 |
+| 10 | 32370 | 7903 | 4761 | 31430 | 7906 | 4756 |
+| 25 | 32596 | 15151 | 7611 | 31656 | 15070 | 7526 |
+| 50 | 32981 | 27241 | 12271 | 32031 | 27048 | 12078 |
+| 100 | 33720 | 53106 | 21671 | 32777 | 52784 | 21286 |
+
+All four dense status transitions selected replacement. The fifth dense
+observation, an edit with no verdict change, used a patch. The other
+25 observations also used patches. Selection minimizes complete response
+bytes between two compact forms. It does not optimize the tokenizer or
+prove a model will finish a repair in fewer turns.

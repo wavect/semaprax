@@ -11,3 +11,70 @@ Diagnostic::json and quote_json remain complete independent compatibility code. 
 IoWriter borrows an existing byte writer. It retains the first IO error and stops further writes; it does not replace the selected compiler status. Diagnostic streams are not authoritative workspace artifacts. No project/source publication occurs in this renderer. CLI output buffering/locks, renderer controls and caller output backing remain ordinary caller ownership, explicitly outside any new prepaid compiler-report certification. No zero-budget output or free-control claim follows from streaming.
 
 The complete original Diagnostic production receiver remains cfg(test), including json, quote_json, Display, paths and every constructor. Focused controls compare all fields, nulls, order, Unicode/control/quote escaping, ordered arrays and human/newline behavior; every logical bounded byte/floor/retry; whole construction/renderer/Drop allocations with favorable and unfavorable routes; first writer error and actual CLI stream/status/source preservation. The source gate retains full immediate inverses and all three module-audit joins. Actual moved pins require their original producers/consumers, not a hand-edited value. No live benchmark, token, billed-cost or application-fit benefit is claimed.
+
+## Single-source check pages
+
+The opt-in `semaprax.check-page.v1` response uses the diagnostic writer to
+bind the complete ordered report. The regular human and `check --json`
+commands keep their formats. This CLI projection makes no claim about
+physical allocation bounds inside the compiler.
+
+```sh
+semaprax check many.spx --diagnostics 4
+semaprax check many.spx --diagnostics 4 --code SPX-T202
+semaprax check many.spx --diagnostics 4 --after "$report:$next"
+```
+
+Use one readable UTF-8 source file. Directories, `semaprax.toml`, paths
+beginning with a dash, Project selection, `--json` and extra flags are
+excluded. Use a canonical decimal limit from 1 through 128. The optional
+code starts with `SPX-`, followed by one or more uppercase ASCII letters,
+digits or hyphens, with at most 64 bytes overall. Put `--code` before
+`--after` and repeat it for every continuation of a filtered request.
+
+Each request reads the file again, parses it and, on parse success, runs
+the ordinary HIR analysis. Exit 0 means the whole source verified.
+Exit 1 includes a rejected source even if the selected set is empty.
+Usage errors return 2 on stderr. A report occupies one UTF-8 JSON line
+of at most 32,768 bytes including LF.
+
+| Key | Meaning |
+| --- | --- |
+| `schema` | `semaprax.check-page.v1` |
+| `revision` | The same graph revision as the verified JSON footer, or null on rejection |
+| `total` and `counts` | Number of diagnostics and per-code occurrence counts across the full file |
+| `matched` | Number of occurrences after optional exact code selection |
+| `offset` and `next` | Zero-based position within the selection and next position, or null for completion in `next` |
+| `report` | Lowercase 64-hex digest described below |
+| `strings` | Unique strings on this page in first-use order |
+| `rows` | Ordered occurrences. Identical diagnostics keep distinct ordinals |
+
+A row is `[ordinal, code, severity, message, path, location, help]`.
+The ordinal starts at zero in the full report. Code, message, path and
+help are zero-based indexes into `strings`. Path and help may be null.
+Severity is a literal string. Location is null or
+`[line, column, start, end]` with exactly the legacy location values.
+Discard the string table between pages.
+
+To continue, take `report` and the positive decimal `next` from the last
+page and join them with `:`. The next limit may change. The digest is
+SHA-256 over five UTF-8 strings, each prefixed by its byte count as an
+unsigned 64-bit big-endian integer. In order these are schema, literal
+path argument, source bytes, selected code or empty string, verified
+revision or empty string. Append the complete unfiltered diagnostic stream
+to that hash input, each `Diagnostic::write_json` followed by LF. Omit
+the verification footer. A cursor can address an interior position and
+confers no authority. A consumer collecting a complete report must check
+contiguous offsets, report identity, row counts and final completion.
+Start again after any drift. No process or snapshot survives between calls.
+
+The producer halves an oversized candidate until it fits. A short page
+can have a continuation. A row that cannot fit alone fails explicitly.
+Operational failures return 1 and a single object with only `schema` and
+`error`. Codes are `source_unreadable`, `report_encoding`, `stale_report`,
+`invalid_offset` and `page_too_large`. For an oversized row use the
+ordinary JSON stream. Discard incomplete output on transport failure.
+
+[The independent replay](../benchmarks/cross-language-v1/repair_context/diagnostic_cost.py)
+checks the consumer against legacy records, including occurrence order,
+locations, exit status, revision and complete report identity.

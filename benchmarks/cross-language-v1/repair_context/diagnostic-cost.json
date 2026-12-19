@@ -1,0 +1,327 @@
+{
+  "cases": [
+    {
+      "case": "repeated_0",
+      "legacy": {
+        "bytes": 125,
+        "calls": 1,
+        "cl100k_base": 56,
+        "o200k_base": 56
+      },
+      "limits": {
+        "4": {
+          "complete": {
+            "bytes": 277,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 128
+          },
+          "first": {
+            "bytes": 277,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 128
+          }
+        },
+        "64": {
+          "complete": {
+            "bytes": 277,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 128
+          },
+          "first": {
+            "bytes": 277,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 128
+          }
+        }
+      },
+      "source": "sha256:e782cc379841e0a62c92b0ff8cb3525a8864f547f4966f2ad260c066a6438d3d"
+    },
+    {
+      "case": "repeated_1",
+      "legacy": {
+        "bytes": 361,
+        "calls": 1,
+        "cl100k_base": 109,
+        "o200k_base": 109
+      },
+      "limits": {
+        "4": {
+          "complete": {
+            "bytes": 431,
+            "calls": 1,
+            "cl100k_base": 169,
+            "o200k_base": 170
+          },
+          "discovery_then_selected": {
+            "bytes": 754,
+            "calls": 2,
+            "cl100k_base": 297,
+            "o200k_base": 299
+          },
+          "first": {
+            "bytes": 431,
+            "calls": 1,
+            "cl100k_base": 169,
+            "o200k_base": 170
+          },
+          "selected": {
+            "bytes": 323,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 129
+          }
+        },
+        "64": {
+          "complete": {
+            "bytes": 431,
+            "calls": 1,
+            "cl100k_base": 169,
+            "o200k_base": 170
+          },
+          "discovery_then_selected": {
+            "bytes": 754,
+            "calls": 2,
+            "cl100k_base": 297,
+            "o200k_base": 299
+          },
+          "first": {
+            "bytes": 431,
+            "calls": 1,
+            "cl100k_base": 169,
+            "o200k_base": 170
+          },
+          "selected": {
+            "bytes": 323,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 129
+          }
+        }
+      },
+      "source": "sha256:1cb75079c6ba11a568a6d48563f7b163c0826475ef7dd61784a9def5de2757b9"
+    },
+    {
+      "case": "repeated_8",
+      "legacy": {
+        "bytes": 1738,
+        "calls": 1,
+        "cl100k_base": 508,
+        "o200k_base": 508
+      },
+      "limits": {
+        "4": {
+          "complete": {
+            "bytes": 1618,
+            "calls": 3,
+            "cl100k_base": 625,
+            "o200k_base": 631
+          },
+          "discovery_then_selected": {
+            "bytes": 968,
+            "calls": 2,
+            "cl100k_base": 373,
+            "o200k_base": 377
+          },
+          "first": {
+            "bytes": 643,
+            "calls": 1,
+            "cl100k_base": 245,
+            "o200k_base": 247
+          },
+          "selected": {
+            "bytes": 325,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 130
+          }
+        },
+        "64": {
+          "complete": {
+            "bytes": 1131,
+            "calls": 1,
+            "cl100k_base": 420,
+            "o200k_base": 422
+          },
+          "discovery_then_selected": {
+            "bytes": 1456,
+            "calls": 2,
+            "cl100k_base": 548,
+            "o200k_base": 552
+          },
+          "first": {
+            "bytes": 1131,
+            "calls": 1,
+            "cl100k_base": 420,
+            "o200k_base": 422
+          },
+          "selected": {
+            "bytes": 325,
+            "calls": 1,
+            "cl100k_base": 128,
+            "o200k_base": 130
+          }
+        }
+      },
+      "source": "sha256:809a4022c70a5d4fdc85d6fc3062a151dd4c890d66077438ee12a4946010ee59"
+    },
+    {
+      "case": "repeated_32",
+      "legacy": {
+        "bytes": 6506,
+        "calls": 1,
+        "cl100k_base": 1894,
+        "o200k_base": 1894
+      },
+      "limits": {
+        "4": {
+          "complete": {
+            "bytes": 5620,
+            "calls": 9,
+            "cl100k_base": 2104,
+            "o200k_base": 2113
+          },
+          "discovery_then_selected": {
+            "bytes": 976,
+            "calls": 2,
+            "cl100k_base": 378,
+            "o200k_base": 381
+          },
+          "first": {
+            "bytes": 646,
+            "calls": 1,
+            "cl100k_base": 244,
+            "o200k_base": 245
+          },
+          "selected": {
+            "bytes": 330,
+            "calls": 1,
+            "cl100k_base": 134,
+            "o200k_base": 136
+          }
+        },
+        "64": {
+          "complete": {
+            "bytes": 3621,
+            "calls": 1,
+            "cl100k_base": 1277,
+            "o200k_base": 1278
+          },
+          "discovery_then_selected": {
+            "bytes": 3951,
+            "calls": 2,
+            "cl100k_base": 1411,
+            "o200k_base": 1414
+          },
+          "first": {
+            "bytes": 3621,
+            "calls": 1,
+            "cl100k_base": 1277,
+            "o200k_base": 1278
+          },
+          "selected": {
+            "bytes": 330,
+            "calls": 1,
+            "cl100k_base": 134,
+            "o200k_base": 136
+          }
+        }
+      },
+      "source": "sha256:117b2281e12b21275cb38667b8d048da92e6bd8d2fb18f6c65253eb54d1db2fd"
+    },
+    {
+      "case": "empty",
+      "legacy": {
+        "bytes": 227,
+        "calls": 1,
+        "cl100k_base": 66,
+        "o200k_base": 66
+      },
+      "limits": {
+        "4": {
+          "complete": {
+            "bytes": 372,
+            "calls": 1,
+            "cl100k_base": 137,
+            "o200k_base": 138
+          },
+          "first": {
+            "bytes": 372,
+            "calls": 1,
+            "cl100k_base": 137,
+            "o200k_base": 138
+          }
+        },
+        "64": {
+          "complete": {
+            "bytes": 372,
+            "calls": 1,
+            "cl100k_base": 137,
+            "o200k_base": 138
+          },
+          "first": {
+            "bytes": 372,
+            "calls": 1,
+            "cl100k_base": 137,
+            "o200k_base": 138
+          }
+        }
+      },
+      "source": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "case": "unicode_parse",
+      "legacy": {
+        "bytes": 280,
+        "calls": 1,
+        "cl100k_base": 83,
+        "o200k_base": 83
+      },
+      "limits": {
+        "4": {
+          "complete": {
+            "bytes": 425,
+            "calls": 1,
+            "cl100k_base": 153,
+            "o200k_base": 155
+          },
+          "first": {
+            "bytes": 425,
+            "calls": 1,
+            "cl100k_base": 153,
+            "o200k_base": 155
+          }
+        },
+        "64": {
+          "complete": {
+            "bytes": 425,
+            "calls": 1,
+            "cl100k_base": 153,
+            "o200k_base": 155
+          },
+          "first": {
+            "bytes": 425,
+            "calls": 1,
+            "cl100k_base": 153,
+            "o200k_base": 155
+          }
+        }
+      },
+      "source": "sha256:15fedfce5dcacda9032cf9feeeef869f13fda893f6110da05c5264f50a2ea850"
+    }
+  ],
+  "compiler": {
+    "agent_skill_digest": "sha256:9cf6f196776a0c648cc1cf570940d926d652ebfcbd6ce799f71f8c1ce8d7171c",
+    "commit": null,
+    "executable_sha256": "sha256:ba300e7fcc642623259fcc02cfea0b07f1d77bcb5bf8ab3deeb53cf154d6c4f0",
+    "version": "0.11.0"
+  },
+  "schema": "semaprax.diagnostic-cost.v1",
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+}

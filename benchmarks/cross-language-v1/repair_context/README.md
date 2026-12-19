@@ -399,3 +399,31 @@ Run `python3 scalar_spellings.py --semaprax "$SPX"` for the separate
 with inline Wasm bounds checks. Both the raw and escaped forms execute
 before formatting. The [fifth review](../../../docs/RATTLE-FIFTH-REVIEW.md)
 records the observations and their limits.
+
+### Diagnostic retrieval
+
+From this directory, point `SPX` at the branch compiler and run these
+focused checks individually.
+
+```sh
+python3 -m unittest test_diagnostic_cost
+python3 diagnostic_cost.py --semaprax "$SPX" --verify-bytes
+python3 diagnostic_cost.py --semaprax "$SPX"
+```
+
+The last command needs the two cached, pinned tokenizers described above.
+It regenerates the [trial](diagnostic-cost.json) with local compiler
+identity. The file argument is always `many.spx` inside a fresh directory.
+The reader compares [check pages](../../../docs/DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
+with the unfiltered diagnostic stream and separately verifies the footer,
+digest and process status. It also walks the repeated code across page
+boundaries and asks for an absent code on verified and malformed input.
+
+Each metric counts complete stdout responses including LF, tokenized
+independently per call. `first` counts only the first page. `complete`
+walks until `next` is null. `selected` assumes the caller knows the late
+code. `discovery_then_selected` charges a first page and a fresh selection,
+even when the first response already contained the answer. These are
+alternative reads of the same file. Calls exclude the reference and
+validation probes. Input prompts, process overhead, latency, model quality
+and billing are outside the measurement.

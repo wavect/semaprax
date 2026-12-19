@@ -20,6 +20,10 @@ The [fifth review](RATTLE-FIFTH-REVIEW.md) covers #1039 through #1043.
 It tests Unicode diagnostics, invisible characters, scalar spelling and
 portable Project edit batches at two checkout roots.
 
+The [sixth review](RATTLE-SIXTH-REVIEW.md) covers #1044 through #1047.
+It compares complete and selective check responses, keeps direct terminal
+fields on one line and verifies which tests actually ran.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

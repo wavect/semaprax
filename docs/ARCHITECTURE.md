@@ -635,6 +635,9 @@ The registry compiler and unpublished toolchain share one compiler library and
 bounded source, Project, and prepared Rust API context routes;
 `options.rs` parses bounded command options, `report_options.rs` parses report/analysis options, and
 `source_execution.rs` owns single-file build, run, and diagnostics.
+Its `diagnostic_pages` child recomputes single-source diagnostics and binds
+an ordered, [paged response](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
+to the exact input and filter. It has no persistent state or commit authority.
 `diagnostic/writer.rs` borrows caller output for shared JSON/human rendering; the CLI report path owns its stream lock. Active bounded JSON retains the complete legacy renderer and its logical quote order. Neither writer nor stream lock certifies prepaid report/output storage.
 `help_dispatch.rs` prints the global and scoped `cli::help` surfaces.
 `cli/help/authoring/tasks.rs` owns V6 fixed task/profile pages over an embedded scaffold-derived descriptor and the existing library catalog. Its test child rederives complete manifest/source/import bindings; help itself performs no host I/O or source compilation. The old V5 cards and v2-v8 scaffold capsules retain their owners and bytes.

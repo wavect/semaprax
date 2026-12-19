@@ -78,3 +78,18 @@ These diagnostics apply to rejected input. The separate
 [source character review](SOURCE-CONTROL-CHARACTERS.md) also inspects data
 and comments in accepted programs. Neither operation rewrites the input.
 See the [fifth review](RATTLE-FIFTH-REVIEW.md) for branch verification.
+
+## Check and build status fields
+
+Source check success, source build success (including native-callable
+bundles) and the Project build success renderer pass displayed paths
+through `terminal_field`. The same renderer protects unknown check and
+build options and the unsupported build target. A usage hint can still
+occupy its own line. Ordinary names display unchanged. An escaped path
+is presentation only. The filesystem operand and JSON string keep their
+actual characters. This scope excludes output from compiled programs.
+
+[CLI tests](../tests/projections/diagnostic_pages.rs) use a real filename
+with a tab, newline, directional override and ordinary Unicode, compare
+JSON with the original name and check the emitted Wasm file without
+running it. The Project success renderer has a separate unit test.

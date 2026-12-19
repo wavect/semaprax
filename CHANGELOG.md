@@ -1,5 +1,6 @@
 ## Rattle comparison experiments (2026-12-19)
 
+- Add [bounded check pages and per-code diagnostic retrieval](docs/RATTLE-SIXTH-REVIEW.md), preserve check and build terminal fields and require each named test in the focused OPT workflow.
 - Add [portable Project formatting previews and Unicode review](docs/RATTLE-FIFTH-REVIEW.md), targeted lexer help and independent cross-root reconstruction checks.
 - Keep unusual identities intact in query rows and Markdown, authenticate commented Project queries and add [bounded multi-edit previews and variant replay](docs/RATTLE-FOURTH-REVIEW.md).
 - Add [formatter edit previews, staging checks and diagnostic escaping](docs/RATTLE-THIRD-REVIEW.md), a scalar contract compatibility reviewer and exact per-density token comparisons.

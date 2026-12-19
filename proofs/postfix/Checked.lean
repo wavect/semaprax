@@ -68,9 +68,11 @@ def finish (w : Word) (ret : Nat) (code : List Nat) (s : StateIO) :=
 theorem write_result (w : Word) (ret : Nat) :
     finish w ret suffix {} = some (delivered w ret, if ret = 8 then 0 else 1) := by
   rw [finish, decoded]
-  change some (delivered w ret, (0 + (if (ret == 8) = true then 0 else 1)) % 256) = _
-  rw [beq_iff_eq]
-  split <;> rfl
+  simp only [Option.bind_some, execute, and_self, true_and, and_true, ite_true,
+    List.nil_append, Nat.reduceDiv, Nat.zero_mul, Nat.zero_add, beq_iff_eq]
+  cases Nat.decEq ret 8 with
+  | isTrue h => subst ret; rfl
+  | isFalse h => rw [ite_eq_right h, ite_eq_right h]; rfl
 
 #print axioms decoded
 #print axioms finish

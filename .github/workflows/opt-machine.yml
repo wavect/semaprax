@@ -59,7 +59,7 @@ jobs:
           gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
           echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
           tar --zstd -xf lean-4.34.0-linux.tar.zst
-      - name: Rebuild Lean modules in isolation and require exact output and nonzero exit on a failed write
+      - name: Check instruction and memory proofs and require exact output and nonzero exit on a failed write
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \

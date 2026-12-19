@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-process.yml]
+    paths: [.github/workflows/opt-process.yml, proofs/postfix/Portable.lean, proofs/postfix/portable.spx, benchmarks/cross-language-v1/repair_context/process_proof.py]
 permissions:
   contents: read
   actions: read

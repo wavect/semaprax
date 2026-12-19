@@ -97,7 +97,7 @@ def plan_tree(source, answer):
 def assemble(lean, root, plans):
     # Evaluation supplies candidate data only. Kernel equality checks every byte below.
     program = HEADER + "".join(
-        f"#eval IO.println (reprStr ((assemblePlan {literal(plan)}).map (fun b => b.toNat)))\n"
+        f'#eval IO.println ("[" ++ String.intercalate "," ((assemblePlan {literal(plan)}).map (fun b => toString b.toNat)) ++ "]")\n'
         for plan in plans
     )
     lines = lean_run(lean, root, "Emit.lean", program).splitlines()
@@ -122,7 +122,7 @@ def plan{index} : List Nat := {literal(plan)}
 def image{index} : List X86.Byte := {literal(image)}
 theorem parsing{index} : Portable.parse input{index} = some tree{index} := by rfl
 theorem lowering{index} : plan{index} = tree{index}.plan := by rfl
-theorem artifact{index} : assemblePlan plan{index} = image{index} := by rfl
+theorem artifact{index} : assemblePlan plan{index} = image{index} := by kernel_rfl
 theorem fits{index} : fits (File.ofList image{index}).size := by decide
 theorem prints{index} : PrintsWhenRun (.ofList image{index}) "{answer}\\n" := by
   have line : s!"{{tree{index}.expr.eval}}\\n" = "{answer}\\n" := by decide

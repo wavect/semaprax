@@ -60,7 +60,7 @@ jobs:
           gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
           echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
           tar --zstd -xf lean-4.34.0-linux.tar.zst
-      - name: Check stack space and byte addressing offline
+      - name: Check stack access and the nine-instruction write routine offline
         if: ${{ !cancelled() }}
         run: |
           set -eo pipefail

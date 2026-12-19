@@ -288,3 +288,30 @@ observation, an edit with no verdict change, used a patch. The other
 25 observations also used patches. Selection minimizes complete response
 bytes between two compact forms. It does not optimize the tokenizer or
 prove a model will finish a repair in fewer turns.
+
+### Per-density cost comparison (#1033)
+
+Run `python3 law_cost.py` with the same cached tokenizers as the recount.
+Run `python3 test_law_cost.py` for arithmetic and corrupt-input controls.
+Both compressed fixture streams are pinned by the SHA-256 of their decoded
+bytes. The report requires the complete existing measurement file to match
+a fresh recount. Every route is compared on the same recorded workloads.
+
+For a positive increase d on baseline b, flag the cell if both
+`d * 10000 >= b * basis_points` and `d >= minimum`. The defaults are 1,000
+basis points (10%), 100 tokens or one call. Adjust with `--basis-points`,
+`--min-tokens` and `--min-calls`. From zero, any positive increase meeting
+the absolute floor qualifies. An unchanged value never qualifies. All
+arithmetic is integer. One test exercises 11,000 to 12,100 with a 1,000-unit
+floor. Tests include adjacent values and magnitudes above float precision.
+
+[Observed report](law-cost.json) compares two tokenizers, six edit densities
+and four measures per route pair. Total o200k work decreased from 190,480
+tokens for ordinary summaries to 110,360 for the detailed delta, yet at
+100 affected laws the latter regressed on sent, received and combined
+tokens under both encodings. Compact updates totaled 52,020 o200k tokens.
+Neither comparison of compact updates triggered a threshold. A call count
+measures transport, not kernel or solver work. Each density has five edits.
+No production frequency distribution is assumed. The tool exits 0 for a
+valid report, including an inspect decision, and 2 for invalid input.
+It confers no release authority.

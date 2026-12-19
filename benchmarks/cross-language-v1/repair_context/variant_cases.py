@@ -31,6 +31,8 @@ FIELDS = {
     "Number": '@id("choice.number.value") value: i64,',
     "Pair": '@id("choice.pair.left") left: i64, @id("choice.pair.right") right: i64,',
 }
+# Use inline Wasm bounds checks under the child address-space limit.
+NODE_FLAG = "--disable-wasm-trap-handler"
 STOP = "Choice::Stop {} => shift(-1) + shift(101),"
 
 
@@ -95,6 +97,7 @@ def replay(compiler, root, node, clang):
         node=file_sha256(node),
         clang=file_sha256(clang),
         runner=file_sha256(RUNNER),
+        node_flag=NODE_FLAG,
         node_version=run_ok([str(node), "--version"], root, timeout=10).decode().strip(),
         clang_version=run_ok([str(clang), "--version"], root, timeout=10).decode().splitlines()[0],
     )
@@ -137,7 +140,9 @@ def replay(compiler, root, node, clang):
                 invoke("build", path, "--target", "wasm", "-o", pkg)
                 wasm = pkg / "app.wasm"
                 lanes = dict(
-                    interpreter=[*compiler, "run", path], native=[app], wasm=[node, RUNNER, wasm, 1]
+                    interpreter=[*compiler, "run", path],
+                    native=[app],
+                    wasm=[node, NODE_FLAG, RUNNER, wasm, 1],
                 )
                 for lane, cmd in lanes.items():
                     observe(cmd, work, lane, expected)

@@ -26,7 +26,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/verified"
           proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
-      - name: Replay variant selection in a bounded process group
+      - name: Replay variant selection with inline Wasm bounds checks
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \

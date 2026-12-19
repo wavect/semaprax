@@ -207,3 +207,48 @@ after evaluation.
 ```sh
 cargo test --locked --offline -p semaprax --test project request_identity::opt_bank:: -- --test-threads=1
 ```
+
+## Directional contract compatibility (#1032)
+
+Use `caller_compat.py` from this directory. Supply the two source hashes from
+your reviewed revisions, including their `sha256:` prefixes. Repeating an ID
+or selecting an absent baseline declaration is an input error.
+
+```sh
+python3 caller_compat.py --semaprax "$SPX" --z3 "$SEMAPRAX_LAW_Z3" \
+  --old fixtures/delta_old.spx --old-sha256 "$OLD" \
+  --new fixtures/delta_new.spx --new-sha256 "$NEW" \
+  --id review.ge_to_gt --id review.exact_to_range
+SHOW_REVIEW=1 python3 test_caller_compat.py
+```
+
+The reviewer reads both sources, checks the pins before compilation, compiles
+each copy once and rechecks the originals and both tool digests at exit.
+Select one through 32 persistent functions. Selection defines the API for this
+review. Other declarations, module renames and unselected additions are out of
+scope. A removed declaration or changed function name, parameter name, input
+mode, parameter order or scalar type is conservatively breaking. Effects and
+unsupported contract translations remain unresolved.
+
+For each selected scalar function under the existing delta semantics, test
+
+1. Every previously admitted input still passes the new guards without faults.
+2. On these inputs, every result admitted by the new exits satisfies the old
+   exits without faults.
+
+A checked counterexample suffices to classify a break. A positive result
+requires nonempty input domains and overlap, no counterexample in any required
+query, and a replayed input/result pair satisfying both contracts. The last
+check rules out a completely empty intersection. It cannot show that every
+input has a result. Bodies, termination, ABI, runtime behavior, dependency
+resolution and package version choice are outside this judgment. The solver
+and scalar translation remain trusted for negative searches. No model values
+are returned. Use the existing single-function delta for deeper inspection.
+
+Exit 0 means every requested relation refines. Exit 1 means at least one
+break, including on a mixed surface. Exit 2 means unresolved or invalid
+input. Check the per-ID statuses even on a breaking result. The
+[nine-function example](caller-compat.json) found six breaks and three
+refinements. Reversing the stricter guard and weaker exit examples gave two
+refinements. Tests also cover contradictory inputs and exits, a missing ID,
+changed signature, unsupported effects, uncertain solver and stale pins.

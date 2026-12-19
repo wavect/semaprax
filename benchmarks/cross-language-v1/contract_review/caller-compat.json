@@ -1,0 +1,183 @@
+{
+  "approval": "not_granted",
+  "authority": "none",
+  "functions": [
+    {
+      "checks": {
+        "inputs.lost.fault": "established_none",
+        "inputs.lost.rejected": "witness",
+        "results.newly_allowed.fault": "not_applicable",
+        "results.newly_allowed.rejected": "not_applicable"
+      },
+      "domains": {
+        "common": "empty",
+        "new": "empty",
+        "old": "nonempty"
+      },
+      "id": "review.contradictory",
+      "replayed": [
+        "inputs.lost.rejected"
+      ],
+      "status": "breaking"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "established_none",
+        "inputs.lost.rejected": "witness",
+        "results.newly_allowed.fault": "vacuous",
+        "results.newly_allowed.rejected": "vacuous"
+      },
+      "domains": {
+        "common": "empty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.disjoint",
+      "replayed": [
+        "inputs.lost.rejected"
+      ],
+      "status": "breaking"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "witness",
+        "inputs.lost.rejected": "established_none",
+        "results.newly_allowed.fault": "not_applicable",
+        "results.newly_allowed.rejected": "not_applicable"
+      },
+      "domains": {
+        "common": "nonempty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.eager_fault",
+      "replayed": [
+        "inputs.lost.fault"
+      ],
+      "status": "breaking"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "established_none",
+        "inputs.lost.rejected": "established_none",
+        "results.newly_allowed.fault": "established_none",
+        "results.newly_allowed.rejected": "witness"
+      },
+      "domains": {
+        "common": "nonempty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.exact_to_range",
+      "replayed": [
+        "results.newly_allowed.rejected"
+      ],
+      "status": "breaking"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "established_none",
+        "inputs.lost.rejected": "witness",
+        "results.newly_allowed.fault": "not_applicable",
+        "results.newly_allowed.rejected": "not_applicable"
+      },
+      "domains": {
+        "common": "nonempty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.ge_to_gt",
+      "replayed": [
+        "inputs.lost.rejected"
+      ],
+      "status": "breaking"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "established_none",
+        "inputs.lost.rejected": "established_none",
+        "results.newly_allowed.fault": "not_applicable",
+        "results.newly_allowed.rejected": "not_applicable"
+      },
+      "domains": {
+        "common": "nonempty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.lazy_skip",
+      "result_intersection": "nonempty",
+      "status": "refines"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "established_none",
+        "inputs.lost.rejected": "established_none",
+        "results.newly_allowed.fault": "not_applicable",
+        "results.newly_allowed.rejected": "not_applicable"
+      },
+      "domains": {
+        "common": "nonempty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.main",
+      "result_intersection": "nonempty",
+      "status": "refines"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "witness",
+        "inputs.lost.rejected": "established_none",
+        "results.newly_allowed.fault": "not_applicable",
+        "results.newly_allowed.rejected": "not_applicable"
+      },
+      "domains": {
+        "common": "nonempty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.predicate_overflow",
+      "replayed": [
+        "inputs.lost.fault"
+      ],
+      "status": "breaking"
+    },
+    {
+      "checks": {
+        "inputs.lost.fault": "established_none",
+        "inputs.lost.rejected": "established_none",
+        "results.newly_allowed.fault": "not_applicable",
+        "results.newly_allowed.rejected": "not_applicable"
+      },
+      "domains": {
+        "common": "nonempty",
+        "new": "nonempty",
+        "old": "nonempty"
+      },
+      "id": "review.reorder_total",
+      "result_intersection": "nonempty",
+      "status": "refines"
+    }
+  ],
+  "graph_sha256": [
+    "sha256:ba2707bd6c91fc8e294596b785554f6367ffab42f2b6910dc52e562c06234a87",
+    "sha256:390a39023ee3d3e690907a482c2594d3939260f670ae3e3e8a9b594fd7c74e6f"
+  ],
+  "schema": "semaprax.caller-compat.v1",
+  "scope": "selected_scalar_contracts_only",
+  "source_sha256": [
+    "sha256:4eb71954b5f92d39e8924531123c97f561a1190173bce283b11365709dae967c",
+    "sha256:01bc847154d3ee12b4b8bcbfe59bf9d888da6df40c7ffabc0f1ed86a18418ec3"
+  ],
+  "status": "breaking",
+  "tools": {
+    "analyzer": "sha256:0c44aee77627824236e22ef389db4fc62a2e3e95516ec2957ccbd6e445354bff",
+    "compiler": "sha256:4400b4e889d6ca2669a84f4a131b2d930acf75f16c43e03fd07381ce13720860",
+    "reviewer": "sha256:98bd137fe274b38cc0a99e1cf8aa79c6bc3df7e065e39c74c710b27ac932f7f8",
+    "solver": {
+      "sha256": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5",
+      "version": "Z3 version 4.12.5 - 64 bit"
+    },
+    "timeout_ms": 2000
+  }
+}

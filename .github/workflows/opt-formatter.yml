@@ -26,7 +26,7 @@ jobs:
 
       - name: Verify the independent reconstruction controls
         working-directory: benchmarks/cross-language-v1/repair_context
-        run: python3 -m unittest test_edits_cost test_batch_replay
+        run: python3 -m unittest test_edits_cost test_batch_replay test_diagnostic_cost
       - name: Exercise missing, duplicate and incomplete test reports
         run: python3 scripts/test_verify_opt_checks.py
       - name: Run formatter, diagnostics and usage checks only
@@ -51,3 +51,7 @@ jobs:
         run: |
           python3 benchmarks/cross-language-v1/repair_context/edits_cost.py \
             --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --capture
+      - name: Replay diagnostic pages and selections against check JSON
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/diagnostic_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes

@@ -587,7 +587,8 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e";
+    const ACTUAL_SHA: &str = "97ce1b93573c836ca113b4f8199e8697d8fa5912636244529be29816a1c1c153";
+    const PRE_RELEASE_SHA: &str = "55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e";
     const PRE_BUMP_SHA: &str = "de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e";
     const PRE_BUMP: &str = include_str!("../../e/de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e");
     const PRE_SERDE_SHA: &str = "da7b3dd5f79d03bc58040b682b209f6fa719a268602fd8d785be7215e85cfd75";
@@ -616,7 +617,11 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(ACTUAL.matches(after).count(), 1);
     let serde_after = r#"serde_json = "=1.0.157""#;
     let serde_before = r#"serde_json = "=1.0.154""#;
-    let mut pre_bump = ACTUAL.to_owned();
+    let version = r#"version = "0.11.0""#;
+    assert_eq!(ACTUAL.matches(version).count(), 1);
+    let pre_release = ACTUAL.replacen(version, r#"version = "0.10.1""#, 1);
+    assert_eq!(pre_release, include_str!("../../e/55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e"));
+    let mut pre_bump = pre_release.clone();
     for (after, before) in [
         (r#"zeroize = "=1.9.2""#, r#"zeroize = "=1.9.1""#),
         (r#"sigstore-verify = { version = "=0.17.0","#, r#"sigstore-verify = { version = "=0.16.0","#),
@@ -637,6 +642,7 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (pre_release.as_str(), PRE_RELEASE_SHA),
         (PRE_BUMP, PRE_BUMP_SHA),
         (PRE_SERDE, PRE_SERDE_SHA),
         (PREVIOUS_CURRENT, "0bcf9c75e7206b5e2d91cc4b761a28e6b4142ec845dd66c255bb71c2d9d4bf0d"),

@@ -191,9 +191,9 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     for exact in [
         title.as_str(),
         "## Changes",
-        "Replace the stalled Azure Ubuntu APT mirror in hosted CI with the canonical",
-        "Scope diagnostic attribution to one invocation and initialize exact byte-array",
-        "Admit `string_len(namedString)` in while conditions without cloning the owner",
+        "Check loops, method calls, match guards and refutable patterns",
+        "Use digit-wise remainder arithmetic for decimal division with bounded divisors.",
+        "Update the private component test runtime to Wasmtime 48.0.12.",
         "These archives are not notarized",
         "SHA-256 checksums alone are integrity facts, not signatures",
     ] {
@@ -202,7 +202,13 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     // Every other bucket stays out, including the one immediately before this
     // release: a renderer that walked past its section would pick that up
     // first.
-    for other in ["## 0.9.0", "## 0.8.0", "## 0.7.0", "## Unreleased"] {
+    for other in [
+        "## 0.10.1",
+        "## 0.9.0",
+        "## 0.8.0",
+        "## 0.7.0",
+        "## Unreleased",
+    ] {
         assert!(
             !notes.contains(other),
             "release notes leaked another bucket: {other}"

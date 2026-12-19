@@ -120,7 +120,7 @@
 - Calibrate selected-call diagnostic costs from the actual refused ledger state, retaining the complete original fresh-ledger test as an exact negative control.
 - Extend the diagnostic source inverse with the complete intervening source image while preserving its original recipe and frozen source.
 
-## Unreleased
+## Development notes
 
 - Reuse cleared invocation-local status and cleanup projection backing, move owned loan materializer payloads with exact retained capacity, join validated lexical witnesses directly, and select prepaid binding-free name roots; retain complete predecessor paths, diagnostics, resource limits, and source-bound regression controls.
 - Share repeated source-inverse payloads and closed source-path prefixes, and elide redundant row wrappers, while retaining complete legacy readers, unknown metadata, and existing bounds.
@@ -1971,6 +1971,32 @@ format: `Unreleased` then release buckets, grouped by impact.
 > [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
 
 ## Unreleased
+
+## 0.11.0 — 2026-12-19
+
+### Semantic patches and diagnostics
+
+- Check loops, method calls, match guards and refutable patterns before applying
+  standalone semantic patches. Rewrites now reach field assignments and calls
+  inside class methods.
+- Reject a function rename with `SPX-G111` if it would change which local value
+  a call resolves to. The original source stays unchanged.
+- Report the rejected output parent in `SPX-I301` diagnostics. A failed Web build
+  removes the files it created so the same output path can be retried.
+
+### Standard library and WebAssembly
+
+- Use digit-wise remainder arithmetic for decimal division with bounded divisors.
+  Larger divisors continue to use the arbitrary-divisor implementation.
+- Support finite Bytes iteration in the import-free Wasm provider and reject
+  legacy Web builds that require imports the browser loader cannot supply.
+
+### Tooling and verification
+
+- Show profile-aware task discovery in CLI help and refresh the agent skill bundle.
+- Run the source-history audit separately on Linux, macOS and Windows so the
+  remaining unit tests have time to finish.
+- Update the private component test runtime to Wasmtime 48.0.12.
 
 ## 0.10.1 — 2026-11-06
 

@@ -133,8 +133,7 @@ command -v semaprax
 ## Route 2: install from a release archive
 
 Pick the tag from the [latest release](https://github.com/wavect/semaprax/releases/latest)
-page, then use that exact tag for every download. The newest release at the time
-of writing is [v0.9.0](https://github.com/wavect/semaprax/releases/tag/v0.9.0). It
+page, then use that exact tag for every download. The example below uses [v0.9.0](https://github.com/wavect/semaprax/releases/tag/v0.9.0). It
 provides one archive per admitted host, `SHA256SUMS`, a per-host
 `release-attestation-<target>.json`, and release provenance:
 
@@ -216,17 +215,17 @@ semaprax run examples/meaning.spx
 semaprax graph examples/meaning.spx
 ```
 
-Expected shapes, from a local `0.10.1` standalone build:
+Expected shapes, from a local `0.11.0` standalone build:
 
 ```text
-semaprax 0.10.1 (commit unknown)
+semaprax 0.11.0 (commit unknown)
 ```
 
 A CLI built from a tag archive reports its injected commit instead of
 `unknown`. The JSON form is the machine-readable version of the same identity:
 
 ```text
-{"schema":"semaprax.version.v1","version":"0.10.1","commit":null,"maturity":"beta","rust_min":"1.88"}
+{"schema":"semaprax.version.v1","version":"0.11.0","commit":null,"maturity":"beta","rust_min":"1.88"}
 ```
 
 `check` prints the verified path and its source digest, and `run` prints `42`:

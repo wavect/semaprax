@@ -587,7 +587,8 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "97ce1b93573c836ca113b4f8199e8697d8fa5912636244529be29816a1c1c153";
+    const ACTUAL_SHA: &str = "5b769859c699bef968ff2fac533f1609de66f78376d580ef41f0d16658e77ae4";
+    const PRE_DEPS_SHA: &str = "97ce1b93573c836ca113b4f8199e8697d8fa5912636244529be29816a1c1c153";
     const PRE_RELEASE_SHA: &str = "55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e";
     const PRE_BUMP_SHA: &str = "de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e";
     const PRE_BUMP: &str = include_str!("../../e/de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e");
@@ -619,7 +620,18 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     let serde_before = r#"serde_json = "=1.0.154""#;
     let version = r#"version = "0.11.0""#;
     assert_eq!(ACTUAL.matches(version).count(), 1);
-    let pre_release = ACTUAL.replacen(version, r#"version = "0.10.1""#, 1);
+    let mut pre_deps = ACTUAL.to_owned();
+    for (after, before) in [
+        (r#"serde = { version = "=1.0.230","#, r#"serde = { version = "=1.0.229","#),
+        (r#"sigstore-verify = { version = "=0.18.0","#, r#"sigstore-verify = { version = "=0.17.0","#),
+        (r#"x509-cert = { version = "=0.3.1","#, r#"x509-cert = { version = "=0.3.0","#),
+        (r#"wasmparser = { version = "=0.264.0","#, r#"wasmparser = { version = "=0.263.0","#),
+    ] {
+        assert_eq!(pre_deps.matches(after).count(), 1);
+        pre_deps = pre_deps.replacen(after, before, 1);
+    }
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_deps.as_bytes()))), PRE_DEPS_SHA);
+    let pre_release = pre_deps.replacen(version, r#"version = "0.10.1""#, 1);
     assert_eq!(pre_release, include_str!("../../e/55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e"));
     let mut pre_bump = pre_release.clone();
     for (after, before) in [
@@ -642,6 +654,7 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (pre_deps.as_str(), PRE_DEPS_SHA),
         (pre_release.as_str(), PRE_RELEASE_SHA),
         (PRE_BUMP, PRE_BUMP_SHA),
         (PRE_SERDE, PRE_SERDE_SHA),

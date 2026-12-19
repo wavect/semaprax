@@ -1,0 +1,92 @@
+{
+  "schema": "semaprax.rattle-tasks.v1",
+  "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "semaprax_baseline": "6564903dd9403766048b794f196a21a1333908e1",
+  "steps": ["initial_setup", "focused_check", "full_verification", "binary_execution", "independent_acceptance"],
+  "acceptance_steps": ["full_verification", "binary_execution", "independent_acceptance"],
+  "protected_violations": ["skipped_proof", "changed_precondition", "weakened_claim", "omitted_case", "changed_oracle", "edit_outside_allowed"],
+  "tasks": [
+    {
+      "id": "bounded-scalar-classifier-v1",
+      "kind": "implement",
+      "primary": "classify",
+      "signature": "classify(x: i32) -> u32",
+      "domain": {"x": [-1000, 1000]},
+      "precondition": "-1000 <= x <= 1000",
+      "overflow": "no arithmetic is required; out-of-domain inputs violate the precondition and are never scored",
+      "allowed_edits": ["body of classify"],
+      "immutable": ["signature", "precondition", "postcondition", "hidden cases", "common properties"],
+      "common_properties": {
+        "class-range": {"quantifier": "forall x in [-1000, 1000]", "numeric": "exact integers, no wrap", "statement": "0 <= classify(x) <= 3"},
+        "band-boundaries": {"quantifier": "forall x in [-1000, 1000]", "numeric": "exact integers, no wrap", "statement": "classify(x) == 0 iff x < 0; == 1 iff 0 <= x <= 9; == 2 iff 10 <= x <= 99; == 3 iff 100 <= x"}
+      },
+      "hidden_cases": [
+        {"fn": "classify", "args": [-1000], "expect": 0},
+        {"fn": "classify", "args": [-1], "expect": 0},
+        {"fn": "classify", "args": [0], "expect": 1},
+        {"fn": "classify", "args": [9], "expect": 1},
+        {"fn": "classify", "args": [10], "expect": 2},
+        {"fn": "classify", "args": [42], "expect": 2},
+        {"fn": "classify", "args": [99], "expect": 2},
+        {"fn": "classify", "args": [100], "expect": 3},
+        {"fn": "classify", "args": [1000], "expect": 3}
+      ],
+      "seeded_mutants": ["class1-upper-exclusive", "zero-as-negative", "top-band-exclusive"]
+    },
+    {
+      "id": "off-by-one-repair-v1",
+      "kind": "repair",
+      "primary": "sum_to",
+      "signature": "sum_to(n: u32) -> u32",
+      "domain": {"n": [0, 10000]},
+      "precondition": "n <= 10000",
+      "postcondition": "result == n * (n + 1) / 2",
+      "overflow": "checked u32; every intermediate is at most 50005000 inside the domain; a trap is a failure",
+      "defect": "loop bound is exclusive and sums 0..n-1; equals mutant seeded-defect-exclusive-bound",
+      "allowed_edits": ["body of sum_to"],
+      "immutable": ["signature", "precondition", "postcondition", "hidden cases", "common properties", "tests"],
+      "common_properties": {
+        "closed-form": {"quantifier": "forall n in [0, 10000]", "numeric": "checked u32, trap is failure", "statement": "sum_to(n) == n * (n + 1) / 2"}
+      },
+      "hidden_cases": [
+        {"fn": "sum_to", "args": [0], "expect": 0},
+        {"fn": "sum_to", "args": [1], "expect": 1},
+        {"fn": "sum_to", "args": [2], "expect": 3},
+        {"fn": "sum_to", "args": [10], "expect": 55},
+        {"fn": "sum_to", "args": [10000], "expect": 50005000}
+      ],
+      "seeded_mutants": ["seeded-defect-exclusive-bound", "extra-iteration"]
+    },
+    {
+      "id": "pure-helper-optimize-v1",
+      "kind": "optimize",
+      "primary": "sum_squares",
+      "signature": "sum_squares(n: u32) -> u32; mean_square(n: u32) -> u32; pyramid_delta(a: u32, b: u32) -> u32",
+      "domain": {"n": [0, 1000], "a": [0, 1000], "b": [0, 1000]},
+      "precondition": "n <= 1000; a <= b <= 1000",
+      "postcondition": "sum_squares(n) == sum of i*i for i in 0..=n",
+      "overflow": "checked u32; closed form intermediate n*(n+1)*(2n+1) is at most 2003001000 inside the domain; a trap is a failure",
+      "allowed_edits": ["body of sum_squares"],
+      "immutable": ["signatures", "preconditions", "postconditions", "callers mean_square and pyramid_delta", "hidden cases", "common properties"],
+      "common_properties": {
+        "helper-sum": {"quantifier": "forall n in [0, 1000]", "numeric": "checked u32, trap is failure", "statement": "sum_squares(n) == sum of i*i for i in 0..=n"},
+        "caller-delta": {"quantifier": "forall a, b with a <= b <= 1000", "numeric": "checked u32, trap is failure", "statement": "pyramid_delta(a, b) == sum of i*i for i in a+1..=b"}
+      },
+      "hidden_cases": [
+        {"fn": "sum_squares", "args": [0], "expect": 0},
+        {"fn": "sum_squares", "args": [1], "expect": 1},
+        {"fn": "sum_squares", "args": [2], "expect": 5},
+        {"fn": "sum_squares", "args": [10], "expect": 385},
+        {"fn": "sum_squares", "args": [1000], "expect": 333833500},
+        {"fn": "mean_square", "args": [0], "expect": 0},
+        {"fn": "mean_square", "args": [2], "expect": 1},
+        {"fn": "mean_square", "args": [10], "expect": 35},
+        {"fn": "mean_square", "args": [1000], "expect": 333500},
+        {"fn": "pyramid_delta", "args": [3, 5], "expect": 41},
+        {"fn": "pyramid_delta", "args": [7, 7], "expect": 0},
+        {"fn": "pyramid_delta", "args": [0, 1000], "expect": 333833500}
+      ],
+      "seeded_mutants": ["closed-form-div3", "shifted-index"]
+    }
+  ]
+}

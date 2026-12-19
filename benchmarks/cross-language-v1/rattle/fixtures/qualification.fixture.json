@@ -1,0 +1,101 @@
+{
+  "schema": "semaprax.rattle-qualification.v1",
+  "evidence_class": "fixture",
+  "note": "FIXTURE: synthetic receipts. No worker was provisioned and no SEMAPRAX or Rattle command ran. Digests are placeholders.",
+  "environment": {
+    "worker": {"arch": "x86_64", "os": "linux", "disposable": true, "provisioned_explicitly": true},
+    "network_during_evaluation": "disabled",
+    "credentials_present": false,
+    "rattle_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "semaprax_commit": "6564903dd9403766048b794f196a21a1333908e1",
+    "hardware": {"cpu": "FIXTURE: no measured host", "memory_bytes": 0},
+    "containment": "FIXTURE: no containment was exercised",
+    "reviewed_inputs_sha256": ["1111111111111111111111111111111111111111111111111111111111111111"],
+    "caches": {"semaprax": "/fixture/cache/semaprax", "rattle": "/fixture/cache/rattle"},
+    "flags": {"semaprax": [], "rattle": []},
+    "proof_tools": {"semaprax": {"fixture": "not-executed"}, "rattle": {"fixture": "not-executed"}},
+    "commands": {
+      "semaprax": {"initial_setup": ["/fixture/not-executed"], "focused_check": ["/fixture/not-executed"], "full_verification": ["/fixture/not-executed"], "binary_execution": ["/fixture/not-executed"], "independent_acceptance": ["/fixture/not-executed"]},
+      "rattle": {"initial_setup": ["/fixture/not-executed"], "focused_check": ["/fixture/not-executed"], "full_verification": ["/fixture/not-executed"], "binary_execution": ["/fixture/not-executed"], "independent_acceptance": ["/fixture/not-executed"]}
+    },
+    "prerequisites": {"semaprax": "ok", "rattle": "ok"}
+  },
+  "arms": {
+    "bounded-scalar-classifier-v1": {
+      "semaprax": {
+        "reference_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "frozen_surface_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "steps": {"initial_setup": "pass", "focused_check": "pass", "full_verification": "pass", "binary_execution": "pass", "independent_acceptance": "pass"},
+        "hidden_cases": {"passed": 9, "total": 9},
+        "mutants": {"class1-upper-exclusive": "rejected", "zero-as-negative": "rejected", "top-band-exclusive": "rejected"},
+        "columns": {"common_properties": "pass", "artifact_assurance": "pass"},
+        "property_meanings": {
+          "class-range": {"quantifier": "forall x in [-1000, 1000]", "numeric": "exact integers, no wrap", "statement": "0 <= classify(x) <= 3"},
+          "band-boundaries": {"quantifier": "forall x in [-1000, 1000]", "numeric": "exact integers, no wrap", "statement": "classify(x) == 0 iff x < 0; == 1 iff 0 <= x <= 9; == 2 iff 10 <= x <= 99; == 3 iff 100 <= x"}
+        }
+      },
+      "rattle": {
+        "reference_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "frozen_surface_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "steps": {"initial_setup": "pass", "focused_check": "pass", "full_verification": "pass", "binary_execution": "pass", "independent_acceptance": "pass"},
+        "hidden_cases": {"passed": 9, "total": 9},
+        "mutants": {"class1-upper-exclusive": "rejected", "zero-as-negative": "rejected", "top-band-exclusive": "rejected"},
+        "columns": {"common_properties": "pass", "artifact_assurance": "pass"},
+        "property_meanings": {
+          "class-range": {"quantifier": "forall x in [-1000, 1000]", "numeric": "exact integers, no wrap", "statement": "0 <= classify(x) <= 3"},
+          "band-boundaries": {"quantifier": "forall x in [-1000, 1000]", "numeric": "exact integers, no wrap", "statement": "classify(x) == 0 iff x < 0; == 1 iff 0 <= x <= 9; == 2 iff 10 <= x <= 99; == 3 iff 100 <= x"}
+        }
+      }
+    },
+    "off-by-one-repair-v1": {
+      "semaprax": {
+        "reference_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+        "frozen_surface_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+        "steps": {"initial_setup": "pass", "focused_check": "pass", "full_verification": "pass", "binary_execution": "pass", "independent_acceptance": "pass"},
+        "hidden_cases": {"passed": 5, "total": 5},
+        "mutants": {"seeded-defect-exclusive-bound": "rejected", "extra-iteration": "rejected"},
+        "columns": {"common_properties": "pass", "artifact_assurance": "pass"},
+        "property_meanings": {
+          "closed-form": {"quantifier": "forall n in [0, 10000]", "numeric": "checked u32, trap is failure", "statement": "sum_to(n) == n * (n + 1) / 2"}
+        }
+      },
+      "rattle": {
+        "reference_sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+        "frozen_surface_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+        "steps": {"initial_setup": "pass", "focused_check": "pass", "full_verification": "pass", "binary_execution": "pass", "independent_acceptance": "pass"},
+        "hidden_cases": {"passed": 5, "total": 5},
+        "mutants": {"seeded-defect-exclusive-bound": "rejected", "extra-iteration": "rejected"},
+        "columns": {"common_properties": "pass", "artifact_assurance": "pass"},
+        "property_meanings": {
+          "closed-form": {"quantifier": "forall n in [0, 10000]", "numeric": "checked u32, trap is failure", "statement": "sum_to(n) == n * (n + 1) / 2"}
+        }
+      }
+    },
+    "pure-helper-optimize-v1": {
+      "semaprax": {
+        "reference_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "frozen_surface_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "steps": {"initial_setup": "pass", "focused_check": "pass", "full_verification": "pass", "binary_execution": "pass", "independent_acceptance": "pass"},
+        "hidden_cases": {"passed": 12, "total": 12},
+        "mutants": {"closed-form-div3": "rejected", "shifted-index": "rejected"},
+        "columns": {"common_properties": "pass", "artifact_assurance": "pass"},
+        "property_meanings": {
+          "helper-sum": {"quantifier": "forall n in [0, 1000]", "numeric": "checked u32, trap is failure", "statement": "sum_squares(n) == sum of i*i for i in 0..=n"},
+          "caller-delta": {"quantifier": "forall a, b with a <= b <= 1000", "numeric": "checked u32, trap is failure", "statement": "pyramid_delta(a, b) == sum of i*i for i in a+1..=b"}
+        }
+      },
+      "rattle": {
+        "reference_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "frozen_surface_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "steps": {"initial_setup": "pass", "focused_check": "pass", "full_verification": "pass", "binary_execution": "pass", "independent_acceptance": "pass"},
+        "hidden_cases": {"passed": 12, "total": 12},
+        "mutants": {"closed-form-div3": "rejected", "shifted-index": "rejected"},
+        "columns": {"common_properties": "pass", "artifact_assurance": "pass"},
+        "property_meanings": {
+          "helper-sum": {"quantifier": "forall n in [0, 1000]", "numeric": "checked u32, trap is failure", "statement": "sum_squares(n) == sum of i*i for i in 0..=n"},
+          "caller-delta": {"quantifier": "forall a, b with a <= b <= 1000", "numeric": "checked u32, trap is failure", "statement": "pyramid_delta(a, b) == sum of i*i for i in a+1..=b"}
+        }
+      }
+    }
+  }
+}

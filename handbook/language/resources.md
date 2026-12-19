@@ -155,12 +155,12 @@ fn main() -> i64
 
 A function can opt in with `follows session protocol` to have its call order
 checked (`SPX-K107` to `SPX-K109`). Status: local evidence, see
-[Session Protocol Types v1](https://github.com/wavect/semaprax/blob/main/docs/SESSION-PROTOCOL-TYPES-V1.md).
+[Session Protocol Types v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SESSION-PROTOCOL-TYPES-V1.md).
 
 ## Borrow, then own
 
 Helpers borrow. Only sinks, builders, and `close` own. Structure a consuming
 function as a borrow phase followed by one transfer.
 
-Exact rules: [RFC 0003](https://github.com/wavect/semaprax/blob/main/docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md),
-[Shared Loan Plan v1](https://github.com/wavect/semaprax/blob/main/docs/SHARED-LOAN-PLAN-V1.md).
+Exact rules: [RFC 0003](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md),
+[Shared Loan Plan v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SHARED-LOAN-PLAN-V1.md).

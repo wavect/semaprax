@@ -1,8 +1,8 @@
 # Release process
 
-Status: tag-release procedure and historical evidence; v0.9.0 is published.
+Status: tag-release procedure and historical evidence; [v0.10.1 is published](https://github.com/wavect/semaprax/releases/tag/v0.10.1).
 
-Candidate: v0.10.1. Its version preparation is not publication evidence; create
+The development workspace is at 0.11.0. Create
 the annotated tag only after the exact candidate commit passes required CI.
 
 Audience: maintainers and release reviewers.
@@ -620,19 +620,17 @@ not hosted evidence:
 only a completed tag run and its immutable assets can establish that a release
 was signed.
 
-## Release provenance and keyless signing (workflow wired; no hosted signed release yet)
+## Release provenance and keyless signing
 
-**Every SEMAPRAX release remains unsigned today** -- see "Nonclaims" below.
-[Issue #168](https://github.com/wavect/semaprax/issues/168) defines the
-policy and tooling the configured pipeline will use on its first qualifying
-tag, and
-`docs/RELEASE-SIGNING-POLICY-V1.md` is the owning versioned specification:
-the threat model, the pinned trusted-identity policy (OIDC issuer,
-repository, workflow path, per-tag subject), the `semaprax.release-provenance.v1`
-and `semaprax.release-signature-claim.v1` schemas, what independent
-verification does and does not prove, and the remaining hosted-evidence and
-identity-rotation checklist. The workflow has not been used as evidence for a
-signed release.
+On 8 November 2026 the [v0.10.1 publication job](https://github.com/wavect/semaprax/actions/runs/42445765814/job/128748360575)
+at `d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd` signed the final
+provenance with Sigstore and independently verified it before publication.
+The [release assets](https://github.com/wavect/semaprax/releases/tag/v0.10.1)
+include `release-manifest.json`, `release-provenance.json`,
+`release-provenance.bundle`, `release-signature-claim.json` and
+`trusted_root.jsonl`. Keep these files together with the archives when
+[verifying a download](RELEASE-SIGNING-POLICY-V1.md). This observation
+applies to that tag alone. Check each release independently.
 
 `scripts/release-provenance.py` builds the provenance document from an
 already-built `scripts/release-manifest.py` manifest -- copying its version,
@@ -813,7 +811,8 @@ Recovery:
 
 ## Nonclaims
 
-The archives are unsigned and are not notarized. No cross-host reproducible build is claimed.
+An unsigned verification result establishes no publisher identity. The archives
+are not notarized. No cross-host reproducible build is claimed.
 The deterministic manifest does not make the enclosing archive byte-reproducible.
 SHA-256 checksums are integrity facts, not signatures, provenance, or publisher authentication.
 The historical v0.2.0 publication completed only the tagged-artifact milestone

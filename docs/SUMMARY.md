@@ -19,6 +19,21 @@ Audience: all documentation readers.
 - [Language tour](LANGUAGE-TOUR.md)
 - [GitHub Linguist submission v1](GITHUB-LINGUIST-SUBMISSION-V1.md)
 
+## Development experiments and portability
+
+- [Experiment results and open questions](RATTLE-OPT-V1.md)
+- [Compact proof verdicts and editor positions](RATTLE-SECOND-REVIEW.md)
+- [Formatting previews and contract changes](RATTLE-THIRD-REVIEW.md)
+- [Multiple edits and declaration identities](RATTLE-FOURTH-REVIEW.md)
+- [Project formatting and Unicode](RATTLE-FIFTH-REVIEW.md)
+- [Finding one error in a long report](RATTLE-SIXTH-REVIEW.md)
+- [Target permission and machine requirements](RATTLE-SEVENTH-REVIEW.md)
+- [Control characters in source](SOURCE-CONTROL-CHARACTERS.md)
+- [Checkout line endings](CHECKOUT-EOL-V1.md)
+- [Windows checkout paths](CHECKOUT-PATHS-V1.md)
+- [ELF instruction set metadata](ELF-ISA-V1.md)
+- [Mach-O platform metadata](MACHO-PLATFORM-V1.md)
+
 ## Development harness
 
 - [Harness provider host v1](HARNESS-PROVIDER-V1.md)

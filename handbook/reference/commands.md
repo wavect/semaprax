@@ -1,12 +1,21 @@
 # Command catalog
 
-Every `semaprax` command in 0.9.0, grouped by what you want to do, with the page
+Commands in the 0.11.0 development source, grouped by what you want to do, with the page
 that teaches it. `semaprax help all` prints the exact grammar of each command on
 your installed build; `semaprax help <command>` prints one.
 
 `<input>` means a `.spx` file, a project directory or `semaprax.toml`.
-`semaprax harness` exists only in release archives and `semaprax-full`
-([Harness](../tools/harness.md)); everything else is in the standalone build.
+The full toolchain adds [harness](../tools/harness.md), `source-live`
+(running a configured agent with checkpoints) and `native-authority-check`
+(checking a native build plan). Some public commands also have restricted
+options. Help can describe a route your binary cannot run.
+
+| Source task | Command | When to use it |
+| --- | --- | --- |
+| [Preview formatting](../practices/style.md) | `fmt <file> --check --edits` or `fmt <dir> --check --batch` | Read proposed edits before writing. |
+| [Find one error](../practices/debugging.md) | `check <file> --diagnostics 4 --code SPX-T202` | Select one code and keep the overall counts. |
+| [Generate JSON code](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/APPLICATION-JSON-CODECS-V1.md) | `json-codec <project> --source <module-path> --type <record-id> --output <new-file>` | Generate a codec for a record in a new file. |
+| [Preview a web app](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/WEBAPP-PROJECTION-V3.md) | `webapp <file> --output <dir>` | Generate the web projection for a supported input. |
 
 ## Write, check and run
 
@@ -44,16 +53,16 @@ your installed build; `semaprax help <command>` prints one.
 | Command | Does | Page |
 | --- | --- | --- |
 | `impact`, `review`, `patch <file> <patch.spatch>` | Preview, review and apply a one-file patch. | [Shipping](../projects/shipping.md#single-file-patches) |
-| `patch-evidence[-v2]`, `verify-patch-evidence[-v2]`, `patch-with-evidence[-v2]`, `target-evidence` | Produce, verify and apply with replayed evidence. | [Shipping](../projects/shipping.md#single-file-patches) |
+| `patch-evidence`, `patch-evidence-v2`, `verify-patch-evidence`, `verify-patch-evidence-v2`, `patch-with-evidence`, `patch-with-evidence-v2`, `target-evidence` | Produce, verify and apply with replayed evidence. | [Shipping](../projects/shipping.md#single-file-patches) |
 | `change preview\|rebase\|merge <project> ...` | Semantic changes to a project. | [Shipping](../projects/shipping.md#change-with-review) |
 | `review <project> <transaction.json> [--evidence]` | Reviews a transaction file. | [Shipping](../projects/shipping.md#change-with-review) |
 | `verify <subject> <change> <capsule.json>` | Replays an evidence capsule; the schema picks the verifier. | [Shipping](../projects/shipping.md#change-with-review) |
 | `patch-receipt <project> render\|verify\|refusal\|verify-refusal\|compare\|evidence-summary\|evidence-page` | Receipts for transactions. | [Shipping](../projects/shipping.md#keep-candidates-and-images) |
-| `semantic-workspace-init`, `workspace-snapshot\|graph\|context\|impact\|review` | Read a managed workspace of 2 to 32 files. | [Shipping](../projects/shipping.md#change-a-managed-workspace) |
+| `semantic-workspace-init`, `workspace-snapshot`, `workspace-graph`, `workspace-context`, `workspace-impact`, `workspace-review` | Read a managed workspace of 2 to 32 files. | [Shipping](../projects/shipping.md#change-a-managed-workspace) |
 | `semantic-workspace-change-preview`, `semantic-workspace-change-evidence`, `verify-semantic-workspace-change-evidence`, `apply-semantic-workspace-change-evidence` | Preview, evidence, verify, apply a workspace change. | [Shipping](../projects/shipping.md#change-a-managed-workspace) |
 | `semantic-workspace-structural-change-preview`, `semantic-workspace-structural-change-evidence`, `verify-semantic-workspace-structural-change-evidence`, `apply-semantic-workspace-structural-change-evidence` | The same four steps for structural changes. | [Shipping](../projects/shipping.md#change-a-managed-workspace) |
 | `semantic-workspace-operations-derive`, `semantic-workspace-operations-change-proposal`, `semantic-workspace-operations-evidence`, `verify-semantic-workspace-operations-evidence`, `apply-semantic-workspace-operations-evidence` | Derive operations, then evidence, verify, apply. | [Shipping](../projects/shipping.md#change-a-managed-workspace) |
-| `workspace-init\|preview\|apply\|patch-evidence`, `verify-workspace-patch-evidence`, `workspace-apply-with-evidence` | The older `.wspatch` route. | [Shipping](../projects/shipping.md#change-a-managed-workspace) |
+| `workspace-init`, `workspace-preview`, `workspace-apply`, `workspace-patch-evidence`, `verify-workspace-patch-evidence`, `workspace-apply-with-evidence` | The older `.wspatch` route. | [Shipping](../projects/shipping.md#change-a-managed-workspace) |
 | `project-image`, `project-image-store`, `project-image-load`, `project-image-verify`, `project-symbol` | Disposable semantic images. | [Shipping](../projects/shipping.md#keep-candidates-and-images) |
 | `project-candidate-preview`, `project-candidate-export`, `project-candidate-restore`, `project-candidate-persist`, `project-candidate-load`, `project-draft-persist`, `project-draft-load`, `project-candidate-git-publish` | Candidates, drafts and local Git publication. | [Shipping](../projects/shipping.md#keep-candidates-and-images) |
 | `hygienic-gen <file>` | Prints generated constructors and accessors. | [Specialist commands](../tools/specialist-commands.md) |
@@ -102,7 +111,7 @@ How far each of these is trusted: [What Semaprax verifies](../tools/trust.md).
 | `plugin-manifest`, `ui-schema` | Read-only module descriptions. | [Specialist commands](../tools/specialist-commands.md) |
 | `capability-manifest`, `protocol-check`, `simd-report`, `region-report` | Read-only analyses. | [Specialist commands](../tools/specialist-commands.md) |
 | `assurance-policy`, `assurance-diff`, `assurance-manifest`, `project-assurance-manifest`, `properties`, `project-proof-check` | Proof and evidence accounting. | [Shipping](../projects/shipping.md#check-assurance-and-proofs), [Laws](../language/laws.md) |
-| `semantic-cache-*` | Reuse checked analysis across processes. | [Context performance](../practices/context-performance.md#reuse-compiler-work-with-a-semantic-cache) |
+| `semantic-cache-init`, `semantic-cache-persist`, `semantic-cache-load`, `semantic-cache-evict`, `semantic-cache-lifecycle`, `semantic-cache-cold-open`, `semantic-cache-warm-open`, `semantic-cache-refresh` | Reuse checked analysis across processes. | [Context performance](../practices/context-performance.md#reuse-compiler-work-with-a-semantic-cache) |
 | `retention-metadata-inventory`, `retention-metadata-plan`, `retention-metadata-persist`, `retention-metadata-load` | Plan and store retained-analysis metadata. | [Specialist commands](../tools/specialist-commands.md) |
 
 ## Toolchain

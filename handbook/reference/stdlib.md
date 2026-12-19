@@ -16,7 +16,7 @@ semaprax help library std.core.compare   # by stable id
 
 An entry shows the stable id, dependency row, required profile, signature,
 effects and contracts. The generated catalog is
-[Standard library catalog](https://github.com/wavect/semaprax/blob/main/docs/STANDARD-LIBRARY-CATALOG.md);
+[Standard library catalog](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/STANDARD-LIBRARY-CATALOG.md);
 the machine-readable form is `std/catalog.json`.
 
 ## Use a package in three steps
@@ -47,37 +47,43 @@ add (for example for `min`). Spell the type argument of generic calls
 
 ## Every package
 
-47 packages, all marked `partial` in the catalog: each works on the interpreter,
-native C11 and Core Wasm for its listed profile, and each has a conformance
-module. "Functions" counts declarations in the catalog entry.
+The catalog lists 53 modules in 52 packages. Both CSV modules use the
+`std.data.csv` dependency. All entries have partial support. Each lists the
+interpreter and native C11. Core Wasm is listed for every module except
+`std.int.decimal`. Counts include records as well as functions.
 
-| Package | Profile | Functions | What it gives you |
+| Module | Profile | Declarations | What it gives you |
 | --- | --- | ---: | --- |
 | `std.agent` | `owned-data-api.v1` | 17 | Task, Context, Observation and Outcome records, plus stage-transition and retry helpers for agent loops. |
 | `std.async` | `useful-data.v1` | 6 | Wait and retry arithmetic: clamp a wait, next timeout, remaining time, stream end. |
 | `std.auth` | `owned-data-api.v1` | 48 | Secret, Identity and Authorization records, constant-time byte compare, session-state rules (expiry, rotation). |
 | `std.bytes` | `useful-data.v1` | 20 | Byte-slice helpers: `get_or`, `index_of`, `count`, prefix and suffix tests, u16/u32 reads, trimming, fields. |
-| `std.collections` | `owned-data-api.v1` | 8 | Bounded `Vec` operations over Copy scalars: `with_capacity`, `push`, `len`, `capacity`, `get`, `set`, `clear`, `reserve_exact`. |
+| `std.collections` | `owned-data-api.v1` | 9 | Bounded `Vec` operations over Copy scalars: `with_capacity`, `push`, `len`, `capacity`, `get`, `set`, `clear`, `reserve_exact`. |
 | `std.core` | none (`scalar`) | 12 | `compare`, `min`, `max`, `clamp`, `in_range`, bool and i64 conversion, `xor`, `implies`. |
-| `std.data.csv` | `useful-data.v1` | 8 | CSV field scanning, quote balance and record well-formedness. |
+| `std.data.csv` | `useful-data.v2` | 21 | CSV field scanning, quote balance and record well-formedness. |
+| `std.data.csv.decode` | `useful-data.v2` | 1 | Decode a CSV field into a buffer. |
 | `std.data.json` | `useful-data.v1` | 12 | JSON scanning primitives: whitespace, hex, escapes, string ends, failure offsets. |
-| `std.data.json.dec` | `owned-data-api.v1` | 27 | Decode JSON strings (escapes, UTF-8) into an owned buffer and compare decoded tokens. |
+| `std.data.json.dec` | `owned-data-api.v1` | 39 | Decode JSON strings (escapes, UTF-8) into an owned buffer and compare decoded tokens. |
 | `std.data.json.digits` | none (`scalar`) | 5 | Decimal digit helpers for JSON numbers. |
 | `std.data.json.doc` | `useful-data.v1` | 19 | Whole-document JSON structure: document end, key iteration, key uniqueness. |
+| `std.data.json.query` | `useful-data.v1` | 11 | Look up a value in JSON text. |
+| `std.data.json.scan` | `useful-data.v1` | 17 | Scan JSON using offsets into the input. |
 | `std.data.json.token` | `useful-data.v1` | 13 | JSON number and literal tokens: integer, fraction and exponent ends, `true`/`false`/`null`. |
-| `std.data.json.utf8` | `useful-data.v1` | 11 | UTF-8 validation for JSON text. |
+| `std.data.json.utf8` | `useful-data.v1` | 13 | UTF-8 validation for JSON text. |
 | `std.data.json.write` | `useful-data.v2` | 16 | Write JSON: quoted strings, escapes and decimal numbers into a buffer. |
+| `std.data.ndjson` | `owned-data-api.v1` | 10 | Process JSON records separated by newlines. |
 | `std.data.toml` | `useful-data.v1` | 16 | TOML scanning: bare and quoted keys, values, comments, failures. |
 | `std.db` | `useful-data.v1` | 18 | Database-access rules: descriptor matching, safe identifiers, transaction state machine. |
 | `std.email` | `useful-data.v2` | 32 | Email address, header and envelope validation. |
 | `std.encoding` | none (`scalar`) | 10 | Hex and Base64 digit encode and decode helpers. |
-| `std.encoding.base64` | `owned-data-api.v1` | 3 | Base64 length and byte access for an owned buffer. |
+| `std.encoding.base64` | `owned-data-api.v1` | 10 | Base64 length and byte access for an owned buffer. |
 | `std.env` | `environment-io.v1` | 7 | Read process environment entries: count, name, value. |
 | `std.env.policy` | `owned-data-api.v1` | 12 | Validity rules for environment variable names and assignments. |
 | `std.export.policy` | `useful-data.v2` | 9 | Admission rules for export batches: sizes, target ids, queue depth, backoff. |
 | `std.format` | `useful-data.v2` | 14 | Build text in a buffer: append str, usize, i64 and bool, with padding. |
 | `std.fs` | `filesystem-io.v3` | 22 | Typed `Path`, `FileInfo` and `WriteOutcome` over the `fs.*` effects: read, write, metadata, list, create, remove, atomic write. |
 | `std.http` | `useful-data.v1` | 58 | HTTP/1.1 message parsing: status, headers, `Content-Length`, method and token validity. |
+| `std.int.decimal` | `owned-data-api.v1` | 8 | Exact unsigned decimal arithmetic with strings. |
 | `std.io` | `owned-data-api.v1` | 13 | `Reader` and `Writer` cursors over byte buffers. |
 | `std.io.lines` | `owned-data-api.v1` | 7 | Line-oriented reading over a `Reader`. |
 | `std.jobs` | `useful-data.v1` | 29 | Durable-job state machine: states, leases, claim, heartbeat, retry and dead-letter rules. |
@@ -91,6 +97,7 @@ module. "Functions" counts declarations in the catalog entry.
 | `std.path` | `useful-data.v1` | 6 | Path text queries: absolute, segments, file name, parent, extension. |
 | `std.path.normalize` | `owned-data-api.v1` | 17 | Normalize a path (resolve `.` and `..`) into an owned buffer. |
 | `std.path.value` | `owned-data-api.v1` | 16 | Owned `Path` value: validation, join, parent. |
+| `std.pattern` | `owned-data-api.v1` | 13 | Match text against a pattern. |
 | `std.process` | `process-io.v1` | 29 | `Argv` and `Output` records and `run` for subprocesses. |
 | `std.random` | none (`scalar`) | 4 | Deterministic seeded generator: `next_seed`, `sample_below`. |
 | `std.test` | none (`scalar`) | 10 | Assertion helpers: `equal_i64`, `equal_bool`, failure bit sets. |
@@ -118,4 +125,4 @@ that grants it ([Input and output](../language/io.md)).
   are not in the standard library. They are reserved names in every file.
 - A stable id is `<package>.<name>`, for example `std.core.min`.
 
-Contract: [Standard Library v1](https://github.com/wavect/semaprax/blob/main/docs/STANDARD-LIBRARY-V1.md).
+Contract: [Standard Library v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/STANDARD-LIBRARY-V1.md).

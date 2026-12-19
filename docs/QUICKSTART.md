@@ -7,6 +7,8 @@ Audience: first-time SEMAPRAX users.
 > covers this flow in [First project](../handbook/getting-started/first-project.md).
 > This page remains the exact, test-pinned command reference.
 
+Use the [development checkout](../handbook/getting-started/source-tour.md) to match the source examples.
+
 From the repository root, install the standalone CLI:
 
 ```sh

@@ -4,6 +4,9 @@ Status: living internal audit; v0.4.0 implementation evidence **HOSTED GREEN**.
 
 Audience: maintainers, contributors, reviewers, and technical evaluators.
 
+The [development experiments](RATTLE-OPT-V1.md) record individual observations.
+Keep their opt-in checks separate from the support status in this matrix.
+
 Use the tables below to answer three separate questions: what the finished
 product must do, what a bounded implementation can do now, and what is still
 missing. **Partial** does not mean broken; it means the full completion gate

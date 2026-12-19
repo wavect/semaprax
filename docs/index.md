@@ -10,6 +10,9 @@ Audience: coding agents, tool authors, and integrators needing exact contracts.
 > contracts (syntax, wire formats, ABIs, protocols, evidence boundaries) that
 > agents and tools cite for exact behavior.
 
+Start with the [source tour](../handbook/getting-started/source-tour.md) for a runnable example.
+The [experiment index](SUMMARY.md#development-experiments-and-portability) covers all seven reviews.
+
 The [v0.4.0 baseline](RELEASE-0.4.0-STATUS.md) is the last release with a
 **HOSTED GREEN** implementation claim. The workspace is at version 0.11.0,
 installable from source. The [release workflow](RELEASE-PROCESS.md) packages five native archives and both per-user installers. Read

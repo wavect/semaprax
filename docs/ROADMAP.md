@@ -15,8 +15,9 @@ target behavior sound before widening public APIs.
 ## Current release baseline
 
 v0.4.0 is the last accepted hosted-green release baseline. The full product is
-still Partial. The later v0.7.0 prerelease is downloadable; v0.8.0 is a
-source candidate. See [current release status](RELEASE-0.8.0-STATUS.md) and
+still Partial. The [v0.10.1 download](https://github.com/wavect/semaprax/releases/tag/v0.10.1)
+precedes the 0.11.0 source. The [Rattle experiments](RATTLE-OPT-V1.md)
+track opt-in work and its limits. See the [historical v0.8.0 candidate](RELEASE-0.8.0-STATUS.md) and
 the [historical v0.6.0 gate record](RELEASE-0.6.0-STATUS.md).
 
 The [persistent semantic cache](PERSISTENT-SEMANTIC-CACHE-V1.md) already reuses

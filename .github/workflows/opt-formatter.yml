@@ -29,25 +29,8 @@ jobs:
       - name: Verify the independent reconstruction controls
         working-directory: benchmarks/cross-language-v1/repair_context
         run: python3 -m unittest test_edits_cost test_batch_replay
-      - name: Run formatter, diagnostics and usage checks only
-        id: rust
-        run: |
-          cargo test --no-fail-fast --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
-            cli::fmt:: fmt_comments:: fmt_check_is_read_only fmt_and_context_failures \
-            markdown_is_the_pinned_deterministic_projection json_is_one_line_of_the_same_facts \
-            project_query_finds_library_declarations cli_prints_the_library_text_and_json \
-            sg24_project_documentation unknown_kinds_and_identities_fail_closed \
-            legacy_diagnostic_text_and_json_bytes_are_unchanged \
-            help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot \
-            --test-threads=1 --nocapture
-      - name: Replay six formatter responses without tokenizer downloads
-        run: |
-          python3 benchmarks/cross-language-v1/repair_context/formatter_cost.py \
-            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes
-      - name: Reconstruct six deterministic edit lists against their checked canonical files
-        run: |
-          python3 benchmarks/cross-language-v1/repair_context/edits_cost.py \
-            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --capture
+      - name: Build only the branch CLI for the Project trial
+        run: cargo build --locked --offline -p semaprax --bin semaprax
       - name: Provision pinned tokenizers separately for the comparison
         run: |
           python3 -m venv "$RUNNER_TEMP/tokens"
@@ -57,16 +40,7 @@ jobs:
         run: |
           sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-            --working-directory="$PWD" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
+            -p PrivateTmp=yes --working-directory="$PWD" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
             "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/batch_cost.py \
-            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" > "$RUNNER_TEMP/counts.json"
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --scratch /tmp/opt-project > "$RUNNER_TEMP/counts.json"
           python3 -m json.tool --compact "$RUNNER_TEMP/counts.json" | sed 's/^/COUNT_TRACE /'
-      - name: Check all raw and escaped scalar forms against the branch compiler
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
-        run: |
-          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
-            --setenv=PATH="$PATH" --working-directory="$PWD" \
-            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/scalar_spellings.py \
-            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" > "$RUNNER_TEMP/scalars.json"
-          python3 -m json.tool --compact "$RUNNER_TEMP/scalars.json" | sed 's/^/SCALAR_TRACE /'

@@ -50,6 +50,7 @@ def measure(compiler, root):
             **{enc: counter.count(data, enc) for enc in PINNED_TOKENIZERS},
         )
 
+    root = root.resolve()
     observations = []
     for n in (2, 8, 16):
         names, manifest, files = fixture(n)
@@ -94,7 +95,7 @@ def measure(compiler, root):
                     doc["schema"] == "semaprax.fmt-edits.v1" and doc["checked"] == n, "legacy shape"
                 )
                 for i, row in zip(changed, doc["changes"], strict=True):
-                    require(row["path"] == str(Path(relative) / names[i]), "path")
+                    require(row["path"] == str(paths[i]), "path")
                     verify(drift[i], inputs[i], row)
                 batch = capture("--batch")
                 require(replay(manifest, drift, batch) == inputs, "canonical mismatch")
@@ -117,6 +118,17 @@ def measure(compiler, root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--semaprax", type=Path, required=True)
+    parser.add_argument(
+        "--scratch",
+        type=Path,
+        help="new private directory to retain fixtures at a reproducible absolute path",
+    )
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as work:
-        print(dumps(measure(compiler_argv(args.semaprax), Path(work))).decode(), end="")
+    compiler = compiler_argv(args.semaprax)
+    if args.scratch is None:
+        with tempfile.TemporaryDirectory() as work:
+            result = measure(compiler, Path(work))
+    else:
+        args.scratch.mkdir(mode=0o700)
+        result = measure(compiler, args.scratch)
+    print(dumps(result).decode(), end="")

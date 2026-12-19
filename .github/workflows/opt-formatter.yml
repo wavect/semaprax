@@ -1,0 +1,35 @@
+name: OPT formatter and diagnostic replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/rattle-opt]
+    paths: [.github/workflows/opt-formatter.yml]
+permissions:
+  contents: read
+jobs:
+  formatter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked --target x86_64-unknown-linux-gnu
+
+      - name: Run formatter, diagnostics and usage checks only
+        run: |
+          cargo test --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
+            cli::fmt:: fmt_comments:: fmt_check_is_read_only fmt_and_context_failures \
+            legacy_diagnostic_text_and_json_bytes_are_unchanged \
+            help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot \
+            --test-threads=1 --nocapture

@@ -136,40 +136,59 @@ impl fmt::Display for Diagnostic {
             f,
             "{}[{}]: {}",
             self.severity.as_str(),
-            self.code,
-            self.message
+            terminal_field(self.code),
+            TerminalText(
+                &self.message,
+                self.path
+                    .as_deref()
+                    .is_none_or(|p| !p.contains('\n') || !self.message.contains(p))
+            )
         )?;
         match (&self.path, self.span) {
             (Some(path), Some(span)) => {
                 f.write_str(" at ")?;
-                write_human_path(f, path)?;
+                write!(f, "{}", terminal_field(path))?;
                 write!(f, ":{}:{}", span.line, span.column)?;
             }
             (Some(path), None) => {
                 f.write_str(" at ")?;
-                write_human_path(f, path)?;
+                write!(f, "{}", terminal_field(path))?;
             }
             (None, Some(span)) => write!(f, " at {}:{}", span.line, span.column)?,
             (None, None) => {}
         }
         if let Some(help) = &self.help {
-            write!(f, "\n  help: {help}")?;
+            write!(f, "\n  help: {}", TerminalText(help, true))?;
         }
         Ok(())
     }
 }
 
-fn write_human_path(f: &mut fmt::Formatter<'_>, path: &str) -> fmt::Result {
-    for character in path.chars() {
-        if character.is_control() {
-            for escaped in character.escape_default() {
-                f.write_char(escaped)?;
+/// Human rendering for a single externally supplied field, such as a path.
+/// Machine-readable outputs must use the original bytes instead.
+pub fn terminal_field(value: &str) -> impl fmt::Display + '_ {
+    TerminalText(value, false)
+}
+
+struct TerminalText<'a>(&'a str, bool);
+
+impl fmt::Display for TerminalText<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for c in self.0.chars() {
+            if self.1 && c == '\n' {
+                f.write_char(c)?;
+            } else if c.is_control()
+                || matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+            {
+                for escaped in c.escape_default() {
+                    f.write_char(escaped)?;
+                }
+            } else {
+                f.write_char(c)?;
             }
-        } else {
-            f.write_char(character)?;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn quote_json(value: &str) -> String {
@@ -252,8 +271,7 @@ mod tests {
             "error[SPX-I001]: cannot read at src/\\u{1b}[31mred\\u{7f}\\nnext.spx"
         );
 
-        // The message itself is not escaped, so the escaping is specific to
-        // the path rendering and cannot be assumed elsewhere.
+        // Keep intentional multiline messages when no path is interpolated.
         assert!(Diagnostic::io("SPX-I001", "a\nb")
             .to_string()
             .contains('\n'));

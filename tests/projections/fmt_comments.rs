@@ -235,3 +235,178 @@ fn fmt_rejects_symlinked_sources_manifests_and_project_directories() {
     std::fs::remove_file(&directory_link).unwrap();
     root.close().unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn fmt_preflights_links_and_preserves_mode_and_long_names() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let root = fixture("preflight");
+    write_project(&root);
+    let linked = root.join("src/tests.spx");
+    let other = root.join("other");
+    std::fs::hard_link(&linked, &other).unwrap();
+    let (status, _, err) = cli(&["fmt", root.to_str().unwrap()]);
+    assert_eq!(status, 1);
+    assert!(err.contains("multiply linked"), "{err}");
+    assert_eq!(read(&root, "src/app.spx"), APP_DRIFTED);
+    assert_eq!(read(&root, "other"), TESTS_DRIFTED);
+    assert_eq!(std::fs::metadata(&linked).unwrap().nlink(), 2);
+    let long = root.join(format!("{}.spx", "a".repeat(248)));
+    std::fs::write(&long, COMMENTED).unwrap();
+    std::fs::set_permissions(&long, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let old = std::fs::metadata(&long).unwrap();
+    let (status, _, err) = cli(&["fmt", long.to_str().unwrap()]);
+    assert_eq!(status, 0, "{err}");
+    let new = std::fs::metadata(&long).unwrap();
+    assert_eq!(
+        (old.mode(), old.uid(), old.gid()),
+        (new.mode(), new.uid(), new.gid())
+    );
+    assert_eq!(std::fs::read_to_string(long).unwrap(), CANONICAL);
+}
+
+fn rebuild(row: &serde_json::Value, source: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = |s: &str| {
+        format!(
+            "sha256:{}",
+            semaprax::digest_hex::LowerHex(Sha256::digest(s.as_bytes()))
+        )
+    };
+    assert_eq!(row["source_sha256"], hash(source));
+    let mut rebuilt = source.to_owned();
+    rebuilt.replace_range(
+        row["start"].as_u64().unwrap() as usize..row["end"].as_u64().unwrap() as usize,
+        row["replacement"].as_str().unwrap(),
+    );
+    assert_eq!(row["canonical_sha256"], hash(&rebuilt));
+    rebuilt
+}
+
+#[test]
+fn fmt_json_reconstructs_project_without_partial_output() {
+    let root = fixture("project-json");
+    write_project(&root);
+    let args = ["fmt", root.to_str().unwrap(), "--check", "--json"];
+    let result = cli(&args);
+    assert_eq!(result, cli(&args));
+    let (status, bytes, err) = result;
+    assert_eq!(status, 1, "{err}");
+    assert!(err.is_empty());
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["schema"], "semaprax.fmt-check.v1");
+    assert_eq!(doc["checked"], 3);
+    assert_eq!(doc["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(rebuild(&doc["changes"][0], APP_DRIFTED), APP_CANONICAL);
+    assert_eq!(rebuild(&doc["changes"][1], TESTS_DRIFTED), TESTS_CANONICAL);
+    assert_eq!(read(&root, "src/tests.spx"), TESTS_DRIFTED);
+    std::fs::write(root.join("src/tests.spx"), "invalid").unwrap();
+    let (status, bytes, err) = cli(&args);
+    assert_eq!(status, 1, "{err}");
+    let diag: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(diag["code"], "SPX-P104");
+    assert!(diag.get("changes").is_none());
+    assert_eq!(read(&root, "src/app.spx"), APP_DRIFTED);
+}
+
+#[test]
+fn fmt_json_handles_utf8_large_replacements_and_misuse() {
+    let root = fixture("preview");
+    let path = root.join("demo.spx");
+    let p = path.to_str().unwrap();
+    let prefix = "// 🦀λ\n".repeat(512);
+    let source = format!("{prefix}{COMMENTED}");
+    let canonical = format!("{prefix}{CANONICAL}");
+    std::fs::write(&path, &source).unwrap();
+    let args = ["fmt", p, "--check", "--json"];
+    let (status, bytes, err) = cli(&args);
+    assert_eq!(status, 1, "{err}");
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(rebuild(&doc["changes"][0], &source), canonical);
+    println!(
+        "preview_metric canonical={} json={}",
+        canonical.len(),
+        bytes.len()
+    );
+    assert!(bytes.len() < canonical.len());
+    for bad in [
+        vec!["fmt", p, "--json"],
+        vec!["fmt", p, "--check", "--json", "--json"],
+    ] {
+        assert_eq!(cli(&bad).0, 2);
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    std::fs::write(&path, CANONICAL).unwrap();
+    let (status, bytes, _) = cli(&args);
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(status, 0);
+    assert_eq!(doc["changes"], serde_json::json!([]));
+    let huge = COMMENTED.replace("only non-negative", &"x".repeat(6000));
+    std::fs::write(&path, &huge).unwrap();
+    let (_, bytes, _) = cli(&args);
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["changes"][0]["omitted"], "replacement_too_large");
+    assert!(doc["changes"][0].get("replacement").is_none());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), huge);
+}
+
+#[test]
+fn fmt_json_handles_manifest_layout() {
+    let root = fixture("table-preview");
+    let path = root.join("semaprax.toml");
+    let source="schema = \"semaprax.manifest.v1\"\n\n[modules]\ntests = [\"fmt.tests\"]\nsources = [\"src/app.spx\", \"src/tests.spx\"]\nentry = \"fmt.app\"\n\n[package]\nversion = \"0.1.0\"\nname = \"fmt-layout\"\n\n[exports]\nweb = [\"fmt.app.main\"]\n";
+    std::fs::write(&path, source).unwrap();
+    let (status, bytes, err) = cli(&[
+        "fmt",
+        "--manifest",
+        path.to_str().unwrap(),
+        "--check",
+        "--json",
+    ]);
+    assert_eq!(status, 1, "{err}");
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(rebuild(&doc["changes"][0],source),"schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"fmt-layout\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"fmt.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"fmt.tests\"]\n\n[exports]\nweb = [\"fmt.app.main\"]\n");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+}
+
+#[cfg(unix)]
+#[test]
+fn fmt_terminal_controls_and_json_paths_are_distinct() {
+    let root = fixture("terminal");
+    let path = root.join("λ\u{1b}[0m\u{202e}\nfile.spx");
+    let p = path.to_str().unwrap();
+    for exists in [false, true] {
+        if exists {
+            std::fs::write(&path, COMMENTED).unwrap();
+        }
+        let (status, _, err) = cli(&["fmt", p, "--check"]);
+        assert_eq!(status, 1);
+        assert!(err.contains("λ\\u{1b}[0m\\u{202e}\\nfile.spx"), "{err:?}");
+        assert_eq!(err.lines().count(), 1);
+        assert!(!err.contains(['\u{1b}', '\u{202e}']));
+        let (_, bytes, stderr) = cli(&["fmt", p, "--check", "--json"]);
+        assert!(stderr.is_empty());
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            if exists {
+                &doc["changes"][0]["path"]
+            } else {
+                &doc["path"]
+            },
+            p
+        );
+    }
+    let (status, _, err) = cli(&["fmt", "--bad\n\u{1b}"]);
+    assert_eq!(status, 2);
+    assert_eq!(err.lines().count(), 1);
+    assert!(!err.contains('\u{1b}'));
+    let diag =
+        semaprax::diagnostic::Diagnostic::io("SPX-I001", "λ\u{9b}\r").with_help("a\u{202d}b");
+    assert_eq!(
+        diag.to_string(),
+        "error[SPX-I001]: λ\\u{9b}\\r\n  help: a\\u{202d}b"
+    );
+    let doc: serde_json::Value = serde_json::from_str(&diag.json()).unwrap();
+    assert_eq!(doc["message"], "λ\u{9b}\r");
+    assert_eq!(doc["help"], "a\u{202d}b");
+}

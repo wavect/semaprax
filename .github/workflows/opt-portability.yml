@@ -28,6 +28,6 @@ jobs:
         run: |
           set -eo pipefail
           git ls-files -z | python3 scripts/audit_checkout_paths.py
-      - name: Verify indexed source bytes and LF attributes
+      - name: Verify active LF rules and frozen evidence bytes
         if: ${{ !cancelled() }}
         run: python3 scripts/audit_checkout_eol.py --root .

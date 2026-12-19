@@ -2,11 +2,20 @@
 
 Run `python3 scripts/audit_checkout_eol.py --root .` to check indexed Rust,
 SEMAPRAX source and patch files, Lean and golden fixtures, JSONL and TOML.
-The report binds its observations to the Git index. It checks the effective
+The reader examines the Git index. It checks the effective
 indexed `text` and `eol` attributes for each selected path and reads staged
 blob bytes. Empty files and files without a final newline are admitted.
-Carriage returns, NUL bytes and missing explicit `text` and `eol=lf` are
-reported. The output is deterministic JSON, with exit 0 for no findings,
+Active source inputs require explicit `text` and `eol=lf`, with no NUL
+or carriage-return bytes. For the frozen inputs identified in the root
+[attributes](../.gitattributes), the audit instead requires `-text` so
+Git preserves historical bytes. This rule covers `docs/evidence/**`,
+`e/**` and directories matching `law16-unified-*` or `law16-guest-cache-*`
+directly under `benchmarks/bend2-law-v1/evidence/`. The audit still reads
+these blobs and reports their NUL and carriage-return counts separately.
+A nested override that enables normalization there fails the audit.
+A `-text` override on ordinary source also fails.
+
+The output is deterministic JSON, with exit 0 for no findings,
 1 for findings and 2 when the audit cannot complete.
 
 The reader caps path inventory, each blob at 32 MiB and total staged blob bytes

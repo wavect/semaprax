@@ -31,6 +31,17 @@ def git(root, args, data=None):
     return p.stdout
 
 
+def frozen(path):
+    # These .gitattributes rules intentionally preserve unconverted evidence.
+    if path.startswith((b"docs/evidence/", b"e/")):
+        return True
+    prefix = b"benchmarks/bend2-law-v1/evidence/"
+    if not path.startswith(prefix):
+        return False
+    directory, sep, _ = path[len(prefix) :].partition(b"/")
+    return bool(sep) and directory.startswith((b"law16-unified-", b"law16-guest-cache-"))
+
+
 def audit(root):
     entries = git(root, ["ls-files", "--stage", "-z"])
     if len(entries) > 32 * 1024 * 1024:
@@ -78,6 +89,7 @@ def audit(root):
         raise ValueError("indexed content exceeds 1 GiB")
     failures = []
     omitted = 0
+    pinned = {"files": 0, "carriage_return": 0, "binary_content": 0}
     # Requests live on the task SSD. Avoid writing to a pipe while the child
     # writes large blobs to stdout, and scan one small buffer at a time.
     with tempfile.TemporaryFile() as requests:
@@ -107,15 +119,20 @@ def audit(root):
                 if proc.stdout.read(1) != b"\n":
                     raise ValueError("invalid object delimiter")
                 reasons = []
-                if (
-                    attributes.get((path, b"text")) != b"set"
-                    or attributes.get((path, b"eol")) != b"lf"
-                ):
-                    reasons.append("missing_lf_text_attributes")
-                if binary:
-                    reasons.append("binary_content")
-                if cr:
-                    reasons.append("carriage_return")
+                text = attributes.get((path, b"text"))
+                if frozen(path):
+                    pinned["files"] += 1
+                    pinned["binary_content"] += int(binary)
+                    pinned["carriage_return"] += int(cr)
+                    if text != b"unset":
+                        reasons.append("missing_byte_preservation")
+                else:
+                    if text != b"set" or attributes.get((path, b"eol")) != b"lf":
+                        reasons.append("missing_lf_text_attributes")
+                    if binary:
+                        reasons.append("binary_content")
+                    if cr:
+                        reasons.append("carriage_return")
                 if reasons:
                     if len(failures) < MAX_FINDINGS:
                         failures.append(
@@ -133,6 +150,8 @@ def audit(root):
     return {
         "schema": "semaprax.checkout-eol.v1",
         "files": len(files),
+        "lf_inputs": len(files) - pinned["files"],
+        "frozen": pinned,
         "bytes": sum(sizes),
         "failures": failures,
         "omitted": omitted,

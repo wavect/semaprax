@@ -209,3 +209,17 @@ execution or proof judgment. Bodies stay out of the response.
 five-function fixture, without prompt or transport. The host still reads two
 whole projections. Both tokenizers use the pins in common.py. On smaller files,
 reading source may be cheaper.
+
+### Grammar decisions (#1027)
+
+Run `python3 grammar_edges.py --semaprax "$SPX"` for the
+[finite corpus](grammar-edges.json). Twelve pairs cover grouped and
+ungrouped arithmetic, lazy evaluation, branch boundaries, comments and
+quoted delimiters. Every operand spelling has a hand-derived result or
+first failure. Reformat twice and require identical canonical bytes after
+the second pass, identical checked graph values and identical execution.
+Compare whole node arrays within each pair. Reject one deliberately wrong
+expectation for every spelling. Seven malformed or mistyped inputs must
+repeat their exact JSON diagnostic, including the expected stable code.
+This probes the interpreter and shared frontend. It cannot establish
+agreement for every grammar production or every backend.

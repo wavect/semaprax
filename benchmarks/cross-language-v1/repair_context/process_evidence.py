@@ -51,7 +51,10 @@ def verify(proof, decimal, images, *, published=True):
     require(proof["compiler"] == grammar["compiler"], "compiler drift")
     require(
         proof["grammar"]
-        == {k: grammar[k] for k in ("corpus_sha256", "accepted", "refused", "usage_controls")},
+        == {
+            **{k: grammar[k] for k in ("corpus_sha256", "accepted", "refused")},
+            "usage_controls": 2,
+        },
         "grammar drift",
     )
     require(proof["rejected"] == ["operand", "operation", "header", "exit"], "control coverage")

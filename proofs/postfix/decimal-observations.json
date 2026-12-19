@@ -1,0 +1,459 @@
+{
+  "cases": [
+    {
+      "name": "sample",
+      "rattle": {
+        "image": "sha256:6cc743c82933254a96221a7e023f0a2f9a82575e0ba08dbf7eb68b5d04c84777",
+        "model": {
+          "image": "sha256:6cc743c82933254a96221a7e023f0a2f9a82575e0ba08dbf7eb68b5d04c84777",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 128
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 128
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:4bd40a0bfacf18dd856a7ee16f91c3c5fe411865993242a55eb39cf73c0d330f"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:4bd40a0bfacf18dd856a7ee16f91c3c5fe411865993242a55eb39cf73c0d330f"
+      },
+      "semaprax": {
+        "image": "sha256:6cc743c82933254a96221a7e023f0a2f9a82575e0ba08dbf7eb68b5d04c84777",
+        "model": {
+          "image": "sha256:6cc743c82933254a96221a7e023f0a2f9a82575e0ba08dbf7eb68b5d04c84777",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 128
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 128
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:4bd40a0bfacf18dd856a7ee16f91c3c5fe411865993242a55eb39cf73c0d330f"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:4bd40a0bfacf18dd856a7ee16f91c3c5fe411865993242a55eb39cf73c0d330f"
+      },
+      "value": -21
+    },
+    {
+      "name": "subtract",
+      "rattle": {
+        "image": "sha256:e8308eea978dcc71484344800b16c39ae3f4ea0be3c6675ce23b0f0e7e059890",
+        "model": {
+          "image": "sha256:e8308eea978dcc71484344800b16c39ae3f4ea0be3c6675ce23b0f0e7e059890",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 70
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 70
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "semaprax": {
+        "image": "sha256:e8308eea978dcc71484344800b16c39ae3f4ea0be3c6675ce23b0f0e7e059890",
+        "model": {
+          "image": "sha256:e8308eea978dcc71484344800b16c39ae3f4ea0be3c6675ce23b0f0e7e059890",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 70
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 70
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "value": 5
+    },
+    {
+      "name": "negative",
+      "rattle": {
+        "image": "sha256:33944f3d1b2b56cd9166a12ea518069620e4cdc45a598c53704fb5adf0f156be",
+        "model": {
+          "image": "sha256:33944f3d1b2b56cd9166a12ea518069620e4cdc45a598c53704fb5adf0f156be",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 94
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 94
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+      },
+      "semaprax": {
+        "image": "sha256:33944f3d1b2b56cd9166a12ea518069620e4cdc45a598c53704fb5adf0f156be",
+        "model": {
+          "image": "sha256:33944f3d1b2b56cd9166a12ea518069620e4cdc45a598c53704fb5adf0f156be",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 94
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 94
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+      },
+      "value": -5
+    },
+    {
+      "name": "balanced",
+      "rattle": {
+        "image": "sha256:5b3ab815f6056ab766a68738c811e5583048712a929fb1ca4544a2e0e6e0e1fe",
+        "model": {
+          "image": "sha256:5b3ab815f6056ab766a68738c811e5583048712a929fb1ca4544a2e0e6e0e1fe",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 102
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 102
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:71f24bf62be4ee171b9cf3b871966bb02bab0739dc01597afab02242a8378c03"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:71f24bf62be4ee171b9cf3b871966bb02bab0739dc01597afab02242a8378c03"
+      },
+      "semaprax": {
+        "image": "sha256:5b3ab815f6056ab766a68738c811e5583048712a929fb1ca4544a2e0e6e0e1fe",
+        "model": {
+          "image": "sha256:5b3ab815f6056ab766a68738c811e5583048712a929fb1ca4544a2e0e6e0e1fe",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 102
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 102
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:71f24bf62be4ee171b9cf3b871966bb02bab0739dc01597afab02242a8378c03"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:71f24bf62be4ee171b9cf3b871966bb02bab0739dc01597afab02242a8378c03"
+      },
+      "value": -7
+    },
+    {
+      "name": "zero",
+      "rattle": {
+        "image": "sha256:539a2c9bd4fecb874031eed9fb1e66a92488dfca2af50f82325be3517ca0fc4b",
+        "model": {
+          "image": "sha256:539a2c9bd4fecb874031eed9fb1e66a92488dfca2af50f82325be3517ca0fc4b",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 66
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 66
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax": {
+        "image": "sha256:539a2c9bd4fecb874031eed9fb1e66a92488dfca2af50f82325be3517ca0fc4b",
+        "model": {
+          "image": "sha256:539a2c9bd4fecb874031eed9fb1e66a92488dfca2af50f82325be3517ca0fc4b",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 66
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 66
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "value": 0
+    },
+    {
+      "name": "depth",
+      "rattle": {
+        "image": "sha256:a4f5daf11e46b8576bcfd217ad6becf3210c21bb218ecd3db200822df7252cd2",
+        "model": {
+          "image": "sha256:a4f5daf11e46b8576bcfd217ad6becf3210c21bb218ecd3db200822df7252cd2",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 123
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 123
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:b1ce0aa6fdf3cf349d773243dab9fbbe09d30619f38b0c1e8977e28c4f0bc495"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:b1ce0aa6fdf3cf349d773243dab9fbbe09d30619f38b0c1e8977e28c4f0bc495"
+      },
+      "semaprax": {
+        "image": "sha256:a4f5daf11e46b8576bcfd217ad6becf3210c21bb218ecd3db200822df7252cd2",
+        "model": {
+          "image": "sha256:a4f5daf11e46b8576bcfd217ad6becf3210c21bb218ecd3db200822df7252cd2",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 123
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 123
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:b1ce0aa6fdf3cf349d773243dab9fbbe09d30619f38b0c1e8977e28c4f0bc495"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:b1ce0aa6fdf3cf349d773243dab9fbbe09d30619f38b0c1e8977e28c4f0bc495"
+      },
+      "value": 44
+    },
+    {
+      "name": "multiplication",
+      "rattle": {
+        "image": "sha256:c8fda091602dfa5919253d9b8be37f11e196783232ff10a7c111e4ec7933c7b0",
+        "model": {
+          "image": "sha256:c8fda091602dfa5919253d9b8be37f11e196783232ff10a7c111e4ec7933c7b0",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 561
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 561
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:946e4b465bc2bc7bf412f9d9c93d6699f53a2abe6a16ff48b52fa3b3e1750163"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:946e4b465bc2bc7bf412f9d9c93d6699f53a2abe6a16ff48b52fa3b3e1750163"
+      },
+      "semaprax": {
+        "image": "sha256:c8fda091602dfa5919253d9b8be37f11e196783232ff10a7c111e4ec7933c7b0",
+        "model": {
+          "image": "sha256:c8fda091602dfa5919253d9b8be37f11e196783232ff10a7c111e4ec7933c7b0",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 561
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 561
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:946e4b465bc2bc7bf412f9d9c93d6699f53a2abe6a16ff48b52fa3b3e1750163"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:946e4b465bc2bc7bf412f9d9c93d6699f53a2abe6a16ff48b52fa3b3e1750163"
+      },
+      "value": 1853020188851841
+    },
+    {
+      "name": "token_limit",
+      "rattle": {
+        "image": "sha256:42f3c03f3a178abe783d84a071c0f37a2de1e09519f06450ea1e93022988b41f",
+        "model": {
+          "image": "sha256:42f3c03f3a178abe783d84a071c0f37a2de1e09519f06450ea1e93022988b41f",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 96
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 96
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax": {
+        "image": "sha256:42f3c03f3a178abe783d84a071c0f37a2de1e09519f06450ea1e93022988b41f",
+        "model": {
+          "image": "sha256:42f3c03f3a178abe783d84a071c0f37a2de1e09519f06450ea1e93022988b41f",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 96
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 96
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "value": 1
+    },
+    {
+      "name": "whitespace",
+      "rattle": {
+        "image": "sha256:23d7aecc40d9da22380f980b367c951cdbffb8b3869f979471d167cff9127461",
+        "model": {
+          "image": "sha256:23d7aecc40d9da22380f980b367c951cdbffb8b3869f979471d167cff9127461",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 66
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 66
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax": {
+        "image": "sha256:23d7aecc40d9da22380f980b367c951cdbffb8b3869f979471d167cff9127461",
+        "model": {
+          "image": "sha256:23d7aecc40d9da22380f980b367c951cdbffb8b3869f979471d167cff9127461",
+          "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+          "runs": [
+            {
+              "seed": 1,
+              "status": 0,
+              "steps": 66
+            },
+            {
+              "seed": 17,
+              "status": 0,
+              "steps": 66
+            }
+          ],
+          "schema": "semaprax.model-guest.v1",
+          "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "native_status": 0,
+        "native_stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "value": 1
+    }
+  ],
+  "exprc": "sha256:624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d",
+  "exprc_receipt": "sha256:f9fe40120d0598bdfcdf33dbe7d568b9e85c1d8d811dacd6af7ede1bc028a852",
+  "model_receipt": "sha256:e5eb90f5fad27a2c79cf48c4c88586de3ca3a945e02dcf400e1941cf3d52fe61",
+  "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+  "schema": "semaprax.decimal-pair.v1"
+}

@@ -469,6 +469,8 @@ fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
     ];
     let mut capsule_hashes = Vec::new();
     let mut receipt_hashes = Vec::new();
+    let mut validator_263_capsule_hashes = Vec::new();
+    let mut validator_263_receipt_hashes = Vec::new();
     let mut validator_261_capsule_hashes = Vec::new();
     let mut validator_261_receipt_hashes = Vec::new();
     let mut previous_capsule_hashes = Vec::new();
@@ -495,7 +497,7 @@ fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
             "patch evidence byte audit is bounded"
         );
         println!("SEMAPRAX_PATCH_EVIDENCE_BYTE_AUDIT={row}");
-        let current_version = r#""validator_version":"0.263.0""#;
+        let current_version = r#""validator_version":"0.264.0""#;
         assert_eq!(report.matches(current_version).count(), 1);
         let report_domain = b"semaprax.semantic-target-evidence.report-digest.v1\0";
         let artifact_domain = b"semaprax.semantic-patch-evidence.artifact-digest.v2\0";
@@ -519,6 +521,9 @@ fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
                 );
             (previous_capsule, previous_receipt)
         };
+        let (validator_263_capsule, validator_263_receipt) = bind_prior("0.263.0");
+        validator_263_capsule_hashes.push(sha256(&validator_263_capsule));
+        validator_263_receipt_hashes.push(sha256(&validator_263_receipt));
         let (validator_261_capsule, validator_261_receipt) = bind_prior("0.261.0");
         validator_261_capsule_hashes.push(sha256(&validator_261_capsule));
         validator_261_receipt_hashes.push(sha256(&validator_261_receipt));
@@ -526,27 +531,29 @@ fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
         previous_capsule_hashes.push(sha256(&previous_capsule));
         previous_receipt_hashes.push(sha256(&previous_receipt));
         let before = std::fs::read(&fixture.source).unwrap();
-        std::fs::write(&fixture.evidence, &previous_capsule).unwrap();
-        assert_eq!(
-            patch_evidence::verify_v2(&fixture.source, &fixture.patch, &fixture.evidence)
-                .unwrap_err()[0]
-                .code,
-            "SPX-G132"
-        );
-        assert_eq!(
-            patch_evidence::apply_v2(&fixture.source, &fixture.patch, &fixture.evidence)
-                .unwrap_err()[0]
-                .code,
-            "SPX-G132"
-        );
-        assert_eq!(std::fs::read(&fixture.source).unwrap(), before);
-        assert!(std::fs::read_dir(&fixture.directory).unwrap().all(|entry| {
-            !entry
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .contains("semaprax-stage")
-        }));
+        for stale in [&previous_capsule, &validator_263_capsule] {
+            std::fs::write(&fixture.evidence, stale).unwrap();
+            assert_eq!(
+                patch_evidence::verify_v2(&fixture.source, &fixture.patch, &fixture.evidence)
+                    .unwrap_err()[0]
+                    .code,
+                "SPX-G132"
+            );
+            assert_eq!(
+                patch_evidence::apply_v2(&fixture.source, &fixture.patch, &fixture.evidence)
+                    .unwrap_err()[0]
+                    .code,
+                "SPX-G132"
+            );
+            assert_eq!(std::fs::read(&fixture.source).unwrap(), before);
+            assert!(std::fs::read_dir(&fixture.directory).unwrap().all(|entry| {
+                !entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .contains("semaprax-stage")
+            }));
+        }
     }
     assert_eq!(
         previous_capsule_hashes,
@@ -581,7 +588,7 @@ fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
         ]
     );
     assert_eq!(
-        capsule_hashes,
+        validator_263_capsule_hashes,
         [
             "9f905fbe576345e91f97d35664cb25ec31825b7442275eb05a29ca59a1f8c7cf",
             "34ba537a84c47e503ca6fc560a7dffe369fbfa0641d1e82c024e7f51ad505afb",
@@ -589,11 +596,27 @@ fn capsule_and_receipt_sha_kats_cover_patch_v1_v2_v3() {
         ]
     );
     assert_eq!(
-        receipt_hashes,
+        validator_263_receipt_hashes,
         [
             "66b1392cca694cf9a7668e008d1d438191d69216387c922f415f31c5ba7360aa",
             "7c8236f38230fd1afc22ee2b11ab6db48394316664e4a8b73c8c7081ab1c046b",
             "e1455a5edbb697f549798f7e3ce31be3de93e4c3d9fe7acb5646387cd83f9376",
+        ]
+    );
+    assert_eq!(
+        capsule_hashes,
+        [
+            "d402dfe94dc50144d65729a7f4c9f01e4f9b6dd86c2dcf4148d166aae277a14c",
+            "76661f316f18c629c26955642b78677a080b566d4bf59592dcfe3417818548c4",
+            "53594a9b4699839c45e780c74a43c0e0b7fc92831c6dc1262639c76923c5971e",
+        ]
+    );
+    assert_eq!(
+        receipt_hashes,
+        [
+            "273679cca0a68aa87655d98ede5a480a39d91b37eebb3735c6e413d4c20965f3",
+            "e32bb894ed2f3824f4b319ec82f2a1c5cb7d4450059c61a88ac31626b295b2b5",
+            "c3b63900f06914387ec1f201e9f111e7492acef3030235dade30adb51b801f7c",
         ]
     );
 }

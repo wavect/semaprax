@@ -1,0 +1,82 @@
+name: OPT expression machine code
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/rattle-opt]
+    paths: [.github/workflows/opt-x86.yml]
+permissions:
+  contents: read
+jobs:
+  expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/postfix
+            proofs/shifted-wasm
+            benchmarks/cross-language-v1/repair_context
+            scripts
+      - name: Build the unchanged upstream expression CLI in isolation
+        run: bash proofs/postfix/build-exprc.sh "$RUNNER_TEMP/rattle"
+      - name: Provision verified SEMAPRAX release
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Check source and validate machine bytes for the finite grammar
+        if: ${{ !cancelled() }}
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --setenv=PATH="$PATH" --working-directory="$PWD" \
+            /bin/bash -euc '
+              "$1" check proofs/postfix/x86.spx
+              "$1" fmt proofs/postfix/x86.spx --check
+              cd benchmarks/cross-language-v1/repair_context
+              python3 -B -m unittest test_x86_grammar test_exprc_pair
+              python3 -B x86_grammar.py --semaprax "$1"
+            ' _ "$RUNNER_TEMP/verified/semaprax"
+      - name: Verify the pinned Lean distribution
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          grep -Fx 'leanprover/lean4:v4.34.0' proofs/postfix/lean-toolchain
+          cd "$RUNNER_TEMP"
+          gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
+          echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.34.0-linux.tar.zst
+      - name: Check the x86 decoder and arithmetic offline
+        if: ${{ !cancelled() }}
+        run: |
+          set -eo pipefail
+          for file in Model.lean X86.lean; do
+            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+              --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
+              "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 -o "${file%.lean}.olean" "$file" 2>&1 | tee "$RUNNER_TEMP/$file.log"
+            if grep -E 'sorryAx|declaration uses .sorry.' "$RUNNER_TEMP/$file.log"; then exit 1; fi
+          done
+      - name: Provision the pinned vocabularies before isolation
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tokens"
+          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
+          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
+      - name: Run matched expression CLI inputs offline
+        if: ${{ !cancelled() }}
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            -p RestrictAddressFamilies=none -p ProtectProc=invisible \
+            --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
+            "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/exprc_pair.py \
+            --exprc "$RUNNER_TEMP/rattle/out/exprc" > "$RUNNER_TEMP/pair.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/pair.json" | sed 's/^/PAIR_TRACE /'

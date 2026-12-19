@@ -1139,3 +1139,7 @@ fn one_hundred_opaque_callers_recheck_the_leaf_before_reuse() {
         }
     }
 }
+
+#[cfg(unix)]
+#[path = "modular_law/opaque_edits.rs"]
+mod opaque_edits;

@@ -39,7 +39,7 @@ Follow each linked directory for its inputs and focused replay instructions.
 | #1006 | [Request selector](../benchmarks/cross-language-v1/repair_context/README.md) compares complete framed requests after exact replay, under both pinned tokenizers. | Keep automatic selection opt-in. The external adapter still needs production integration and held-out repair data before any default change. |
 | #1007 | [Targeted help](../benchmarks/cross-language-v1/repair_context/README.md) reproduced five diagnostics and checked their fixes. Unchanged examples can be suppressed within a revision. | Five held-out local choices per arm gave short 0, topic 1, targeted 0. Keep opt-in. Project profiles fall back to routes and supplied type facts remain a limitation. |
 | #1008 | [Strict snapshots](LAW-SET-V1.md#experimental-strict-comparison) preserve verdict and counts across sparse pages in a 100-law test. | Add typed goal context, CLI and agent transport, then measure expansion costs over sparse and dense edits. |
-| #1009 | [Opaque caller cache](MODULAR-PROOF-TASK-CACHE-V1.md#experimental-opaque-caller-reuse) checks the changed callee first. See the 100-caller sample below. | Test chain and diamond invalidation, dependency deletion, interrupted cache writes and repeated latency distributions. |
+| #1009 | [Opaque caller cache](MODULAR-PROOF-TASK-CACHE-V1.md#experimental-opaque-caller-reuse) checks the changed callee first. See the 100-caller sample below. | Retain opt-in. The diamond invalidated inlined work. Failed edits saved no solver calls. See the paired edit samples below. |
 | #1010 | [Source evaluator](../tests/scalar_status_backend_equivalence/differential/source_oracle.rs) detects wrong binding, comparison and eager evaluation. A 32-seed campaign required native O0/O2 and Wasm. | Compare translated obligations and extend binding-preserving shrinking beyond the admitted generator. |
 | #1011 | [Contract review](../benchmarks/cross-language-v1/contract_review/README.md) distinguishes rejection, predicate faults and changed allowable results. A Project candidate test replayed all inputs from −3 to 3 and found the lost zero. | Keep this bounded read-only review separate from approval. |
 | #1012 | [Law bank](../benchmarks/cross-language-v1/contract_review/README.md) exposes the conservation-only no-op and independent debit witness. | Current-source criteria and disposable candidates passed five money checks and 240 finite retry observations. Static protocol coverage alone misses all four changes. |
@@ -99,3 +99,28 @@ version output. The test is opt-in.
 ```sh
 cargo test --locked --offline -p semaprax --test project one_hundred_opaque_callers_recheck_the_leaf_before_reuse -- --ignored --nocapture --test-threads=1
 ```
+
+### Paired edit latency
+
+The [raw observations](../benchmarks/cross-language-v1/rattle/opaque-edits.csv)
+cover 30 alternating-order pairs per edit on macOS with Z3 4.12.5. Every
+warm sample reloads the same 2164-byte authenticated payload. The timer
+starts with edited source on disk and cache in memory, includes tool open,
+Project authentication and proof, and ends at the returned decision for
+one law. The failed leaf returns its first diagnostic at that decision.
+Nearest-rank percentiles use observations 15 and 29. The sampled test
+process group peaked at 46192 KiB. Short-lived children can escape sampling.
+
+| Edit | Warm p50 / p95 ms | Cold p50 / p95 ms | Warm / cold reserved queries |
+| --- | ---: | ---: | ---: |
+| Equivalent leaf, full requested law | 112.292 / 128.700 | 649.558 / 702.545 | 2 / 16 |
+| Wrong leaf, first refusal | 107.040 / 123.241 | 107.219 / 124.375 | 2 / 2 |
+
+All paired proof traces or refusals matched. The diamond test also checks
+the chains from both parents to the leaf. The leaf and both inlined parents
+needed fresh work. Changing the proof timeout displaced every slot. Returning
+to the original configuration paid the cold cost once. A missing dependency
+failed authentication and a truncated snapshot failed to load. The existing
+installed cache test separately exercised stale source, cross-Project input,
+tampering, cancellation and timeout. These tests cover the fixed empty
+assumption set of this profile. They grant no cross-policy reuse.

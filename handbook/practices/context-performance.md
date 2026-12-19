@@ -9,8 +9,11 @@ separately so you know which change helped.
 
 Imagine asking what changed after editing a project with 100 rules.
 A **verdict** tells you whether a rule passed. Details explain why.
-In a [local experiment](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RATTLE-SECOND-REVIEW.md), the tool
-counted reply tokens with the o200k tokenizer across five edits per row.
+Each cell counts **tokens sent and received** over five edits, including
+three follow-up requests for details and their replies. The tool already
+had the starting report. The [experiment](https://github.com/wavect/semaprax/blob/3c933a9b05df099a54ddee4c821993058b94d42e/benchmarks/cross-language-v1/repair_context/README.md#complete-compact-verdicts-1023)
+used simulated requests and the o200k tokenizer. It excluded setup and
+the work of obtaining the first report.
 
 | Affected rules | Fresh summaries | Detailed changes | Compact verdicts |
 | --- | ---: | ---: | ---: |
@@ -20,8 +23,13 @@ counted reply tokens with the o200k tokenizer across five edits per row.
 
 When all rules were affected, listing every change cost more than sending
 a fresh summary. Start with verdicts to locate a failure. Request the
-details before choosing a repair. These counts measure replies alone.
-They cannot tell you the execution time, total model bill or repair quality.
+details before choosing a repair.
+
+For example, the compact approach in the last row sent 653 tokens and
+received 20,633. Together they account for the 21,286 tokens shown.
+The [recorded counts](https://github.com/wavect/semaprax/blob/3c933a9b05df099a54ddee4c821993058b94d42e/benchmarks/cross-language-v1/repair_context/update-tokens.json)
+separate both directions. These measurements do not establish execution
+time, total model cost or repair quality.
 
 ## Pick the smallest view
 

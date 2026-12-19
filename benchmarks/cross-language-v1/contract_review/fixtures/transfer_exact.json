@@ -20,6 +20,11 @@
       "kind": "undesirable_result",
       "input": {"before": {"debit": {"balance": 4}, "credit": {"balance": 1}}, "amount": 3},
       "result": {"debit": {"balance": 4}, "credit": {"balance": 1}}
+    },
+    {
+      "id": "overdraft-excluded",
+      "kind": "excluded_input",
+      "input": {"before": {"debit": {"balance": 1}, "credit": {"balance": 0}}, "amount": 2}
     }
   ]
 }

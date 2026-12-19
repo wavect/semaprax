@@ -183,3 +183,27 @@ unchanged. The semantic report is a separate read-only consumer.
   graph loader.
 - **Scores are not proofs.** A finite score establishes neither completeness
   nor intent.
+
+## Current-source controls for #1012
+
+The [Project tests](../../../tests/project/source_protocol_law/opt_bank.rs)
+compile disposable sources. For money they resolve the frozen requirement
+IDs, domains, scenarios and protected slots to the actual compiler
+obligations. Each criterion requires current runtime guards. A no-op keeps
+balances 4 and 1 while the independent debit of 3 requires 1 and 4.
+Conservation alone permits it. The exact guards reject both the no-op and
+swapped amounts. Reordered credit addition succeeds.
+
+For retry the independent table fixes all 48 state/event outcomes, including
+the default rejection. The static protocol obligation must first replay
+against each exact candidate. The model checker and interpreter then check
+the reference and four body-only changes for 240 observations. Omitting
+failure, returning success on failure, using the wrong request boundary
+and accepting the wrong identity each change exactly one expected cell.
+Each fails with SPX-LP406. Static protocol validation alone cannot establish
+these behaviors. All checks use isolated copies and compare source bytes
+after evaluation.
+
+```sh
+cargo test --locked --offline -p semaprax --test project request_identity::opt_bank:: -- --test-threads=1
+```

@@ -415,3 +415,101 @@ fn fmt_terminal_controls_and_json_paths_are_distinct() {
     assert_eq!(doc["message"], "λ\u{9b}\r");
     assert_eq!(doc["help"], "a\u{202d}b");
 }
+
+fn success(args: &[&str]) -> String {
+    let (status, out, err) = cli(args);
+    assert_eq!(status, 0, "{args:?} {err}");
+    String::from_utf8(out).unwrap()
+}
+
+fn projection(args: &[&str]) -> serde_json::Value {
+    serde_json::from_str(&success(args)).unwrap()
+}
+
+#[test]
+fn unusual_identity_survives_all_projections() {
+    let root = fixture("unusual-id");
+    let file = root.join("demo.spx");
+    let p = file.to_str().unwrap();
+    let source = r#"module view;
+variant Flag {
+    @id("`x`")
+    On,
+    Off,
+}
+@id("7λ\u{a}```\u{a}end\u{9}\\n\"")
+fn main() -> i64
+    ensures "a`b" == "a`b"
+{ 1 }
+"#;
+    std::fs::write(&file, source).unwrap();
+    let graph = success(&["graph", p]);
+    success(&["fmt", p]);
+    success(&["fmt", p, "--check"]);
+    assert_eq!(graph, success(&["graph", p]));
+    let text = success(&["query", p, "--id", "7λ"]);
+    assert_eq!(
+        text,
+        "function\t7λ\\n```\\nend\\t\\\\n\"\tfn main() -> i64\n"
+    );
+    let query = projection(&["query", p, "--id", "7λ", "--json"]);
+    let doc = projection(&["doc", p, "--json"]);
+    let entry = &query["matches"][0];
+    assert_eq!(entry["id"], "7λ\n```\nend\t\\n\"");
+    assert_eq!(query["filters"]["id_prefix"], "7λ");
+    assert_eq!(doc["revision"], query["revision"]);
+    assert_eq!(doc["declarations"][1]["id"], entry["id"]);
+    assert_eq!(doc["declarations"][1]["signature"], entry["signature"]);
+    assert_eq!(doc["declarations"][0]["members"][0]["id"], "`x`");
+    let markdown = success(&["doc", p]);
+    let signature = entry["signature"].as_str().unwrap();
+    assert!(markdown.contains(&format!("````spx\n{signature}````\n")));
+    assert!(markdown.contains("- Identity: ````7λ\\n```\\nend\\t\\\\n\"```` (persistent)"));
+    assert!(markdown.contains("- `On` — `` `x` ``"));
+    assert!(markdown.contains("- Ensures: ``\"a`b\" == \"a`b\"``"));
+}
+
+#[test]
+fn commented_project_projections_bind_exact_source_and_keep_columns() {
+    let root = fixture("projection-comments");
+    write_project(&root);
+    let p = root.to_str().unwrap();
+    let app = root.join("src/app.spx");
+    let source = APP_CANONICAL.replace("notes.app.main", "`notes\tmain`");
+    std::fs::write(&app, &source).unwrap();
+    std::fs::write(root.join("src/tests.spx"), TESTS_CANONICAL).unwrap();
+    let text = success(&["query", p, "--name", "main"]);
+    assert_eq!(text,"src/app.spx\tfunction\t`notes\\tmain`\tfn main() -> i64\nsrc/tests.spx\tfunction\tnotes.tests.main\tfn main() -> i64\n");
+    let markdown = success(&["doc", p]);
+    assert!(markdown.contains("Identity: `` `notes\\tmain` `` (persistent)"));
+    assert!(markdown.contains("Adds two numbers."));
+    let revisions = || {
+        let q = projection(&["query", p, "--name", "main", "--json"]);
+        let d = projection(&["doc", p, "--json"]);
+        assert_eq!(q["matches"][0]["id"], "`notes\tmain`");
+        assert_eq!(q["project_revision"], d["project_revision"]);
+        assert_eq!(q["graph_revision"], d["graph_digest"]);
+        for (i, j) in [(0, 0), (1, 2)] {
+            assert_eq!(
+                q["matches"][i]["source_revision"],
+                d["modules"][j]["source_revision"]
+            );
+        }
+        q
+    };
+    let before = revisions();
+    std::fs::write(&app, source.replace("the answer", "only a note")).unwrap();
+    let after = revisions();
+    assert_ne!(before["project_revision"], after["project_revision"]);
+    assert_ne!(
+        before["matches"][0]["source_revision"],
+        after["matches"][0]["source_revision"]
+    );
+    assert_eq!(before["matches"][1], after["matches"][1]);
+    std::fs::write(&app, "invalid").unwrap();
+    let (status, bytes, _) = cli(&["query", p, "--json"]);
+    assert_eq!(status, 1);
+    let failure: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(failure["code"].as_str().unwrap().starts_with("SPX-"));
+    assert!(failure.get("matches").is_none());
+}

@@ -1,0 +1,81 @@
+# Repair-context experiments (#1004)
+
+Two opt-in, local, offline adapters over an explicitly named `semaprax`
+executable. They make no provider or network access, edit no source, and add
+no capability. Tokens are counted with local cached tiktoken
+`cl100k_base`/`o200k_base`, pinned to the vocabulary fingerprints in
+[`local-token-measurements.json`](../../compact-semantic-projection-v2/local-token-measurements.json).
+Local counts are not billed usage.
+
+## `request_select.py`: JSON or model-text by measured request tokens
+
+For one selected view (`graph`, `context`, `task-context`), it runs
+`compact … --encoding model-text`. It then runs the compiler's `--replay` of
+that exact wire to obtain the selected JSON, and reruns the producer to refuse
+any change to the source or revision. Both alternatives therefore share
+profile, root, source revision, selection and omissions. The tool frames the
+complete request (`json-string`, a JSON message with escaping, or `raw`)
+including model-text decoding instructions, then counts it. Plain JSON wins
+ties.
+
+- `--encoding json|model-text` (default `json`) is returned unchanged and unscored. Only `auto` selects.
+- An unknown tokenizer is refused. An unavailable or fingerprint-mismatched tokenizer, or input over `--scoring-max-bytes`, falls back to JSON with a `fallback_*` reason. Fit is then judged on the UTF-8 byte upper bound.
+- `--max-request-tokens` refuses when no admitted choice fits. `--peer-accepts` admits only `json` and `model-text/2`. v1 `text` and `binary` are never sent.
+- Cost diagnostics on stdout contain only counts, reason, profile, tokenizer identity and overhead (compiler phase seconds, scoring seconds, max RSS). They never contain source, root, revision or paths. Compiler children run with CPU and address-space rlimits (`RLIMIT_AS` is not enforced on macOS) and bounded output.
+
+```sh
+python3 benchmarks/cross-language-v1/repair_context/request_select.py select \
+  --semaprax target/debug/semaprax --profile task-context \
+  --input examples/banking_ledger.spx --selection ledger.apply \
+  --encoding auto --tokenizer o200k_base --output /tmp/request.json
+python3 benchmarks/cross-language-v1/repair_context/request_select.py replay-saved \
+  --semaprax target/debug/semaprax > /tmp/selection-replay.json
+```
+
+`replay-saved` replays the six saved views on both tokenizers and both frames.
+It reports whether live bytes still match the saved hashes, live and saved
+payload counts, and whether the selected request is the cheapest. It exits 1
+if it is not. That property holds by construction. The useful output is the
+measured counts and overhead.
+
+## `example_help.py`: one compiler-checked example per diagnostic
+
+[`examples.json`](examples.json) holds seed candidates for the LogLens classes:
+operand type `SPX-T208`, loan conflict `SPX-H006`, loop mutation `SPX-U101` and
+string access `SPX-T263`. A `requires` law failure is a second domain. It matches the runtime contract status. **None is
+qualified until `qualify` runs on the real compiler.**
+
+- `qualify` rejects a fix that drops a `requires`/`ensures`/`invariant` line or adds a `permit`/`uses` line. Otherwise the `before` source must fail with exactly `expected_code` (`check --json`, or `run` for law entries). The `after` source must `check` clean and `run` with `after_run_exit` in the same profile and target. `help diagnostic <code>` is attempted with a code-list fallback. Selection replays the chosen example and checks the full saved row. The record binds compiler version, commit, executable hash and the `agent skill` digest. Statuses: `qualified`, `not_reproduced` (with the observed code), `needs_pinning`, `fix_rejected`, `fix_run_mismatch`, `fix_drops_law`, `fix_widens_authority`, `profile_unsupported_by_adapter`.
+- `select` checks the caller's source and keeps the primary diagnostic verbatim (code, message, path, span, help). It joins the diagnostic on code, profile, target, stage and optional `--fact key=value`. Outcomes:
+  - `example`: exactly one match, returned with a stable `help_id`.
+  - `ambiguous`: at most three discriminating questions.
+  - `no_compatible_example`: routes only.
+  - `route_only`: the catalog or compiler changed since qualification.
+  - `no_failure`: the source has no failure.
+
+  `--seen-help-id` with `--seen-revision` equal to the current source hash suppresses an unchanged example. If the incremental example exceeds `--budget` (default 400) under either tokenizer, it is omitted with a reason.
+
+```sh
+python3 benchmarks/cross-language-v1/repair_context/example_help.py qualify \
+  --semaprax target/debug/semaprax --output /tmp/qualification.json
+python3 benchmarks/cross-language-v1/repair_context/example_help.py select \
+  --semaprax target/debug/semaprax --qualification /tmp/qualification.json \
+  --source path/to/failing.spx --profile source --target interpreter
+```
+
+## Tests and limits
+
+```sh
+python3 -m unittest discover -s benchmarks/cross-language-v1/repair_context -v
+```
+
+Tests use `fixtures/fake_semaprax.py`, a static stand-in that proves nothing
+about the real compiler, together with the real pinned tokenizers. Tests that
+need the tokenizers are skipped if the assets are not cached.
+
+Limits:
+
+- Only single-file `source` profile examples are qualified. Project profiles get routes only.
+- Facts are caller-supplied. They are not derived from compiler type or ownership output.
+- The selector is an external adapter, not wired into the compiler's request builder or `workspace/compact-projection`.
+- No held-out #1005 accuracy, repair-success or omission-rate data exists yet. Defaults are unchanged.

@@ -1,0 +1,80 @@
+{
+  "schema": "semaprax.repair-context.example-catalog.v1",
+  "entries": [
+    {
+      "id": "operand-usize-literal",
+      "class": "checked operand types",
+      "domain": "types",
+      "stage": "check",
+      "expected_code": "SPX-T208",
+      "profile": "source",
+      "targets": ["interpreter"],
+      "facts": {"operand_types": "usize,i64"},
+      "origin": "docs/AGENT-QUICK-REFERENCE.md mistakes table: index + 1 when index: usize",
+      "why": "Unsuffixed integer literals are i64; suffix the literal to match the usize operand.",
+      "before": "module app.index;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let index = 0usize;\n    let next = index + 1;\n    if next == 1usize { 0 } else { 1 }\n}\n",
+      "after": "module app.index;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let index = 0usize;\n    let next = index + 1usize;\n    if next == 1usize { 0 } else { 1 }\n}\n",
+      "after_run_exit": 0
+    },
+    {
+      "id": "loan-owning-read-overlap",
+      "class": "loan conflict",
+      "domain": "ownership",
+      "stage": "check",
+      "expected_code": "SPX-H006",
+      "profile": "source",
+      "targets": ["interpreter"],
+      "facts": {"ownership": "borrow-str-then-owning-read"},
+      "origin": "docs/AGENT-QUICK-REFERENCE.md Strings and bytes: helper(string_as_str(text), string_len(text)); LogLens round 4 H006",
+      "why": "A later owning read overlaps the borrowed view; compute the owning read before borrowing.",
+      "before": "module app.loan;\n\n@id(\"app.measure\")\nfn measure(view: borrow str, length: i64) -> i64\n{\n    let bytes = str_as_bytes(view);\n    if byte_len(bytes) == 3usize { length } else { 0 }\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = string_concat(\"ab\", \"c\");\n    let total = measure(string_as_str(text), string_len(text));\n    if total == 3 { 0 } else { 1 }\n}\n",
+      "after": "module app.loan;\n\n@id(\"app.measure\")\nfn measure(view: borrow str, length: i64) -> i64\n{\n    let bytes = str_as_bytes(view);\n    if byte_len(bytes) == 3usize { length } else { 0 }\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = string_concat(\"ab\", \"c\");\n    let length = string_len(text);\n    let total = measure(string_as_str(text), length);\n    if total == 3 { 0 } else { 1 }\n}\n",
+      "after_run_exit": 0
+    },
+    {
+      "id": "loop-immutable-accumulator",
+      "class": "loop mutation",
+      "domain": "ownership",
+      "stage": "check",
+      "expected_code": "SPX-U101",
+      "profile": "source",
+      "targets": ["interpreter"],
+      "facts": {"binding": "immutable-let"},
+      "origin": "docs/AGENT-QUICK-REFERENCE.md expect SPX-U101 block, placed in a while loop",
+      "why": "Bindings are immutable unless declared `let mut`.",
+      "before": "module app.loop;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let count = 0;\n    let mut index = 0;\n    while index < 3 {\n        count = count + 1;\n        index = index + 1;\n        0\n    }\n    count - 3\n}\n",
+      "after": "module app.loop;\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut count = 0;\n    let mut index = 0;\n    while index < 3 {\n        count = count + 1;\n        index = index + 1;\n        0\n    }\n    count - 3\n}\n",
+      "after_run_exit": 0
+    },
+    {
+      "id": "string-bytes-needs-view",
+      "class": "string access",
+      "domain": "ownership",
+      "stage": "check",
+      "expected_code": "SPX-T263",
+      "profile": "source",
+      "targets": ["interpreter"],
+      "facts": {"operand_types": "string"},
+      "origin": "docs/AGENT-QUICK-REFERENCE.md expect SPX-T263 block and its stated fix",
+      "why": "str_as_bytes takes a borrowed str; borrow the named owned string with string_as_str first.",
+      "before": "module app.habit;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let text = \"hi\";\n    let written = stdout_write(str_as_bytes(text));\n    if written == 2usize { 0 } else { 1 }\n}\n",
+      "after": "module app.habit;\n\npermit { process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdout.write }\n{\n    let text = \"hi\";\n    let written = stdout_write(str_as_bytes(string_as_str(text)));\n    if written == 2usize { 0 } else { 1 }\n}\n",
+      "after_run_exit": 0
+    },
+    {
+      "id": "law-requires-caller",
+      "class": "law failure",
+      "domain": "laws",
+      "stage": "run",
+      "expected_code": "semaprax.status.v1/semaprax.contract.v1/1",
+      "profile": "source",
+      "targets": ["interpreter"],
+      "facts": {"law": "requires"},
+      "origin": "requires shape from examples/analytics-pipeline-project/src/core.spx",
+      "why": "Keep the law; change the caller so the argument satisfies `requires`.",
+      "before": "module app.law;\n\n@id(\"app.decrement\")\nfn decrement(value: i64) -> i64\n    requires value > 0\n{\n    value - 1\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    decrement(0)\n}\n",
+      "after": "module app.law;\n\n@id(\"app.decrement\")\nfn decrement(value: i64) -> i64\n    requires value > 0\n{\n    value - 1\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    decrement(1)\n}\n",
+      "after_run_exit": 0
+    }
+  ]
+}

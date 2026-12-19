@@ -13,7 +13,7 @@ Cargo command in the repository root. Cargo may download dependencies.
 ```sh
 git clone https://github.com/wavect/semaprax.git
 cd semaprax
-git switch --detach d47726537379e07581b5e75452fb3812606dce72
+git switch --detach f76d70a561c95028a336f20f7c83df85c88710b2
 cargo run --locked -p semaprax -- query examples/meaning.spx
 cargo run --locked -p semaprax -- check examples/meaning.spx
 cargo run --locked -p semaprax -- run examples/meaning.spx
@@ -77,13 +77,13 @@ run the following from `handbook/assets` with the Archify CLI on your path.
 archify finalize workflow law-review.json law-review.html --quality standard --browser-check
 ```
 
-The [strict comparison specification](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/LAW-SET-V1.md#experimental-strict-comparison)
+The [strict comparison specification](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/LAW-SET-V1.md#experimental-strict-comparison)
 documents the local example and its required inputs. This experiment runs
 separately from ordinary `check`.
 
 ## See a compiler written in Semaprax
 
-In [the postfix example](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/proofs/postfix),
+In [the postfix example](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/proofs/postfix),
 the operator comes **after** its inputs. Keep a stack, a list where you
 take the most recent value first. Read `1 2 + 7 * ~` from left to right.
 
@@ -100,8 +100,15 @@ stack is gone. The rejected input `9 -` needs two values and has just one.
 The Lean files check mathematical models. The separate replay compares
 generated programs with an independent evaluator on selected inputs.
 
+**Would a smaller view help here?** The [Linux replay record](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/proofs/postfix/linux-observations.json)
+includes nine expressions tested on three engines with compiler 0.10.1.
+For this sample, the full graph took 2,968 o200k tokens, the focused
+reply took 97 and the generated source took just 79. If you only need
+to read this short program, start with the source. Ask for the trace
+when you need to connect an input position to a generated value.
+
 ## Choose your next question
 
 - **Can I build for this target?** [Check the project’s allowed targets](../projects/targets.md) before choosing an output.
 - **Are shorter replies cheaper?** [Compare three ways of sending results](../practices/context-performance.md).
-- **What did the experiments establish?** [Read the evidence and limits](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RATTLE-OPT-V1.md). No matched trial ranks Semaprax against Rattle.
+- **What did the experiments establish?** [Read the evidence and limits](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RATTLE-OPT-V1.md). No matched trial ranks Semaprax against Rattle.

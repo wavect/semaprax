@@ -83,9 +83,9 @@ semaprax-full help source-live
 
 It takes a project config, a checkpoint directory, a provider executable, and
 an empty scratch directory. Start with an injected handler or recorded input,
-not live credentials. See [Source live CLI](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SOURCE-LIVE-CLI-V1.md),
-[Source journal](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SOURCE-LIVE-JOURNAL-V2.md),
-and [Source migration](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SOURCE-LIVE-MIGRATION-V3.md).
+not live credentials. See [Source live CLI](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SOURCE-LIVE-CLI-V1.md),
+[Source journal](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SOURCE-LIVE-JOURNAL-V2.md),
+and [Source migration](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SOURCE-LIVE-MIGRATION-V3.md).
 
 ## Change the agent's state type
 
@@ -106,7 +106,7 @@ and runs on the same host.
 A model's payment proposal is input to a workflow of intent, policy, approval,
 signing, broadcast, and reconciliation. The host supplies the wallet and the
 authority. Keep simulations apart from real payments. See
-[Economic agent](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/ECONOMIC-AGENT-V1.md).
+[Economic agent](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/ECONOMIC-AGENT-V1.md).
 
 ## Test recovery
 
@@ -122,7 +122,7 @@ mismatched checkpoint.
 
 **Next:** [Source map](../reference/source-map.md).
 
-References: [Agent Runtime v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-RUNTIME-V1.md),
-[Runtime model routing v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RUNTIME-MODEL-ROUTING-V1.md),
-[Per-operation checkpoints](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-OPERATION-CHECKPOINT-V2.md),
-[Model budget policy](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/MODEL-BUDGET-POLICY-V1.md).
+References: [Agent Runtime v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AGENT-RUNTIME-V1.md),
+[Runtime model routing v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RUNTIME-MODEL-ROUTING-V1.md),
+[Per-operation checkpoints](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AGENT-OPERATION-CHECKPOINT-V2.md),
+[Model budget policy](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/MODEL-BUDGET-POLICY-V1.md).

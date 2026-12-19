@@ -171,4 +171,4 @@ variants is in [Matching](matching.md).
 When `check` fails, read the first error: its `help:` line is usually the fix.
 For a code, run `semaprax help diagnostic SPX-T208`.
 
-**Next:** [Types](types.md). Exact rules: [RFC 0001](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RFC-0001.md).
+**Next:** [Types](types.md). Exact rules: [RFC 0001](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RFC-0001.md).

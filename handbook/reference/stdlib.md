@@ -16,7 +16,7 @@ semaprax help library std.core.compare   # by stable id
 
 An entry shows the stable id, dependency row, required profile, signature,
 effects and contracts. The generated catalog is
-[Standard library catalog](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/STANDARD-LIBRARY-CATALOG.md);
+[Standard library catalog](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/STANDARD-LIBRARY-CATALOG.md);
 the machine-readable form is `std/catalog.json`.
 
 ## Use a package in three steps
@@ -125,4 +125,4 @@ that grants it ([Input and output](../language/io.md)).
   are not in the standard library. They are reserved names in every file.
 - A stable id is `<package>.<name>`, for example `std.core.min`.
 
-Contract: [Standard Library v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/STANDARD-LIBRARY-V1.md).
+Contract: [Standard Library v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/STANDARD-LIBRARY-V1.md).

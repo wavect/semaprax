@@ -96,8 +96,8 @@ the one repair today is the missing `@id` fix (`SPX-S103`): `semaprax fix
 ([Debugging](debugging.md#apply-a-one-step-repair)).
 
 Specs:
-[Expression Holes v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PROJECT-CANDIDATE-EXPRESSION-HOLES-V1.md),
-[Image Candidate Diagnostic Protocol v4](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/IMAGE-CANDIDATE-DIAGNOSTIC-PROTOCOL-V4.md).
+[Expression Holes v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROJECT-CANDIDATE-EXPRESSION-HOLES-V1.md),
+[Image Candidate Diagnostic Protocol v4](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/IMAGE-CANDIDATE-DIAGNOSTIC-PROTOCOL-V4.md).
 
 ## What to ask before you accept a change
 
@@ -106,5 +106,5 @@ change? Which tests cover it? Refresh the report after every edit: an old
 diagram stays readable long after it stops describing the project.
 
 **Next:** [Use the same workflow from an AI coding agent](agents.md).
-References: [Semantic Explorer v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-EXPLORER-V1.md),
-[installed command catalog](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/cli/help.rs).
+References: [Semantic Explorer v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-EXPLORER-V1.md),
+[installed command catalog](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli/help.rs).

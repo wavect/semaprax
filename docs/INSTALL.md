@@ -77,7 +77,7 @@ Use this route if you need either CLI or current source changes.
 ```sh
 git clone https://github.com/wavect/semaprax.git
 cd semaprax
-git switch --detach d47726537379e07581b5e75452fb3812606dce72
+git switch --detach f76d70a561c95028a336f20f7c83df85c88710b2
 ```
 
 Install the standalone compiler:

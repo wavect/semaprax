@@ -9,7 +9,7 @@ separately so you know which change helped.
 
 Imagine asking what changed after editing a project with 100 rules.
 A **verdict** tells you whether a rule passed. Details explain why.
-In a [local experiment](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RATTLE-SECOND-REVIEW.md), the tool
+In a [local experiment](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RATTLE-SECOND-REVIEW.md), the tool
 counted reply tokens with the o200k tokenizer across five edits per row.
 
 | Affected rules | Fresh summaries | Detailed changes | Compact verdicts |
@@ -78,7 +78,7 @@ Windows, give the absolute path to `semaprax`.
 
 Other subcommands: `compare` (two reports) and `session` (aggregate a recorded
 event stream; `show` renders it). The
-[MCP session recorder](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/scripts/token-report-mcp-session.mjs)
+[MCP session recorder](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token-report-mcp-session.mjs)
 is a recording example. VS Code shows a snapshot with **SEMAPRAX: Show Token
 Report**.
 
@@ -141,16 +141,16 @@ A compiler upgrade can invalidate an entry even when the version string is
 unchanged: compatibility includes the executable identity. For a fair cold and
 warm comparison, fix the compiler build, source revision, cache state and task.
 `retention-metadata-*` commands manage retention checkpoints for stores; see
-[Semantic Retention Metadata CLI v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-RETENTION-METADATA-CLI-V1.md).
+[Semantic Retention Metadata CLI v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-RETENTION-METADATA-CLI-V1.md).
 
 ## Benchmark context size
 
 `semaprax context-benchmark <benchmark-manifest>` measures agent-context sizes
 from a tab-separated manifest that must start with
 `schema<TAB>semaprax.agent-context-benchmark.v1` (`SPX-G005` otherwise). See
-[Agent Context v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/benchmarks/agent-context-v1) for fixtures.
+[Agent Context v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/benchmarks/agent-context-v1) for fixtures.
 
 **Next:** [Configure the editor report view](../getting-started/editor.md).
-References: [token reporting](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/scripts/token_report.py),
-[Compact Projection v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/COMPACT-SEMANTIC-PROJECTION-V2.md),
-[Persistent Semantic Cache v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PERSISTENT-SEMANTIC-CACHE-V1.md).
+References: [token reporting](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token_report.py),
+[Compact Projection v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/COMPACT-SEMANTIC-PROJECTION-V2.md),
+[Persistent Semantic Cache v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PERSISTENT-SEMANTIC-CACHE-V1.md).

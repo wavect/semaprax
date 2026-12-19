@@ -193,9 +193,9 @@ The lazy adapters, which do their work as the iterator is consumed, are in
 semaprax run examples/lazy-iterator-adapters.spx
 ```
 
-Exact rules: [While Loops v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/WHILE-LOOPS-V1.md),
-[Vec For Traversal v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md),
-[Owning Iterators v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNING-ITERATORS-V1.md),
-[Owning Iterator Loops v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNING-ITERATOR-LOOPS-V1.md),
-[Generic Iterator Operations v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/GENERIC-ITERATOR-OPERATIONS-V1.md),
-[Lazy Iterator Adapters v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/BOUNDED-LAZY-ITERATOR-ADAPTERS-V1.md).
+Exact rules: [While Loops v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/WHILE-LOOPS-V1.md),
+[Vec For Traversal v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md),
+[Owning Iterators v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNING-ITERATORS-V1.md),
+[Owning Iterator Loops v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNING-ITERATOR-LOOPS-V1.md),
+[Generic Iterator Operations v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/GENERIC-ITERATOR-OPERATIONS-V1.md),
+[Lazy Iterator Adapters v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/BOUNDED-LAZY-ITERATOR-ADAPTERS-V1.md).

@@ -80,8 +80,8 @@ semaprax registry publish registry.json entry.json     # decide and print only
 There is no default registry and no search path. A missing coordinate is
 `SPX-Z927`; an unreadable file is `SPX-Z926`; registry rules keep their
 `SPX-PKR6xx` codes. Specs:
-[Registry Snapshot v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PACKAGE-REGISTRY-SNAPSHOT-V1.md),
-[Registry-Bound Resolution v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PACKAGE-REGISTRY-BOUND-RESOLUTION-V1.md).
+[Registry Snapshot v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PACKAGE-REGISTRY-SNAPSHOT-V1.md),
+[Registry-Bound Resolution v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PACKAGE-REGISTRY-BOUND-RESOLUTION-V1.md).
 
 ## Change with review
 
@@ -159,9 +159,9 @@ declaration-level change (`semantic-workspace-operations-derive`,
 The two workspace kinds are not interchangeable. The `workspace-*` commands expect a root made by `workspace-init`. Run
 `workspace-snapshot` on a `semantic-workspace-init` root and it fails with
 `SPX-G150` (`wrong ACTIVE schema`). Pick one route per root. Specs:
-[Semantic Workspace v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-WORKSPACE-V1.md),
-[Workspace Change v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-WORKSPACE-CHANGE-V1.md),
-[Operations v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-WORKSPACE-OPERATIONS-V1.md).
+[Semantic Workspace v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-WORKSPACE-V1.md),
+[Workspace Change v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-WORKSPACE-CHANGE-V1.md),
+[Operations v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-WORKSPACE-OPERATIONS-V1.md).
 
 ## Keep candidates and images
 
@@ -196,8 +196,8 @@ candidates, diagnostics, builds, tests and Git commits are allowed. The client
 cannot widen it. `serve-image`, `serve-candidates`, `serve-test-candidates`,
 `serve-diagnostics` and `serve-diagnostics-tested` are narrower variants of the
 same protocol. Specs:
-[Service Transport v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md),
-[Workspace session CLI](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/WORKSPACE-SESSION-CLI-V1.md).
+[Service Transport v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md),
+[Workspace session CLI](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/WORKSPACE-SESSION-CLI-V1.md).
 
 ## Check assurance and proofs
 
@@ -254,7 +254,7 @@ and `inspect` check a typed workflow graph. `workflow checkpoint` decodes a
 checkpoint and prints its state; it never resumes anything. `workflow dispatch`
 decides whether a request target is in a declared policy and records the
 decision. All are read-only. See
-[Audit Capsule v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AUDIT-CAPSULE-V1.md).
+[Audit Capsule v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AUDIT-CAPSULE-V1.md).
 
 ## Checklist
 
@@ -262,8 +262,8 @@ decision. All are read-only. See
 2. Gate CI on `lock --compare <base.lock>`.
 3. Run `query impact`, then `change preview`, then `review` before you apply.
 
-Exact rules: [Project Lock v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PROJECT-LOCK-V1.md),
-[Project Dependency Resolution v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PROJECT-DEPENDENCY-RESOLUTION-V1.md),
-[Semantic Impact v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-IMPACT-V1.md),
-[Semantic Review v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/SEMANTIC-REVIEW-V1.md),
-[Unified CLI v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/UNIFIED-CLI-V1.md).
+Exact rules: [Project Lock v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROJECT-LOCK-V1.md),
+[Project Dependency Resolution v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROJECT-DEPENDENCY-RESOLUTION-V1.md),
+[Semantic Impact v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-IMPACT-V1.md),
+[Semantic Review v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-REVIEW-V1.md),
+[Unified CLI v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/UNIFIED-CLI-V1.md).

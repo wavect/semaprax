@@ -153,7 +153,7 @@ The older `own fn() -> i64 { target(payload) }` form is in the same family. The
 0.9.0 example ran on all three backends but reported `SPX-H006` during checking.
 Use `once fn`. Closures that borrow a `borrow str` parameter are a narrower
 profile, see
-[Synchronous Borrowed Text Closures v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/CLOSURES-BORROWED-V1.md).
+[Synchronous Borrowed Text Closures v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/CLOSURES-BORROWED-V1.md).
 
 ## Pick a name or a literal
 
@@ -161,9 +161,9 @@ Use a named function when the logic has a meaning, a contract, or a second
 caller: it gets an `@id`, contracts, and tests. Keep a literal to one short
 expression.
 
-Exact rules: [Function Values v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/FUNCTION-VALUES-V1.md),
-[v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/FUNCTION-VALUES-V2.md),
-[Scalar Snapshot Closures](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/CLOSURES-V1.md),
-[Generic and Loop Closures](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/CLOSURES-V2.md),
-[Retained Affine Callback v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AFFINE-CALLBACK-V1.md),
-[Owning-Capture Closures v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/CLOSURES-OWNING-V1.md).
+Exact rules: [Function Values v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/FUNCTION-VALUES-V1.md),
+[v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/FUNCTION-VALUES-V2.md),
+[Scalar Snapshot Closures](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/CLOSURES-V1.md),
+[Generic and Loop Closures](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/CLOSURES-V2.md),
+[Retained Affine Callback v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AFFINE-CALLBACK-V1.md),
+[Owning-Capture Closures v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/CLOSURES-OWNING-V1.md).

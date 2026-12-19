@@ -160,7 +160,7 @@ The project around it sets `profile = "filesystem-io.v3"`,
 `[capabilities] required = ["fs.read", "fs.write"]`, and depends on `std.fs`,
 `std.io` and `std.path.value`. Its test module needs its own `main`. This
 project passes `semaprax check` and `semaprax test`. Spec:
-[Host operation outcome v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HOST-OPERATION-OUTCOME-V1.md).
+[Host operation outcome v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/HOST-OPERATION-OUTCOME-V1.md).
 
 ## Connect over TCP
 
@@ -216,7 +216,7 @@ cleartext fallback and no implicit bind address. Handles share the same 8-slot
 space as `net_connect`. These calls run only on the interpreter through a hosted provider.
 Native and Wasm builds reject them before emission, and `network-run` fixtures
 (v2) replay them with `tls: true` and a `listeners` queue. Spec:
-[Bounded Network Services v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/BOUNDED-NETWORK-SERVICES-V1.md).
+[Bounded Network Services v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/BOUNDED-NETWORK-SERVICES-V1.md).
 
 ## HTTPS in one call
 
@@ -268,8 +268,8 @@ permit the network, and reviewers and the semantic graph both see the
 difference. Convert I/O bytes to views at the edge, scan them with
 `byte_get` and `byte_range`, and build owned results at the end.
 
-Exact rules: [Bounded Language Command I/O v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/BOUNDED-LANGUAGE-COMMAND-IO-V1.md),
-[Filesystem I/O v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/FILESYSTEM-IO-V1.md) and
-[v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/FILESYSTEM-IO-V2.md),
-[Bounded Language Network I/O v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/BOUNDED-LANGUAGE-NETWORK-IO-V1.md),
-[HTTPS Client I/O v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HTTPS-CLIENT-IO-V2.md).
+Exact rules: [Bounded Language Command I/O v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/BOUNDED-LANGUAGE-COMMAND-IO-V1.md),
+[Filesystem I/O v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/FILESYSTEM-IO-V1.md) and
+[v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/FILESYSTEM-IO-V2.md),
+[Bounded Language Network I/O v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/BOUNDED-LANGUAGE-NETWORK-IO-V1.md),
+[HTTPS Client I/O v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/HTTPS-CLIENT-IO-V2.md).

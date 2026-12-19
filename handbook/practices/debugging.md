@@ -15,7 +15,7 @@ semaprax check many.spx --diagnostics 4 --code SPX-T202
 Even zero matches can mean failure. Exit 0 means the file passed, 1 means
 a failed check and 2 means incorrect usage. This mode takes one UTF-8
 source file and a page size from 1 to 128. Leave off `--json`.
-[Continue a page](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
+[Continue a page](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
 only while the file is unchanged.
 
 ## Read the message
@@ -121,6 +121,6 @@ semaprax skills get language                   # packaged language guidance
 ```
 
 The full card is the
-[Agent quick reference](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-QUICK-REFERENCE.md),
+[Agent quick reference](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AGENT-QUICK-REFERENCE.md),
 printed offline by `semaprax help language`. The [diagnostics reference](../reference/diagnostics.md)
 lists codes by family.

@@ -58,7 +58,7 @@ semaprax fmt . --check    # report drift, write nothing
 Canonical form: the body's `{` on its own line; one statement per line; compact
 `if`, `match` and record literals; a trailing `,` after every field, case and
 arm including the last. `fmt` parses all files before rewriting any, and keeps
-`//` comments ([placement rules](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/CANONICAL-COMMENTS-V1.md)).
+`//` comments ([placement rules](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/CANONICAL-COMMENTS-V1.md)).
 Workspace transactions do not promise to keep comments, so put durable intent in
 `@id` names, contracts and tests. Run `fmt` before `check`. A formatting diff is
 never the interesting part of a review.

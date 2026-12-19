@@ -91,7 +91,7 @@ through a borrow. `box_into_inner<T>` consumes the box. These three names
 select the compiler's box. A record you declare yourself as `record Box<T>` is
 an ordinary inline record. The box holds one Copy scalar only, with no shared
 ownership. See
-[Owned Bounded Box v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNED-BOUNDED-BOX-V1.md).
+[Owned Bounded Box v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNED-BOUNDED-BOX-V1.md).
 
 ## Use a fixed byte array
 
@@ -140,7 +140,7 @@ A slice is a view. It borrows and never owns. Each conversion takes a named
 `string_len` is `SPX-S113`. The full signatures are in
 [Built-in functions](../reference/builtins.md).
 
-Exact rules: [Owned Bounded Vec v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNED-BOUNDED-VEC-V1.md),
-[v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNED-BOUNDED-VEC-V2.md),
-[String Operations v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/STRING-OPS-V1.md),
-[Portable Indexed Byte Data v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PORTABLE-INDEXED-BYTE-DATA-V1.md).
+Exact rules: [Owned Bounded Vec v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNED-BOUNDED-VEC-V1.md),
+[v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNED-BOUNDED-VEC-V2.md),
+[String Operations v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/STRING-OPS-V1.md),
+[Portable Indexed Byte Data v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PORTABLE-INDEXED-BYTE-DATA-V1.md).

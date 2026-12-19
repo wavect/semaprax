@@ -58,7 +58,7 @@ that fails checks is `SPX-HPD050`, never success. A publication that may have
 happened is `uncertain` and is never retried. Exit 0 means
 `approved-candidate-ready`, `published` or `no-repair-needed`. `--disable` runs
 with built-ins only and no external calls. Spec:
-[Harness workflow](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HARNESS-WORKFLOW-V1.md).
+[Harness workflow](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/HARNESS-WORKFLOW-V1.md).
 
 ## All verbs
 
@@ -109,7 +109,7 @@ the built-in. `required` never falls back to a built-in. `resolve` writes
 adapter descriptor are requests. Grants live only in the harness home and are
 bound to the descriptor, adapter and upstream digests, so a changed or widened
 adapter loses its grant. Spec:
-[Harness provider host](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HARNESS-PROVIDER-V1.md).
+[Harness provider host](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/HARNESS-PROVIDER-V1.md).
 
 ## Adapters
 
@@ -126,7 +126,7 @@ build.
 
 To write your own, start from the SDK in `packages/semaprax-harness-adapters/sdk/`
 and check it with `semaprax harness conformance`. Spec:
-[Adapter SDK](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HARNESS-ADAPTER-SDK-V1.md).
+[Adapter SDK](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/HARNESS-ADAPTER-SDK-V1.md).
 
 ## Routing models
 
@@ -136,7 +136,7 @@ its qualification gate, and none has yet. Every report carries `route.explain`.
 `semaprax harness status --routing` lists profiles; `--check` validates them
 without cost, and `--probe` makes one announced, metered call. The current
 support table is in
-[Harness decision](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HARNESS-DECISION-V1.md#current-status-2026-10-05).
+[Harness decision](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/HARNESS-DECISION-V1.md#current-status-2026-10-05).
 
 ## Connect Claude Code
 
@@ -151,7 +151,7 @@ that begins with a `bridge/handshake`. The outside agent keeps its own model.
 Semaprax does not claim to route it, and the handshake says who owns the model.
 Phase routing applies to Semaprax-owned worker requests only. The bridge adds no
 authority to semantic methods. Spec:
-[Harness bridge](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/HARNESS-BRIDGE-V1.md).
+[Harness bridge](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/HARNESS-BRIDGE-V1.md).
 
 ## Related
 

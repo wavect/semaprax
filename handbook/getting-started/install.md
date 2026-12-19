@@ -34,7 +34,7 @@ print the command needed to use the installation in the current terminal.
 Rerun with an exact version to upgrade or select an older release. Remove a
 script-managed installation with `sh install.sh --uninstall` or
 `.\install.ps1 -Uninstall`, using the same custom location if you chose one.
-Projects and credentials are retained. See the [installer reference](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/INSTALLER-V1.md).
+Projects and credentials are retained. See the [installer reference](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/INSTALLER-V1.md).
 
 For Windows, use PowerShell or the manual ZIP. Check the [WinGet submission](https://github.com/microsoft/winget-pkgs/pull/447495) separately if you use that channel.
 
@@ -264,7 +264,7 @@ Clone the repository and run the starter example without installing anything:
 ```sh
 git clone https://github.com/wavect/semaprax.git
 cd semaprax
-git switch --detach d47726537379e07581b5e75452fb3812606dce72
+git switch --detach f76d70a561c95028a336f20f7c83df85c88710b2
 cargo run --locked -p semaprax -- check examples/meaning.spx
 cargo run --locked -p semaprax -- run examples/meaning.spx
 ```
@@ -286,7 +286,7 @@ installs different programs:
 A release archive's `semaprax` is the **full** build, the same code as
 `semaprax-full`, renamed when packaged. A source-installed `semaprax` is the
 standalone build, which has fewer commands; the
-[technical install reference](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/INSTALL.md) lists the difference. Use
+[technical install reference](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/INSTALL.md) lists the difference. Use
 `semaprax-full` from source when a chapter needs a command the standalone build
 lacks.
 

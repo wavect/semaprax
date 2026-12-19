@@ -14,8 +14,8 @@ options. Help can describe a route your binary cannot run.
 | --- | --- | --- |
 | [Preview formatting](../practices/style.md) | `fmt <file> --check --edits` or `fmt <dir> --check --batch` | Read proposed edits before writing. |
 | [Find one error](../practices/debugging.md) | `check <file> --diagnostics 4 --code SPX-T202` | Select one code and keep the overall counts. |
-| [Generate JSON code](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/APPLICATION-JSON-CODECS-V1.md) | `json-codec <project> --source <module-path> --type <record-id> --output <new-file>` | Generate a codec for a record in a new file. |
-| [Preview a web app](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/WEBAPP-PROJECTION-V3.md) | `webapp <file> --output <dir>` | Generate the web projection for a supported input. |
+| [Generate JSON code](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/APPLICATION-JSON-CODECS-V1.md) | `json-codec <project> --source <module-path> --type <record-id> --output <new-file>` | Generate a codec for a record in a new file. |
+| [Preview a web app](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/WEBAPP-PROJECTION-V3.md) | `webapp <file> --output <dir>` | Generate the web projection for a supported input. |
 
 ## Write, check and run
 

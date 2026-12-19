@@ -2,7 +2,7 @@
 
 You will connect VS Code to your compiler, see diagnostics when you save a
 `.spx` file, and find the commands for navigation and review. The extension is
-**`wavect.semaprax`**. Its [README](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/editors/vscode/README.md)
+**`wavect.semaprax`**. Its [README](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/editors/vscode/README.md)
 has the full command list.
 
 ## 1. Install a compiler
@@ -80,7 +80,7 @@ what your machine permits). Set both in user settings:
 ```
 
 An empty `{}` is not a valid policy. The format is in the
-[technical guide](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/editors/vscode/TECHNICAL.md).
+[technical guide](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/editors/vscode/TECHNICAL.md).
 Sessions need a compiler that advertises `serve-workspace-mcp`.
 
 Then:

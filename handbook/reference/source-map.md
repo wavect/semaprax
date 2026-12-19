@@ -5,7 +5,7 @@ keep the handbook complete when a release adds commands or features.
 
 ## Source baseline
 
-This edition follows [development commit `d47726537`](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72)
+This edition follows [development commit `f76d70a56`](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2)
 on `codex/rattle-opt`. Use the [source tour](../getting-started/source-tour.md)
 to reproduce it. The package version alone cannot identify a checkout.
 
@@ -27,25 +27,25 @@ different objects: keep the producing command and revision with each.
 
 | Topic | Code and spec | Handbook page |
 | --- | --- | --- |
-| Commands and flags | [CLI catalog](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/cli/help.rs), [dispatch](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/cli_driver.rs) | [Command catalog](commands.md) |
-| Single-file run and stdout | [Source execution](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/cli_driver/source_execution.rs) | [First program](../getting-started/first-program.md) |
-| Project creation | [Project creator](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/project/create.rs) | [First project](../getting-started/first-project.md) |
-| Linked functions and profiles | [HIR linker](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/hir/workspace_link.rs) | [Profiles](../projects/profiles.md) |
-| Law declarations and proof binding | [Law parser](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/native_law_source.rs), [proof binding](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/assurance_manifest/law_set/native_proof.rs), [example manifest](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/native-law-project/semaprax.toml) | [Laws](../language/laws.md) |
-| Agent runtime, recovery, migration | [Runtime v2](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/agent_runtime_v2.rs), [lifecycle](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/AGENT-ITERATIVE-LIFECYCLE-V2.md) | [Agent programs](../agents/programs.md), [Recovery](../agents/recovery.md) |
-| Rust API index and bindings | [Index](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/rust_api_index/mod.rs), [binding](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/native_rust_binding.rs), [builder](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/crates/semaprax-native-rust-interop-builder) | [Integrations](../projects/integrations.md) |
-| Token reports | [Report helper](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/scripts/token_report.py), [measurement](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/scripts/token_measurement.py) | [Context performance](../practices/context-performance.md) |
-| Semantic cache | [Cache contract](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/PERSISTENT-SEMANTIC-CACHE-V1.md) | [Context performance](../practices/context-performance.md) |
-| Registry front | [Registry CLI](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/cli/registry.rs), [registry rules](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/src/package_registry) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
-| Audit capsules and workflows | [Capsule](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/src/audit_capsule.rs), [workflow engine](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/src/typed_workflow) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
-| Harness | [Harness crate](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/crates/semaprax-harness), [adapters](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/packages/semaprax-harness-adapters) | [Harness](../tools/harness.md) |
-| Editor | [Extension guide](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/editors/vscode/README.md) | [VS Code](../getting-started/editor.md) |
-| Documentation tests | [Harness](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/tests/documentation.rs), [examples](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/examples/README.md) | [Testing](../practices/testing.md) |
+| Commands and flags | [CLI catalog](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli/help.rs), [dispatch](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli_driver.rs) | [Command catalog](commands.md) |
+| Single-file run and stdout | [Source execution](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli_driver/source_execution.rs) | [First program](../getting-started/first-program.md) |
+| Project creation | [Project creator](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/project/create.rs) | [First project](../getting-started/first-project.md) |
+| Linked functions and profiles | [HIR linker](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/hir/workspace_link.rs) | [Profiles](../projects/profiles.md) |
+| Law declarations and proof binding | [Law parser](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/native_law_source.rs), [proof binding](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/assurance_manifest/law_set/native_proof.rs), [example manifest](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/examples/native-law-project/semaprax.toml) | [Laws](../language/laws.md) |
+| Agent runtime, recovery, migration | [Runtime v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/agent_runtime_v2.rs), [lifecycle](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/AGENT-ITERATIVE-LIFECYCLE-V2.md) | [Agent programs](../agents/programs.md), [Recovery](../agents/recovery.md) |
+| Rust API index and bindings | [Index](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/rust_api_index/mod.rs), [binding](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/native_rust_binding.rs), [builder](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/crates/semaprax-native-rust-interop-builder) | [Integrations](../projects/integrations.md) |
+| Token reports | [Report helper](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token_report.py), [measurement](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token_measurement.py) | [Context performance](../practices/context-performance.md) |
+| Semantic cache | [Cache contract](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PERSISTENT-SEMANTIC-CACHE-V1.md) | [Context performance](../practices/context-performance.md) |
+| Registry front | [Registry CLI](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/cli/registry.rs), [registry rules](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/src/package_registry) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
+| Audit capsules and workflows | [Capsule](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/src/audit_capsule.rs), [workflow engine](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/src/typed_workflow) | [Shipping](../projects/shipping.md), [Trust](../tools/trust.md) |
+| Harness | [Harness crate](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/crates/semaprax-harness), [adapters](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/packages/semaprax-harness-adapters) | [Harness](../tools/harness.md) |
+| Editor | [Extension guide](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/editors/vscode/README.md) | [VS Code](../getting-started/editor.md) |
+| Documentation tests | [Harness](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/tests/documentation.rs), [examples](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/examples/README.md) | [Testing](../practices/testing.md) |
 
-The [architecture map](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/ARCHITECTURE.md)
+The [architecture map](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/ARCHITECTURE.md)
 has the full module map. The
-[completion matrix](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/COMPLETION-MATRIX.md)
-and [quality gates](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/QUALITY-GATES.md)
+[completion matrix](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/COMPLETION-MATRIX.md)
+and [quality gates](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/QUALITY-GATES.md)
 say what is implemented and how it is tested. Read a gate for its named subject
 and target; a module name does not prove a test result.
 
@@ -98,9 +98,9 @@ Also read `crates/semaprax-harness/src/cli.rs` for harness verbs, which `help al
 does not list.
 
 **2. Features.** Read the new rows and status changes in the
-[completion matrix](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/COMPLETION-MATRIX.md)
+[completion matrix](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/COMPLETION-MATRIX.md)
 and the release section of the
-[changelog](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/CHANGELOG.md). Give each
+[changelog](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/CHANGELOG.md). Give each
 user-visible item a row in the tables below.
 
 **3. Language and library.** Compare `semaprax help language` and `semaprax help

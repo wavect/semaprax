@@ -2,7 +2,7 @@
 
 You will see a file checked and run, queried by meaning, and a project tested
 and built for the web. Run the commands from a repository checkout, or copy
-the examples from the [examples folder](https://github.com/wavect/semaprax/tree/d47726537379e07581b5e75452fb3812606dce72/examples).
+the examples from the [examples folder](https://github.com/wavect/semaprax/tree/f76d70a561c95028a336f20f7c83df85c88710b2/examples).
 [Install](install.md) first.
 
 ![Animated terminal walkthrough: check, run, query, test, build, and verify](../assets/demo/first-steps.gif)

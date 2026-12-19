@@ -146,6 +146,6 @@ past the capacity fails at run time before anything is written. Do not hold a
 view across the reassignment (`SPX-T265`). You cannot re-open a named buffer any
 other way (`SPX-T271`).
 
-Exact rules: [RFC 0003](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md),
-[Owned String Borrowed View v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNED-STRING-BORROWED-VIEW-V1.md),
-[Owned Bounded Byte Buffer v1](https://github.com/wavect/semaprax/blob/d47726537379e07581b5e75452fb3812606dce72/docs/OWNED-BOUNDED-BYTE-BUFFER-V1.md).
+Exact rules: [RFC 0003](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/RFC-0003-CLEANUP-AND-RESOURCE-ABI.md),
+[Owned String Borrowed View v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNED-STRING-BORROWED-VIEW-V1.md),
+[Owned Bounded Byte Buffer v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/OWNED-BOUNDED-BYTE-BUFFER-V1.md).

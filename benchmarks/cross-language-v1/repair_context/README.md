@@ -184,3 +184,28 @@ python3 law_trace.py "$TMPDIR/strict-trace.log" > "$TMPDIR/strict-recount.json"
 cmp law-tokens.json "$TMPDIR/strict-recount.json"
 SEMAPRAX_PRINT_DELTA_TRACE=1 cargo test --offline --locked -p semaprax --test workspace strict_delta_five_edit_trace -- --ignored --nocapture --test-threads=1
 ```
+
+### Review one result constraint (#1026)
+
+From this directory, supply an absolute compiler path and the SHA-256 of
+the exact source bytes held by the reviewer, including the `sha256:` prefix.
+
+```sh
+python3 contract_focus.py --semaprax "$SPX" module.spx --id example.shift \
+    --expected-sha256 "$EXPECTED" --max-bytes 4096
+COUNT_FOCUS=1 python3 test_contract_focus.py
+```
+
+The opt-in tool uses the checked doc v1 and graph v10 projections of the same
+temporary copy, requires matching revisions, and rechecks the input. It accepts
+one persistent function with i64 or bool parameters and return. The 1 MiB source
+cap, 16 MiB projection limit and 256–65536 byte response cap fail closed. The
+result indices are zero-based. Guards are caller obligations. An exit predicate
+can omit the result, mention it vacuously, or constrain it only on a few paths.
+The tool detects direct reflexive comparisons and makes no general strength,
+execution or proof judgment. Bodies stay out of the response.
+
+[Local counts](contract-focus.json) cover only the returned bytes for the
+five-function fixture, without prompt or transport. The host still reads two
+whole projections. Both tokenizers use the pins in common.py. On smaller files,
+reading source may be cheaper.

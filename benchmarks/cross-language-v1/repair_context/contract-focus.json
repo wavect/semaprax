@@ -1,0 +1,23 @@
+{
+  "compiler": {
+    "version": "0.11.0",
+    "commit": null,
+    "executable_sha256": "sha256:4400b4e889d6ca2669a84f4a131b2d930acf75f16c43e03fd07381ce13720860",
+    "agent_skill_digest": "sha256:023631678a0181ca4a9944759ddd80c831f51915ff52051e38cfc54488e24a1c"
+  },
+  "source": "sha256:54b55c04f900cf86780764371a7585d2926c35b5909566414d46aa6670489085",
+  "counts": {
+    "cl100k_base": {
+      "focus": 125,
+      "doc": 617,
+      "graph": 7522,
+      "source": 153
+    },
+    "o200k_base": {
+      "focus": 127,
+      "doc": 624,
+      "graph": 7737,
+      "source": 153
+    }
+  }
+}

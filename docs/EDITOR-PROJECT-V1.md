@@ -8,6 +8,7 @@ scans a directory for source files or opens a path supplied in a buffer.
 semaprax check <semaprax.toml> --editor-project --json
 semaprax check <semaprax.toml> --editor-project --if-revision <revision> --json
 semaprax check <semaprax.toml> --editor-project --overlay --json
+semaprax check <semaprax.toml> --editor-project --wide [--overlay] [--if-revision <revision>] --json
 ```
 
 For example, discover the calculator's sources and display the direct calls
@@ -41,7 +42,7 @@ semaprax check examples/calculator-project/semaprax.toml --editor-project --json
 ## Wire contract
 
 The result is one UTF-8 JSON object and LF. Every object contains `schema`
-equal to `semaprax.editor-project.v1`, `status`, `base_revision`,
+(`semaprax.editor-project.v1` by default), `status`, `base_revision`,
 `project_revision`, `graph_digest`, `sources`, `projection` and `diagnostics`.
 Revision and digest strings use `sha256:` followed by 64 lowercase hex
 digits. The base always identifies the authenticated disk revision.
@@ -49,7 +50,7 @@ digits. The base always identifies the authenticated disk revision.
 | Status | Exit | Revision and graph digest | Sources | Projection | Diagnostics |
 | --- | --- | --- | --- | --- | --- |
 | `verified` | 0 | Checked snapshot | Complete checked bytes | Checked index | Empty |
-| `unchanged` | 0 | Saved snapshot | Empty | Null | Empty |
+| `unchanged` | 0 | Matching checked snapshot | Empty | Null | Empty |
 | `rejected` | 1 | Both null | Complete attempted bytes | Null | First 16 errors at most |
 
 Sources are ordered lexically by manifest-relative `path`. Each row has
@@ -79,15 +80,58 @@ uses null for unknown slots. Unknown or invalid ranges have two null bounds.
 Messages retain up to 512 UTF-8 bytes at a character boundary, with control
 characters replaced by spaces. The diagnostic list can be incomplete.
 
+## Larger snapshots and candidate polling
+
+Select `--wide` explicitly when the combined source size exceeds 256 KiB.
+This profile returns `semaprax.editor-project.v2` with the same fields and
+byte coordinates. Its overlay input requires `semaprax.project-overlay.v2`
+with the same three fields as the [v1 request](PROJECT-OVERLAY-V1.md).
+The profiles reject each other's overlay schemas. No command automatically
+widens its limits.
+
+To refresh an unsaved candidate, keep both its original disk
+`base_revision` and its checked `project_revision`. Send the current
+replacement set with the disk revision in the request, then pass the
+candidate revision on the command line.
+
+```sh
+semaprax check "$manifest" --editor-project --wide --overlay \
+  --if-revision "$candidate_revision" --json < buffers.json
+```
+
+The compiler checks all selectors and the combined source budget before
+frontend replay. If every replacement already matches the held disk bytes,
+the authenticated disk revision supplies the candidate. Otherwise the
+compiler checks the whole replacement set together. Only an exact match
+to the resulting checked revision yields `unchanged`. It validates the
+complete index and counts serialized row bytes without retaining JSON
+rows or repeating source text. A different valid candidate returns a
+full snapshot. Invalid edits still produce diagnostics and a stale disk
+base refuses the request. Reuse an unsaved snapshot only when its input
+bytes, disk revision, candidate revision and graph digest all match.
+
 ## Admission and limits
 
-The disk Project must already verify. Both disk and attempted snapshots are
-limited to 1 through 16 ordinary declared files, 240 bytes per path and
-262144 UTF-8 source bytes combined. Law sources and additional dependency
-sources fail admission. The index admits up to 4096 explicit monomorphic
-functions, 4096 function imports and 32768 direct calls. Name tokens are
-limited to 128 bytes and IDs to 256 bytes. Overlay stdin and the complete
-response including LF each have a 1048576 byte limit.
+The disk Project must already verify. Both manifest layouts require
+2 through 16 ordinary declared files. The editor admits only those exact
+files and rejects law sources and additional dependency sources. The
+compiler's internal module capacity includes dependencies and grants no
+extra manifest slots. Each path is at most 240 bytes. Both disk and
+attempted snapshots must fit the selected profile.
+
+| UTF-8 byte budget | Default v1 | Wide v2 |
+| --- | ---: | ---: |
+| Each source | 262144 | 262144 |
+| Combined sources | 262144 | 2097152 |
+| Overlay stdin | 1048576 | 8388608 |
+| Response including LF | 1048576 | 8388608 |
+| Index | 1048576 across rows | 4194304 including array and object delimiters |
+
+The index admits up to 4096 explicit monomorphic functions, 4096 function
+imports and 32768 direct calls, subject to the Project compiler's own
+limits. Name tokens are limited to 128 bytes and IDs to 256 bytes. The
+serializer stops at the selected response cap before writing to stdout.
+No budget permits a partial source or a truncated navigation index.
 
 Malformed options and requests exit 2 with empty stdout. Failed disk checks,
 held-input drift, stale bases, undeclared overlay selectors, unsupported

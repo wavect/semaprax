@@ -29,13 +29,33 @@ class ProjectLive(unittest.TestCase):
             (root / "src/unlisted.spx").write_text(
                 'module extra;\n@id("hidden") fn hidden() -> i64 { 0 }\n'
             )
-            for encoding in ("utf-16", "utf-8"):
-                with self.subTest(encoding=encoding):
-                    client = Client(compiler, scratch, project=root / "semaprax.toml")
-                    try:
-                        self.exercise(client, root, encoding)
-                    finally:
-                        client.close()
+            for flags in (
+                (),
+                ("--project-session",),
+                ("--project-wide",),
+                ("--project-session", "--project-wide"),
+            ):
+                if "--project-wide" in flags:
+                    for member in ("tests", "core"):
+                        path = root / "src" / (member + ".spx")
+                        path.write_bytes(
+                            (sample / "src" / path.name).read_bytes()
+                            + b"//"
+                            + b"x" * (136 << 10)
+                            + b"\n"
+                        )
+                for encoding in ("utf-16", "utf-8"):
+                    with self.subTest(encoding=encoding, flags=flags):
+                        client = Client(
+                            compiler,
+                            scratch,
+                            project=root / "semaprax.toml",
+                            project_flags=flags,
+                        )
+                        try:
+                            self.exercise(client, root, encoding)
+                        finally:
+                            client.close()
 
     def exercise(self, client, root, encoding):
         serial = 0

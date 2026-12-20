@@ -24,14 +24,18 @@ def _int(value):
     return type(value) is int
 
 
-def validate(sources: list[bytes], request: bytes, envelope: dict, *, _project=False):
+def validate(
+    sources: list[bytes], request: bytes, envelope: dict, *, _project=False, _wide=False
+):
     """Return a source-bound projection, None for refusal, or raise ValueError."""
     try:
         if (
             type(sources) is not list
             or not (1 if _project else 2) <= len(sources) <= 16
             or any(type(s) is not bytes for s in sources)
-            or sum(map(len, sources)) > MAX_SOURCE
+            or any(len(s) > MAX_SOURCE for s in sources)
+            or sum(map(len, sources))
+            > ((2 << 20) if _project and _wide else MAX_SOURCE)
             or type(request) is not bytes
         ):
             raise ValueError("invalid module group")
@@ -187,7 +191,7 @@ def validate(sources: list[bytes], request: bytes, envelope: dict, *, _project=F
 
 
 def validate_review(
-    sources: list[bytes], request: bytes, envelope: dict, *, _project=False
+    sources: list[bytes], request: bytes, envelope: dict, *, _project=False, _wide=False
 ):
     """Validate the review receipt and retain its exact group binding."""
     try:
@@ -195,7 +199,9 @@ def validate_review(
             type(sources) is not list
             or not (1 if _project else 2) <= len(sources) <= 16
             or any(type(s) is not bytes for s in sources)
-            or sum(map(len, sources)) > MAX_SOURCE
+            or any(len(s) > MAX_SOURCE for s in sources)
+            or sum(map(len, sources))
+            > ((2 << 20) if _project and _wide else MAX_SOURCE)
             or type(request) is not bytes
             or decode(request) != {"moduleReview": [s.decode("utf-8") for s in sources]}
             or type(envelope) is not dict

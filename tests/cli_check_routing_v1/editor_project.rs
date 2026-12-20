@@ -275,3 +275,221 @@ fn editor_refuses_path_escape_duplicate_overflow_and_extra_flags() {
     assert_eq!(disk(&root), before);
     fs::remove_dir_all(root).unwrap();
 }
+
+fn wide(root: &Path, request: Option<&Value>, revision: Option<&str>) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+    cmd.current_dir(root)
+        .args(["check", "semaprax.toml", "--editor-project", "--wide"]);
+    if request.is_some() {
+        cmd.arg("--overlay");
+    }
+    if let Some(rev) = revision {
+        cmd.args(["--if-revision", rev]);
+    }
+    let mut child = cmd
+        .arg("--json")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    if let Some(req) = request {
+        stdin.write_all(req.to_string().as_bytes()).unwrap();
+    }
+    drop(stdin);
+    child.wait_with_output().unwrap()
+}
+
+fn wide_doc(output: Output, code: i32) -> Value {
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    assert!(output.stdout.ends_with(b"\n") && output.stdout.len() <= 8 << 20);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["schema"], "semaprax.editor-project.v2");
+    assert_eq!(doc.as_object().unwrap().len(), 8);
+    for row in doc["sources"].as_array().unwrap() {
+        assert_eq!(
+            row["sha256"],
+            sha256_digest(row["source"].as_str().unwrap().as_bytes())
+        );
+    }
+    doc
+}
+
+fn wide_request(base: &Value, rows: Value) -> Value {
+    json!({"schema":"semaprax.project-overlay.v2","base_revision":base["base_revision"],"overlays":rows})
+}
+
+#[test]
+fn wide_matches_v1_inventory_and_reuses_authenticated_identical_inputs() {
+    let root = overlay_project();
+    let mut before = disk(&root);
+    let wide_base = wide_doc(wide(&root, None, None), 0);
+    before["schema"] = json!("semaprax.editor-project.v2");
+    assert_eq!(wide_base, before);
+    let rev = before["base_revision"].as_str();
+    let app = &before["sources"][0]["source"];
+    let req = wide_request(&before, json!([{"path":"src/app.spx","source":app}]));
+    assert_eq!(wide_doc(wide(&root, Some(&req), None), 0), before);
+    let hit = wide_doc(wide(&root, None, rev), 0);
+    assert_eq!(hit["status"], "unchanged");
+    assert_eq!(hit, wide_doc(wide(&root, Some(&req), rev), 0));
+    refused(overlay(&root, &req), 2);
+    let mut wrong = req.clone();
+    wrong["schema"] = json!("semaprax.project-overlay.v1");
+    refused(wide(&root, Some(&wrong), None), 2);
+    refused(
+        cli(
+            &root,
+            &[
+                "semaprax.toml",
+                "--editor-project",
+                "--overlay",
+                "--if-revision",
+                rev.unwrap(),
+                "--json",
+            ],
+        ),
+        2,
+    );
+    refused(
+        cli(
+            &root,
+            &[
+                "semaprax.toml",
+                "--editor-project",
+                "--wide",
+                "--wide",
+                "--json",
+            ],
+        ),
+        2,
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wide_candidate_hit_is_checked_again_and_stale_or_rejected_work_cannot_hit() {
+    let root = overlay_project();
+    let base = wide_doc(wide(&root, None, None), 0);
+    let app = base["sources"][0]["source"].as_str().unwrap();
+    let changed = overlay_source(
+        &app.replace("as add;", "as plus;")
+            .replace("add(multiply", "plus(multiply"),
+    );
+    let mut req = wide_request(&base, json!([{"path":"src/app.spx","source":changed}]));
+    let full = wide_doc(wide(&root, Some(&req), base["base_revision"].as_str()), 0);
+    let rev = full["project_revision"].as_str();
+    assert_ne!(full["project_revision"], base["project_revision"]);
+    assert_eq!(full["status"], "verified");
+    let hit = wide_doc(wide(&root, Some(&req), rev), 0);
+    assert_eq!(hit["status"], "unchanged");
+    for key in ["project_revision", "base_revision", "graph_digest"] {
+        assert_eq!(hit[key], full[key]);
+    }
+    assert!(hit["projection"].is_null());
+    assert_eq!(hit["sources"], json!([]));
+    let mut stale = req.clone();
+    stale["base_revision"] = full["project_revision"].clone();
+    refused(wide(&root, Some(&stale), rev), 1);
+    req["overlays"][0]["source"] = json!(app.replace("add(multiply", "?(multiply"));
+    let bad = wide_doc(wide(&root, Some(&req), rev), 1);
+    assert_eq!(bad["status"], "rejected");
+    assert_eq!(bad["diagnostics"][0]["doc"], 0);
+    assert_eq!(bad["sources"][0]["source"], req["overlays"][0]["source"]);
+    for key in ["projection", "project_revision", "graph_digest"] {
+        assert!(bad[key].is_null());
+    }
+    assert_eq!(wide_doc(wide(&root, None, None), 0), base);
+    fs::remove_dir_all(root).unwrap();
+}
+
+// Thirteen closed providers beside the three calculator modules reach the
+// manifest limit. Comments exercise exact source bytes without growing the
+// executable entry closure or synthesizing a large nested expression.
+#[test]
+fn wide_sixteen_sources_cross_wire_and_source_limits_without_partial_indexes() {
+    let root = overlay_project();
+    let manifest = root.join("semaprax.toml");
+    let mut entries = String::new();
+    let mut rows = Vec::new();
+    for i in 0..13 {
+        let path = format!("src/extra{i:02}.spx");
+        let text=format!("module calculator.extra{i:02};\n// {}\n@id(\"extra{i:02}.probe\") fn probe(value: i64) -> i64 {{ value }}\n","x".repeat(82 << 10));
+        let (_, source) = semaprax::parse_canonical(&text, &path).unwrap();
+        assert!(source.len() > 82 << 10 && source.len() <= 256 << 10);
+        fs::write(root.join(&path), &source).unwrap();
+        entries.push_str(&format!("\"{path}\", "));
+        rows.push(json!({"path":path,"source":source}));
+    }
+    let raw = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        raw.replace(
+            "\"src/tests.spx\"]",
+            &format!("{entries}\"src/tests.spx\"]"),
+        ),
+    )
+    .unwrap();
+    refused(
+        cli(&root, &["semaprax.toml", "--editor-project", "--json"]),
+        1,
+    );
+    let output = wide(&root, None, None);
+    let bytes = output.stdout.len();
+    let full = wide_doc(output, 0);
+    assert!(bytes > 1 << 20);
+    assert_eq!(full["sources"].as_array().unwrap().len(), 16);
+    for (i, row) in rows.iter().enumerate() {
+        let doc = i + 2;
+        assert_eq!(full["sources"][doc]["source"], row["source"]);
+        assert!(full["projection"]["functions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["doc"] == doc && r["id"] == format!("extra{i:02}.probe")));
+    }
+    let revision = full["project_revision"].as_str();
+    let mut req = wide_request(&full, Value::Array(rows));
+    assert!(req.to_string().len() > 1 << 20);
+    let hit = wide(&root, Some(&req), revision);
+    assert!(hit.stdout.len() < 512 && hit.stdout.len() * 1000 < bytes);
+    eprintln!(
+        "editor wide 16-source snapshot {bytes} bytes, unchanged {} bytes",
+        hit.stdout.len()
+    );
+    assert_eq!(wide_doc(hit, 0)["status"], "unchanged");
+    for row in req["overlays"].as_array_mut().unwrap() {
+        row["source"] = json!("x".repeat(165 << 10));
+    }
+    refused(wide(&root, Some(&req), revision), 1);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn wide_preflight_uses_exact_paths_and_file_bounds_even_on_hits() {
+    let root = overlay_project();
+    let base = wide_doc(wide(&root, None, None), 0);
+    let rev = base["base_revision"].as_str();
+    let mut req = wide_request(
+        &base,
+        json!([{"path":"src/app.spx","source":"x".repeat((256<<10)+1)}]),
+    );
+    refused(wide(&root, Some(&req), rev), 1);
+    req["overlays"] = json!([{"path":"../other.spx","source":base["sources"][0]["source"]}]);
+    refused(wide(&root, Some(&req), rev), 1);
+    req["overlays"] =
+        json!([{"path":"src/app.spx","source":"one"},{"path":"src/app.spx","source":"two"}]);
+    refused(wide(&root, Some(&req), rev), 2);
+    req["overlays"] = json!([["src/app.spx", "two"]]);
+    refused(wide(&root, Some(&req), rev), 2);
+    req["surprise"] = json!(true);
+    refused(wide(&root, Some(&req), rev), 2);
+    fs::remove_dir_all(root).unwrap();
+}

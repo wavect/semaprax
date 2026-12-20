@@ -83,13 +83,33 @@ sends a newer full snapshot or closes it. A save or
 `workspace/didChangeWatchedFiles` notification triggers a fresh check
 of the configured manifest. The server ignores the event paths.
 Pull clients can request diagnostics for closed members. Push clients
-receive diagnostics for open buffers. Closed-file workspace edits,
-project rename and project quick fixes are outside this read-only route.
+receive diagnostics for open buffers. To request a [checked function rename](EDITOR-PROJECT-RENAME.md),
+open every file that needs editing and enable versioned document changes.
+The server never applies edits itself. It withholds closed-file edits and
+project quick fixes.
+
+## Keep a compiler open
+
+Append `--project-session` to reuse a separate
+[compiler process](EDITOR-PROJECT-SESSION-V1.md). The server starts it on
+the first project request and rotates it before a frame or byte budget is
+exhausted. Shutdown and connection loss release it. Each exchange has
+a 30-second deadline. A transport or validation failure drops the session
+and both local snapshots. A later request can start again.
+
+If the compiler detects disk drift on a base poll, the server discards
+both snapshots and requests one full reopen of the host-selected manifest.
+A pending edit never follows that retry path. Request a new rename against
+the changed project. No watcher event is needed to detect drift.
 
 ## Bounds and verification
 
-The project profile admits one to 16 ordinary source files totaling
-at most 256 KiB. Each compiler request or reply is limited to 1 MiB.
+The project manifest selects 2 to 16 ordinary source files. The standard
+profile allows 256 KiB combined and 1 MiB per message. Append
+`--project-wide` for [v2 snapshots](EDITOR-PROJECT-V1.md) with 2 MiB
+combined and 8 MiB messages. Every member is limited to 256 KiB in both
+profiles. Either profile can use one-shot or resident checking. Only
+the host can select these switches at launch.
 Navigation covers eligible local functions, imports and direct calls.
 A project outside the compiler's supported inventory produces no
 partial project result. In particular, a failed check never falls back

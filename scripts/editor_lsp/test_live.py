@@ -20,7 +20,7 @@ SOURCE = b'module probe;\n@id("app.main") fn main() -> i64 { 1i64 }\n'
 
 
 class Client:
-    def __init__(self, compiler, scratch, *, project=None):
+    def __init__(self, compiler, scratch, *, project=None, project_flags=()):
         self.proc = subprocess.Popen(
             [
                 sys.executable,
@@ -32,6 +32,7 @@ class Client:
                 "--scratch",
                 str(scratch),
                 *(["--project", str(project)] if project else []),
+                *project_flags,
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

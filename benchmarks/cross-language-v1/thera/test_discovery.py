@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import discovery as d
+from test_scale import check_scale_replay
 
 
 def archive(name):
@@ -34,8 +35,7 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.data["thera_revision"], d.c.THERA)
         for key in ["compiler", "runtime", "sdk", "frontend"]:
             self.assertEqual(self.data["tools"][key], self.paired["tools"][key])
-        for path, sha in (self.data["drivers"] | self.data["tools"]["drivers"]).items():
-            self.assertEqual(d.c.digest((d.c.ROOT / path).read_bytes()), sha, path)
+        check_scale_replay(self)
         self.assertEqual(self.paired["tools"]["drivers"], d.live.local_pins())
 
     def test_prior_measurements(self):

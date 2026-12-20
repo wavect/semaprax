@@ -196,6 +196,13 @@ paths, digests, membership and spans. `project_calls.py` serves direct
 calls, hover and highlights. `project_reports.py` publishes diagnostics
 and invalidates pull IDs when the disk revision, overlay or open member
 generations change. A watcher event is only a refresh hint.
+The optional [resident project connection](EDITOR-PROJECT-SESSION-V1.md)
+in `project_session.py` owns a separate compiler process. Its Rust peer in
+`src/cli_driver/project_overlay/editor/session.rs` retains bounded replies
+and a private frontend cache within an authenticated project snapshot.
+`project_rename.py` [plans versioned edits](EDITOR-PROJECT-RENAME.md)
+and compares the predicted identity and call spans with a separately
+checked candidate. Only the editor can apply an edit.
 `src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
 to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
 validates that projection before `session.py` retains it on one live document

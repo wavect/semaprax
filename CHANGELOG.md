@@ -1,3 +1,9 @@
+## Resident project navigation and checked rename (2026-12-21)
+
+- [Reuse authenticated editor snapshots](docs/EDITOR-PROJECT-SESSION-V1.md) and opt into [larger projects](docs/EDITOR-PROJECT-LSP.md).
+- [Preview versioned project function and alias edits](docs/EDITOR-PROJECT-RENAME.md) after checking the whole candidate.
+- [Compare rename results and measure repeated lookups](docs/THERA-SCALE-REVIEW.md).
+
 ## Project-aware editor navigation and smaller edits (2026-12-21)
 
 - Discover declared files through a [trusted manifest](docs/EDITOR-PROJECT-V1.md) and [navigate calls and diagnostics](docs/EDITOR-PROJECT-LSP.md) in unopened project members.

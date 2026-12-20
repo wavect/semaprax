@@ -155,6 +155,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
         ("semaprax check <semaprax.toml> --editor-project [--overlay|--if-revision <digest>] --json\n", ""),
+        ("semaprax check <semaprax.toml> --editor-project --wide [--overlay] [--if-revision <revision>] --json\n", ""),
+        ("semaprax check <semaprax.toml> --editor-project --session [--wide] --json\n", ""),
         ("semaprax check <file> --lint [--json]\n", ""),
         ("semaprax check <file> --lint --fatal-warnings [--json]\n", ""),
         ("semaprax check <file> --lint --fix-plan [--json]\n", ""),

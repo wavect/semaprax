@@ -19,7 +19,7 @@ mod session;
 
 const LIMIT: usize = 1 << 20;
 const SCHEMA: &str = "semaprax.project-overlay-report.v1";
-const USAGE: &str = "expected semaprax check <semaprax.toml> (--overlay [--compare-cold] | --overlay-session [--compare-cold] [--brief] | --editor-project [--overlay | --if-revision <revision>]) --json";
+const USAGE: &str = "expected semaprax check <semaprax.toml> (--overlay [--compare-cold] | --overlay-session [--compare-cold] [--brief] | --editor-project [--overlay | --if-revision <revision> | --wide [--overlay] [--if-revision <revision>] | --session [--wide]]) --json";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,18 +44,28 @@ fn digest(value: &str) -> bool {
     })
 }
 
-fn request() -> Result<Request, &'static str> {
+fn request(wide: bool) -> Result<Request, &'static str> {
     let mut bytes = Vec::new();
+    let limit = if wide { editor::WIDE_LIMIT } else { LIMIT };
     std::io::stdin()
         .lock()
-        .take(LIMIT as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "unreadable_input")?;
-    if bytes.len() > LIMIT {
+    parse_request(&bytes, wide)
+}
+
+fn parse_request(bytes: &[u8], wide: bool) -> Result<Request, &'static str> {
+    let (limit, schema) = if wide {
+        (editor::WIDE_LIMIT, "semaprax.project-overlay.v2")
+    } else {
+        (LIMIT, "semaprax.project-overlay.v1")
+    };
+    if bytes.len() > limit {
         return Err("input_too_large");
     }
-    let req: Request = serde_json::from_slice(&bytes).map_err(|_| "invalid_request")?;
-    if req.schema != "semaprax.project-overlay.v1"
+    let req: Request = serde_json::from_slice(bytes).map_err(|_| "invalid_request")?;
+    if req.schema != schema
         || !digest(&req.base_revision)
         || !(1..=project::MAX_SOURCES).contains(&req.overlays.len())
     {
@@ -63,7 +73,7 @@ fn request() -> Result<Request, &'static str> {
     }
     // Typed deserialization rejects repeated and unknown keys but also accepts
     // positional arrays for structs. The wire contract only admits objects.
-    let shape: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid_request")?;
+    let shape: Value = serde_json::from_slice(bytes).map_err(|_| "invalid_request")?;
     if !shape["overlays"]
         .as_array()
         .is_some_and(|rows| rows.iter().all(Value::is_object))
@@ -361,7 +371,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     if session {
         return session::run(manifest, compare, brief);
     }
-    let request = request().map_err(|error| {
+    let request = request(false).map_err(|error| {
         eprintln!("overlay refused {error}");
         2u8
     })?;

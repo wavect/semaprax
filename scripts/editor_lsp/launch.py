@@ -14,10 +14,10 @@ def validate(compiler, scratch):
         raise ValueError("compiler and scratch must be absolute existing paths")
 
 
-def spawn(compiler, scratch):
+def spawn(compiler, scratch, *, args=("check", "--session-json", "--editor-json")):
     validate(compiler, scratch)
     proc = subprocess.Popen(
-        [compiler, "check", "--session-json", "--editor-json"],
+        [compiler, *args],
         cwd=scratch,
         env={"PATH": os.defpath, "HOME": scratch, "TMPDIR": scratch, "LC_ALL": "C"},
         stdin=subprocess.PIPE,

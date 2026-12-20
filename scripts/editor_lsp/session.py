@@ -100,13 +100,13 @@ def warning():
 
 
 class Server:
-    def __init__(self, worker, *, project=None):
+    def __init__(self, worker, *, project=None, wide=False, resident=False):
         self.project_snapshot = None
         self.project = None
         if project is not None:
             from project import Project
 
-            self.project = Project(project)
+            self.project = Project(project, wide=wide, resident=resident)
 
         self.worker = worker
         self.docs = {}
@@ -373,7 +373,8 @@ class Server:
                 ):
                     return reply(ident, empty)
                 if self.project and (
-                    method in READ_METHODS
+                    method in RENAME_METHODS
+                    or method in READ_METHODS
                     or method in RELATIONS
                     or method == "textDocument/references"
                 ):
@@ -385,9 +386,21 @@ class Server:
                             self.docs
                         ):
                             return reply(ident, empty)
-                        result = snapshot.answer(
-                            self.docs, self.encoding, uri, method, params
-                        )
+                        if method in RENAME_METHODS:
+                            import project_rename
+
+                            result = project_rename.answer(
+                                self, snapshot, uri, method, params
+                            )
+                            if isinstance(result, project_rename.Conflict):
+                                response = failure(ident, -32803, result.message)
+                                response["error"]["data"] = result.data
+                                frame(response)
+                                return response
+                        else:
+                            result = snapshot.answer(
+                                self.docs, self.encoding, uri, method, params
+                            )
                         response = reply(ident, result)
                         frame(response)
                         return response
@@ -517,8 +530,8 @@ class Server:
         return None
 
 
-def serve(worker, reader, writer, *, project=None):
-    server = Server(worker, project=project)
+def serve(worker, reader, writer, *, project=None, wide=False, resident=False):
+    server = Server(worker, project=project, wide=wide, resident=resident)
     try:
         while True:
             message = read(reader, server.pull.pending if server.pull else None)
@@ -560,4 +573,6 @@ def serve(worker, reader, writer, *, project=None):
                     writer.write(frame(packet))
                 writer.flush()
     finally:
+        if server.project:
+            server.project.close()
         worker.abort()

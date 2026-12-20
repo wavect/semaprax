@@ -12,17 +12,21 @@ def options(argv):
     """Parse only host-provided paths and switches before any spawn."""
     paths = {}
     prewarm = False
+    modes = set()
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
             print(__doc__)
             print(
-                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST] [--prewarm]"
+                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-wide] [--project-session]] [--prewarm]"
             )
             print("--prewarm starts the private checker while loading the protocol")
             raise SystemExit(0)
         if arg == "--prewarm" and not prewarm:
             prewarm = True
+            continue
+        if arg in ("--project-wide", "--project-session") and arg not in modes:
+            modes.add(arg)
             continue
         flag, eq, value = arg.partition("=")
         if flag not in ("--compiler", "--scratch", "--project") or flag in paths:
@@ -35,6 +39,8 @@ def options(argv):
     if not {"--compiler", "--scratch"} <= paths.keys():
         raise ValueError("required --compiler and --scratch")
     project = paths.get("--project")
+    if modes and not project:
+        raise ValueError("project options require --project")
     if project and (
         ".." in project.split("/")
         or len(project.encode()) > 1024
@@ -42,12 +48,19 @@ def options(argv):
         or os.path.islink(project)
     ):
         raise ValueError("project must be a regular manifest file")
-    return paths["--compiler"], paths["--scratch"], prewarm, project
+    return (
+        paths["--compiler"],
+        paths["--scratch"],
+        prewarm,
+        project,
+        "--project-wide" in modes,
+        "--project-session" in modes,
+    )
 
 
 def main():
     try:
-        compiler, scratch, prewarm, project = options(sys.argv[1:])
+        compiler, scratch, prewarm, project, wide, resident = options(sys.argv[1:])
         prepared = launch.spawn(compiler, scratch) if prewarm else None
         try:
             from worker import Worker
@@ -63,7 +76,14 @@ def main():
         try:
             from session import serve
 
-            return serve(worker, sys.stdin.buffer, sys.stdout.buffer, project=project)
+            return serve(
+                worker,
+                sys.stdin.buffer,
+                sys.stdout.buffer,
+                project=project,
+                wide=wide,
+                resident=resident,
+            )
         finally:
             worker.abort()
     except (ValueError, OSError) as exc:

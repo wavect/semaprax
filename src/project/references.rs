@@ -228,9 +228,55 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
 }
 
 /// Direct-function editor projection in lexical Project source path order.
-/// Use the same identity and token checks as paged reference queries, including
-/// contract calls and declarations outside the runnable entry closure.
 pub fn editor_index(revision: &ProjectRevision) -> Option<Value> {
+    editor_snapshot_index(revision, false, false)
+}
+
+// Serialize borrowed rows into a counting writer before retaining any JSON.
+// An unchanged reply validates all of the same rows but retains none of them.
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum EditorRow<'a> {
+    Declaration {
+        doc: usize,
+        id: &'a str,
+        name: &'a str,
+        start: usize,
+        end: usize,
+        name_start: usize,
+        name_end: usize,
+    },
+    Identity {
+        doc: usize,
+        kind: &'a str,
+        target: &'a str,
+        start: usize,
+        end: usize,
+    },
+    Alias {
+        doc: usize,
+        target: &'a str,
+        name: &'a str,
+        start: usize,
+        end: usize,
+    },
+    Call {
+        doc: usize,
+        target: &'a str,
+        caller: &'a str,
+        name: &'a str,
+        start: usize,
+        end: usize,
+    },
+}
+
+/// The wide editor has a separate 4 MiB complete index allowance. v1 keeps
+/// its original 1 MiB sum of row sizes, independent of the report cap.
+pub fn editor_snapshot_index(
+    revision: &ProjectRevision,
+    wide: bool,
+    unchanged: bool,
+) -> Option<Value> {
     revision.check().ok()?;
     let mut paths: Vec<_> = revision.sources().iter().map(ProjectSource::path).collect();
     paths.sort_unstable();
@@ -242,61 +288,99 @@ pub fn editor_index(revision: &ProjectRevision) -> Option<Value> {
             }
         }
     }
-    let mut functions = Vec::new();
-    let mut calls = Vec::new();
-    let mut imports = Vec::new();
-    let mut identities = Vec::new();
-    let mut remaining = MAX_BYTES;
+    const KEYS: [&str; 4] = ["functions", "imports", "identities", "calls"];
+    let mut counts = [0usize; 4];
+    let mut arrays: [Vec<Value>; 4] = Default::default();
+    let mut remaining = if wide {
+        (4usize << 20) - r#"{"functions":[],"imports":[],"identities":[],"calls":[]}"#.len()
+    } else {
+        MAX_BYTES
+    };
     for site in inventory(revision)? {
         let doc = paths.binary_search(&site.source.path()).ok()?;
         let text = site.source.source();
         let (start, end) = (site.span.start, site.span.end);
         let name = text.get(start..end)?;
-        let target = &site.target;
+        let target = site.target.as_str();
         if target.chars().any(char::is_control) {
             return None;
         }
-        let (rows, row) = match site.kind {
+        let (slot, row) = match site.kind {
             "declaration_id" | "import_id" => (
-                &mut identities,
-                json!({"doc":doc,"kind":site.kind,"target":target,"start":start,"end":end}),
+                2,
+                EditorRow::Identity {
+                    doc,
+                    kind: site.kind,
+                    target,
+                    start,
+                    end,
+                },
             ),
             "declaration" => {
-                let span = spans.remove(target.as_str())?;
+                let span = spans.remove(target)?;
                 if span.start > start || span.end < end || text.get(span.start..span.end).is_none()
                 {
                     return None;
                 }
                 (
-                    &mut functions,
-                    json!({"doc":doc,"id":target,"name":name,
-                    "start":span.start,"end":span.end,"name_start":start,"name_end":end}),
+                    0,
+                    EditorRow::Declaration {
+                        doc,
+                        id: target,
+                        name,
+                        start: span.start,
+                        end: span.end,
+                        name_start: start,
+                        name_end: end,
+                    },
                 )
             }
-            "alias" if imports.len() < 4096 && name.len() <= 128 => (
-                &mut imports,
-                json!({"doc":doc,"target":target,"name":name,"start":start,"end":end}),
+            "alias" if counts[1] < 4096 && name.len() <= 128 => (
+                1,
+                EditorRow::Alias {
+                    doc,
+                    target,
+                    name,
+                    start,
+                    end,
+                },
             ),
-            "call" if calls.len() < 32768 && name.len() <= 128 => {
-                let (caller, _) = site.call?;
+            "call" if counts[3] < 32768 && name.len() <= 128 => {
+                let (caller, _) = site.call.as_ref()?;
                 (
-                    &mut calls,
-                    json!({"doc":doc,"target":target,"caller":caller,"name":name,"start":start,"end":end}),
+                    3,
+                    EditorRow::Call {
+                        doc,
+                        target,
+                        caller,
+                        name,
+                        start,
+                        end,
+                    },
                 )
             }
             _ => return None,
         };
-        remaining = remaining.checked_sub(row.to_string().len())?;
-        rows.push(row);
+        if wide && counts[slot] != 0 {
+            remaining = remaining.checked_sub(1)?;
+        }
+        let bytes = super::bounded_json::serialized_len(&row, remaining, false)?;
+        remaining -= bytes;
+        counts[slot] += 1;
+        if !unchanged {
+            arrays[slot].push(serde_json::to_value(row).ok()?);
+        }
     }
     if !spans.is_empty() {
         return None;
     }
+    if unchanged {
+        return Some(Value::Null);
+    }
     let mut out = json!({});
-    out["functions"] = Value::Array(functions);
-    out["imports"] = Value::Array(imports);
-    out["identities"] = Value::Array(identities);
-    out["calls"] = Value::Array(calls);
+    for (key, rows) in KEYS.into_iter().zip(arrays) {
+        out[key] = Value::Array(rows);
+    }
     Some(out)
 }
 

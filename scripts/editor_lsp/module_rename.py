@@ -110,6 +110,17 @@ def _selection(report, doc, offset):
     return None
 
 
+class BindingCollision(ValueError):
+    """Preserve the planner's rejection and identify its first occupied name."""
+
+    def __init__(self, kind, row):
+        super().__init__(
+            "name collision" if kind == "declaration" else "import collision"
+        )
+        self.kind = kind
+        self.row = row
+
+
 def _plan(report, ident, alias_doc, alias, replacement):
     funcs = {f["id"]: f for f in report["functions"]}
     require(ident in funcs, "unknown function")
@@ -170,23 +181,15 @@ def _plan(report, ident, alias_doc, alias, replacement):
                 ):
                     add(alias_doc, row["start"], row["end"])
     for row in report["functions"]:
-        require(
-            not (
-                row["doc"] in affected
-                and row["name"] == replacement
-                and row["id"] != ident
-            ),
-            "name collision",
-        )
+        if row["doc"] in affected and row["name"] == replacement and row["id"] != ident:
+            raise BindingCollision("declaration", row)
     for imp in report["imports"]:
-        require(
-            not (
-                imp["doc"] in affected
-                and imp["name"] == replacement
-                and imp["target"] != ident
-            ),
-            "import collision",
-        )
+        if (
+            imp["doc"] in affected
+            and imp["name"] == replacement
+            and imp["target"] != ident
+        ):
+            raise BindingCollision("import", imp)
     edits.sort()
     require(
         edits
@@ -197,11 +200,12 @@ def _plan(report, ident, alias_doc, alias, replacement):
     return edits
 
 
-def _candidate(sources, report, edits):
+def _candidate(sources, report, edits, *, wide_project=False):
+    limit = (2 << 20) if wide_project else modules.MAX_SOURCE
     size = sum(map(len, sources)) + sum(
         len(text.encode()) - (b - a) for _, a, b, text in edits
     )
-    require(0 < size <= modules.MAX_SOURCE, "candidate limit")
+    require(0 < size <= limit, "candidate limit")
     by_doc = [[] for _ in sources]
     for doc, start, end, text in edits:
         by_doc[doc].append((start, end, text))
@@ -214,7 +218,8 @@ def _candidate(sources, report, edits):
             cursor = b
         pieces.append(source[cursor:])
         candidates.append(b"".join(pieces))
-    require(sum(map(len, candidates)) <= 256 << 10, "candidate limit")
+    require(all(len(s) <= modules.MAX_SOURCE for s in candidates), "member limit")
+    require(sum(map(len, candidates)) == size, "candidate limit")
     expected = copy.deepcopy(dict(report))
     endpoints, deltas, replacements = [], [], []
     for rows in by_doc:

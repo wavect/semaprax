@@ -1176,5 +1176,7 @@ fn project_overlay_wire_contract_is_closed_and_bounded() {
 
 #[path = "cli_check_routing_v1/editor_project.rs"]
 mod editor_project;
+#[path = "cli_check_routing_v1/editor_session.rs"]
+mod editor_session;
 #[path = "cli_check_routing_v1/project_overlay_session.rs"]
 mod project_overlay_session;

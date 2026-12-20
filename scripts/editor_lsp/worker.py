@@ -130,7 +130,7 @@ class Worker:
         )
         self.items = self.frames = self.sent = self.received = self.status = 0
 
-    def _exchange(self, wire):
+    def _exchange(self, wire, *, limit=REPLY_LIMIT):
         deadline = time.monotonic() + TIMEOUT
         sent = 0
         reply = bytearray()
@@ -160,9 +160,9 @@ class Worker:
                         if key.data == "err":
                             raise ValueError("compiler stderr")
                         reply.extend(data)
-                        if len(reply) > REPLY_LIMIT:
+                        if len(reply) > limit:
                             raise ValueError("compiler reply limit")
-                        if b"\n" in reply:
+                        if b"\n" in data:
                             if (
                                 sent != len(wire)
                                 or reply[-1:] != b"\n"

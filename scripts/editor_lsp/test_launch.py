@@ -13,14 +13,25 @@ class Launch(unittest.TestCase):
     def test_strict_options(self):
         args = ["--compiler", "/x", "--scratch=/a b"]
         self.assertEqual(
-            server.options(["--prewarm", *args]), ("/x", "/a b", True, None)
+            server.options(["--prewarm", *args]),
+            ("/x", "/a b", True, None, False, False),
         )
         manifest = str(Path(__file__).resolve())
         self.assertEqual(
             server.options([*args, "--project", manifest]),
-            ("/x", "/a b", False, manifest),
+            ("/x", "/a b", False, manifest, False, False),
+        )
+        self.assertEqual(
+            server.options(
+                [*args, "--project", manifest, "--project-session", "--project-wide"]
+            ),
+            ("/x", "/a b", False, manifest, True, True),
         )
         for bad in (
+            [*args, "--project-session"],
+            [*args, "--project-wide"],
+            [*args, "--project", manifest, "--project-session", "--project-session"],
+            [*args, "--project", manifest, "--project-wide", "--project-wide"],
             [*args, "--project"],
             [*args, "--project=relative"],
             [*args, "--project=/"],

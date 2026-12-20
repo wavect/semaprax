@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workspace import c, w, live, resident, unpack, encode
+from test_scale import check_scale_replay
 
 
 def archive(name):
@@ -57,8 +58,9 @@ class Workspace(unittest.TestCase):
                 for name in ("server.py", "session.py", "modules.py", "pull.py")
             }:
                 self.assertEqual(current[path], digest, path)
-        for path, digest in current.items():
-            self.assertEqual(c.digest((c.ROOT / path).read_bytes()), digest, path)
+        # The tenth receipt binds these same observations to the current
+        # adapter. Verify both steps before accepting any changed driver.
+        check_scale_replay(self)
         self.assertEqual(self.paired["tools"]["drivers"], live.local_pins())
 
     def test_outcomes(self):

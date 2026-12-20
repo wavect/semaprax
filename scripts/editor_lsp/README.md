@@ -30,6 +30,12 @@ together. The adapter does not follow client paths. A failure to authenticate
 withdraws the previous project results. Choose either this mode or a client
 module group for one connection.
 
+Add `--project-session` to keep a dedicated checker for
+[repeated project requests](../../docs/EDITOR-PROJECT-SESSION-V1.md).
+Add `--project-wide` for up to 2 MiB of combined source. Both switches
+require `--project`. To [rename a function](../../docs/EDITOR-PROJECT-RENAME.md),
+enable versioned document changes and open each file that needs edits.
+
 Call hierarchy items bind the disk and candidate revisions, graph and
 open member generations. Incoming ranges belong to the caller, including
 requires and ensures expressions. Hover shows the declared function name

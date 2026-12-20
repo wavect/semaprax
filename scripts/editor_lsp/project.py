@@ -28,7 +28,7 @@ def _path(row):
     return path, source
 
 
-def _projection(sources, report):
+def _projection(sources, report, wide):
     # Reuse the direct module validator for token boundaries, aliases,
     # nonoverlap and checked call owners. The outer receipt binds paths
     # and source bytes, including one-file manifests.
@@ -51,6 +51,7 @@ def _projection(sources, report):
                 },
             },
             _project=True,
+            _wide=wide,
         )
     request = compact({"moduleReview": texts})
     modules.validate_review(
@@ -63,6 +64,7 @@ def _projection(sources, report):
             "diagnostics": report["diagnostics"],
         },
         _project=True,
+        _wide=wide,
     )
     return None
 
@@ -141,7 +143,7 @@ def _identities(rows, sources, projection):
 
 
 class Snapshot:
-    def __init__(self, manifest, report):
+    def __init__(self, manifest, report, wide=False):
         self.base_revision = report["base_revision"]
         self.revision = report["project_revision"]
         self.graph_digest = report["graph_digest"]
@@ -163,8 +165,12 @@ class Snapshot:
             require(len(uri.encode()) <= 4096 and uri not in self.sources)
             self.sources[uri] = source
             self.paths[uri] = path
-        require(sum(map(len, self.sources.values())) <= MAX_SOURCE)
-        checked = _projection(list(self.sources.values()), report)
+        require(
+            sum(map(len, self.sources.values())) <= ((2 << 20) if wide else MAX_SOURCE)
+        )
+        checked = self.projection = _projection(
+            list(self.sources.values()), report, wide
+        )
         if checked is None:
             require(self.status == "rejected")
             return
@@ -282,10 +288,10 @@ class Snapshot:
         return [self.location(s, encoding) for s in rows]
 
 
-def _decode(manifest, rc, raw, previous=None, overlay=False):
+def _decode(manifest, rc, raw, previous=None, overlay=False, *, wide=False):
     require(
         type(raw) is bytes
-        and len(raw) <= _LIMIT
+        and len(raw) <= (_LIMIT * 8 if wide else _LIMIT)
         and raw.endswith(b"\n")
         and raw.count(b"\n") == 1
     )
@@ -304,7 +310,10 @@ def _decode(manifest, rc, raw, previous=None, overlay=False):
             "diagnostics",
         }
     )
-    require(report["schema"] == "semaprax.editor-project.v1")
+    require(
+        report["schema"]
+        == ("semaprax.editor-project.v2" if wide else "semaprax.editor-project.v1")
+    )
     require(_DIGEST.fullmatch(report["base_revision"]))
     status = report["status"]
     if status == "rejected":
@@ -325,86 +334,151 @@ def _decode(manifest, rc, raw, previous=None, overlay=False):
             require(report["sources"] == [] and report["projection"] is None)
             return previous
         require(status == "verified" and _DIGEST.fullmatch(report["graph_digest"]))
-    return Snapshot(manifest, report)
+    return Snapshot(manifest, report, wide)
+
+
+_FAILURES = (
+    ValueError,
+    KeyError,
+    TypeError,
+    RecursionError,
+    OverflowError,
+    OSError,
+    subprocess.SubprocessError,
+)
 
 
 class Project:
-    def __init__(self, manifest):
+    def __init__(self, manifest, *, wide=False, resident=False):
         self.manifest = Path(manifest)
         require(self.manifest.is_absolute())
-        self._base = None
-        self._last = None
+        self.wide = wide
+        self.resident = resident
+        self.limit = 8 * _LIMIT if wide else _LIMIT
+        self._session = None
+        self._base = self._last = None
 
-    def _invoke(self, worker, *args, data=b""):
+    def close(self):
+        self._base = self._last = None
+        if self._session is not None:
+            self._session.abort()
+            self._session = None
+
+    def _invoke(self, worker, *args, data=b"", allow_reopen=False):
         compiler, scratch = worker.compiler, worker.scratch
         _resident.regular(compiler)
-        require(scratch.is_absolute() and scratch.is_dir() and len(data) <= _LIMIT)
+        require(scratch.is_absolute() and scratch.is_dir() and len(data) <= self.limit)
+        if self.resident:
+            from project_session import ProjectSession, Drift
+
+            if self._session is None:
+                self._session = ProjectSession(
+                    compiler, scratch, self.manifest, self.wide
+                )
+            if data:
+                return self._session.request(data)
+            request = {"op": "base"}
+            if args:
+                request["if_revision"] = args[1]
+            try:
+                return self._session.request(compact(request))
+            except Drift:
+                self._base = self._last = None
+                if not allow_reopen:
+                    raise
+                return self._session.request(compact({"op": "reopen"}))
         return _resident.invoke(
             [
                 str(compiler),
                 "check",
                 str(self.manifest),
                 "--editor-project",
+                *(["--wide"] if self.wide else []),
                 *args,
                 "--json",
             ],
             data,
             scratch,
-            _LIMIT,
+            self.limit,
         )
+
+    def _disk(self, server, *, allow_reopen):
+        flags = ("--if-revision", self._base.revision) if self._base else ()
+        rc, raw = self._invoke(server.worker, *flags, allow_reopen=allow_reopen)
+        return _decode(self.manifest, rc, raw, self._base, wide=self.wide)
+
+    def _candidate(self, server, base, expected):
+        require(list(expected) == list(base.sources))
+        require(
+            all(type(s) is bytes and len(s) <= MAX_SOURCE for s in expected.values())
+        )
+        require(
+            sum(map(len, expected.values())) <= ((2 << 20) if self.wide else MAX_SOURCE)
+        )
+        overlays = [
+            {"path": base.paths[uri], "source": source.decode()}
+            for uri, source in expected.items()
+            if source != base.sources[uri]
+        ]
+        if not overlays:
+            return base
+        data = compact(
+            {
+                "schema": "semaprax.project-overlay.v2"
+                if self.wide
+                else "semaprax.project-overlay.v1",
+                "base_revision": base.revision,
+                "overlays": overlays,
+            }
+        )
+        rc, raw = self._invoke(server.worker, "--overlay", data=data)
+        result = _decode(self.manifest, rc, raw, overlay=True, wide=self.wide)
+        require(result.base_revision == base.revision)
+        require(list(result.sources) == list(expected) and result.sources == expected)
+        return result
+
+    def check_candidate(self, server, snapshot, expected):
+        """Reauthenticate even a return to disk. Never install speculative results."""
+        try:
+            require(snapshot is (self._last or self._base) and snapshot is not None)
+            require(snapshot.status == "verified" and snapshot.agrees(server.docs))
+            base = self._disk(server, allow_reopen=False)
+            require(
+                base.revision == snapshot.base_revision and base.paths == snapshot.paths
+            )
+            require(
+                base.sources == self._base.sources
+                and base.graph_digest == self._base.graph_digest
+            )
+            result = self._candidate(server, base, expected)
+            return result if result.status == "verified" else None
+        except _FAILURES:
+            self.close()
+            return None
 
     def read(self, server):
         """Authenticate disk every time. Never return the old answer on failure."""
         try:
-            flags = ("--if-revision", self._base.revision) if self._base else ()
-            rc, raw = self._invoke(server.worker, *flags)
-            base = _decode(self.manifest, rc, raw, self._base)
+            base = self._disk(server, allow_reopen=True)
             if self._base is not base:
                 self._base = base
                 self._last = None
             expected = dict(base.sources)
-            overlays = []
-            for uri, source in base.sources.items():
+            for uri in base.sources:
                 doc = server.docs.get(uri)
-                if doc is not None and doc.blocked:
-                    return base
-                if doc is None or doc.source == source:
-                    continue
-                expected[uri] = doc.source
-                overlays.append(
-                    {"path": base.paths[uri], "source": doc.source.decode()}
-                )
-            if not overlays:
+                if doc is not None:
+                    if doc.blocked:
+                        self._last = None
+                        return base
+                    expected[uri] = doc.source
+            if expected == base.sources:
                 self._last = None
                 return base
-            if self._last is not None and self._last.sources == expected:
-                return self._last
-            require(sum(map(len, expected.values())) <= MAX_SOURCE)
-            data = compact(
-                {
-                    "schema": "semaprax.project-overlay.v1",
-                    "base_revision": base.revision,
-                    "overlays": overlays,
-                }
-            )
-            rc, raw = self._invoke(server.worker, "--overlay", data=data)
-            result = _decode(self.manifest, rc, raw, overlay=True)
-            require(result.base_revision == base.revision)
-            require(
-                list(result.sources) == list(expected) and result.sources == expected
-            )
-            self._last = result
-            return result
-        except (
-            ValueError,
-            KeyError,
-            TypeError,
-            RecursionError,
-            OverflowError,
-            OSError,
-            subprocess.SubprocessError,
-        ):
-            self._base = self._last = None
+            if self._last is None or self._last.sources != expected:
+                self._last = self._candidate(server, base, expected)
+            return self._last
+        except _FAILURES:
+            self.close()
             return None
 
     def refresh(self, server):

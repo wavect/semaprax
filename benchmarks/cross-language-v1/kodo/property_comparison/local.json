@@ -2,7 +2,7 @@
   "artifacts": {
     "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
     "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
-    "witness": "sha256:adf930b2d3bbeda89cc325cb141e4cd3c065f113fd2fd48e8e739a09e2f1ad8f",
+    "witness": "sha256:2dcb2707dda3340957253f24f79f2a7ff280d571937f0ba968bb00842f8dabaf",
     "z3": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
   },
   "cases": [

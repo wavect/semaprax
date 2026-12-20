@@ -37,3 +37,23 @@ The Kōdo outputs are pinned to this build. A later runner that emits JSON or
 exits differently needs a separately reviewed parser and baseline. The
 [review](../../../../docs/KODO-THIRD-REVIEW.md) describes the source revision,
 what was measured and what each response tells the caller.
+
+## JUnit and command status
+
+With the example built and its absolute path in `WITNESS`, run from here
+using the pinned tokenizer installation and cache.
+
+```sh
+python3 -I -B junit.py --witness "$WITNESS" --tokens
+python3 -I -B -m unittest discover -s . -p test_junit.py
+```
+
+The [seven local cases](local-junit.json) bind the example executable and
+the input and output bytes. The consumer obtains fresh JSON, checks strict
+JSON for the same bytes and expected exit, parses a verified XML replay,
+then compares the suite identity, observation, status and repeated output.
+It rejects altered or stale receipts, XML as evidence and incompatible
+display flags. The negative tests also cover duplicate and omitted cases,
+malformed XML, DTDs and changed field types. Counts include the final LF.
+The [witness guide](../../../../docs/PROPERTY-WITNESS-V1.md#junit-export)
+explains how to interpret failures and inconclusive runs.

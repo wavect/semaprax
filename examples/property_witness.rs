@@ -3,6 +3,9 @@ use semaprax::properties::{reduce_counterexample, DEFAULT_SEED};
 use std::io::{Read, Write};
 use std::path::Path;
 
+#[path = "property_witness/junit.rs"]
+mod junit;
+
 fn number<T: std::str::FromStr>(input: &str) -> Result<T, String> {
     if input.is_empty() || !input.bytes().all(|b| b.is_ascii_digit()) {
         return Err("expected unsigned decimal integer".into());
@@ -75,12 +78,16 @@ fn brief(report: &serde_json::Value) -> Vec<u8> {
 
 fn run(args: &[String]) -> Result<i32, String> {
     let [path, id, options @ ..] = args else {
-        return Err("usage: property_witness FILE ID [--seed N] [--max-cases N] [--max-probes N] [--verify FILE] [--strict] [--brief]".into());
+        return Err("usage: property_witness FILE ID [--seed N] [--max-cases N] [--max-probes N] [--verify FILE] [--strict] [--brief|--junit]".into());
     };
     let (mut seed, mut cases, mut probes, mut verify) = (None, None, None, None);
-    let (mut strict, mut concise) = (false, false);
+    let (mut strict, mut concise, mut xml) = (false, false, false);
     let mut options = options.iter();
     while let Some(flag) = options.next() {
+        if flag == "--junit" && !xml {
+            xml = true;
+            continue;
+        }
         if flag == "--brief" && !concise {
             concise = true;
             continue;
@@ -100,6 +107,9 @@ fn run(args: &[String]) -> Result<i32, String> {
             _ => return Err("unknown or repeated option".into()),
         }
     }
+    if concise && xml {
+        return Err("--brief and --junit cannot be combined".into());
+    }
     let mut bytes = reduce_counterexample(
         Path::new(path),
         id,
@@ -114,14 +124,17 @@ fn run(args: &[String]) -> Result<i32, String> {
         return Ok(1);
     }
     let mut status = 0;
-    if concise || strict {
+    if concise || strict || xml {
         let report: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|_| "invalid witness output")?;
-        if strict {
+        if strict || xml {
             status = strict_status(&report["observation"]);
         }
         if concise {
             bytes = brief(&report);
+        }
+        if xml {
+            bytes = junit::render(&report)?;
         }
     }
     std::io::stdout()
@@ -152,6 +165,15 @@ mod temp_dir;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn junit_and_brief_are_incompatible_before_reading_input() {
+        let args = ["missing.spx", "id", "--brief", "--junit"].map(str::to_owned);
+        assert_eq!(
+            run(&args).unwrap_err(),
+            "--brief and --junit cannot be combined"
+        );
+    }
+
     #[test]
     fn strict_exit_needs_a_tested_clause_and_no_runtime_failures() {
         let root = temp_dir::TempDir::new("strict-witness");

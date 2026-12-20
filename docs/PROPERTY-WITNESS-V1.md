@@ -101,3 +101,27 @@ encountered during the original search. Later search cases and reduction
 probes do not replace it. The field is absent if none was observed. It does
 not include source text, imply a complete execution trace, or authorize a
 change. Step and call-depth limits still apply to callee contracts.
+
+## JUnit export
+
+Use `--junit` for one XML 1.0 suite with one test case per invocation.
+For the broken example above, the following command writes a failure and
+exits 3 after confirming the original full JSON receipt.
+
+```sh
+cargo run --locked -p semaprax --example property_witness -- "$file" probe.identity --seed 42 --max-cases 16 --max-probes 256 --verify witness.json --junit > result.xml
+```
+
+| Exit | Element inside `testcase` | Meaning |
+| --- | --- | --- |
+| 0 | `system-out` | Sampled with tested clauses and no observed failure |
+| 3 | `failure` | A counterexample with clause and original and reduced tuples |
+| 4 | `error` | Inconclusive, including no coverage, no clause, runtime failure or deferral without a counterexample |
+
+Strict exits apply automatically. The suite properties identify the checked
+input and search, and the element text contains the observation as escaped
+JSON. A green case reports sampled coverage only. Keep the full JSON for
+`--verify`. XML and brief JSON cannot serve as receipts. Combining `--brief`
+and `--junit`, unrepresentable XML, output above 65,536 bytes or failed
+replay yields an error without a suite. A consumer must check the process
+exit even when there is no report.

@@ -127,6 +127,7 @@ fn search<'a>(
     let mut streams: Vec<_> = (0..f.params.len())
         .map(|p| parameter_stream_seed(options.seed, index, p))
         .collect();
+    let (mut passed, mut filtered, mut runtime) = (0usize, 0usize, 0usize);
     for i in 0..options.max_cases {
         let env: Environment = f
             .params
@@ -156,10 +157,13 @@ fn search<'a>(
             }
             Case::Exhausted => return json!({"outcome":"deferred","reason":"step_budget"}),
             Case::Unsupported(reason) => return json!({"outcome":"deferred","reason":reason}),
-            _ => {}
+            Case::Passed => passed += 1,
+            Case::Filtered => filtered += 1,
+            Case::Runtime(_) => runtime += 1,
         }
     }
-    json!({"outcome":"no_counterexample_observed","cases":options.max_cases})
+    json!({"outcome":"no_counterexample_observed","cases":options.max_cases,
+        "passed":passed,"filtered":filtered,"runtime":runtime,"ensures":f.ensures.len()})
 }
 
 /// Select by explicit ID in the live checked module. Sampling uses v1's

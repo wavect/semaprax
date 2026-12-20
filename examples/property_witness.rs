@@ -25,13 +25,38 @@ fn receipt(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+// Classify only the freshly generated report. An untrusted receipt never
+// supplies the status or changes the requested analysis.
+fn strict_status(bytes: &[u8]) -> Result<i32, String> {
+    let report: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| "invalid witness output")?;
+    let obs = &report["observation"];
+    Ok(match obs["outcome"].as_str() {
+        Some("counterexample") => 3,
+        Some("no_counterexample_observed")
+            if obs["passed"].as_u64().is_some_and(|n| n > 0)
+                && obs["runtime"] == 0
+                && obs["ensures"].as_u64().is_some_and(|n| n > 0) =>
+        {
+            0
+        }
+        _ => 4,
+    })
+}
+
 fn run(args: &[String]) -> Result<i32, String> {
     let [path, id, options @ ..] = args else {
-        return Err("usage: property_witness FILE ID [--seed N] [--max-cases N] [--max-probes N] [--verify FILE]".into());
+        return Err("usage: property_witness FILE ID [--seed N] [--max-cases N] [--max-probes N] [--verify FILE] [--strict]".into());
     };
     let (mut seed, mut cases, mut probes, mut verify) = (None, None, None, None);
-    for pair in options.chunks(2) {
-        let [flag, value] = pair else {
+    let mut strict = false;
+    let mut options = options.iter();
+    while let Some(flag) = options.next() {
+        if flag == "--strict" && !strict {
+            strict = true;
+            continue;
+        }
+        let Some(value) = options.next() else {
             return Err("missing option value".into());
         };
         match flag.as_str() {
@@ -55,11 +80,12 @@ fn run(args: &[String]) -> Result<i32, String> {
     if verify.is_some_and(|expected| expected != bytes) {
         return Ok(1);
     }
+    let status = if strict { strict_status(&bytes)? } else { 0 };
     std::io::stdout()
         .lock()
         .write_all(&bytes)
         .map_err(|_| "output failed")?;
-    Ok(0)
+    Ok(status)
 }
 
 fn main() {
@@ -74,4 +100,39 @@ fn main() {
         eprintln!("{error}");
         2
     }));
+}
+
+#[cfg(test)]
+#[path = "../tests/support/temp_dir.rs"]
+mod temp_dir;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strict_exit_needs_a_tested_clause_and_no_runtime_failures() {
+        let root = temp_dir::TempDir::new("strict-witness");
+        let path = root.join("probe.spx");
+        for (decl, status) in [
+            ("(x:i64) -> i64 ensures result == x { x }", 0),
+            ("(x:i64) -> i64 requires x > 0 ensures result == x { x }", 0),
+            ("(x:i64) -> i64 ensures result != x { x }", 3),
+            ("(x:i64) -> i64 { x }", 4),
+            (
+                "(x:i64) -> i64 requires x != x ensures result == x { x }",
+                4,
+            ),
+            ("(x:i64) -> i64 ensures result == result { 1 / x }", 4),
+            ("(x:usize) -> usize ensures result == x { x }", 4),
+        ] {
+            let src=format!("module probe;\n@id(\"probe.id\") fn identity{decl}\n@id(\"app.main\") fn main()->i64 {{ 0 }}\n");
+            std::fs::write(&path, src).unwrap();
+            let report = reduce_counterexample(&path, "probe.id", 42, 16, 256).unwrap();
+            assert_eq!(
+                strict_status(report.as_bytes()).unwrap(),
+                status,
+                "{report}"
+            );
+        }
+    }
 }

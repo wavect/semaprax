@@ -23,7 +23,8 @@ Only the selected function spends the analyzer's one million steps. Rejected
 preconditions and runtime failures do not count as false postconditions.
 Unsupported shapes or exhaustion before a witness produce `deferred` with
 a reason. A completed search with no witness reports the number of cases
-attempted, including filtered and trapping cases. This cannot prove correctness
+attempted, including filtered and trapping cases. This outcome includes
+`passed`, `filtered` and `runtime` counts and the number of `ensures` clauses. This cannot prove correctness
 or even the existence of an admissible input.
 
 For the first false postcondition, retain both its zero-based `case_index` and
@@ -58,6 +59,17 @@ a byte mismatch and 2 an input or analysis error. Inspect `observation.outcome`
 to distinguish results. A matching receipt authenticates neither the author
 nor any execution authority. Source checks detect persistent drift between
 reads and cannot exclude a transient edit restored before the final read.
+
+## Strict automation
+
+Add `--strict` to the example for a CI decision. The report stays byte-identical.
+The default mode still returns zero for any completed analysis. In strict mode
+a counterexample returns 3. A deferral, missing postconditions, any runtime
+failure in a completed search, or a wholly filtered search returns 4. A search
+with at least one tested postcondition, zero runtime failures and no false
+clause returns 0. Other filtered inputs are permitted. Probe failures during
+reduction do not supersede an observed counterexample. An exact replay still
+evaluates this policy and stale evidence still takes precedence with exit 1.
 
 Focused regression coverage lives in `tests/property_tests_v1.rs`. The
 [paired fixtures](../benchmarks/cross-language-v1/kodo/property_comparison/)

@@ -1,0 +1,18 @@
+module property_identity {
+    meta {
+        purpose: "Identity property with a deliberate threshold defect"
+        version: "0.1.0"
+    }
+
+    fn identity(x: Int) -> Int {
+        if x > 100 { return x - 1 }
+        return x
+    }
+
+    @property(iterations: 16, seed: 42, int_min: 0, int_max: 1000)
+    test "identity" {
+        forall x: Int {
+            assert_eq(identity(x), x)
+        }
+    }
+}

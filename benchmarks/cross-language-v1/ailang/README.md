@@ -57,6 +57,10 @@ The [eleventh review](../../../docs/AILANG-ELEVENTH-REVIEW.md) measures
 [complete warm editor sessions](editor/README.md), including two AILANG
 save variants, full SEMAPRAX replacements and ranged changes.
 
+The [twelfth review](../../../docs/AILANG-TWELFTH-REVIEW.md) compares
+[declaration coverage and repeated queries](outline/README.md) and repeats
+the 32-state study alongside the previous SEMAPRAX server.
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

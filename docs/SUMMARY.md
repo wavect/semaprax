@@ -49,6 +49,7 @@ Audience: all documentation readers.
 - [AILANG IX on multi-range renames, parser cascades and filesystem helpers](AILANG-NINTH-REVIEW.md)
 - [AILANG X on initial source transfer, interactive latency and write policies](AILANG-TENTH-REVIEW.md)
 - [AILANG XI on warm language servers and unsaved editor feedback](AILANG-ELEVENTH-REVIEW.md)
+- [AILANG XII on declaration outlines, token costs and editor startup](AILANG-TWELFTH-REVIEW.md)
 - [AILANG V on comment retention, checked teaching context and runtime contracts](AILANG-FIFTH-REVIEW.md)
 - [Follow-through on AILANG, Kōdo and Rattle findings](OPT-FOLLOW-THROUGH.md)
 - [AILANG on checked repairs, dynamic budgets, package changes and conditions](AILANG-THIRD-REVIEW.md)

@@ -1,3 +1,9 @@
+## Standalone declaration outlines (2026-12-20)
+
+- Inspect verified declarations with `editor-buffer outline` and select compact subtrees by stable ID.
+- Navigate mixed modules, expand selections and fold multiline declarations in the [stdio editor](scripts/editor_lsp/README.md).
+- [Compare declaration coverage, latency and token costs](docs/AILANG-TWELFTH-REVIEW.md) with AILANG and repeat the previous startup study.
+
 ## Standalone editor feedback (2026-12-20)
 
 - Check unsaved changes over [LSP stdio](scripts/editor_lsp/README.md) with UTF-16 or UTF-8 positions and versioned diagnostics.

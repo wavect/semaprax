@@ -187,3 +187,7 @@ the separate checked-interpreter command with the live inputs and full report.
   assertion for a surviving change.
 - [Inspect static host operation bounds](../graph_effects/README.md) for a
   caller-selected function and explicit limits.
+
+[Bounded multi-variable comparison](SMT.md) checks an explicit signed
+integer domain with a caller-selected local Z3 and replays inputs removed
+by a new precondition against both module versions.

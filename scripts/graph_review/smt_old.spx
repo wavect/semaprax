@@ -1,0 +1,15 @@
+module rates;
+
+@id("rates.rate")
+fn rate(x: i64, y: i64) -> i64
+    requires x + y < 3
+    ensures result >= 0
+{
+    0
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

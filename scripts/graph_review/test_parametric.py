@@ -256,3 +256,26 @@ class LiveParametricTests(unittest.TestCase):
                 self.source.write_bytes(data)
                 receipt.write_bytes(compact)
                 self.cli("prove_templates.py", 2, "--verify", receipt)
+
+    def test_unused_conditional_with_local(self):
+        data = b"""module probe;
+
+@id("lib.choose")
+fn choose<T>(x: T, y: T, take: bool) -> T
+    ensures result == if take { x } else { y }
+{
+    let chosen = if take { x } else { y };
+    chosen
+}
+
+@id("app.main")
+fn main() -> i64 ensures result == 0 { 0 }
+"""
+        self.source.write_bytes(data)
+        row = json.loads(self.cli("prove_templates.py", 0))["templates"][0]
+        self.assertEqual(row["partitions"], 4)
+        self.assertEqual(row["status"], "proved")
+        self.source.write_bytes(data.replace(b"    chosen\n", b"    y\n"))
+        row = json.loads(self.cli("prove_templates.py", 3))["templates"][0]
+        model = row["obligations"][0]["countermodel"]
+        self.assertEqual([x["value"] for x in model], [0, 1, True])

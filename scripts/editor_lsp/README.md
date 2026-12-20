@@ -1,0 +1,86 @@
+# Standalone SEMAPRAX language server
+
+This external Python adapter checks unsaved standalone modules over one
+[LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
+stdio connection. Configure your editor with an absolute Python 3.11+ path
+on a POSIX host, the following arguments and the `semaprax` language ID for
+`.spx` buffers. Use a trusted local compiler and a private existing scratch
+directory. The example uses explicit shell variables for absolute paths.
+
+```sh
+python3 -I -S -B "$REPO/scripts/editor_lsp/server.py" \
+  --compiler "$SPX" --scratch "$SSD_TMP" --prewarm
+```
+
+`--prewarm` starts the private compiler while loading the protocol. Omit
+it to defer launch until the first open. No Python packages are needed.
+Stdout is reserved for framed protocol messages. No sockets, workspace
+scans, configuration downloads, background builds, source writes or program
+execution are part of the server. It treats URIs as opaque document keys.
+The host supplies the compiler and scratch space outside the protocol.
+The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
+
+## What an editor can request
+
+| LSP method after `textDocument/` | Supported result |
+| --- | --- |
+| `didOpen`, `didChange` | Complete `publishDiagnostics` for the new version, including an empty list after repair |
+| `didSave`, `didClose` | A save needs no recheck. Closing forgets the buffer and clears diagnostics |
+| `documentSymbol`, `hover` | Function locations, stable IDs and direct use counts |
+| `definition`, `references` | Exact declaration or named direct calls, optionally including the declaration |
+| `prepareRename`, `rename` | Checked function rename with a versioned declaration and all direct call edits |
+| `formatting` | Canonical formatter edits, after reconstructing the candidate and checking its digest |
+| `codeAction` | One complete checked quick fix if the selected diagnostic matches current evidence |
+
+Navigation uses the [checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
+It excludes local variables, imports, types, indirect calls and invalid
+modules. Unsupported navigation returns no locations. Rename refuses
+`main`, unchanged names, capture and collisions. The client must advertise
+`workspace.workspaceEdit.documentChanges` to enable rename and quick fixes.
+A quick fix needs the original diagnostic, including `data`, in the requested
+range. Formatting follows [canonical comments](../../docs/CANONICAL-COMMENTS-V1.md)
+and can return a whole-document edit when a byte boundary inside CRLF is
+unrepresentable. Always discard formatting responses after a buffer change.
+Only the editor can accept or apply an edit.
+
+## State and limits
+
+- Send `initialize` and `initialized`, then `didOpen` with complete UTF-8
+  text and an integer version. Finish with `shutdown` and `exit`. One process
+  holds at most 16 open documents of at most 256 KiB apiece.
+- Coordinates default to UTF-16. The server honors the first supported
+  encoding from `general.positionEncodings`, either UTF-8 or UTF-16.
+  Offsets cannot split a scalar or the middle of CRLF. Ranged edits use
+  half-open spans. Each range refers to the result of the preceding change.
+- A change group has 1–128 entries and an 8 MiB cumulative work bound.
+  The server ignores stale versions. It rejects a malformed newer group
+  without committing a partial source. A conflicting save also blocks the
+  document. After a warning, send a complete replacement with a newer version
+  or close and reopen. Relative changes and editor operations remain blocked
+  during recovery.
+- Frames require one byte-counted `Content-Length` and CRLF headers.
+  A UTF-8 VS Code JSON-RPC content type is optional. Headers are limited
+  to 4 KiB, bodies to 8 MiB and JSON nesting to 48 levels. Malformed
+  transport terminates the connection. Premature exit returns 1, transport
+  or compiler failure returns 2, and orderly shutdown returns 0.
+- The [checker session](../../docs/DIAGNOSTIC-WRITER-V1.md#interactive-source-checks)
+  reanalyzes each snapshot independently, including invalid source. The
+  adapter validates the exact request digest and response status, reserves
+  a complete 4 MiB reply and rotates at the compiler's frame and byte limits.
+  It stops on compiler failure or a 30-second diagnostic timeout. On-demand
+  projections use separate bounded compiler calls.
+
+## A compact client-side result
+
+For a caller holding the exact document and version on this connection,
+`projection.brief(notification, uri, version, source_bytes, encoding)` returns
+one LF-terminated [brief reply](../../docs/DIAGNOSTIC-WRITER-V1.md#choose-a-check-reply).
+The projection checks URI, version, severity, code, message shape and
+the correspondence between spans and negotiated positions. Each diagnostic
+includes a source digest. A clean notification has no diagnostic rows and
+relies on the caller's URI and version association. It cannot certify a
+source revision. Keep full messages for help text, code actions or replay.
+
+```sh
+SPX="$SPX" TMPDIR="$SSD_TMP" python3 -I -B -m unittest discover -s scripts/editor_lsp
+```

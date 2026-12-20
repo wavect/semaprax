@@ -10,6 +10,7 @@ mod compact_source;
 mod create;
 mod explain;
 mod explain_context;
+mod hierarchy;
 mod outline;
 mod suggest;
 mod triage;
@@ -24,6 +25,11 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     if operation == "calls" {
         return calls::run(tail);
     }
+    if operation == "hierarchy" {
+        return hierarchy::run(tail);
+    }
+    let brief = operation == "sketch-review" && matches!(tail, [_, flag] if flag=="--brief");
+    let tail = if brief { &tail[..1] } else { tail };
     let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
         ("sketch" | "sketch-batch" | "sketch-check", []) => None,
@@ -33,6 +39,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         (
             "triage"
             | "create"
+            | "sketch-review"
             | "suggest"
             | "compact-source"
             | "compact-source-reversible"
@@ -71,7 +78,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     };
     let limit = if matches!(
         operation.as_str(),
-        "create" | "sketch" | "sketch-batch" | "sketch-check"
+        "create" | "sketch" | "sketch-batch" | "sketch-check" | "sketch-review"
     ) {
         create::MAX_INPUT
     } else if matches!(
@@ -104,6 +111,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("editor-buffer source is not UTF-8");
         1u8
     })?;
+    if operation == "sketch-review" {
+        return create::review(source, budget, brief);
+    }
     if matches!(
         operation.as_str(),
         "create" | "sketch" | "sketch-batch" | "sketch-check"

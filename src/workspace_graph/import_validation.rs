@@ -69,7 +69,7 @@ pub(super) fn validate_uses_with_registry(
             }
         }
         let mut private_layout = None;
-        for module_use in &program.module_uses {
+        for (index, module_use) in program.module_uses.iter().enumerate() {
             if module_use
                 .persistent_id
                 .starts_with(crate::vec_ops::field_update::PREFIX)
@@ -101,20 +101,39 @@ pub(super) fn validate_uses_with_registry(
                 )]);
             }
             if !imported_targets.insert((module_use.kind, module_use.persistent_id.as_str())) {
-                return Err(vec![use_error(
+                return Err(vec![diagnostics::duplicate_target_error(
                     program,
                     module_use,
-                    "the same workspace target is imported more than once",
+                    &program.module_uses[..index],
                 )]);
             }
             if module_use.target_module == program.module
                 || !modules.contains_key(module_use.target_module.as_str())
             {
-                return Err(vec![use_error(
+                let error = use_error(
                     program,
                     module_use,
                     "target module is missing or equals the caller module",
-                )]);
+                );
+                // Only a unique explicit declaration in another module can
+                // explain a missing provider. Leave self imports and missing
+                // evidence to the project's existing manifest hints.
+                if let Some(target) =
+                    authored
+                        .get(module_use.persistent_id.as_str())
+                        .filter(|target| {
+                            module_use.target_module != program.module
+                                && target.explicit
+                                && target.module != program.module
+                                && target.kind != AuthoredKind::Other
+                                && modules.get(target.module) == Some(&target.path)
+                        })
+                {
+                    return Err(vec![diagnostics::explain_import_target(
+                        error, module_use, target,
+                    )]);
+                }
+                return Err(vec![error]);
             }
             let alias_conflicts = match module_use.kind {
                 ModuleUseKind::Function => {
@@ -133,10 +152,10 @@ pub(super) fn validate_uses_with_registry(
                 }
             };
             if alias_conflicts {
-                return Err(vec![use_error(
+                return Err(vec![diagnostics::alias_conflict_error(
                     program,
                     module_use,
-                    "alias is duplicated or shadows a local/prelude declaration",
+                    &program.module_uses[..index],
                 )]);
             }
             let target = authored
@@ -155,10 +174,13 @@ pub(super) fn validate_uses_with_registry(
                 || target.module != module_use.target_module
                 || target.kind != expected
             {
-                return Err(vec![use_error(
+                let error = use_error(
                     program,
                     module_use,
                     "target module, declaration kind, or explicit identity disagrees",
+                );
+                return Err(vec![diagnostics::explain_import_target(
+                    error, module_use, target,
                 )]);
             }
             match module_use.kind {

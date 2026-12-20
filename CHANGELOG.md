@@ -1,3 +1,9 @@
+## Draft review, local hierarchy and optional lint (2026-12-20)
+
+- [Review failed sketches](docs/EDITOR-SKETCH-V1.md#review-a-batch) at the original stdin offsets and [navigate checked static implementations and class relationships](docs/EDITOR-HIERARCHY-V1.md).
+- [Lint standalone programs](docs/LINT-V1.md) for discarded expressions and unused or misleadingly named locals. [Import errors](docs/PROJECT-IMPORT-HINTS.md) explain conflicting and missing providers.
+- [Compare the cost of checking and correcting missing calls](docs/THERA-FEEDBACK-REVIEW.md) against the pinned Thera frontend.
+
 ## Checked batches, call navigation and runtime diagnostics (2026-12-20)
 
 - [Create or validate up to 16 standalone programs](docs/EDITOR-SKETCH-V1.md) and [page incoming and outgoing calls](docs/EDITOR-CALL-SITES-V1.md#incoming-and-outgoing-calls-on-an-unsaved-buffer) on an unsaved module.

@@ -123,6 +123,9 @@ ordered declaration outline, and every call against the caller's extent and
 target name bytes. A positive inventory belongs to exactly one live document
 snapshot. A rename still obtains its own inventory and patch preflight.
 
+For checked static implementations and direct class parents or children,
+use [the hierarchy query](EDITOR-HIERARCHY-V1.md) on the same source bytes.
+
 ## Checked declaration outline
 
 `semaprax editor-buffer outline` takes no arguments and reads one standalone

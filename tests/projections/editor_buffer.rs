@@ -1,8 +1,12 @@
 //! One-shot in-memory editor projections over exact stdin bytes.
 #[path = "editor_buffer/calls.rs"]
 mod calls;
+#[path = "editor_buffer/hierarchy.rs"]
+mod hierarchy;
 #[path = "editor_buffer/sketch.rs"]
 mod sketch;
+#[path = "editor_buffer/sketch_review.rs"]
+mod sketch_review;
 
 use crate::temp_dir::TempDir;
 use serde_json::Value;

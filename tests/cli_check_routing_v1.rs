@@ -281,3 +281,221 @@ fn main() -> i64 {
         }
     }
 }
+
+fn lint_rows(root: &Path, source: &str) -> Vec<serde_json::Value> {
+    let path = root.join("lint.spx");
+    fs::write(&path, source).unwrap();
+    let result = cli(root, &["lint.spx", "--lint", "--json"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    assert!(result.stderr.is_empty());
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+    String::from_utf8(result.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn lint_inert_discards_are_explicit_and_location_sorted() {
+    let root = fixture();
+    let source = r#"module lint;
+@id("app.main")
+fn main() -> i64 {
+    1 + 2;
+    let _hint = 8;
+    let answer = _hint + _hint;
+    true;
+    answer
+}
+"#;
+    let rows = lint_rows(&root, source);
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    for (row, (code, needle)) in rows.iter().zip([
+        ("SPX-LINT001", "1 + 2"),
+        ("SPX-LINT002", "_hint +"),
+        ("SPX-LINT001", "true"),
+    ]) {
+        assert_eq!(row["code"], code);
+        assert_eq!(row["path"], "lint.spx");
+        assert_eq!(row["severity"], "warning");
+        assert_eq!(row["location"]["start"], source.find(needle).unwrap());
+        assert!(!row["help"].as_str().unwrap().is_empty());
+    }
+    assert_eq!(
+        rows[3]["lint"],
+        serde_json::json!({
+            "schema":"semaprax.lint.v1","total":3,"shown":3,"omitted":0
+        })
+    );
+    let ordinary = cli(&root, &["lint.spx", "--json"]);
+    assert!(ordinary.status.success() && ordinary.stderr.is_empty());
+    let plain: serde_json::Value = serde_json::from_slice(&ordinary.stdout).unwrap();
+    assert!(plain.get("lint").is_none());
+    assert_eq!(plain["revision"], rows[3]["revision"]);
+    let human = cli(&root, &["lint.spx", "--lint"]);
+    assert!(human.status.success());
+    let stderr = String::from_utf8(human.stderr).unwrap();
+    assert_eq!(stderr.matches("SPX-LINT001").count(), 2);
+    assert_eq!(stderr.matches("SPX-LINT002").count(), 1);
+    assert!(String::from_utf8(human.stdout)
+        .unwrap()
+        .contains("lint warnings 3, shown 3, omitted 0"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_excludes_possible_failures_calls_assignments_and_explicit_discards() {
+    let root = fixture();
+    let rows = lint_rows(
+        &root,
+        r#"module lint;
+@id("app.read")
+fn read(_param: i64) -> i64 { _param }
+@id("app.main")
+fn main() -> i64 {
+    let _ = 1 + 2;
+    let _unused = 3;
+    let mut _written = 9;
+    _written = 10;
+    read(4);
+    9223372036854775807 + 1;
+    9 / 0;
+    9 % 0;
+    6 / 2;
+    1
+}
+"#,
+    );
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0]["code"], "SPX-LINT001");
+    assert_eq!(rows[0]["location"]["line"], 14);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_tracks_sibling_binding_identities_and_refuses_shadowing_as_usual() {
+    let root = fixture();
+    let source = r#"module lint;
+@id("app.main")
+fn main() -> i64 {
+    if true { let _v = 1; _v + _v } else { let _v = 2; _v }
+}
+"#;
+    let rows = lint_rows(&root, source);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[0]["code"], "SPX-LINT002");
+    assert_eq!(rows[1]["code"], "SPX-LINT002");
+    assert_eq!(rows[0]["location"]["start"], source.find("_v +").unwrap());
+    assert_eq!(rows[1]["location"]["start"], source.rfind("_v").unwrap());
+    for bad in [
+        INVALID,
+        "module lint; @id(\"app.main\") fn main()->i64 { 2; let _v = 1; let _v = 2; _v }",
+        "module lint; @id(\"app.main\") fn main()->i64 { 2; missing }",
+        "module lint; @id(\"app.main\") fn main()->i64 { 2; \"owned\"; 0 }",
+    ] {
+        fs::write(root.join("lint.spx"), bad).unwrap();
+        let ordinary = cli(&root, &["lint.spx", "--json"]);
+        assert_eq!(ordinary.status.code(), Some(1));
+        same_result(&ordinary, &cli(&root, &["lint.spx", "--lint", "--json"]));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_bounds_deterministic_output_and_rejects_misuse() {
+    let root = fixture();
+    let source = format!(
+        "module lint; @id(\"app.main\") fn main()->i64 {{ {} 1 }}",
+        "2; ".repeat(70)
+    );
+    let rows = lint_rows(&root, &source);
+    assert_eq!(rows.len(), 65);
+    assert_eq!(
+        rows[64]["lint"],
+        serde_json::json!({
+            "schema":"semaprax.lint.v1","total":70,"shown":64,"omitted":6
+        })
+    );
+    let args = ["lint.spx", "--lint", "--json"];
+    same_result(&cli(&root, &args), &cli(&root, &args));
+    fs::write(root.join("semaprax.toml"), VALID).unwrap();
+    fs::write(root.join("large.spx"), vec![b' '; (1 << 20) + 1]).unwrap();
+    for args in [
+        &[".", "--lint"][..],
+        &["semaprax.toml", "--lint"],
+        &["large.spx", "--lint"],
+        &["lint.spx", "--lint", "--extra"],
+        &["lint.spx", "--lint", "--json", "--json"],
+    ] {
+        let refusal = cli(&root, args);
+        assert_eq!(refusal.status.code(), Some(2));
+        assert!(refusal.stdout.is_empty());
+        assert_eq!(
+            refusal.stderr,
+            b"expected semaprax check <file> --lint [--json]\nhint: run `semaprax check --help` for usage\n"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_unused_locals_require_unambiguous_literal_declarations() {
+    let root = fixture();
+    let source = r#"module lint;
+@id("app.echo")
+fn echo(x: i64) -> i64 { x }
+@id("app.main")
+fn main() -> i64 {
+    let forgotten = 5;
+    let intentional = echo(3);
+    let used = 2;
+    let _unused = true;
+    let mut counter = 7;
+    counter = 9;
+    let another = false;
+    echo(used)
+}
+"#;
+    let rows = lint_rows(&root, source);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    for (row, name) in rows.iter().zip(["forgotten", "another"]) {
+        assert_eq!(row["code"], "SPX-LINT003");
+        let start = source.find(name).unwrap();
+        assert_eq!(row["location"]["start"], start);
+        assert_eq!(row["location"]["end"], start + name.len());
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_unused_conservatively_skips_ambiguous_scopes_and_projections() {
+    let root = fixture();
+    for source in [
+        r#"module lint;
+@id("app.main") fn main() -> i64 {
+    if true { let item = 9; item } else { let item = 0; 1 }
+}"#,
+        r#"module lint;
+@id("app.main") fn main() -> i64 {
+    let offset = 2;
+    let callback = fn(value:i64)->i64 { value + offset };
+    callback(40)
+}"#,
+        r#"module lint;
+@id("app.point") record Point { @id("app.point.x") x: i64, }
+@id("app.main") fn main() -> i64 {
+    let coordinate = 3;
+    let point = Point { x: coordinate };
+    point.x
+}"#,
+    ] {
+        let rows = lint_rows(&root, source);
+        assert_eq!(rows.last().unwrap()["lint"]["total"], 0, "{rows:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

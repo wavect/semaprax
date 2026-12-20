@@ -212,3 +212,235 @@ fn ambiguous_project_import_names_owners_before_speculative_library_advice() {
         original.replace(call, &format!("canonicaliz({call})"))
     );
 }
+
+const ADD_IMPORT: &str = "use function @id(\"calculator.add\") from calculator.core as add;";
+const TARGET_MISMATCH: &str = "target module, declaration kind, or explicit identity disagrees";
+const PROVIDER_MISSING: &str = "target module is missing or equals the caller module";
+
+fn import_project() -> (TempDir, String) {
+    let root = TempDir::new_in(Path::new(env!("CARGO_TARGET_TMPDIR")), "project-use-hints");
+    copy_tree(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project"),
+        &root,
+    );
+    let app = std::fs::read_to_string(root.join("src/app.spx")).unwrap();
+    (root, app)
+}
+
+fn check_import(root: &Path) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("check")
+        .arg(root.join("semaprax.toml"))
+        .arg("--json")
+        .output()
+        .unwrap()
+}
+
+fn rejected_use(root: &Path, app: &str, message: &str, line: usize) -> String {
+    let path = root.join("src/app.spx");
+    std::fs::write(&path, app).unwrap();
+    let output = check_import(root);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let diagnostic: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(diagnostic["code"], "SPX-G172", "{diagnostic}");
+    assert_eq!(diagnostic["message"], message, "{diagnostic}");
+    assert_eq!(diagnostic["path"], "src/app.spx");
+    assert_eq!(diagnostic["location"]["line"], line);
+    assert_eq!(diagnostic["location"]["column"], 1);
+    let help = diagnostic["help"].as_str().unwrap();
+    assert!(help.len() <= 4096 && !help.chars().any(char::is_control));
+    assert!(!help.contains(&root.to_string_lossy()[..]));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), app);
+    help.to_owned()
+}
+
+fn check_correction(root: &Path, app: &str) {
+    std::fs::write(root.join("src/app.spx"), app).unwrap();
+    let output = check_import(root);
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn import_target_diagnoses_owner_kind_and_automatic_identity() {
+    let (root, app) = import_project();
+    for (source, reason) in [
+        (
+            app.replacen("calculator.core", "calculator.tests", 1),
+            "requested provider differs",
+        ),
+        (
+            app.replacen("use function", "use type", 1),
+            "import kind differs",
+        ),
+    ] {
+        let help = rejected_use(&root, &source, TARGET_MISMATCH, 2);
+        assert!(help.contains(reason), "{help}");
+        assert!(help.contains("function in module \"calculator.core\""));
+        assert!(help.contains("semaprax query 'src/core.spx'"));
+    }
+    let provider = root.join("src/core.spx");
+    let core = std::fs::read_to_string(&provider).unwrap();
+    let escaped = format!("calc.\n{}", "界".repeat(90));
+    std::fs::write(&provider, core.replace("calculator.add", &escaped)).unwrap();
+    let wrong = app.replacen("calculator.add", &escaped, 1).replacen(
+        "calculator.core",
+        "calculator.tests",
+        1,
+    );
+    let help = rejected_use(&root, &wrong, TARGET_MISMATCH, 2);
+    assert!(help.contains("calc.\\n") && help.contains('…'), "{help}");
+    std::fs::write(&provider, core.replace("@id(\"calculator.add\")\n", "")).unwrap();
+    let automatic = app.replacen("calculator.add", "auto:calculator.core.add", 1);
+    let help = rejected_use(&root, &automatic, TARGET_MISMATCH, 2);
+    assert!(help.contains("identity is automatic"), "{help}");
+    std::fs::write(provider, core).unwrap();
+    check_correction(&root, &app);
+}
+
+#[test]
+fn duplicate_import_and_alias_conflicts_locate_the_binding() {
+    let (root, app) = import_project();
+    let duplicate = format!("{ADD_IMPORT}\n{}", ADD_IMPORT.replace("as add", "as other"));
+    let help = rejected_use(
+        &root,
+        &app.replace(ADD_IMPORT, &duplicate),
+        "the same workspace target is imported more than once",
+        3,
+    );
+    assert!(
+        help.contains("already imported as \"add\" at 2:1"),
+        "{help}"
+    );
+    for (source, line, expected) in [
+        (
+            app.replace("as divide;", "as add;"),
+            3,
+            "earlier import at 2:1",
+        ),
+        (
+            app.replace("as add;", "as main;"),
+            2,
+            "local function at 8:4",
+        ),
+        (
+            app.replace("as add;", "as vec_push;"),
+            2,
+            "built-in operation",
+        ),
+        (
+            app.replace(
+                ADD_IMPORT,
+                "use type @id(\"calculator.add\") from calculator.core as Option;",
+            ),
+            2,
+            "prelude type",
+        ),
+    ] {
+        let help = rejected_use(
+            &root,
+            &source,
+            "alias is duplicated or shadows a local/prelude declaration",
+            line,
+        );
+        assert!(
+            help.contains(expected) && help.contains("fresh alias"),
+            "{help}"
+        );
+    }
+    check_correction(
+        &root,
+        &app.replace("as add;", "as plus;").replace("add(", "plus("),
+    );
+}
+
+#[test]
+fn missing_module_uses_only_exact_explicit_identity_evidence() {
+    let (root, app) = import_project();
+    let typo = app.replacen("calculator.core", "calculator.croe", 1);
+    let help = rejected_use(&root, &typo, PROVIDER_MISSING, 2);
+    assert!(help.contains("module \"calculator.core\""), "{help}");
+    assert!(help.contains("semaprax query 'src/core.spx'"));
+    for id in ["calculator.unknown", "calculator.app.main"] {
+        let help = rejected_use(
+            &root,
+            &typo.replacen("calculator.add", id, 1),
+            PROVIDER_MISSING,
+            2,
+        );
+        assert!(help.contains("no file listed"), "{help}");
+        assert!(!help.contains("semaprax query"));
+    }
+    let self_import = app.replacen("calculator.core", "calculator.app", 1);
+    assert!(rejected_use(&root, &self_import, PROVIDER_MISSING, 2).contains("imports from itself"));
+    // Duplicate owners are refused before any provider lookup or suggestion.
+    let tests = root.join("src/tests.spx");
+    let test_source = std::fs::read_to_string(&tests).unwrap();
+    std::fs::write(
+        &tests,
+        test_source.replace("calculator.tests.main", "calculator.add"),
+    )
+    .unwrap();
+    std::fs::write(root.join("src/app.spx"), typo).unwrap();
+    let output = check_import(&root);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(diagnostic["code"], "SPX-G172");
+    assert!(
+        diagnostic["message"]
+            .as_str()
+            .unwrap()
+            .contains("is duplicated by"),
+        "{diagnostic}"
+    );
+    assert_eq!(diagnostic["help"], serde_json::Value::Null);
+    std::fs::write(tests, test_source).unwrap();
+    check_correction(&root, &app);
+}
+
+#[test]
+fn unlisted_provider_requires_complete_unique_parse_and_matching_target() {
+    let (root, original) = import_project();
+    let app = original
+        .replacen("calculator.add", "calculator.util.add", 1)
+        .replacen("calculator.core", "calculator.util", 1);
+    let provider = "module calculator.util;\n\n@id(\"calculator.util.add\")\nfn add(left: i64, right: i64) -> i64\n{\n    left + right\n}\n";
+    let util = root.join("src/util.spx");
+    let other = root.join("src/other.spx");
+    let manifest = root.join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let hint = || rejected_use(&root, &app, PROVIDER_MISSING, 2);
+    std::fs::write(&util, "module calculator.util;\nfn broken(\n").unwrap();
+    let broken = hint();
+    assert!(
+        broken.contains("`src/util.spx`") && broken.contains("fails to parse (SPX-P"),
+        "{broken}"
+    );
+    assert!(!broken.contains("add it there"));
+    std::fs::write(&util, provider.replace("calculator.util.add", "wrong.id")).unwrap();
+    assert!(hint().contains("requested explicit @id and kind"));
+    std::fs::write(&util, provider).unwrap();
+    std::fs::write(&other, provider).unwrap();
+    let ambiguity = hint();
+    assert!(
+        ambiguity.contains("`src/other.spx` and `src/util.spx`"),
+        "{ambiguity}"
+    );
+    assert!(!ambiguity.contains("add it there"));
+    std::fs::write(&other, vec![b' '; 1024 * 1024 + 1]).unwrap();
+    assert!(hint().contains("incomplete"));
+    std::fs::remove_file(&other).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&util, &other).unwrap();
+        assert!(hint().contains("incomplete"));
+        std::fs::remove_file(&other).unwrap();
+    }
+    assert!(hint().contains("`src/util.spx` declares module `calculator.util`"));
+    assert_eq!(std::fs::read_to_string(&manifest).unwrap(), text);
+    std::fs::write(
+        &manifest,
+        text.replace("\"src/tests.spx\"]", "\"src/tests.spx\", \"src/util.spx\"]"),
+    )
+    .unwrap();
+    check_correction(&root, &app);
+}

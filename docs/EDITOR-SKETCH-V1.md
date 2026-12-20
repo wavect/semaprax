@@ -79,3 +79,52 @@ delivery. Success exits 0.
 [Tests](../tests/projections/editor_buffer/sketch.rs) cover canonical
 bytes, frame order, entry injection, argument bounds, and failed first,
 middle and last members. Run `cargo test --locked -p semaprax --test projections editor_buffer::sketch::`.
+
+## Review a batch
+
+`semaprax editor-buffer sketch-review <max-bytes> [--brief]` accepts
+the same input as `sketch-check` and checks each member independently.
+Use it to fix several drafts in one round trip. For example, the following
+request leaves the first member intact and diagnoses the second.
+
+```sh
+semaprax editor-buffer sketch-review 4096 <<'END'
+probe app
+return 42
+---
+probe app
+return missing()
+END
+```
+
+Read stdout on exit 1 as well as exit 0. The default reply is a single
+`semaprax.editor-buffer.v1` JSON object with operation `sketch-review`.
+The `source_sha256` value is `sha256:` followed by the lowercase hex
+digest of the entire request, including separators and the final LF if
+present. Discard a reply if the current buffer has changed.
+
+The `projection` object contains the count `members` and an ordered array
+`failures` with one row per failed member. All rows carry a one-based
+`member`. A compiler failure supplies the first error's `code`, `message`,
+nullable `help` and `range`. A pair `[start,end]` indexes the original
+stdin bytes from zero, excluding the end. The mapping accounts for the
+generated entry function and inserted IDs. Empty spans, generated text
+and spans crossing generated text give `null`. A profile or size refusal
+supplies a `reason` instead. Recheck after each correction since later
+errors within the same member may now be visible.
+
+`--brief` prints one line per failure. Compiler rows use
+`N@start..end CODE advice` with the range omitted when unavailable and
+the message used when no help is available. Structural rows use `N reason`.
+On success it prints `ok N` and LF. Brief output omits the digest.
+Use it only while holding the submitted buffer.
+
+Exit 0 means every member passed. Exit 1 with a report means at least
+one failed. Invalid UTF-8, excessive input, more than 16 members or
+insufficient reply space exit 1 with no report. The staged 1 MiB limit
+still applies to successful canonical frames. The separate decimal
+reply budget of 1–16,777,216 bytes includes the final LF. Invalid
+arguments exit 2. A write failure exits 1 and can interrupt delivery.
+
+The [review regressions](../tests/projections/editor_buffer/sketch_review.rs)
+exercise both renderings, source coordinates, input limits and refusal.

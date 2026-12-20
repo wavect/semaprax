@@ -62,7 +62,9 @@ pub fn signature(function: &ResolvedFunction) -> Option<ResolvedType> {
         result: Box::new(function.return_type.clone()),
     })
 }
-pub(crate) fn walk<'a>(function: &'a ResolvedFunction, mut visit: impl FnMut(&'a ResolvedExpr)) {
+/// Visit resolved expressions in the function and its contracts without recursion.
+/// Closure creation visits its captures. The nested callable body is a separate scope.
+pub fn walk<'a>(function: &'a ResolvedFunction, mut visit: impl FnMut(&'a ResolvedExpr)) {
     walk_with(function, &mut visit);
 }
 

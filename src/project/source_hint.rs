@@ -15,14 +15,18 @@
 //! result is advisory text.
 
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use crate::ast::{ModuleUse, ModuleUseKind, Program};
 use crate::diagnostic::Diagnostic;
 
 const UNRESOLVED_USE_CODE: &str = "SPX-G172";
 const UNRESOLVED_USE_MESSAGE: &str = "target module is missing or equals the caller module";
 const MAX_HINT_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_SCANNED_FILES: usize = 512;
+const MAX_DIRECTORY_ENTRIES: usize = MAX_SCANNED_FILES;
+const MAX_SCAN_BYTES: usize = 4 * 1024 * 1024;
 
 pub(super) fn hint_unlisted_module(
     errors: Vec<Diagnostic>,
@@ -59,31 +63,90 @@ fn unresolved_use_help(
         .module_uses
         .iter()
         .find(|module_use| module_use.span == span)?;
-    let target = module_use.target_module.as_str();
-    if target == program.module {
+    let name = module_use.target_module.as_str();
+    let target = if name.len() > 128 {
+        let mut end = 128;
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}…", &name[..end])
+    } else {
+        name.to_owned()
+    };
+    if name == program.module {
         return Some(format!(
             "module `{target}` imports from itself; import from the module that declares the target"
         ));
     }
-    let declaring = unlisted_declaring_file(root, declared_sources, target);
+    let declaring = unlisted_provider(root, declared_sources, module_use);
     Some(match declaring {
-        Some(file) => format!(
+        Some(Provider::Unique(file)) => format!(
             "`{file}` declares module `{target}` but is not listed under `sources` in semaprax.toml; add it there"
         ),
+        Some(Provider::Broken(file, code, line, column)) => format!(
+            "unlisted `{file}` names module `{target}` but fails to parse ({code} at {line}:{column}). Fix that error before changing `sources`"
+        ),
+        Some(Provider::Mismatch(file)) => format!(
+            "unlisted `{file}` declares module `{target}` but lacks a unique declaration with the requested explicit @id and kind. Check the provider before changing `sources`"
+        ),
+        Some(Provider::Ambiguous(first, second)) => format!(
+            "multiple unlisted files name module `{target}`, including `{first}` and `{second}`. Resolve the duplicate providers before changing `sources`"
+        ),
         None => format!(
+            "the bounded search for unlisted providers of module `{target}` was incomplete. Check its declaration and `sources` in semaprax.toml"
+        ),
+        Some(Provider::Absent) => format!(
             "no file listed under `sources` in semaprax.toml declares module `{target}`; \
              declare it in a listed `.spx` file or add that file to `sources`"
         ),
     })
 }
 
-/// The first unlisted `.spx` file, in path order, under a directory that holds a
-/// listed source and whose module header declares `target`.
-fn unlisted_declaring_file(
+enum Provider {
+    Absent,
+    Unique(String),
+    Broken(String, &'static str, usize, usize),
+    Mismatch(String),
+    Ambiguous(String, String),
+}
+
+fn declares_import(program: &Program, requested: &ModuleUse) -> bool {
+    let matches = |id: &str, explicit: bool| explicit && id == requested.persistent_id;
+    match requested.kind {
+        ModuleUseKind::Function => {
+            program
+                .functions
+                .iter()
+                .filter(|item| matches(&item.stable_id, item.explicit_id))
+                .count()
+                == 1
+        }
+        ModuleUseKind::Type => {
+            program
+                .types
+                .iter()
+                .filter(|item| matches(&item.stable_id, item.explicit_id))
+                .count()
+                == 1
+        }
+        ModuleUseKind::Protocol => {
+            program
+                .protocols
+                .iter()
+                .filter(|item| matches(&item.stable_id, item.explicit_id))
+                .count()
+                == 1
+        }
+    }
+}
+
+/// Never act on a directory's enumeration order or a partial inventory.
+/// Only inspect siblings of listed sources and retain portable paths.
+fn unlisted_provider(
     root: &Path,
     declared_sources: &[String],
-    target: &str,
-) -> Option<String> {
+    requested: &ModuleUse,
+) -> Option<Provider> {
     let listed = declared_sources
         .iter()
         .map(|source| normalize(Path::new(source)))
@@ -97,35 +160,60 @@ fn unlisted_declaring_file(
                 .unwrap_or_default()
         })
         .collect::<BTreeSet<PathBuf>>();
-    let mut scanned = 0usize;
+    let mut entries_left = MAX_DIRECTORY_ENTRIES;
+    let mut candidates = BTreeSet::new();
     for directory in directories {
-        let Ok(entries) = std::fs::read_dir(root.join(&directory)) else {
-            continue;
-        };
-        let mut candidates = entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.file_name())
-            .filter(|name| Path::new(name).extension().is_some_and(|ext| ext == "spx"))
-            .collect::<Vec<_>>();
-        candidates.sort();
-        for name in candidates {
-            scanned += 1;
-            if scanned > MAX_SCANNED_FILES {
+        let mut parent = root.to_path_buf();
+        for component in directory.components() {
+            parent.push(component);
+            if !std::fs::symlink_metadata(&parent).ok()?.is_dir() {
                 return None;
             }
-            let relative = normalize(&directory.join(&name));
-            if listed.contains(&relative) {
+        }
+        for entry in std::fs::read_dir(root.join(&directory)).ok()? {
+            entries_left = entries_left.checked_sub(1)?;
+            let name = entry.ok()?.file_name();
+            if !Path::new(&name).extension().is_some_and(|ext| ext == "spx") {
                 continue;
             }
-            let Some(source) = read_bounded(&root.join(&directory).join(&name)) else {
-                continue;
-            };
-            if declared_module(&source) == Some(target) {
-                return Some(relative);
+            let relative = normalize(&directory.join(&name));
+            if !listed.contains(&relative)
+                && !relative.bytes().any(|b| b.is_ascii_uppercase())
+                && crate::workspace::evidence_path_is_valid(&relative)
+            {
+                candidates.insert(relative);
             }
         }
     }
-    None
+    let mut bytes_left = MAX_SCAN_BYTES;
+    let mut found = Provider::Absent;
+    for file in candidates {
+        let source = read_limited(
+            &root.join(&file),
+            MAX_HINT_FILE_BYTES.min(bytes_left as u64),
+        )?;
+        bytes_left = bytes_left.checked_sub(source.len())?;
+        let candidate = match crate::parse(&source, Path::new(&file)) {
+            Ok(program) if program.module != requested.target_module => continue,
+            Ok(program) if declares_import(&program, requested) => Provider::Unique(file.clone()),
+            Ok(_) => Provider::Mismatch(file.clone()),
+            Err(error) => {
+                if declared_module(&source)? != requested.target_module {
+                    continue;
+                }
+                let span = error.span?;
+                Provider::Broken(file.clone(), error.code, span.line, span.column)
+            }
+        };
+        match found {
+            Provider::Absent => found = candidate,
+            Provider::Unique(first) | Provider::Mismatch(first) | Provider::Broken(first, ..) => {
+                return Some(Provider::Ambiguous(first, file));
+            }
+            Provider::Ambiguous(..) => unreachable!(),
+        }
+    }
+    Some(found)
 }
 
 /// `unknown function `name`` inside a project, where another listed module
@@ -250,11 +338,21 @@ fn normalize(path: &Path) -> String {
 }
 
 fn read_bounded(path: &Path) -> Option<String> {
+    read_limited(path, MAX_HINT_FILE_BYTES)
+}
+
+fn read_limited(path: &Path, limit: u64) -> Option<String> {
     let metadata = std::fs::symlink_metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_HINT_FILE_BYTES {
+    if !metadata.is_file() || metadata.len() > limit {
         return None;
     }
-    std::fs::read_to_string(path).ok()
+    let mut source = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(limit + 1)
+        .read_to_string(&mut source)
+        .ok()?;
+    (source.len() as u64 <= limit).then_some(source)
 }
 
 #[cfg(test)]

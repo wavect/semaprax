@@ -284,6 +284,15 @@ staging independent modules in order before returning any bytes.
 uses the existing checked index in `src/editor_sites.rs`. The pager in
 `src/cli/editor_buffer/calls.rs` binds the query and source to an offset.
 The caller still supplies a complete buffer for each request.
+[Sketch review](EDITOR-SKETCH-V1.md#review-a-batch) projects diagnostics
+through the entry wrapper and inserted IDs in the same creation module.
+[Hierarchy](EDITOR-HIERARCHY-V1.md) in `src/cli/editor_buffer/hierarchy.rs`
+reads the checked static protocol facts and the admitted class declarations.
+The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
+and resolved functions only after ordinary admission.
+[Import guidance](PROJECT-IMPORT-HINTS.md) uses workspace inventory in
+`src/workspace_graph/import_validation.rs` and a separate bounded advisory
+scan in `src/project/source_hint.rs`.
 [Library search](CLI-HELP-V7.md) in `src/cli/help/library.rs` uses only
 the embedded catalog. [Call hints](../scripts/surface_audit/COMPILER_HINTS.md)
 use the verifier for standalone programs and the existing bounded manifest

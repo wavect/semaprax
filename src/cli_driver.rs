@@ -27,6 +27,8 @@ mod graph_batch;
 mod help_dispatch;
 #[path = "cli_driver/hot_reload.rs"]
 mod hot_reload;
+#[path = "cli_driver/lint.rs"]
+mod lint;
 #[cfg(test)]
 #[path = "cli/native_output_tests.rs"]
 mod native_output_tests;
@@ -172,6 +174,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
+        CommandId::Check if lint::selected(&args) => lint::run(&args),
         CommandId::Check => {
             let options = cli::project::parse_check_options(&args[1..])?;
             let json = options.json;

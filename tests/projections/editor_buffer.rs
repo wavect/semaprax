@@ -391,3 +391,71 @@ fn editor_buffer_explain_exact_limit_and_eof() {
         }
     }
 }
+
+#[test]
+fn editor_buffer_triage_groups_by_code_prioritizes_errors_and_indexes_explain() {
+    let source = format!(
+        "module demo;\r\n// 🐦\r\n{}@id(\"app.main\")\r\nfn main() -> i64 {{ false }}\r\n",
+        (0..10)
+            .map(|i| format!("fn f{i}() -> i64 {{ {i} }}\r\n"))
+            .collect::<String>()
+    );
+    let check = projection(&["check"], &source);
+    let rows = check["diagnostics"].as_array().unwrap();
+    let wire = invoke_args(&["triage", "4096"], source.as_bytes());
+    let report = projection(&["triage", &wire.stdout.len().to_string()], &source);
+    assert_eq!(report["status"], "rejected");
+    assert_eq!(report["total"], rows.len());
+    assert_eq!(report["omitted_groups"], 0);
+    let groups = report["groups"].as_array().unwrap();
+    assert_eq!(report["group_count"], groups.len());
+    assert!(groups.len() >= 2 && groups.len() < rows.len());
+    assert_eq!(groups[0]["first"]["severity"], "error");
+    assert!(report["warnings"].as_u64().unwrap() > 0);
+    for group in groups {
+        let first = &group["first"];
+        let indices: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r["code"] == first["code"] && r["severity"] == first["severity"])
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(group["offset"], indices[0]);
+        assert_eq!(group["count"], indices.len());
+        assert_eq!(*first, rows[indices[0]]);
+        let page = projection(&["explain", &indices[0].to_string(), "4096"], &source);
+        for (k, v) in first.as_object().unwrap() {
+            assert_eq!(page["diagnostics"][0][k], *v);
+        }
+    }
+    let small = projection(&["triage", &(wire.stdout.len() - 1).to_string()], &source);
+    assert_eq!(small["omitted_groups"], 1);
+    assert_eq!(small["groups"][0], groups[0]);
+    for field in ["errors", "warnings", "total", "status", "group_count"] {
+        assert_eq!(small[field], report[field]);
+    }
+}
+
+#[test]
+fn editor_buffer_triage_requires_exact_wire_space_and_valid_arguments() {
+    for s in [
+        "module demo;\n@id(\"app.main\")\nfn main() -> i64 { 1 }\n",
+        "module demo;\r\n// 😀\r\nfn main(",
+    ] {
+        let out = invoke_args(&["triage", "4096"], s.as_bytes());
+        assert!(out.status.success());
+        let bytes = out.stdout.len();
+        assert_eq!(
+            invoke_args(&["triage", &bytes.to_string()], s.as_bytes()).stdout,
+            out.stdout
+        );
+        let short = invoke_args(&["triage", &(bytes - 1).to_string()], s.as_bytes());
+        assert_eq!(short.status.code(), Some(1));
+        assert!(short.stdout.is_empty());
+    }
+    for limit in ["", "+1", "-1", "0", "16777217", "１２"] {
+        let bad = invoke_args(&["triage", limit], b"");
+        assert_eq!(bad.status.code(), Some(2));
+        assert!(bad.stdout.is_empty());
+    }
+}

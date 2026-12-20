@@ -309,3 +309,24 @@ exit 1 without a partial response. The `check` limits apply, including
 the conservative escape allowance extended to the help text. As for `check`,
 exit 0 reports successful delivery. Always read `status` before accepting
 the input. This route has no authority to edit a file.
+
+### Grouped diagnostics
+
+`semaprax editor-buffer triage MAX_BYTES` accepts the `check` input and
+limits. The decimal budget is 1 through 16,777,216 bytes, including the
+envelope and final LF. Whole-input `status`, `total`, `errors` and
+`warnings` have the same meaning as in `explain`. Each distinct
+(severity, code) contributes one group. `group_count` counts all groups
+and `omitted_groups` counts groups beyond the longest prefix that fits.
+
+The compiler puts errors first, then warnings, retaining first occurrence
+order within each severity. Each element of `groups` contains `count`,
+the unmodified `first` row from `check` and its zero-based `offset`.
+Use `explain OFFSET MAX_BYTES` with identical source bytes and compiler to
+retrieve the corresponding context. Different messages and independent
+causes can share a code. Grouping does not establish a common fix.
+
+Only a clean check may return zero groups. Invalid arguments exit 2.
+Insufficient space for the envelope and first group, or an unrepresentable
+check, exits 1 with empty stdout. Exit 0 means the projection was delivered,
+including when `status` is `rejected`.

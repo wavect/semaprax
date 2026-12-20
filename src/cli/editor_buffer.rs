@@ -6,6 +6,7 @@ use std::path::Path;
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
 mod explain;
+mod triage;
 
 const LABEL: &str = "editor.spx";
 
@@ -17,6 +18,13 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
         ("query" | "format-edits" | "check" | "symbols", []) | ("rename", [_, _]) => None,
+        ("triage", [limit]) if !limit.is_empty() && limit.bytes().all(|b| b.is_ascii_digit()) => {
+            budget = limit.parse::<usize>().map_err(|_| 2u8)?;
+            if !(1..=MAX_REPORT).contains(&budget) {
+                return Err(2);
+            }
+            None
+        }
         ("explain", [offset, limit])
             if [offset, limit]
                 .iter()
@@ -65,6 +73,11 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     );
     let projection = match operation.as_str() {
         "check" => check_projection(source, None)?,
+        "triage" => triage::group(check_projection(source, None)?, budget, &source_sha256)
+            .ok_or_else(|| {
+                eprintln!("editor-buffer triage cannot fit its first diagnostic or envelope");
+                1u8
+            })?,
         "explain" => check_projection(source, Some((offset.ok_or(2u8)?, budget, &source_sha256)))?,
         "symbols" | "at" => {
             semaprax::editor_sites::symbols(source, offset).ok_or_else(unsupported)?

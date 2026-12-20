@@ -60,3 +60,8 @@ The [local replay](smt-local.json) found `x = 2, y = 0` in the box
 `[-3, 3]`. The old module returned 0 and the new module refused the
 input at its precondition. All eight queries completed, and verification
 regenerated the same receipt. Both invocations exit 3 for this regression.
+
+Each compound remainder binds its dividend once in an SMT-LIB `let`. The
+binding prevents repeated expansion of a deeply nested dividend. The adapter
+refuses requests above 1 MiB before invoking Z3. The controls include 100
+nested remainders and an interpreter replay of `x % 5 % 3` for negative `x`.

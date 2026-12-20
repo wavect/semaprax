@@ -59,6 +59,22 @@ class Model(unittest.TestCase):
         self.assertIn("(mod (- x0) 3)", expression)
         self.assertTrue(valid)
 
+    def test_nested_remainders_keep_one_copy_of_the_dividend(self):
+        tree = var("x")
+        for _ in range(100):
+            tree = binary("%", tree, num(3), "i64")
+        frame = smt.Fragment(node(binary("==", tree, var("y"), "bool")))
+        formula, valid = smt.smt(frame.pre)
+        self.assertEqual(formula.count("(let ((dividend "), 99)
+        self.assertLess(len(formula) + len(valid), 16384)
+        self.assertTrue(smt.evaluate(frame.pre, {"x0": -7, "x1": -1, "r": 0}))
+
+    def test_query_size_refused_before_launch(self):
+        with patch.object(smt.subprocess, "run") as launch:
+            with self.assertRaisesRegex(ValueError, "solver request exceeds"):
+                smt.solve(Path("/z3"), Path("/"), "", "x" * smt.MAX_QUERY_BYTES, ["x0"])
+            launch.assert_not_called()
+
     def test_overflow_is_not_boolean_comparison(self):
         expression = binary(">", binary("+", var("x"), num(1), "i64"), num(0), "bool")
         f = smt.Fragment(node(expression))
@@ -155,3 +171,17 @@ class Live(unittest.TestCase):
             self.assertEqual(
                 (status, json.loads(wire)["status"]), (0, "bounded_compatible")
             )
+
+    def test_negative_nested_remainder_replayed_in_interpreter(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name).resolve()
+            old, new = root / "old.spx", root / "new.spx"
+            old.write_bytes(source("x <= 0"))
+            new.write_bytes(source("x <= 0 && x % 5 % 3 >= 0"))
+            wire, status = smt.run(
+                Path(SPX), Path(SOLVER), old, new, "rates.rate", root, -4, 4
+            )
+            doc = json.loads(wire)
+            self.assertEqual(status, 3)
+            self.assertIn(doc["witnesses"]["removed_input"]["x0"], (-4, -2, -1))
+            self.assertEqual(doc["runtime_replay"][1]["outcome"]["status"]["code"], 1)

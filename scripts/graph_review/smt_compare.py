@@ -14,6 +14,7 @@ import review  # noqa: E402
 
 LO, HI = -(1 << 63), (1 << 63) - 1
 MAX_NODES = 256
+MAX_QUERY_BYTES = 1 << 20
 TIMEOUT = 8
 
 
@@ -162,7 +163,12 @@ def smt(tree):
     a, da = smt(left)
     b, db = smt(right)
     if op == "%":
-        result = f"(ite (< {a} 0) (- (mod (- {a}) {b})) (mod {a} {b}))"
+        # A compound dividend must occur only once. The trusted slot names
+        # are x0..x3 and r. SMT-LIB evaluates a let RHS in the outer scope.
+        simple = left[0] in ("int", "var")
+        term = a if simple else "dividend"
+        body = f"(ite (< {term} 0) (- (mod (- {term}) {b})) (mod {term} {b}))"
+        result = body if simple else f"(let ((dividend {a})) {body})"
     else:
         name = {"==": "=", "!=": "distinct", "&&": "and", "||": "or"}.get(op, op)
         result = f"({name} {a} {b})"
@@ -290,6 +296,7 @@ def solve(solver, scratch, decls, assertion, names):
     )
 
     def call(script):
+        require(len(script.encode()) <= MAX_QUERY_BYTES, "solver request exceeds limit")
         with (
             tempfile.TemporaryFile(dir=scratch) as out,
             tempfile.TemporaryFile(dir=scratch) as err,

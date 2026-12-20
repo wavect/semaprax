@@ -74,7 +74,7 @@ def invoke(argv, work, limit=MAX_GUIDE):
     return proc.returncode, stdout, stderr
 
 
-def extract(data):
+def extract(data, *, allow_empty=False):
     require(
         len(data) <= MAX_GUIDE and b"\r" not in data and b"\0" not in data,
         "invalid guide bytes",
@@ -119,7 +119,7 @@ def extract(data):
             )
         )
         index = end + 1
-    require(rows, "no embedded examples")
+    require(rows or allow_empty, "no embedded examples")
     return rows
 
 
@@ -191,7 +191,16 @@ def catalog_rows():
     return rows
 
 
-def generate(compiler, query, mode, scratch, *, run=invoke, catalog=False):
+def generate(
+    compiler,
+    query,
+    mode,
+    scratch,
+    *,
+    run=invoke,
+    catalog=False,
+    allow_empty_guide=False,
+):
     require(
         type(query) is str
         and 0 < len(query.encode()) <= 128
@@ -209,7 +218,7 @@ def generate(compiler, query, mode, scratch, *, run=invoke, catalog=False):
         work = Path(name)
         status, guide, err = run([str(compiler), "help", "language", "all"], work)
         require(status == 0 and not err, "compiler guide unavailable")
-        rows = extract(guide)
+        rows = extract(guide, allow_empty=allow_empty_guide)
         supplement = catalog_rows() if catalog else []
         for row in supplement:
             rows.append(dict(ordinal=len(rows), **row))

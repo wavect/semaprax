@@ -50,3 +50,52 @@ The focused live test independently runs each exact catalog source and checks
 its expected output (`7`, `0`, and `10` respectively); search itself never
 executes examples. This is local source evidence, not a compiler-embedded
 catalog or a claim about other backends.
+
+## Diagnostic-bound lessons and complete sections
+
+`context.py` offers two opt-in projections. A diagnostic request copies the
+explicit source into SSD scratch, runs the selected compiler's structured
+check, and requires the requested error code. It selects all marked guide
+examples for that exact code and any positive examples under the same heading,
+then rechecks them. The source hash, compiler and complete guide are bound to
+the receipt; the original source is re-read before output. An example is
+illustrative and is not a proposed repair to the supplied source.
+
+```sh
+python3 -I -B scripts/guide_examples/context.py --compiler "$SPX" --scratch "$SSD_TMP" --source "$ABSOLUTE_SOURCE" --code SPX-P220 --max-bytes 65536 > "$SSD_TMP/lesson.json"
+python3 -I -B scripts/guide_examples/context.py --compiler "$SPX" --scratch "$SSD_TMP" --source "$ABSOLUTE_SOURCE" --code SPX-P220 --max-bytes 65536 --verify "$SSD_TMP/lesson.json"
+python3 -I -B scripts/guide_examples/context.py --compiler "$SPX" --scratch "$SSD_TMP" --section 'Bounded recursion' --max-bytes 65536
+```
+
+A section includes its whole narrative and nested subsections until the next
+heading of the same or higher level. Its code blocks are freshly checked;
+narrative is bound to the embedded guide but is not semantically verified.
+An error code appearing under more than one heading, or under a repeated heading,
+refuses as ambiguous. Duplicate headings, malformed or duplicate diagnostic
+responses, malformed examples, missing errors, drift and a byte budget
+that cannot hold the entire result refuse. These receipts are complete and do
+not provide paginated partial sections. `--verify` requires exact byte equality
+after a fresh check. As with search, the trusted compiler and stable filesystem
+are assumptions; edit-and-restore races are not prevented.
+
+## Compare a historical search receipt
+
+```sh
+python3 -I -B scripts/guide_examples/compare.py --compiler "$SPX" --scratch "$SSD_TMP" --historical "$SSD_TMP/examples.json" --max-bytes 65536
+```
+
+The comparison accepts a structurally valid canonical v1 full search receipt,
+replays its query with the selected compiler, and reports changed rows by
+position. Reordering therefore appears as changed rows, not inferred identity.
+Historical content and compiler hashes are untrusted claims: the comparator checks
+canonical structure, query/row consistency and digest syntax and recomputes
+source digests, but cannot prove that an old compiler produced the receipt. A
+current guide with no examples still reports removal of all historical rows. Current examples are freshly checked.
+The report is read-only and refuses rather than truncating an oversized result.
+
+Run the focused controls and optional installed-compiler cases using SSD scratch:
+
+```sh
+TMPDIR="$SSD_TMP" SEMAPRAX_EDITOR_BUFFER_TMP="$SSD_TMP" SPX="$SPX" \\
+  python3 -I -B -m unittest discover -s scripts/guide_examples -p 'test_*.py'
+```

@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import review  # noqa: E402
 
 
-def measure(compiler, before, after, scratch, budget):
-    full = review.generate(compiler, before, after, scratch)
+def measure(compiler, before, after, scratch, budget, impact=False):
+    full = review.generate(compiler, before, after, scratch, impact)
     pages = []
     cursor = None
     seen = []
@@ -49,12 +49,18 @@ def main():
     for name in ("compiler", "before", "after", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--max-bytes", type=int, default=8192)
+    parser.add_argument("--impact", action="store_true")
     args = parser.parse_args()
     try:
         sys.stdout.buffer.write(
             review.encode(
                 measure(
-                    args.compiler, args.before, args.after, args.scratch, args.max_bytes
+                    args.compiler,
+                    args.before,
+                    args.after,
+                    args.scratch,
+                    args.max_bytes,
+                    args.impact,
                 )
             )
         )

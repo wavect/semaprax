@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -73,6 +74,62 @@ class Controls(unittest.TestCase):
         self.assertEqual(
             [x["kind"] for x in review.changes(base, after)], ["declared", "subjects"]
         )
+
+    def test_impact_diamond_edges_paths_and_refusals(self):
+        def subject(name, deps=(), digest="a"):
+            return dict(
+                name=name,
+                sha256=digest,
+                dependencies=[
+                    dict(package=package, range=requirement)
+                    for package, requirement in deps
+                ],
+            )
+
+        old = dict(
+            declared=[dict(name="a", range="^1")],
+            subjects=[
+                subject("a", [("b", "^1"), ("c", "^1")]),
+                subject("b", [("d", "^1")]),
+                subject("c", [("d", "^1")]),
+                subject("d"),
+            ],
+        )
+        new = copy.deepcopy(old)
+        new["subjects"][1]["dependencies"][0]["range"] = "=1"
+        new["subjects"][3]["sha256"] = "b"
+        rows = review.impact_changes(old, new)
+        self.assertIn(
+            dict(kind="requirement", source="b", name="d", before="^1", after="=1"),
+            rows,
+        )
+        impact = next(
+            row for row in rows if row["kind"] == "impact" and row["name"] == "d"
+        )
+        self.assertEqual(impact["before"], [["a", "b", "d"], ["a", "c", "d"]])
+        self.assertEqual(impact["before"], impact["after"])
+        removed = copy.deepcopy(new)
+        removed["subjects"][0]["dependencies"].pop()
+        removed["subjects"] = [row for row in removed["subjects"] if row["name"] != "c"]
+        removed["subjects"][-1]["sha256"] = "c"
+        rows = review.impact_changes(new, removed)
+        impact = next(
+            row for row in rows if row["kind"] == "impact" and row["name"] == "d"
+        )
+        self.assertEqual(impact["after"], [["a", "b", "d"]])
+        for mutation in ("duplicate", "missing", "cycle", "malformed"):
+            bad = copy.deepcopy(old)
+            deps = bad["subjects"][0]["dependencies"]
+            if mutation == "duplicate":
+                deps.append(copy.deepcopy(deps[0]))
+            elif mutation == "missing":
+                deps.append(dict(package="missing", range="^1"))
+            elif mutation == "cycle":
+                bad["subjects"][3]["dependencies"].append(dict(package="a", range="^1"))
+            else:
+                deps.append(dict(package="x"))
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                review.impact_graph(bad)
 
     def test_symlink_escape_and_duplicate_inputs_refused(self):
         with tempfile.TemporaryDirectory() as work:
@@ -153,6 +210,186 @@ class Controls(unittest.TestCase):
 
 @unittest.skipUnless(SPX and HELPER, "set SPX and SPX_SUBJECT_HELPER for real subjects")
 class RealSubjects(unittest.TestCase):
+    def test_real_diamond_impact_and_stale_receipt(self):
+        import measure
+
+        with tempfile.TemporaryDirectory() as temp:
+            scratch = Path(temp).resolve()
+            projects = []
+            for side in (0, 1):
+                project = scratch / str(side)
+                (project / "src").mkdir(parents=True)
+                (project / "vendor").mkdir()
+                edges = {
+                    "acme.a": [("acme.b", "^1.0.0"), ("acme.c", "^1.0.0")],
+                    "acme.b": [("acme.d", "=1.0.0" if side else "^1.0.0")],
+                    "acme.c": [("acme.d", "^1.0.0")],
+                    "acme.d": [],
+                }
+                for name, requirements in edges.items():
+                    source = project / (name + ".spx")
+                    value = 2 if name == "acme.d" and side else 1
+                    source.write_text(f"""module {name};
+
+@id("{name}.value")
+fn value() -> i64
+{{
+    {value}
+}}
+
+@id("{name}.main")
+fn main() -> i64
+{{
+    value()
+}}
+""")
+                    args = [HELPER, str(source), name, "1.0.0"]
+                    args.extend(
+                        package + "=" + constraint
+                        for package, constraint in requirements
+                    )
+                    generated = subprocess.run(args, capture_output=True, timeout=60)
+                    self.assertEqual(generated.returncode, 0, generated.stderr)
+                    (project / "vendor" / (name + ".json")).write_bytes(
+                        generated.stdout
+                    )
+                (project / "src/tests.spx").write_text("""module consumer.tests;
+
+@id("consumer.tests.main")
+fn main() -> i64
+{
+    0
+}
+""")
+                (project / "src/app.spx").write_text("""module consumer.app;
+use function @id("acme.a.value") from acme.a as dependency_value;
+
+@id("consumer.public")
+fn published() -> i64
+{
+    7
+}
+
+@id("consumer.main")
+fn main() -> i64
+{
+    dependency_value()
+}
+""")
+                (
+                    project / "semaprax.toml"
+                ).write_text("""schema = "semaprax.manifest.v1"
+
+[package]
+name = "consumer"
+version = "0.1.0"
+
+[modules]
+entry = "consumer.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["consumer.tests"]
+
+[exports]
+web = ["consumer.public"]
+
+[dependencies]
+acme.a = "^1.0.0"
+
+[dependency-sources]
+acme.a = "vendor/acme.a.json"
+acme.b = "vendor/acme.b.json"
+acme.c = "vendor/acme.c.json"
+acme.d = "vendor/acme.d.json"
+""")
+                projects.append(project)
+
+            wire = review.generate(Path(SPX), *projects, scratch, impact=True)
+            report = json.loads(wire)
+            self.assertEqual(len(report["before"]["subjects"]), 4)
+            self.assertIn(
+                dict(
+                    kind="requirement",
+                    source="acme.b",
+                    name="acme.d",
+                    before="^1.0.0",
+                    after="=1.0.0",
+                ),
+                report["changes"],
+            )
+            impact = next(
+                row
+                for row in report["changes"]
+                if row["kind"] == "impact" and row["name"] == "acme.d"
+            )
+            paths = [["acme.a", "acme.b", "acme.d"], ["acme.a", "acme.c", "acme.d"]]
+            self.assertEqual(impact["before"], paths)
+            self.assertEqual(impact["after"], paths)
+            # Exercise the v2 cursor on a real graph, including refusal on
+            # mixed receipt versions and full inventory reconstruction.
+            first = json.loads(review.page(wire, None, 2048))
+            self.assertEqual(
+                first["schema"], "semaprax.project-dependency-review-page.v2"
+            )
+            self.assertIsNotNone(first["next"])
+            stale = review.encode(
+                {**report, "schema": "semaprax.project-dependency-review.v1"}
+            )
+            with self.assertRaisesRegex(ValueError, "stale"):
+                review.page(stale, first["next"], 2048)
+            replayed = first["rows"][:]
+            while first["next"]:
+                part = review.page(wire, first["next"], 2048)
+                self.assertLessEqual(len(part), 2048)
+                first = json.loads(part)
+                self.assertEqual(first["offset"], len(replayed))
+                replayed.extend(first["rows"])
+            self.assertEqual(replayed, report["changes"])
+            measurement = measure.measure(
+                Path(SPX), *projects, scratch, 8192, impact=True
+            )
+            self.assertEqual(measurement["total"], report["total"])
+            self.assertTrue(all(page["bytes"] <= 8192 for page in measurement["pages"]))
+            print(
+                "diamond impact measurement: " + json.dumps(measurement, sort_keys=True)
+            )
+
+            receipt = scratch / "receipt.json"
+            receipt.write_bytes(wire)
+            command = [
+                sys.executable,
+                "-I",
+                "-B",
+                str(Path(review.__file__).resolve()),
+                "--compiler",
+                SPX,
+                "--before",
+                str(projects[0]),
+                "--after",
+                str(projects[1]),
+                "--scratch",
+                str(scratch),
+                "--impact",
+                "--verify",
+                str(receipt),
+                "--full",
+            ]
+            verified = subprocess.run(command, capture_output=True, timeout=180)
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertEqual(verified.stdout, wire)
+            manifest = projects[1] / "semaprax.toml"
+            manifest.write_text(
+                manifest.read_text().replace('acme.a = "^1.0.0"', 'acme.a = "=1.0.0"')
+            )
+            stale = subprocess.run(command, capture_output=True, timeout=180)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertEqual(stale.stdout, b"")
+            self.assertIn(b"stale or different receipt", stale.stderr)
+
+            original = manifest.read_text()
+            manifest.write_text(original + 'acme.e = "vendor/acme.e.json"\n')
+            with self.assertRaisesRegex(ValueError, "invalid dependency inventory"):
+                review.generate(Path(SPX), *projects, scratch, impact=True)
+
     def test_two_subjects_and_tamper(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -240,6 +477,21 @@ acme.vec = "vendor/acme-vec.subject.json"
             self.assertNotEqual(
                 doc["before"]["subjects"][0]["sha256"],
                 doc["after"]["subjects"][0]["sha256"],
+            )
+            impact_doc = json.loads(
+                review.generate(compiler, *projects, root, impact=True)
+            )
+            self.assertEqual(
+                impact_doc["schema"], "semaprax.project-dependency-review.v2"
+            )
+            impact = next(x for x in impact_doc["changes"] if x["kind"] == "impact")
+            self.assertEqual(impact["before"], [["acme.vec"]])
+            self.assertEqual(impact["after"], [["acme.vec"]])
+            self.assertEqual(
+                json.loads(review.page(review.encode(impact_doc), None, 8192))[
+                    "schema"
+                ],
+                "semaprax.project-dependency-review-page.v2",
             )
             manifest_path = projects[1] / "semaprax.toml"
             original = manifest_path.read_text()

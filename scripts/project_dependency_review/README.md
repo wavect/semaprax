@@ -78,3 +78,37 @@ byte budget. A separate range-only run with `=1.0.0` yielded one declaration
 change. The tests also combine both changes, reject an unsatisfied `^2.0.0`
 and refuse a malformed subject. Neither the fixture binary nor generated
 package files belong in Git.
+
+## Optional dependency impact
+
+Add `--impact` to request `semaprax.project-dependency-review.v2` and v2
+pages. The default v1 receipt and page protocol remain unchanged. Pass the
+same flag when verifying a v2 receipt or resuming its pages. The additional
+`requirement` rows compare the declared package and range on each supplied
+subject edge. The `impact` rows show before and after root-to-subject paths for
+changed subjects and subjects whose paths changed. A diamond lists both paths.
+Paths describe the supplied, checked graph, not behavioral compatibility or an
+independent resolution result. Direct manifest declarations without a supplied
+subject are outside that graph. A missing subject edge, malformed or duplicate
+requirement, unreachable subject, or cycle refuses the report. The existing
+four-subject bound applies and rows must fit the requested page budget whole.
+Both snapshots are replayed as usual before reporting.
+
+The optional real-subject test also builds a four-subject diamond at the
+helper's admitted subject limit, changes the leaf bytes and one parent range,
+checks both root-to-leaf paths, reconstructs the measured v2 pages, and verifies
+that a previously valid receipt becomes stale after a manifest edit. It prints
+the measured UTF-8 bytes when run. Run the existing real-subject command above
+with `TMPDIR` set to an existing scratch directory on the SSD, for example:
+
+```sh
+TMPDIR="$SSD_TMP" SPX="$SPX" SPX_SUBJECT_HELPER="$SSD_TMP/subject_fixture" \
+  python3 -I -B -m unittest discover -s scripts/project_dependency_review -p test_review.py
+```
+
+For retained projects, `measure.py --impact` measures v2 pages with the same
+arguments as the ordinary measurement command. The [local replay](diamond-local.json) returned all five changes in a
+2,683-byte page against a 7,785-byte full receipt. The real test also
+reconstructs the same changes under a 2,048-byte limit and rejects a
+continuation from another receipt. Each measurement binds one temporary
+fixture and compiler. Its hashes depend on those inputs.

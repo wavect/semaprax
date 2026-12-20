@@ -333,7 +333,89 @@ def changes(old, new):
     return rows
 
 
-def generate(compiler, before, after, scratch):
+def impact_graph(snapshot):
+    """Describe only edges between supplied, compiler-checked subjects."""
+    subjects = {row["name"]: row for row in snapshot["subjects"]}
+    require(len(subjects) == len(snapshot["subjects"]), "duplicate subject")
+    edges = {}
+    for name, subject in sorted(subjects.items()):
+        rows = subject["dependencies"]
+        require(type(rows) is list, "invalid dependency requirements")
+        seen = set()
+        for row in rows:
+            require(
+                type(row) is dict
+                and set(row) == {"package", "range"}
+                and type(row["package"]) is str
+                and bool(row["package"])
+                and type(row["range"]) is str
+                and bool(row["range"])
+                and row["package"] not in seen,
+                "invalid or duplicate dependency requirement",
+            )
+            target = row["package"]
+            require(
+                target in subjects, "subject dependency missing from supplied closure"
+            )
+            seen.add(target)
+            edges[(name, target)] = row["range"]
+
+    paths = {name: [] for name in subjects}
+    adjacency = {name: [] for name in subjects}
+    for source, target in sorted(edges):
+        adjacency[source].append(target)
+
+    def visit(name, path):
+        require(name not in path, "cyclic subject dependency graph")
+        path = path + [name]
+        require(len(path) <= len(subjects), "dependency path exceeds bound")
+        paths[name].append(path)
+        for child in adjacency[name]:
+            visit(child, path)
+
+    # Manifest declarations without supplied subjects are outside this graph.
+    for root in sorted(
+        row["name"] for row in snapshot["declared"] if row["name"] in subjects
+    ):
+        visit(root, [])
+    require(all(paths.values()) or not subjects, "unreachable supplied subject")
+    return edges, paths
+
+
+def impact_changes(old, new):
+    old_edges, old_paths = impact_graph(old)
+    new_edges, new_paths = impact_graph(new)
+    result = []
+    for source, target in sorted(old_edges.keys() | new_edges.keys()):
+        before, after = old_edges.get((source, target)), new_edges.get((source, target))
+        if before != after:
+            result.append(
+                dict(
+                    kind="requirement",
+                    source=source,
+                    name=target,
+                    before=before,
+                    after=after,
+                )
+            )
+    old_subjects = {row["name"]: row for row in old["subjects"]}
+    new_subjects = {row["name"]: row for row in new["subjects"]}
+    for name in sorted(old_subjects.keys() | new_subjects.keys()):
+        if old_subjects.get(name) != new_subjects.get(name) or old_paths.get(
+            name, []
+        ) != new_paths.get(name, []):
+            result.append(
+                dict(
+                    kind="impact",
+                    name=name,
+                    before=old_paths.get(name, []),
+                    after=new_paths.get(name, []),
+                )
+            )
+    return result
+
+
+def generate(compiler, before, after, scratch, impact=False):
     require(scratch.is_absolute() and scratch.is_dir(), "absolute scratch required")
     binary = file_digest(compiler)
 
@@ -350,6 +432,8 @@ def generate(compiler, before, after, scratch):
         "project snapshots changed",
     )
     rows = changes(old, new)
+    if impact:
+        rows.extend(impact_changes(old, new))
     report = dict(
         schema="semaprax.project-dependency-review.v1",
         authority="none",
@@ -371,6 +455,11 @@ def generate(compiler, before, after, scratch):
             "no_execution_or_authority",
         ],
     )
+    if impact:
+        report["schema"] = "semaprax.project-dependency-review.v2"
+        report["nonclaims"].append(
+            "dependency_paths_are_not_compatibility_or_resolution"
+        )
     wire = encode(report)
     require(len(wire) <= MAX_REPORT, "report exceeds limit")
     return wire
@@ -394,7 +483,11 @@ def page(full, after, budget):
     def render(end):
         return encode(
             dict(
-                schema="semaprax.project-dependency-review-page.v1",
+                schema=(
+                    "semaprax.project-dependency-review-page.v2"
+                    if report.get("schema") == "semaprax.project-dependency-review.v2"
+                    else "semaprax.project-dependency-review-page.v1"
+                ),
                 authority="none",
                 receipt=identity,
                 compiler=report["compiler"],
@@ -433,6 +526,7 @@ def main():
     for name in ("compiler", "before", "after", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--impact", action="store_true")
     parser.add_argument("--after-cursor")
     parser.add_argument("--max-bytes", type=int, default=8192)
     parser.add_argument("--verify", type=Path)
@@ -450,7 +544,9 @@ def main():
             prior = args.verify.read_bytes()
         else:
             prior = None
-        wire = generate(args.compiler, args.before, args.after, args.scratch)
+        wire = generate(
+            args.compiler, args.before, args.after, args.scratch, args.impact
+        )
         require(prior is None or wire == prior, "stale or different receipt")
         sys.stdout.buffer.write(
             wire if args.full else page(wire, args.after_cursor, args.max_bytes)

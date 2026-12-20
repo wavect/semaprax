@@ -10,6 +10,10 @@ identifies the release binary, scratch requirements and isolation.
 The [first](AILANG-REVIEW.md) and [second](AILANG-SECOND-REVIEW.md)
 reviews cover contracts, discovery, mutations, permissions and static budgets.
 
+[Review IV](AILANG-FOURTH-REVIEW.md) revisits the thirteen-marker refusal,
+adds an editor Quick Fix, traces shared package dependencies and checks
+transcript publication after the operation budgets described here.
+
 ## Decide whether to offer a repair
 
 AILANG shares [quick fixes](https://github.com/sunholo-data/ailang/blob/9fad89efdb6eb53162d8a55c8551a0a13762613b/internal/quickfix/quickfix.go#L47-L158)

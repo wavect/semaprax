@@ -2,6 +2,10 @@
 
 All notable changes to the Semaprax Visual Studio Code extension are documented here.
 
+## Unreleased
+
+- Offer a checked Quick Fix for the complete unsaved standalone buffer when live diagnostics are enabled. Recheck the compiler preview before exposing edits.
+
 ## 0.1.0
 
 Initial Marketplace-ready preview release.

@@ -70,10 +70,22 @@ only detect observable drift and cannot replace that authentication.
 The hosted interpreter also tracks nested function calls. The C emitter
 places counts in command state. The Wasm emitter resets private counters
 on entry under the existing non-reentrant wrapper contract.
+`HostedPublicationPolicy` gates both transcripts after ordinary settlement
+and operation minima. The hosted wrapper, generated C runner and Core Wasm
+wrapper implement the same refusal order. The host can observe earlier
+staging in its own memory. No authority follows from the policy.
+
+The [dependency review](../scripts/project_dependency_review/README.md)
+builds optional v2 impact paths from compiler-checked supplied subjects.
+Its external report can select neither package content nor an upgrade.
 
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
 `src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
 preview to both source and candidate digests. It holds no write authority.
+`check_with_diagnostics` returns the checked program and warnings from a
+single verification. The [Quick Fix provider](../editors/vscode/TECHNICAL.md#checked-quick-fix)
+independently reconstructs the candidate at byte and UTF-16 offsets before
+offering an editor-owned edit.
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
 [standalone call sites](EDITOR-CALL-SITES-V1.md). Rename also requires the
 existing semantic patch preflight. The VS Code client checks the digest and

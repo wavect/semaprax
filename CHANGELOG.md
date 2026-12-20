@@ -1,3 +1,10 @@
+## Checked editor batches and transcript release (2026-12-20)
+
+- Offer up to 128 eligible comment edits in one checked batch and expose it through VS Code Quick Fix.
+- Report named requirement changes and all paths to affected local dependencies.
+- Check channel and byte limits before releasing hosted, native or Core Wasm command output.
+- [Replay the fourth AILANG comparison](docs/AILANG-FOURTH-REVIEW.md) with caller-selected binaries.
+
 ## Contract replay, editor inspection and compiled command budgets (2026-12-20)
 
 - Enforce opt-in invocation limits on emitted native and Core Wasm line commands.

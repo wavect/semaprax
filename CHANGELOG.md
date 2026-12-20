@@ -1,3 +1,10 @@
+## Interactive repairs and checked editor suggestions (2026-12-20)
+
+- [Keep sketches open](docs/EDITOR-SKETCH-V1.md#keep-a-batch-open) and [complete missing call arguments](docs/EDITOR-COMPLETE-V1.md).
+- [Gate warnings and preview verified lint fixes](docs/LINT-V1.md#preview-a-checked-repair) without changing source files.
+- [Find declarations and check links](docs/DOC-PROJECTION-V1.md#exact-lookup-and-checked-references) across authenticated modules.
+- [Compare live repair exchanges](docs/THERA-SESSION-REVIEW.md) with Thera, including a control that charges nothing for transmitting edits.
+
 ## Verified draft repairs and documentation examples (2026-12-20)
 
 - [Request compact diagnostics or checked spelling proposals](docs/EDITOR-SKETCH-V1.md#compact-json-and-proposed-repairs) for a batch of drafts.

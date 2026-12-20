@@ -4,6 +4,8 @@ See the [study](../../../docs/THERA-REVIEW.md) for conclusions and scope.
 The [installed compiler follow-up](INSTALLED.md) has separate replay instructions.
 The [third study](WORKFLOWS.md) counts whole exchanges and checks failure recovery.
 The [fourth study](FEEDBACK.md) measures repair cycles and lints standalone examples.
+The [fifth study](REPAIRS.md) exercises spelling proposals and example values.
+The [sixth study](SESSIONS.md) holds a batch open and rechecks lint previews.
 This directory is an opt-in experiment outside the official adapter matrix.
 Use a trusted checkout, tools, fixtures and private SSD scratch on Darwin
 arm64. The commands run local programs with the operator's permissions.

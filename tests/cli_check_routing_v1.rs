@@ -698,3 +698,214 @@ fn doc_examples_malformed_or_oversized_input_never_emits_a_partial_report() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn lint_fatal_warnings_preserves_reports_and_promotes_both_sources() {
+    let root = fixture();
+    let many = format!(
+        "module lint; @id(\"app.main\") fn main()->i64 {{ {} 1 }}",
+        "2; ".repeat(70)
+    );
+    for (source, normal, fatal) in [
+        (VALID, 0, 0),
+        ("module route.valid; fn main() -> i64 { 42 }\n", 0, 1),
+        (&many, 0, 1),
+        (INVALID, 1, 1),
+    ] {
+        fs::write(root.join("lint.spx"), source).unwrap();
+        for json in [false, true] {
+            let mut advisory = vec!["lint.spx", "--lint"];
+            let mut strict = vec!["lint.spx", "--lint", "--fatal-warnings"];
+            if json {
+                advisory.push("--json");
+                strict.push("--json");
+            }
+            let original = cli(&root, &advisory);
+            let gated = cli(&root, &strict);
+            assert_eq!(original.status.code(), Some(normal), "{original:?}");
+            assert_eq!(gated.status.code(), Some(fatal), "{gated:?}");
+            assert_eq!(original.stdout, gated.stdout);
+            assert_eq!(original.stderr, gated.stderr);
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn lint_plan(root: &Path, source: &str, status: i32) -> serde_json::Value {
+    fs::write(root.join("lint.spx"), source).unwrap();
+    let args = ["lint.spx", "--lint", "--fix-plan", "--json"];
+    let result = cli(root, &args);
+    assert_eq!(result.status.code(), Some(status), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(fs::read_to_string(root.join("lint.spx")).unwrap(), source);
+    let doc: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(doc["schema"], "semaprax.lint-fix.v1");
+    assert_eq!(
+        doc["source"],
+        semaprax::audit_capsule::sha256_digest(source.as_bytes())
+    );
+    doc
+}
+
+fn lint_preview(root: &Path, plan: &serde_json::Value) -> Output {
+    cli(
+        root,
+        &[
+            "lint.spx",
+            "--lint",
+            "--fix-preview",
+            plan["source"].as_str().unwrap(),
+        ],
+    )
+}
+
+#[test]
+fn lint_fix_plan_replays_exact_bytes_preserving_comments_and_manual_findings() {
+    let root = fixture();
+    let source = r#"// café 🐝
+module lint;
+@id("app.main")
+fn main() -> i64 {
+    1 + 2;
+    true;
+    let orphan = 4;
+    9; // preserve this explanation
+    let _hint = 8;
+    _hint + 1
+}
+"#
+    .replace('\n', "\r\n");
+    let plan = lint_plan(&root, &source, 0);
+    assert_eq!(plan, lint_plan(&root, &source, 0));
+    assert_eq!(plan["status"], "ready", "{plan}");
+    assert_eq!(plan["total"], 5);
+    assert_eq!(plan["candidate"]["remaining"], 2);
+    assert_eq!(plan["manual"][0]["reason"], "requires_isolated_line");
+    assert_eq!(plan["manual"][1]["reason"], "requires_rename");
+    let start = source.find("    1 + 2;").unwrap();
+    assert_eq!(
+        plan["edits"][0],
+        serde_json::json!({"code":"SPX-LINT001","line":5,"start":start,"end":start+"    1 + 2;\r\n".len(),"replacement":""})
+    );
+    assert_eq!(plan["edits"][2]["start"], source.find("orphan").unwrap());
+    assert_eq!(plan["edits"][2]["replacement"], "_");
+    let expected = source
+        .replace("    1 + 2;\r\n    true;\r\n", "")
+        .replace("let orphan", "let _orphan");
+    let preview = lint_preview(&root, &plan);
+    assert!(
+        preview.status.success() && preview.stderr.is_empty(),
+        "{preview:?}"
+    );
+    assert_eq!(preview.stdout, expected.as_bytes());
+    assert_eq!(
+        plan["candidate"]["source"],
+        semaprax::audit_capsule::sha256_digest(preview.stdout.as_slice())
+    );
+    assert_eq!(
+        plan["candidate"]["revision"],
+        semaprax::graph::revision(&semaprax::parse(&expected, "lint.spx").unwrap())
+    );
+    assert_eq!(fs::read_to_string(root.join("lint.spx")).unwrap(), source);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    let human = cli(&root, &["lint.spx", "--lint", "--fix-plan"]);
+    assert!(human.status.success() && human.stderr.is_empty());
+    let text = String::from_utf8(human.stdout).unwrap();
+    assert!(
+        text.contains("delete line")
+            && text.contains("insert _")
+            && text.contains("requires_rename")
+    );
+    let again = lint_plan(&root, &expected, 0);
+    assert_eq!(again["status"], "manual");
+    assert_eq!(again["edits"], serde_json::json!([]));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_fix_plan_suppresses_name_collisions_reserved_names_and_shared_lines() {
+    let root = fixture();
+    let source = r#"module lint;
+@id("app.main") fn main() -> i64 {
+    let _taken = 2;
+    let taken = 1;
+    let if1 = 7;
+    1; 2;
+    9 / 0;
+    42
+}"#;
+    let doc = lint_plan(&root, source, 0);
+    assert_eq!(doc["status"], "manual", "{doc}");
+    assert_eq!(doc["total"], 4);
+    assert_eq!(doc["manual"][0]["reason"], "name_collision");
+    assert_eq!(doc["manual"][1]["reason"], "reserved_name");
+    assert_eq!(doc["manual"][2]["reason"], "requires_isolated_line");
+    assert_eq!(doc["manual"][3]["reason"], "requires_isolated_line");
+    assert_eq!(doc["edits"], serde_json::json!([]));
+    assert!(doc["candidate"].is_null());
+    let clean = lint_plan(&root, VALID, 0);
+    assert_eq!(clean["status"], "clean");
+    let preview = lint_preview(&root, &clean);
+    assert_eq!(preview.status.code(), Some(1));
+    assert!(preview.stdout.is_empty());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_fix_plan_rejects_truncation_new_findings_and_lost_reads() {
+    let root = fixture();
+    for (body, reason) in [
+        ("let n = 1;\n    n;".to_owned(), "lint_findings_changed"),
+        ("let _n = 1;\n    _n;".to_owned(), "lint_findings_changed"),
+        ("1;\n".repeat(65), "too_many_findings"),
+    ] {
+        let source =
+            format!("module lint; @id(\"app.main\") fn main() -> i64 {{\n    {body}\n    42\n}}\n");
+        let doc = lint_plan(&root, &source, 1);
+        assert_eq!(doc["status"], "refused");
+        assert_eq!(doc["reason"], reason, "{doc}");
+        assert_eq!(doc["edits"], serde_json::json!([]));
+        assert!(doc["candidate"].is_null());
+        let preview = lint_preview(&root, &doc);
+        assert_eq!(preview.status.code(), Some(1));
+        assert!(preview.stdout.is_empty());
+        assert_eq!(fs::read_to_string(root.join("lint.spx")).unwrap(), source);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_fix_preview_refuses_stale_even_when_graph_revision_matches() {
+    let root = fixture();
+    let source = "module lint; fn main() -> i64 {\n    2;\n    42\n}\n";
+    let doc = lint_plan(&root, source, 0);
+    assert_eq!(doc["status"], "ready", "{doc}");
+    let drifted = format!("\n{source}");
+    let fresh = lint_plan(&root, &drifted, 0);
+    assert_eq!(doc["revision"], fresh["revision"]);
+    assert_ne!(doc["source"], fresh["source"]);
+    let refused = lint_preview(&root, &doc);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("stale_source"));
+    assert_eq!(fs::read_to_string(root.join("lint.spx")).unwrap(), drifted);
+    for args in [
+        &["lint.spx", "--lint", "--fix-preview", "sha256:abc"][..],
+        &["lint.spx", "--lint", "--fix-preview", "digest", "--json"],
+        &["lint.spx", "--lint", "--fix-preview"],
+        &["lint.spx", "--lint", "--fix-plan", "--fatal-warnings"],
+        &["lint.spx", "--lint", "--json", "--fatal-warnings"],
+    ] {
+        let out = cli(&root, args);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+    }
+    for source in [INVALID, "module lint; fn main() -> i64 { missing }"] {
+        fs::write(root.join("lint.spx"), source).unwrap();
+        let out = cli(&root, &["lint.spx", "--lint", "--fix-plan", "--json"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("semaprax.lint-fix.v1"));
+        assert_eq!(fs::read_to_string(root.join("lint.spx")).unwrap(), source);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

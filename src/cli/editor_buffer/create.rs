@@ -224,7 +224,14 @@ fn sketch(input: &str) -> Result<String, Problem> {
 // The input is already bounded by MAX_INPUT. Stage everything privately.
 // Check-only mode charges the same byte budget and skips only publication.
 pub(super) fn sketches(input: &str, operation: &str) -> Result<String, usize> {
-    let batch = operation != "sketch";
+    let (output, count) = checked_batch(input, operation != "sketch")?;
+    if operation == "sketch-check" {
+        return Ok(format!("ok {count}\n"));
+    }
+    Ok(output)
+}
+
+pub(super) fn checked_batch(input: &str, batch: bool) -> Result<(String, usize), usize> {
     let mut count = 0;
     let mut output = String::new();
     for (i, member) in input.split(SEPARATOR).enumerate() {
@@ -241,10 +248,7 @@ pub(super) fn sketches(input: &str, operation: &str) -> Result<String, usize> {
         }
         output.push_str(&text);
     }
-    if operation == "sketch-check" {
-        return Ok(format!("ok {count}\n"));
-    }
-    Ok(output)
+    Ok((output, count))
 }
 
 fn wire_len(text: &str, batch: bool) -> usize {
@@ -305,7 +309,7 @@ fn plan(
     source: &str,
     edits: &[(usize, Range<usize>, String)],
     failures: usize,
-) -> Result<Vec<serde_json::Value>, u8> {
+) -> Result<String, u8> {
     let refuse = || {
         eprintln!("editor-buffer sketch-review cannot verify a complete repair");
         1u8
@@ -322,10 +326,47 @@ fn plan(
     {
         return Err(refuse());
     }
-    Ok(edits
-        .iter()
-        .map(|(n, range, name)| json!([n, range.start, range.end, name]))
-        .collect())
+    Ok(candidate)
+}
+
+pub(super) struct Proposal {
+    pub digest: String,
+    pub candidate: Option<String>,
+    pub report: serde_json::Value,
+}
+
+struct Findings {
+    members: usize,
+    failures: Vec<serde_json::Value>,
+    edits: Vec<(usize, Range<usize>, String)>,
+}
+
+fn digest(source: &str) -> String {
+    format!(
+        "{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
+    )
+}
+
+impl Findings {
+    fn propose(&self, source: &str) -> Result<Proposal, u8> {
+        let candidate = plan(source, &self.edits, self.failures.len())?;
+        let rows: Vec<_> = self
+            .edits
+            .iter()
+            .map(|(n, r, name)| json!([n, r.start, r.end, name]))
+            .collect();
+        let digest = digest(source);
+        Ok(Proposal {
+            report: json!(["se1", digest, self.members, rows]),
+            digest,
+            candidate: (!rows.is_empty()).then_some(candidate),
+        })
+    }
+}
+
+pub(super) fn proposal(source: &str) -> Result<Proposal, u8> {
+    inspect(source, Review::Edits)?.propose(source)
 }
 
 fn compact(row: &serde_json::Value) -> serde_json::Value {
@@ -345,8 +386,7 @@ fn compact(row: &serde_json::Value) -> serde_json::Value {
     ])
 }
 
-// A report never changes the validation status of the submitted bytes.
-pub(super) fn review(source: &str, budget: usize, mode: Review) -> Result<(), u8> {
+fn inspect(source: &str, mode: Review) -> Result<Findings, u8> {
     let mut edits = Vec::new();
     let members = source.split(SEPARATOR).count();
     if members > MAX_MEMBERS {
@@ -374,29 +414,34 @@ pub(super) fn review(source: &str, budget: usize, mode: Review) -> Result<(), u8
         }
         base += input.len() + SEPARATOR.len();
     }
+    Ok(Findings {
+        members,
+        failures,
+        edits,
+    })
+}
+
+// A report never changes the validation status of the submitted bytes.
+pub(super) fn review(source: &str, budget: usize, mode: Review) -> Result<(), u8> {
+    let findings = inspect(source, mode)?;
+    let members = findings.members;
+    let failures = &findings.failures;
     let bytes = if mode == Review::Brief {
-        concise(members, &failures).into_bytes()
+        concise(members, failures).into_bytes()
     } else {
-        let hex = format!(
-            "{:x}",
-            semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
-        );
         let report = match mode {
             Review::Full => super::envelope(
                 "sketch-review",
-                &format!("sha256:{hex}"),
+                &format!("sha256:{}", digest(source)),
                 json!({"members":members,"failures":failures}),
             ),
             Review::Compact => json!([
                 "sr1",
-                hex,
+                digest(source),
                 members,
                 failures.iter().map(compact).collect::<Vec<_>>()
             ]),
-            Review::Edits => {
-                let rows = plan(source, &edits, failures.len())?;
-                json!(["se1", hex, members, rows])
-            }
+            Review::Edits => findings.propose(source)?.report,
             Review::Brief => unreachable!(),
         };
         let mut bytes = serde_json::to_vec(&report).map_err(|_| 1u8)?;

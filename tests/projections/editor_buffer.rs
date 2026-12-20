@@ -1,10 +1,14 @@
 //! One-shot in-memory editor projections over exact stdin bytes.
 #[path = "editor_buffer/calls.rs"]
 mod calls;
+#[path = "editor_buffer/complete.rs"]
+mod complete;
 #[path = "editor_buffer/hierarchy.rs"]
 mod hierarchy;
 #[path = "editor_buffer/hints.rs"]
 mod hints;
+#[path = "editor_buffer/session.rs"]
+mod session;
 #[path = "editor_buffer/sketch.rs"]
 mod sketch;
 #[path = "editor_buffer/sketch_edits.rs"]

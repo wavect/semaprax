@@ -8,6 +8,9 @@ use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/repair.rs"]
+mod repair;
+
 const MAX_SHOWN: usize = 64;
 const MAX_INPUT: u64 = 1 << 20;
 const MAX_PATH: usize = 1024;
@@ -19,9 +22,7 @@ pub(super) fn selected(args: &[String]) -> bool {
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let path = Path::new(&args[1]);
-    let json = matches!(&args[3..], [flag] if flag == "--json");
-    if (!json && args.len() != 3)
-        || args[1].is_empty()
+    if args[1].is_empty()
         || args[1].len() > MAX_PATH
         || args[1].starts_with('-')
         || cli::project::is_project_manifest(path)
@@ -32,6 +33,23 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("{USAGE}");
         return Err(2);
     }
+    let mut flags = &args[3..];
+    let json = flags.last().is_some_and(|flag| flag == "--json");
+    if json {
+        flags = &flags[..flags.len() - 1];
+    }
+    let fatal = match flags {
+        [] => false,
+        [flag] if flag == "--fatal-warnings" => true,
+        [flag] if flag == "--fix-plan" => return repair::run(path, json, None),
+        [flag, digest] if flag == "--fix-preview" && !json => {
+            return repair::run(path, false, Some(digest))
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return Err(2);
+        }
+    };
     let program = load(path).map_err(|errors| report(&errors, json))?;
     let analysis = hir::analyze(&program);
     report_all(&analysis.diagnostics, json);
@@ -62,6 +80,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         println!(
             "verified {path} ({revision})\nlint warnings {total}, shown {shown}, omitted {omitted}"
         );
+    }
+    if fatal && (total != 0 || !analysis.diagnostics.is_empty()) {
+        return Err(1);
     }
     Ok(())
 }

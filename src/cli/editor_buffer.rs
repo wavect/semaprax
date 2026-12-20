@@ -1,4 +1,4 @@
-//! One-shot in-memory source projections. Stdin is the only source authority.
+//! In-memory source projections. Stdin is the only source authority.
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -7,12 +7,14 @@ const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
 mod calls;
 mod compact_source;
+mod complete;
 mod create;
 mod explain;
 mod explain_context;
 mod hierarchy;
 mod hints;
 mod outline;
+mod session;
 mod suggest;
 mod triage;
 
@@ -23,6 +25,12 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         return Err(2);
     };
     let tail = &args[1..];
+    if operation == "complete" {
+        return complete::run(tail);
+    }
+    if operation == "sketch-session" {
+        return session::run(tail);
+    }
     if operation == "calls" {
         return calls::run(tail);
     }

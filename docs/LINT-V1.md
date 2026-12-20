@@ -1,10 +1,12 @@
-# Standalone advisory lint v1
+# Standalone lint v1
 
 Run an explicit lint pass when reviewing a standalone module.
 
 ```sh
 semaprax check example.spx --lint
 semaprax check example.spx --lint --json
+semaprax check example.spx --lint --fatal-warnings --json
+semaprax check example.spx --lint --fix-plan --json
 ```
 
 The pass runs ordinary source verification and HIR resolution first.
@@ -59,11 +61,12 @@ Supply a regular source file of at most 1 MiB at the input metadata check.
 Keep it stable for the duration of the invocation. The path is limited to
 1,024 UTF-8 bytes. Directories, `semaprax.toml`, missing files, paths
 beginning with a hyphen and unsupported argument combinations are refused.
-Use the explicit order shown above. The only optional trailing flag
-is `--json`.
+Use the explicit order shown above. `--fatal-warnings`, `--fix-plan` and
+`--fix-preview` are mutually exclusive. The advisory, fatal and planning
+modes allow an optional final `--json` flag.
 
-The CLI emits ordinary compiler diagnostics first. It then emits up to
-64 lint warnings ordered by source byte range and code. That cap applies
+The advisory and fatal modes emit ordinary compiler diagnostics first,
+then up to 64 lint warnings ordered by source byte range and code. The cap applies
 only to the three lint rules. Human diagnostics go to stderr with the
 verified summary and warning counts on stdout. In JSON mode stdout
 contains one JSON object per line. Each advisory uses the compiler's
@@ -76,7 +79,70 @@ following `lint` value indicates six additional findings.
 {"schema":"semaprax.lint.v1","total":70,"shown":64,"omitted":6}
 ```
 
-Exit 0 includes verified source with warnings. Exit 1 indicates compiler
-failure. Exit 2 indicates invalid lint arguments or input selection.
+By default, verified source with warnings exits 0. The optional
+`--fatal-warnings` switch changes the exit code to 1 if any compiler
+warning or lint finding exists, including omitted findings. Reports stay
+byte-identical. The `verified` status records source verification. Check the
+exit code separately for the warning policy. Compilation failures still exit
+1. Invalid arguments or input selection exit 2.
+
+## Preview a checked repair
+
+Use `semaprax check example.spx --lint --fix-plan --json` to obtain a
+`semaprax.lint-fix.v1` object. Copy its `source` digest into the preview
+command. The following example uses `jq` to select only a ready plan.
+
+```sh
+digest=$(semaprax check example.spx --lint --fix-plan --json |
+  jq -er 'select(.status == "ready") | .source') &&
+  semaprax check example.spx --lint --fix-preview "$digest"
+```
+
+Preview emits the exact proposed UTF-8 module on stdout. Inspect it before
+choosing whether to apply the change. Never redirect stdout over the input
+file. Neither command modifies files or accepts externally supplied edits.
+
+The planner reads one bounded source snapshot and runs normal parsing
+and HIR analysis. Invalid modules produce ordinary compiler diagnostics and
+exit 1 without a plan. The `source` field is SHA-256 over the original
+bytes, including comments and line endings. The `revision` field records
+the graph revision. Two source spellings may share a graph revision.
+Preview checks the supplied source digest before analysis, regenerates
+and validates the proposal, then rereads the file and checks the original
+bytes before emitting the candidate. A stale input exits 1 with
+`stale_source` and no candidate. Use the same compiler for both invocations.
+
+Both `edits` and `manual` use the original UTF-8 byte coordinates. Each row
+records the rule `code`, one-based `line` and zero-based half-open range
+`start` through `end`. A replacement of `""` removes the whole range.
+An insertion has equal start and end. Apply edits in one pass over the
+original bytes in array order. Manual rows carry a review `reason`.
+
+| Rule | Mechanical proposal | Manual review |
+| --- | --- | --- |
+| `SPX-LINT001` | Delete an isolated inert statement line including its semicolon, indentation and line ending. | `requires_isolated_line` for comments, shared lines or ambiguous delimiters. |
+| `SPX-LINT002` | None. | `requires_rename` because the declaration and its reads need coordinated edits. |
+| `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
+
+Every proposed batch must parse, verify and resolve again. Compiler
+diagnostics must match by code, severity, path, text, help and shifted
+byte range. The lint pass must reproduce exactly the remaining findings
+at their shifted ranges. Deleting the sole read of a literal local can
+expose a new unused warning, so this batch refuses with
+`lint_findings_changed`. A lost existing warning also refuses. Rechecking
+preserves the stated diagnostic guarantees. Review the intended behavior
+of the program before accepting the changes.
+
+| Plan status | Meaning | Plan exit |
+| --- | --- | --- |
+| `ready` | Checked edits and a `candidate` with source digest, graph revision and remaining lint count. Some findings may require manual review. | 0 |
+| `manual` | All findings need review. | 0 |
+| `clean` | No lint findings. Compiler warnings may still exist. | 0 |
+| `refused` | The batch exceeds 64 findings, has overlapping edits, exceeds 1 MiB after editing, or fails revalidation. A `reason` identifies the refusal. | 1 |
+
+Only `ready` includes edits or a non-null `candidate`. Preview exits 1
+without source output for all other statuses. Malformed digests or
+incompatible options exit 2.
+
 The focused [CLI regression cases](../tests/cli_check_routing_v1.rs)
 use the `lint_` filter.

@@ -169,3 +169,67 @@ recheck the result. A successfully checked name can still differ from the
 author's intent. The command never writes, executes or publishes source.
 [Regression cases](../tests/projections/editor_buffer/sketch_edits.rs)
 cover nested and length-changing edits, drift, ties and failed rechecks.
+
+## Keep a batch open
+
+Use `semaprax editor-buffer sketch-session <max-bytes>` on a private,
+single-writer pipe to inspect a proposed repair before accepting it.
+Only this process holds the batch. The operation has no source path,
+execution or publication authority. Closing stdin discards its state.
+
+Send a decimal byte length and LF, then exactly that many raw UTF-8 bytes.
+The initial batch has the same 64 KiB input, 16 member, 1 MiB canonical
+output and validation limits as `sketch-review --edits`. The first
+reply is that operation's complete `se1` array with LF. Generation zero
+holds the **original** bytes, even when the reply contains proposed edits.
+An empty list means the submitted batch passed. A rejected member without
+a verified repair terminates opening with exit 1 and no stdout.
+
+For example, this opens a valid draft, replaces the last digit, and reads
+the resulting generation. The original source has no final LF.
+
+```sh
+draft='probe app
+return 41'
+printf '%s\n%sedit 0 18 19 1\n2read 1\n' "${#draft}" "$draft" |
+  semaprax editor-buffer sketch-session 4096
+```
+
+Commands have ASCII headers of up to 128 bytes including LF. Use decimal
+unsigned integers, with a single space between fields. A body follows
+its header directly and needs no separator before the next request.
+Allow up to 64 commands after opening. Wait for the flushed reply to
+each command before sending the next one.
+
+| Header before LF | Meaning |
+| --- | --- |
+| `accept 0 HEX` | Apply every pending edit after checking generation and the exact opening digest. |
+| `edit G START END SIZE` | Replace `[START,END)` in generation G with SIZE raw bytes after LF. Insert when START equals END. Delete with SIZE zero. |
+| `read G` | Request the current raw batch. The reply is its byte length, LF and exactly those bytes. |
+
+Every edit uses byte offsets in the current **sketch** batch, including
+the separators. Both endpoints must be UTF-8 boundaries. Each successful
+mutation rechecks the entire candidate batch, advances the generation
+by one and clears any opening proposal. The response is `ok G COUNT`
+and LF with the new generation and member count. No previous generation
+can be read or reused. A checked repair still needs review for intent.
+
+| Refusal before LF | Meaning |
+| --- | --- |
+| `stale` | Wrong generation or mismatched pending digest |
+| `none` | No opening proposal remains |
+| `range` | Reversed or out-of-bounds endpoints, or resulting input over 64 KiB |
+| `invalid N` | Candidate failed validation at one-based member N |
+| `limit` | Reply too large |
+
+These refusals retain all current state. A stale edit still consumes
+its body. The reply budget of 1–16,777,216 bytes includes framing,
+applies separately to every response and must fit the opening proposal.
+Invalid options exit 2. Invalid framing, a body over 64 KiB, invalid UTF-8,
+truncated input, an extra command or I/O failure terminates with exit 1.
+Earlier flushed replies remain visible. EOF between commands exits 0.
+The process exit alone says nothing about whether a proposal was accepted.
+
+The [protocol tests](../tests/projections/editor_buffer/session.rs)
+cover replay, refusal and byte limits. The [live comparison](THERA-SESSION-REVIEW.md)
+waits for each reply and checks the final bytes after a late failure.

@@ -34,8 +34,9 @@ semaprax doc <file> [--json]
   exit with status one, and nothing is written to stdout.
 - Without `--json`, stdout receives the Markdown projection.
 - With `--json`, stdout receives one `semaprax.doc.v1` document on one line.
-- The standalone grammar is closed: exactly one file and at most one `--json`.
-  The Project route additionally accepts one `--module` operand. A malformed invocation exits with status two.
+- The full projection accepts exactly one file and at most one `--json`.
+  The Project route additionally accepts one `--module` operand. The bounded
+  queries below have their own grammar. Malformed invocations exit with status two.
 
 The command reads a source file and writes stdout. It creates no files,
 uses the input authority of its selected source or Project route. If output is redirected,
@@ -70,6 +71,70 @@ the CLI revision/import/selection
 regressions are in `tests/projections/doc_projection.rs`. Standalone schema and
 renderings remain compatible. This route creates no workspace generation and
 provides no publication authority.
+
+## Exact lookup and checked references
+
+```sh
+semaprax doc examples/effects.spx --id clock.logical_tick
+semaprax doc examples/calculator-project --id calculator.add --module src/core.spx
+semaprax doc examples/calculator-project --links --max-bytes 8192
+```
+
+Choose exactly one of `--id <persistent-id>` and `--links`. Both print one
+complete JSON line. An explicit `--json` is optional. Only these queries
+accept `--max-bytes N`, a decimal integer from 1 through 1048576. The default
+4096 bytes include final LF. Each option can appear once.
+
+`--id` returns `semaprax.doc-lookup.v1` for one exact, explicit identity.
+The `declaration` contains its module, path, ID, persistence, kind, name,
+enclosing declaration ID if present, signature, attached description lines
+and source location. Locations use one-based line and column and zero-based
+half-open byte offsets for the declaration name or item. A member uses its
+own source text and leading comments. A method carries its class owner.
+A display name or an automatic identity cannot select a declaration.
+
+`--links` checks literal `[spx:ID]` markers in attached declaration and
+member descriptions, including multiple markers on one line. The first
+closing bracket ends a marker. An empty ID, a control character, an embedded
+opening bracket or a missing terminator yields `malformed`.
+
+The scanner skips markers in inline code delimited by equal-length runs of
+backticks. An unmatched run hides the remainder of that line. A leading run
+of at least three backticks or tildes after whitespace opens a fenced example.
+Only a run of the same character at least as long, alone on a line apart from
+whitespace, closes the fence. An unclosed fence ends with the description.
+An odd number of backslashes before the opening bracket escapes it. A closing
+bracket immediately followed by `(` marks a Markdown link label and suppresses
+that reference. These rules cover a limited Markdown subset. The scanner
+follows no URLs and opens no paths from comments. File headers, trailing
+comments and function bodies are outside the description inventory.
+When a comment follows another declaration, leave a blank line between
+that declaration and the comment. The [canonical placement rules](CANONICAL-COMMENTS-V1.md)
+treat an immediately following comment as trailing the previous item.
+
+The `semaprax.doc-links.v1` report carries `valid` and an ordered `links`
+array. Each row gives the source item's identity and location, the literal
+`reference`, and the one-based `description_line` and UTF-8 `byte_column`
+of the opening bracket within the description after stripping the comment
+prefix and one optional space. A `resolved` link includes the target identity,
+owner, source path and location. The other statuses are `unresolved`,
+`automatic`, `ambiguous` and `malformed`, with a null target. A duplicate
+identity rejected by verification prevents any report.
+
+Standalone queries bind the input path, exact source digest and document
+revision. Project queries bind the project and workspace revisions, graph
+digest and selected path. They reuse the authenticated Project checks above.
+An optional Project `--module` restricts the requested declaration or
+sources of links. Targets can still resolve across the complete documented
+Project inventory. The lookup also carries the owning source digest and
+source revision, which account for changes to comments.
+
+Exit 0 means the lookup succeeded or all links resolved. Broken links return
+the complete report with `valid: false` and exit 1. A failed source check,
+missing or ambiguous lookup, input drift, invalid module selection or
+insufficient byte budget exits 1 with empty stdout. The
+[projection tests](../tests/projections/doc_projection.rs) exercise both
+routes, including exact byte boundaries and corrected source bindings.
 
 ## The model
 

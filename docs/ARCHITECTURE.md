@@ -289,6 +289,12 @@ through the entry wrapper and inserted IDs in the same creation module.
 [Draft edits](EDITOR-SKETCH-V1.md#compact-json-and-proposed-repairs)
 use that module's original byte ranges and recheck all candidates before
 emitting any proposed local call replacement.
+[Interactive repairs](EDITOR-SKETCH-V1.md#keep-a-batch-open) in
+`src/cli/editor_buffer/session.rs` retain a single private generation,
+consume framed input and use the same checker before every promotion.
+[Argument completion](EDITOR-COMPLETE-V1.md) in
+`src/cli/editor_buffer/complete.rs` uses the parser to locate the gap,
+then validates each candidate against the resolved call and case IDs.
 [Range hints](EDITOR-HINTS-V1.md) in `src/cli/editor_buffer/hints.rs`
 join authored spans with resolved bindings and call targets.
 [Member spelling advice](MEMBER-HINTS.md) lives in
@@ -300,6 +306,11 @@ the operator supplies `--run` and a fence declares its expected value.
 reads the checked static protocol facts and the admitted class declarations.
 The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
 and resolved functions only after ordinary admission.
+`src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
+checks the shifted findings on the resulting module before preview.
+[Documentation lookup](DOC-PROJECTION-V1.md#exact-lookup-and-checked-references)
+in `src/doc/lookup.rs` indexes the loaded projection by ID. Comment text
+cannot add source paths or expand the authenticated project inventory.
 [Import guidance](PROJECT-IMPORT-HINTS.md) uses workspace inventory in
 `src/workspace_graph/import_validation.rs` and a separate bounded advisory
 scan in `src/project/source_hint.rs`.

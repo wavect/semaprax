@@ -70,7 +70,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/tokens"
           "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
           TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
-      - name: Check resolved release ELF instruction slices and time both executables
+      - name: Check linked ELF argument setup and time both executables
         run: |
           set -euo pipefail
           cd benchmarks/cross-language-v1/repair_context

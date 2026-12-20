@@ -103,3 +103,29 @@ establishes termination, successful I/O or a minimum along failing paths.
 Only the first decision can pass. The other three exit 3, as does a
 maximum that cannot be discharged. The [paired budget trial](../../benchmarks/cross-language-v1/ailang/budgets/README.md)
 exercises minimum-only and combined policies against a checked source.
+
+## Separate file-read site inventory
+
+`fs_sites.py` is a separate `semaprax.fs-read-sites.v1` receipt. It does not
+change the existing effect-budget receipt or its modeled operations. It walks
+the checked reachable call graph and recognizes only the exact compiler-owned
+`core.host.file-read-text` call with its owned String result, one borrowed str
+argument and exact declared `fs.read` effect. It reports static expression IDs
+and shortest checked call paths. Near-prefixes and `filesystem.read` do not
+match or grant `fs.read`. Unrecognized expressions, calls, loops or unexamined
+graph declarations are explicitly listed as unknown. Even when the inventory
+is complete, the numeric bound remains `unknown`. The report cannot establish call counts,
+syscalls, actual file reads, grants, or runtime budget enforcement.
+
+```sh
+SPX="$CARGO_TARGET_DIR/debug/semaprax"
+python3 -I -B scripts/graph_effects/fs_sites.py --compiler "$SPX" --source "$SOURCE" \
+  --root app.main --scratch "$SSD_TMP" > "$SSD_TMP/fs-sites.json"
+python3 -I -B scripts/graph_effects/fs_sites.py --compiler "$SPX" --source "$SOURCE" \
+  --root app.main --scratch "$SSD_TMP" --verify "$SSD_TMP/fs-sites.json"
+SPX="$SPX" python3 -I -B -m unittest discover -s scripts/graph_effects -p test_fs_sites.py
+```
+
+The compiler is invoked only to generate the checked graph. No user program is
+executed. Source, compiler, graph and receipt are bound and freshly checked.
+Unknown operations cannot turn absence of sites into proof of zero reads.

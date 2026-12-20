@@ -110,3 +110,38 @@ The receiver reconstructs both snapshots in private scratch and checks
 the hashes of both sources in the proof. Exit codes and receipt bytes
 are the same as for the original preview. `--verify` still takes a full
 proof receipt. No command applies the edit to the source file.
+
+## Pack a compact reply for an agent
+
+Use [preview_wire.py](preview_wire.py) on a canonical compact response
+when both sides understand the versioned format. Keep the original verifier
+exit status and its full receipt separately. Packing and unpacking only
+transcode data. Their success does not establish a proof.
+
+```sh
+"$PYTHON" -I -B scripts/graph_review/preview_wire.py pack < "$COMPACT" > "$SCRATCH/agent.json"
+"$PYTHON" -I -B scripts/graph_review/preview_wire.py unpack < "$SCRATCH/agent.json" > "$SCRATCH/restored.json"
+cmp "$COMPACT" "$SCRATCH/restored.json"
+```
+
+One line contains a canonical UTF-8 JSON array. In order its fields are
+`"p1"`, the original status string, four flags, the unchanged count and
+the full 32-byte receipt digest encoded as standard Base64 without padding.
+The optional final three arrays are changes, findings and incompleteness.
+Use empty arrays to skip an earlier optional field, and omit trailing
+empty arrays. The following table gives the four flags in order.
+
+| Position | Codes |
+| --- | --- |
+| Profile | `b` body, `c` calls, `i` induction, `t` templates |
+| Before proof | `p` proved, `r` refuted, `i` incomplete |
+| After proof | Same as before |
+| Contracts | `c` compatible, `b` breaking, `i` inconclusive, `u` unchecked |
+
+The decoder counts changed obligations by kind and restores the ordinary
+digest spelling. Packing requires exact reconstruction of every byte,
+including the final LF. Unknown fields, contradictory counts, duplicate
+keys, malformed frames and excess bytes cause exit 2 without a report.
+Each direction supports `--max-bytes` for the output and caps the input
+and output at 4 MiB. Only an ordinary fresh `--verify` with the full
+receipt can establish a match to the selected source and tools.

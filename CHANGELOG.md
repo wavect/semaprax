@@ -1,3 +1,9 @@
+## Static scalar body verification (2026-12-20)
+
+- [Check bodies and preserve a reference contract](scripts/graph_review/BODY_PROOF.md) in one opt-in command with a trusted local Z3 installation.
+- Replay a refutation through ordinary interpretation and bind the selected clause to an independent trace.
+- [Compare six matched body checks with Vera](docs/VERA-BODY-REVIEW.md), including branch errors and compact output costs.
+
 ## Contract changes and imported callbacks (2026-12-20)
 
 - [Compare checked module contracts](scripts/graph_review/AGAINST.md), inspect counterexamples and replay compact findings against a full receipt.

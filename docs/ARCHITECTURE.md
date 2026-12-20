@@ -77,6 +77,15 @@ inputs. [Wrong-body trials](../scripts/graph_review/BREAK_BODY.md) use the
 existing checked graph mutation comparison before interpreting private
 copies. Neither tool decides compiler admission or authorizes edits.
 
+[Static scalar body verification](../scripts/graph_review/BODY_PROOF.md)
+adds an optional local Z3 dependency. `body_terms.py` lowers checked
+expressions to values and safety conditions. `body_proof.py` queries the
+solver in evaluation order. `body_replay.py` requires matching original
+interpreter failure and a separate trace with the same checked target.
+`prove_body.py` binds the results and optional baseline comparison.
+Only the analyzer consumes solver answers. No proof certificate or
+runtime guard evidence enters the production compiler.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

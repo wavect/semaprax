@@ -9,6 +9,10 @@ the original promise.
 
 [Reproduce the experiment](../benchmarks/cross-language-v1/vera/README.md) · [Review two revisions](../scripts/graph_review/AGAINST.md) · [Threat model](../scripts/graph_review/THREAT_MODEL.md)
 
+[Vera II](VERA-BODY-REVIEW.md) follows up with a static body check,
+interpreter replay of counterexamples and a combined baseline decision.
+The measurements below describe the original contract comparison.
+
 ## Three complementary checks
 
 | Candidate | Vera v0.2.11 `verify` | SEMAPRAX contract review | Evidence |

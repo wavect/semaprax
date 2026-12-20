@@ -59,6 +59,9 @@ pub(crate) fn by_name(value: &str) -> Option<Op> {
         .find(|operation| name(*operation) == value)
 }
 pub(crate) fn by_id(value: &str) -> Option<Op> {
+    if !value.starts_with("core.host.file-") {
+        return None;
+    }
     OPERATIONS
         .into_iter()
         .find(|operation| id(*operation) == value)

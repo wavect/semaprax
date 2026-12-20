@@ -283,6 +283,9 @@ pub(crate) fn by_name(name: &str) -> Option<MapOp> {
     MapOp::ALL.into_iter().find(|op| op.name() == name)
 }
 pub(crate) fn by_id(id: &str) -> Option<MapOp> {
+    if !id.starts_with("core.collection.") {
+        return None;
+    }
     MapOp::ALL.into_iter().find(|op| op.id() == id)
 }
 pub(crate) fn is_reserved_operation_id(id: &str) -> bool {

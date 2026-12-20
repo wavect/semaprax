@@ -24,6 +24,8 @@ mod source_reflows;
 mod source_reflows_merge;
 
 #[cfg(test)]
+mod builtin_identity_guard;
+#[cfg(test)]
 mod test_allocation_observer;
 #[cfg(test)]
 mod test_source;

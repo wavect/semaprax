@@ -82,8 +82,12 @@ def snapshot(compiler, data):
     return info, nodes
 
 
-def _snapshot(compiler, data):
-    graph, binary = review.compile_snapshot(compiler, data)
+def _snapshot(compiler, data, expected_compiler=None):
+    graph, binary = (
+        review.compile_snapshot(compiler, data)
+        if expected_compiler is None
+        else review.compile_snapshot(compiler, data, expected_compiler)
+    )
     info, nodes, extra = impact.checked(graph, data, binary)
     require(
         0 < len(nodes) <= MAX_FUNCTIONS and set(nodes) == set(info["functions"]),
@@ -181,13 +185,21 @@ def generate(compiler, source, baseline):
     return report
 
 
-def _generate(compiler, source, baseline, cache=None):
+def _generate(compiler, source, baseline, cache=None, *, session_compiler=None):
     """Keep the original graph and its checked inventory for edit alignment."""
+    require(
+        session_compiler is None or (type(cache) is _ProofCache and baseline is None),
+        "invalid session compiler",
+    )
     tools = tool_ids()
     import body_proof
 
     data = review.read(source, review.MAX_SOURCE)
-    info, raw, checked = _snapshot(compiler, data)
+    info, raw, checked = (
+        _snapshot(compiler, data)
+        if session_compiler is None
+        else _snapshot(compiler, data, session_compiler)
+    )
     _, nodes, _ = checked
     if cache is not None:
         require(type(cache) is _ProofCache and baseline is None, "invalid body cache")
@@ -227,7 +239,11 @@ def _generate(compiler, source, baseline, cache=None):
         require(remaining >= 0, "proof report too large")
         rows.append(row)
     require(
-        regression.file_digest(compiler) == info["compiler"] and tool_ids() == tools,
+        (
+            session_compiler is not None
+            or regression.file_digest(compiler) == info["compiler"]
+        )
+        and tool_ids() == tools,
         "tool drift",
     )
     require(

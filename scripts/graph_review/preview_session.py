@@ -95,10 +95,10 @@ class Session:
             for p in (__file__, edit_packet.__file__)
         )
 
-    def _check(self):
+    def _check(self, *, compiler=True):
         require(
             review.read(self.before, review.MAX_SOURCE) == self.source
-            and regression.file_digest(self.compiler) == self.binary
+            and (not compiler or regression.file_digest(self.compiler) == self.binary)
             and preview.tools(self.profile) == self.ids
             and self._session_tools() == self.session_tools,
             "input or tool drift",
@@ -122,7 +122,7 @@ class Session:
             prior is None or (type(prior) is bytes and len(prior) <= review.MAX_REPORT),
             "invalid receipt",
         )
-        self._check()
+        self._check(compiler=not (self._cache is not None and prior is None))
         candidate = edit_packet.restore(self.source, packet)
         saved = tempfile.tempdir
         try:

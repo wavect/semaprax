@@ -60,7 +60,7 @@ def read(path, limit):
     return data
 
 
-def compile_snapshot(compiler, source):
+def compile_snapshot(compiler, source, expected_compiler=None):
     """Run only the caller's compiler, with an immutable input copy and no project lookup."""
     if not compiler.is_absolute() or not compiler.is_file():
         raise ValueError("supply an absolute compiler path")
@@ -69,6 +69,8 @@ def compile_snapshot(compiler, source):
     original = compiler.stat()
     with compiler.open("rb") as stream:
         binary = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+    if expected_compiler is not None and binary != expected_compiler:
+        raise ValueError("compiler drift")
     with (
         tempfile.TemporaryDirectory(prefix="spx-review-") as work,
         tempfile.TemporaryFile() as output,

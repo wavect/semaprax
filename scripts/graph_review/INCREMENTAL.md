@@ -81,3 +81,11 @@ The live cases compare full and compact bytes and decisions against cold
 previews. They count actual graph, function proof and replay calls separately
 from the session counters. Missing compiler or solver prerequisites cause
 skips.
+
+For an ordinary incremental request, the candidate graph invocation hashes the
+compiler and checks it against the session identity before execution. The final
+session check hashes it again after proof and replay work. The initial session
+check still verifies the baseline and analysis tools. Explicit receipt replay
+and independent proof generation retain their cold checks. A failed request
+never commits pending proof rows. These checks detect persistent tool drift but
+do not authenticate the toolchain or eliminate transient filesystem races.

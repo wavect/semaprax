@@ -62,6 +62,12 @@ or uncertainty blocks dependent rows. An unsupported translation marks
 that function's rows incomplete. The checker does not discard other
 functions because one failed.
 
+Before creating a solver, the checker recognizes a literal false conjunct
+or the negation of literal true as unsatisfiable, after validating all
+conjuncts' types and contexts. Other queries use the ordinary bounded
+solver, including domain witnesses and counterexamples. This shortcut does
+not reuse solver state or replace independent counterexample replay.
+
 [Lowering](body_terms.py) uses 64-bit signed values and sign extension to
 128 bits to detect overflow of addition, subtraction and multiplication.
 Division truncates toward zero and remainder follows the dividend. Both

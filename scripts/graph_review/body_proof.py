@@ -14,6 +14,16 @@ def _item(phase, index, status, reason, args=None):
 
 def _check(conditions, args):
     try:
+        # Only discharge an explicitly false conjunct. Validate the entire
+        # input first so malformed or foreign-context terms still fail closed.
+        if isinstance(conditions, (tuple, list)) and all(
+            z3.is_bool(c) and c.ctx == z3.main_ctx() for c in conditions
+        ):
+            if any(
+                z3.is_false(c) or (z3.is_not(c) and z3.is_true(c.arg(0)))
+                for c in conditions
+            ):
+                return "unsat", None
         return _solve(conditions, args)
     except (z3.Z3Exception, TypeError, ValueError):
         return "unknown", None

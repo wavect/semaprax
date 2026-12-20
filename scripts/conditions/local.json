@@ -1,0 +1,43 @@
+{
+  "rows": [
+    {
+      "flat_refused": {
+        "bytes": 1276,
+        "cl100k_base": 319,
+        "o200k_base": 319,
+        "sha256": "sha256:739da48730a50570e2b323a41228d5cb3ef5afe2e252a4ccaed0533f185624d7"
+      },
+      "grouped_verified": {
+        "bytes": 1290,
+        "cl100k_base": 330,
+        "o200k_base": 330,
+        "sha256": "sha256:1744b71829c92199938a1ee5616e69ec63e69cb163500e5175f4fea6352e0ad8"
+      },
+      "operator": "&&",
+      "terms": 160
+    },
+    {
+      "flat_refused": {
+        "bytes": 1436,
+        "cl100k_base": 319,
+        "o200k_base": 319,
+        "sha256": "sha256:458d80ebda118836a30f0c0fc65565f780c70e0b7686a0f9c1d1c1f457261e9a"
+      },
+      "grouped_verified": {
+        "bytes": 1450,
+        "cl100k_base": 330,
+        "o200k_base": 330,
+        "sha256": "sha256:27c05e157b912147993ad12334d03471a47856f22bb662a9cf73e01d9e60c643"
+      },
+      "operator": "||",
+      "terms": 160
+    }
+  ],
+  "schema": "semaprax.condition-cost.v1",
+  "tiktoken": "0.12.0",
+  "tools": {
+    "compiler": "sha256:eea4bb78d9fc2b8d563fe4804cc4f02b280c8f42684b8fcfa377cb14f73b90b3",
+    "compose": "sha256:db2676d17e4ca11dcf62ce207108bf469a5adbd163b36bf2df0103a09573a70f",
+    "script": "sha256:085af650249fb5f441fa44611cbad9cc3c22492012bbcfc408ada09f807ba6bd"
+  }
+}

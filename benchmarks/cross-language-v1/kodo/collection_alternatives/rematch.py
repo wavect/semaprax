@@ -13,6 +13,15 @@ from matched_drivers import single_source  # noqa: E402
 from verify import PIN, file_sha, require, sha  # noqa: E402
 
 
+def read_receipt(path):
+    limit = 4 * 1024 * 1024
+    require(path.is_file() and not path.is_symlink(), "regular receipt required")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    require(len(data) <= limit, "oversized receipt")
+    return data
+
+
 def check_sequence(task, cases, report, source):
     expected = []
     for args, row in zip(cases, report["observations"], strict=True):
@@ -56,16 +65,19 @@ def run(args):
     )
     tempfile.tempdir = str(args.scratch)
     files = {
-        "comparison": alt.HERE / "local.json",
+        "comparison": args.comparison,
         "matched": alt.PARENT / "local-matched.json",
     }
 
-    def bindings():
-        return {name: file_sha(p) for name, p in (tools | files).items()}
+    def bindings(snapshots):
+        return {name: file_sha(p) for name, p in tools.items()} | {
+            name: sha(data) for name, data in snapshots.items()
+        }
 
-    digests = bindings()
-    previous = alt.decode(files["matched"].read_bytes())
-    proof = alt.decode(files["comparison"].read_bytes())
+    snapshots = {k: read_receipt(v) for k, v in files.items()}
+    digests = bindings(snapshots)
+    previous = alt.decode(snapshots["matched"])
+    proof = alt.decode(snapshots["comparison"])
     counter = alt.TokenCounter()
     pins = [counter.identity(t) for t in alt.PINNED_TOKENIZERS]
     require(
@@ -161,7 +173,9 @@ def run(args):
             )
         require(path.read_bytes() == source, "source changed")
     require(
-        len(rows) == 40 and next(original, None) is None and digests == bindings(),
+        len(rows) == 40
+        and next(original, None) is None
+        and digests == bindings({k: read_receipt(v) for k, v in files.items()}),
         "inventory or tool drift",
     )
     totals = {
@@ -186,4 +200,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("compiler", "kodo", "kodoc", "runtime", "z3-library", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument(
+        "--comparison",
+        type=Path,
+        default=alt.HERE / "local.json",
+        help="full alternative receipt from the current compiler",
+    )
     print(json.dumps(run(parser.parse_args()), sort_keys=True, indent=2))

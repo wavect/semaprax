@@ -1,3 +1,9 @@
+## Affected assertions and opt-in editor checks (2026-12-20)
+
+- [Compare both native toolchains](docs/KODO-SEVENTH-REVIEW.md) on 80 matched inputs and check 62 SEMAPRAX boundary cases across three backends.
+- Trace changed helpers to explicit assertion roots across two checked revisions. Replay the selection and run bounded assertions through the interpreter.
+- Add source-bound in-memory diagnostics. VS Code supports opt-in live checks, code lenses and stable-ID navigation on unsaved standalone sources.
+
 ## Standalone editor buffers and reproducible repairs (2026-12-20)
 
 - [Rebuild 40 native pairs](docs/KODO-SIXTH-REVIEW.md) with shorter sort and merge fixtures and full sequence controls.

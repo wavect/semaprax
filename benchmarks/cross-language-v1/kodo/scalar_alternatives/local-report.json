@@ -1,0 +1,451 @@
+{
+  "all": {
+    "outcomes": {
+      "equal": 78,
+      "kodo_floor_mismatch": 1,
+      "other_matching_duplicate": 1
+    },
+    "pairs": 80,
+    "source": {
+      "kodo": {
+        "bytes": 48059,
+        "cl100k_base": 13394,
+        "o200k_base": 13325
+      },
+      "semaprax": {
+        "bytes": 32565,
+        "cl100k_base": 11407,
+        "o200k_base": 11407
+      }
+    }
+  },
+  "collection": {
+    "outcomes": {
+      "equal": 39,
+      "other_matching_duplicate": 1
+    },
+    "pairs": 40,
+    "source": {
+      "kodo": {
+        "bytes": 30169,
+        "cl100k_base": 8093,
+        "o200k_base": 8072
+      },
+      "semaprax": {
+        "bytes": 20910,
+        "cl100k_base": 6965,
+        "o200k_base": 6965
+      }
+    }
+  },
+  "receipts": {
+    "collection": "sha256:e1b47d8ca3faff969afa8dd17c4c1ac57b58d9d09256cc43e8ec6cc071e5722c",
+    "comparison": "sha256:4cd6b960e8814f04410afb115e4c61d4535a748c957cebf357026da1f753c756",
+    "scalar": "sha256:9495b2b2938b7508cb84fbb16523b69490e6ad5db01100c96ed45f643979b80c"
+  },
+  "scalar": {
+    "outcomes": {
+      "equal": 39,
+      "kodo_floor_mismatch": 1
+    },
+    "pairs": 40,
+    "source": {
+      "kodo": {
+        "bytes": 17890,
+        "cl100k_base": 5301,
+        "o200k_base": 5253
+      },
+      "semaprax": {
+        "bytes": 11655,
+        "cl100k_base": 4442,
+        "o200k_base": 4442
+      }
+    }
+  },
+  "schema": "semaprax.kodo-paired-tasks.v1",
+  "tasks": {
+    "v001": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1470,
+          "cl100k_base": 440,
+          "o200k_base": 436
+        },
+        "semaprax": {
+          "bytes": 908,
+          "cl100k_base": 358,
+          "o200k_base": 358
+        }
+      }
+    },
+    "v002": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1935,
+          "cl100k_base": 547,
+          "o200k_base": 543
+        },
+        "semaprax": {
+          "bytes": 1084,
+          "cl100k_base": 404,
+          "o200k_base": 404
+        }
+      }
+    },
+    "v003": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1561,
+          "cl100k_base": 456,
+          "o200k_base": 452
+        },
+        "semaprax": {
+          "bytes": 817,
+          "cl100k_base": 316,
+          "o200k_base": 316
+        }
+      }
+    },
+    "v004": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1591,
+          "cl100k_base": 482,
+          "o200k_base": 478
+        },
+        "semaprax": {
+          "bytes": 1059,
+          "cl100k_base": 410,
+          "o200k_base": 410
+        }
+      }
+    },
+    "v005": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1393,
+          "cl100k_base": 410,
+          "o200k_base": 410
+        },
+        "semaprax": {
+          "bytes": 967,
+          "cl100k_base": 388,
+          "o200k_base": 388
+        }
+      }
+    },
+    "v006": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1730,
+          "cl100k_base": 496,
+          "o200k_base": 492
+        },
+        "semaprax": {
+          "bytes": 1266,
+          "cl100k_base": 448,
+          "o200k_base": 448
+        }
+      }
+    },
+    "v007": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1869,
+          "cl100k_base": 560,
+          "o200k_base": 548
+        },
+        "semaprax": {
+          "bytes": 1221,
+          "cl100k_base": 524,
+          "o200k_base": 524
+        }
+      }
+    },
+    "v008": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2062,
+          "cl100k_base": 656,
+          "o200k_base": 652
+        },
+        "semaprax": {
+          "bytes": 1370,
+          "cl100k_base": 488,
+          "o200k_base": 488
+        }
+      }
+    },
+    "v009": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1811,
+          "cl100k_base": 528,
+          "o200k_base": 520
+        },
+        "semaprax": {
+          "bytes": 1423,
+          "cl100k_base": 516,
+          "o200k_base": 516
+        }
+      }
+    },
+    "v010": {
+      "outcomes": {
+        "equal": 3,
+        "kodo_floor_mismatch": 1
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2468,
+          "cl100k_base": 726,
+          "o200k_base": 722
+        },
+        "semaprax": {
+          "bytes": 1540,
+          "cl100k_base": 590,
+          "o200k_base": 590
+        }
+      }
+    },
+    "v011": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2246,
+          "cl100k_base": 607,
+          "o200k_base": 607
+        },
+        "semaprax": {
+          "bytes": 1685,
+          "cl100k_base": 586,
+          "o200k_base": 586
+        }
+      }
+    },
+    "v012": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2837,
+          "cl100k_base": 783,
+          "o200k_base": 783
+        },
+        "semaprax": {
+          "bytes": 1960,
+          "cl100k_base": 658,
+          "o200k_base": 658
+        }
+      }
+    },
+    "v013": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2837,
+          "cl100k_base": 783,
+          "o200k_base": 783
+        },
+        "semaprax": {
+          "bytes": 1984,
+          "cl100k_base": 658,
+          "o200k_base": 658
+        }
+      }
+    },
+    "v014": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2626,
+          "cl100k_base": 720,
+          "o200k_base": 716
+        },
+        "semaprax": {
+          "bytes": 1884,
+          "cl100k_base": 647,
+          "o200k_base": 647
+        }
+      }
+    },
+    "v015": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2482,
+          "cl100k_base": 643,
+          "o200k_base": 639
+        },
+        "semaprax": {
+          "bytes": 1757,
+          "cl100k_base": 593,
+          "o200k_base": 593
+        }
+      }
+    },
+    "v016": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 1725,
+          "cl100k_base": 450,
+          "o200k_base": 446
+        },
+        "semaprax": {
+          "bytes": 955,
+          "cl100k_base": 312,
+          "o200k_base": 312
+        }
+      }
+    },
+    "v017": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 2524,
+          "cl100k_base": 690,
+          "o200k_base": 689
+        },
+        "semaprax": {
+          "bytes": 1464,
+          "cl100k_base": 493,
+          "o200k_base": 493
+        }
+      }
+    },
+    "v018": {
+      "outcomes": {
+        "equal": 3,
+        "other_matching_duplicate": 1
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 3762,
+          "cl100k_base": 996,
+          "o200k_base": 992
+        },
+        "semaprax": {
+          "bytes": 2608,
+          "cl100k_base": 853,
+          "o200k_base": 853
+        }
+      }
+    },
+    "v019": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 3962,
+          "cl100k_base": 1039,
+          "o200k_base": 1035
+        },
+        "semaprax": {
+          "bytes": 3161,
+          "cl100k_base": 1003,
+          "o200k_base": 1003
+        }
+      }
+    },
+    "v020": {
+      "outcomes": {
+        "equal": 4
+      },
+      "pairs": 4,
+      "source": {
+        "kodo": {
+          "bytes": 5168,
+          "cl100k_base": 1382,
+          "o200k_base": 1382
+        },
+        "semaprax": {
+          "bytes": 3452,
+          "cl100k_base": 1162,
+          "o200k_base": 1162
+        }
+      }
+    }
+  },
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "compiler": "sha256:9b83fe2e4763162231a3ce8f8e9183824f17c2e962b20f3433f9f0df58378575",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "z3_library": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  },
+  "upstream": "a39961b478b0b7999ef19307e6844f2fc1f9c81a"
+}

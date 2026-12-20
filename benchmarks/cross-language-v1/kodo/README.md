@@ -98,3 +98,9 @@ The [sixth review](../../../docs/KODO-SIXTH-REVIEW.md) compares
 [test scaffolding and executed regressions](property_comparison/README.md#test-scaffolding-and-executed-replay)
 and [40 rebuilt program pairs](collection_alternatives/README.md). Historical
 fixtures and measurements retain their original identities.
+
+## Native programs across all twenty tasks
+
+See the [seventh review](../../../docs/KODO-SEVENTH-REVIEW.md) for all
+80 matched native pairs, [boundary and source checks](scalar_alternatives/README.md)
+and [test filtering versus call impact](impact_comparison/README.md).

@@ -45,7 +45,10 @@ campaign runner own measurement, exact product comparisons, and host metadata.
 single-module graph outside the compiler. Supplied review packets are opaque
 comparison bytes and cannot select a compiler, source or operation.
 Module coverage accounts for disconnected ordinary functions separately from
-root reachability. [Regression replay](../scripts/graph_review/REGRESSION.md)
+root reachability. [Paired impact](../scripts/graph_review/IMPACT.md)
+compares both checked call graphs against a caller-supplied root inventory.
+Its separate interpreter runner requires full live replay and a checked
+scalar postcondition on each executed root. [Regression replay](../scripts/graph_review/REGRESSION.md)
 uses private temporary snapshots and caller-selected witness and interpreter
 executables. A proposed repair is a second input with no write authority.
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).

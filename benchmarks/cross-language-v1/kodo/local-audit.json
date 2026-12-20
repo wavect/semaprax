@@ -1,0 +1,20 @@
+{
+  "collection_cases": 10,
+  "compiler_sha256": "sha256:5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
+  "kodo_commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
+  "native_cases": 20,
+  "prompt_vectors": 44,
+  "receipts": {
+    "cases.json": "sha256:d6f6272efa5a29711df07b343bcdc59759f1328a55c16922c629579525147e30",
+    "local-baseline.json": "sha256:951140b35828e078d7380fc78319468a726454f6d9172e6bf257638be6823ad8",
+    "local-check.json": "sha256:2c1012834cdcd77ce4241183b12fa2b83a1dc3d9306cf0a92877b5fc7463bc0c",
+    "local-collections.json": "sha256:3ef6e1899d0aacd58d6f69f36029219b8437e9734fa6b6495d4104e9d7abb417"
+  },
+  "scalar_cases": 10,
+  "schema": "semaprax.kodo-evidence-audit.v1",
+  "tools": {
+    "kodo_runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "z3": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  }
+}

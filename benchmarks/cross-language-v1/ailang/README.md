@@ -76,6 +76,10 @@ compares prepare-rename, versioned workspace edits and semantic tokens.
 [Refactoring experiments](refactor/README.md) include packed rename plans
 and replay against independently constructed candidates.
 
+The [sixteenth review](../../../docs/AILANG-SIXTEENTH-REVIEW.md)
+compares [signature help, parameter hints and completion](assistance/README.md)
+and counts both sides of single and batched argument queries.
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

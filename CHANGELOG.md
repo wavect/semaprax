@@ -1,3 +1,9 @@
+## Call assistance for open modules (2026-12-20)
+
+- Show parameter names and the active argument of checked scalar calls in [explicit module groups](scripts/editor_lsp/README.md#call-assistance).
+- Preview compatible replacements after a fresh compiler check of each edit.
+- Share one compiler submission across [batched argument queries](docs/EDITOR-CALL-SITES-V1.md#batched-argument-context). [Review XVI](docs/AILANG-SIXTEENTH-REVIEW.md) measures the wire costs.
+
 ## Checked cross-file rename (2026-12-20)
 
 - Preview versioned changes to a function and its matching imports, or rename a custom alias in one buffer.

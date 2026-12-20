@@ -1,0 +1,2462 @@
+{
+  "nonclaims": [
+    "no_cross_tool_proof_equivalence"
+  ],
+  "observations": {
+    "semaprax": {
+      "bad_base": {
+        "authority": "none",
+        "functions": [
+          {
+            "blockers": [
+              "lib.down"
+            ],
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "unverified dependency",
+                "status": "blocked",
+                "target": "lib.down"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "conditional"
+              }
+            ],
+            "rank": [],
+            "reason": "dependency failure",
+            "replay": {
+              "args": [],
+              "clause": "declaration:8:lib.down:expression:9:ensures.0",
+              "events": "sha256:7df2cf6953a267207a1262509caaf12564ac8297b4c30da5534323ee6b21c525",
+              "failure": {
+                "function": "lib.down",
+                "index": 0,
+                "phase": "ensures",
+                "sites": [
+                  "declaration:8:app.main:expression:9:body.tail",
+                  "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                  "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                  "declaration:8:lib.down:expression:19:body.tail.else.tail"
+                ],
+                "stack": [
+                  "app.main",
+                  "lib.down",
+                  "lib.down",
+                  "lib.down",
+                  "lib.down"
+                ]
+              },
+              "interpreter": "sha256:eed1585dfcba3b526957f71227e485bbeea47be918ffd6a4553c6bf016d481fa",
+              "mode": "interpreter_trace",
+              "outcome": "sha256:146ac936b331a29eb3bced615e20ddd65a2fa6f6cbbd3ae8903666f923415f23",
+              "status": {
+                "class": "contract",
+                "code": 2,
+                "domain_id": "semaprax.contract.v1",
+                "retryable": false,
+                "schema": "semaprax.status.v1"
+              },
+              "trace": "sha256:c982ea1a92f10b696598f5883ded5eaeabe8e82aca4fac7cc2858e5e00d1838e",
+              "wrapper": "sha256:678b870a5a5d23aaf51cf0446889b38ea636359267e37a4bcf9f2ba760ffa8e2"
+            },
+            "status": "refuted"
+          },
+          {
+            "component": [
+              "lib.down"
+            ],
+            "id": "lib.down",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "conditional",
+                "target": "lib.down"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": "declaration:8:lib.down:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "step countermodel",
+                "status": "incomplete"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "replay": {
+              "args": [
+                "0"
+              ],
+              "clause": "declaration:8:lib.down:expression:9:ensures.0",
+              "events": "sha256:7f2faa94e06e42dea0d16586514fdacf6837cf06c3c25f5d59f7113612b8cf57",
+              "failure": {
+                "function": "lib.down",
+                "index": 0,
+                "phase": "ensures",
+                "sites": [],
+                "stack": [
+                  "lib.down"
+                ]
+              },
+              "interpreter": "sha256:1dae76820cec97ad0509a6b1632715c1481b2ece39797ce84507648376ca4e8e",
+              "mode": "interpreter_trace",
+              "outcome": "sha256:146ac936b331a29eb3bced615e20ddd65a2fa6f6cbbd3ae8903666f923415f23",
+              "status": {
+                "class": "contract",
+                "code": 2,
+                "domain_id": "semaprax.contract.v1",
+                "retryable": false,
+                "schema": "semaprax.status.v1"
+              },
+              "trace": "sha256:8c00e2accf7165e3334d9e97b44b4056d9bb84d2f00dca5096570afe389ba8e0",
+              "wrapper": "sha256:19a40ec756f3718b803cf0a004d78cb5f7619cbd729eca18d1dcff91c0d0e859"
+            },
+            "status": "refuted"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:42511dcf14beb2f9146dd99601f3f188176bc8dfcdea0cf7b883eef7093920fc",
+          "revision": "sha256:5b8eb9a41696548356b7941aa44500d4560cfa1bd6e472ccf798a1c731a33ecd",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:fe65a5b9f60762a5194ff5d6879b401a5820d543a025ccb625e4d573e63f2df2"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "refuted",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "bad_step": {
+        "authority": "none",
+        "functions": [
+          {
+            "blockers": [
+              "lib.down"
+            ],
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "unverified dependency",
+                "status": "blocked",
+                "target": "lib.down"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "conditional"
+              }
+            ],
+            "rank": [],
+            "reason": "dependency failure",
+            "replay": {
+              "args": [],
+              "clause": "declaration:8:lib.down:expression:10:requires.0",
+              "events": "sha256:24129e62c052775922c4fd0d82a12a297c77cbfc767a23f7e966b36682af822a",
+              "failure": {
+                "function": "lib.down",
+                "index": 0,
+                "phase": "requires",
+                "sites": [
+                  "declaration:8:app.main:expression:9:body.tail",
+                  "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                  "declaration:8:lib.down:expression:19:body.tail.else.tail"
+                ],
+                "stack": [
+                  "app.main",
+                  "lib.down",
+                  "lib.down",
+                  "lib.down"
+                ]
+              },
+              "interpreter": "sha256:1c98abc4e6a0df93070a4ceddb081d16e5587d4d0f241763f0a4a3fded508515",
+              "mode": "interpreter_trace",
+              "outcome": "sha256:d55fa16a7852d9857a2805a13d94673978ad4212e83a86aef3cd67271c7ede55",
+              "status": {
+                "class": "contract",
+                "code": 1,
+                "domain_id": "semaprax.contract.v1",
+                "retryable": false,
+                "schema": "semaprax.status.v1"
+              },
+              "trace": "sha256:c825f329e81ffc38c3a0ed577f10c38dcc61882858ca944dedfd11558726a1b9",
+              "wrapper": "sha256:02520aedf4dbdc6be6bc6b093ba690a87a2a21294606335ff9fc7e94e9a630aa"
+            },
+            "status": "refuted"
+          },
+          {
+            "component": [
+              "lib.down"
+            ],
+            "id": "lib.down",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "1"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "step countermodel",
+                "status": "incomplete"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "earlier obligation",
+                "status": "blocked",
+                "target": "lib.down"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "earlier obligation",
+                "status": "blocked"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "replay": {
+              "args": [
+                "1"
+              ],
+              "clause": "declaration:8:lib.down:expression:10:requires.0",
+              "events": "sha256:044c0263d848521afa8703ce37c41cecd5336fc090bec27261d1435e184fd75f",
+              "failure": {
+                "function": "lib.down",
+                "index": 0,
+                "phase": "requires",
+                "sites": [
+                  "declaration:8:lib.down:expression:19:body.tail.else.tail"
+                ],
+                "stack": [
+                  "lib.down",
+                  "lib.down"
+                ]
+              },
+              "interpreter": "sha256:8cb374dfe0fc18fc4a679f94386f673d5281496fe74daf112529b020bb77c12f",
+              "mode": "interpreter_trace",
+              "outcome": "sha256:d55fa16a7852d9857a2805a13d94673978ad4212e83a86aef3cd67271c7ede55",
+              "status": {
+                "class": "contract",
+                "code": 1,
+                "domain_id": "semaprax.contract.v1",
+                "retryable": false,
+                "schema": "semaprax.status.v1"
+              },
+              "trace": "sha256:f19145b19fb6f3a53c79e53f8e3c9d79af7e7f160d65435651939d8fea283f5b",
+              "wrapper": "sha256:ce8e028627ac913f21ebc6a6b8b9d1164f173f7ac8d9f182e179d62720cb0bc6"
+            },
+            "status": "refuted"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:5f43d3b6bae74741eb703edbe4bbb973a1fb2ef5446612eb5fed6f0731fd9080",
+          "revision": "sha256:6434165644d48592f5a41ec9884a2f72fb84dab5364bbff566b2fda8924e82e8",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:bde97e76167fd7b6bc4b858e102aad8e82977cef4e189ba2b91f599db0852cfb"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "refuted",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "disconnected": {
+        "authority": "none",
+        "functions": [
+          {
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [],
+            "status": "proved"
+          },
+          {
+            "component": [
+              "lib.down"
+            ],
+            "id": "lib.down",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "conditional",
+                "target": "lib.down"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": "declaration:8:lib.down:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "step countermodel",
+                "status": "incomplete"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "replay": {
+              "args": [
+                "0"
+              ],
+              "clause": "declaration:8:lib.down:expression:9:ensures.0",
+              "events": "sha256:7f2faa94e06e42dea0d16586514fdacf6837cf06c3c25f5d59f7113612b8cf57",
+              "failure": {
+                "function": "lib.down",
+                "index": 0,
+                "phase": "ensures",
+                "sites": [],
+                "stack": [
+                  "lib.down"
+                ]
+              },
+              "interpreter": "sha256:48d168926d942c6a337b631f3d8a313a08bc629b6522a74852e1c227b8e3f3ff",
+              "mode": "interpreter_trace",
+              "outcome": "sha256:146ac936b331a29eb3bced615e20ddd65a2fa6f6cbbd3ae8903666f923415f23",
+              "status": {
+                "class": "contract",
+                "code": 2,
+                "domain_id": "semaprax.contract.v1",
+                "retryable": false,
+                "schema": "semaprax.status.v1"
+              },
+              "trace": "sha256:00075767cf4e3fbbb1248e3c77a1f259a78cb19d153d7615e0fe233879f2a717",
+              "wrapper": "sha256:63cb1670ea1200c8c74d87934e464283debc3714ac79f6739c8dbe64eb90b3b6"
+            },
+            "status": "refuted"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:93297e288d1acff682ef5bd50f53751b04439a8b314529281f8a32dd9e613fd0",
+          "revision": "sha256:76fe10480afe4194991ba0203b0758d833ca5c82a67981731563a34844084773",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:7f8b07716d5512bcf770d0d975b816dcef8f5436fd78edfd69df6790fedded25"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "refuted",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "good": {
+        "authority": "none",
+        "functions": [
+          {
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "verified dependency",
+                "status": "proved",
+                "target": "lib.down"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [],
+            "status": "proved"
+          },
+          {
+            "component": [
+              "lib.down"
+            ],
+            "id": "lib.down",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "proved",
+                "target": "lib.down"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "status": "proved"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:a4783cb1ccf2ec23456a8b64d8b3af1ea24d2b2ee3290474a0e8b8d0becfa586",
+          "revision": "sha256:f5f47f2ea5cf1bba87a7c7a31f3e461cf44a55157eea9465d3cddfd6add67fc3",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:e55953acea3bb05e0cf707b2107d0debeed1be5b34f165a243643e584df28119"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "proved",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "mutual": {
+        "authority": "none",
+        "functions": [
+          {
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "verified dependency",
+                "status": "proved",
+                "target": "lib.left"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [],
+            "status": "proved"
+          },
+          {
+            "component": [
+              "lib.left",
+              "lib.right"
+            ],
+            "id": "lib.left",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "proved",
+                "target": "lib.right"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "status": "proved"
+          },
+          {
+            "component": [
+              "lib.left",
+              "lib.right"
+            ],
+            "id": "lib.right",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:9:lib.right:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.right:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "proved",
+                "target": "lib.left"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.right:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "status": "proved"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:21b745a6e6ae08d96f75db4f05fd600821d1ff6f5adc2dd7f125ddc4476ce924",
+          "revision": "sha256:09ecc15606f7126e88714a80d5ead43c2e478102d708a0bc0e6b094766015623",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:632056ec049e560a1e9be98ce91b5405e820730ca8eccf996134af14b1149eca"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "proved",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "mutual_bad": {
+        "authority": "none",
+        "functions": [
+          {
+            "blockers": [
+              "lib.right"
+            ],
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "unverified dependency",
+                "status": "blocked",
+                "target": "lib.left"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "conditional"
+              }
+            ],
+            "rank": [],
+            "reason": "dependency failure",
+            "replay": {
+              "args": [],
+              "clause": "declaration:9:lib.right:expression:9:ensures.0",
+              "events": "sha256:ef6e4391a1c9de42545de52cd5132f22cbc6f318669a4df8215afc0aa78ff698",
+              "failure": {
+                "function": "lib.right",
+                "index": 0,
+                "phase": "ensures",
+                "sites": [
+                  "declaration:8:app.main:expression:9:body.tail",
+                  "declaration:8:lib.left:expression:19:body.tail.else.tail",
+                  "declaration:9:lib.right:expression:19:body.tail.else.tail",
+                  "declaration:8:lib.left:expression:19:body.tail.else.tail"
+                ],
+                "stack": [
+                  "app.main",
+                  "lib.left",
+                  "lib.right",
+                  "lib.left",
+                  "lib.right"
+                ]
+              },
+              "interpreter": "sha256:ae7cc4788741529fcb47aa91a5951da8cf0d4aa6cfb9ed5e5af25c2a04d2e0e0",
+              "mode": "interpreter_trace",
+              "outcome": "sha256:146ac936b331a29eb3bced615e20ddd65a2fa6f6cbbd3ae8903666f923415f23",
+              "status": {
+                "class": "contract",
+                "code": 2,
+                "domain_id": "semaprax.contract.v1",
+                "retryable": false,
+                "schema": "semaprax.status.v1"
+              },
+              "trace": "sha256:947030046b24466c6c79344cc42f6b45e5fac0a8b9692c3ae137f0ff05059e41",
+              "wrapper": "sha256:db7c98e4d6cf4a1eac395759b4b9375c8a786580c6c70e3803e8b4c5c39f6182"
+            },
+            "status": "refuted"
+          },
+          {
+            "blockers": [
+              "lib.right"
+            ],
+            "component": [
+              "lib.left",
+              "lib.right"
+            ],
+            "id": "lib.left",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "conditional",
+                "target": "lib.right"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "conditional"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "reason": "unverified closure",
+            "status": "incomplete"
+          },
+          {
+            "component": [
+              "lib.left",
+              "lib.right"
+            ],
+            "id": "lib.right",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:9:lib.right:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.right:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "conditional",
+                "target": "lib.left"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": "declaration:9:lib.right:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "step countermodel",
+                "status": "incomplete"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "replay": {
+              "args": [
+                "0"
+              ],
+              "clause": "declaration:9:lib.right:expression:9:ensures.0",
+              "events": "sha256:9e7a2a827667d555e04bddea771acd0cd4f8e8041bbd49bff40cd5f9de5bc722",
+              "failure": {
+                "function": "lib.right",
+                "index": 0,
+                "phase": "ensures",
+                "sites": [],
+                "stack": [
+                  "lib.right"
+                ]
+              },
+              "interpreter": "sha256:d7422e4d70b6a8177435d1ed19acef202ff211b0924f24d7e3c77d8ee4f6f94f",
+              "mode": "interpreter_trace",
+              "outcome": "sha256:146ac936b331a29eb3bced615e20ddd65a2fa6f6cbbd3ae8903666f923415f23",
+              "status": {
+                "class": "contract",
+                "code": 2,
+                "domain_id": "semaprax.contract.v1",
+                "retryable": false,
+                "schema": "semaprax.status.v1"
+              },
+              "trace": "sha256:2a9d24070f757bbf1f0a92ac5a32131ace39d095ac6d8ea3a2c83da02b27046b",
+              "wrapper": "sha256:e2dc8cd29fd167c6585e87377402c0a2bd099e32a44460930eb0c5a2ad0d3967"
+            },
+            "status": "refuted"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:44307a439d335b8395484d4a2f781745d9667c60a42b5b8fa8f6444b70e9cb14",
+          "revision": "sha256:4e252235e5702644d1fcce131ed9e7d2768d98222cc7a5f2f4734a727adca921",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:b0e08cc6e6df8023ceca6842af64b170c505b6e49a9a8645455216d7c7f615b2"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "refuted",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "mutual_stuck": {
+        "authority": "none",
+        "functions": [
+          {
+            "blockers": [
+              "lib.right"
+            ],
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "unverified dependency",
+                "status": "blocked",
+                "target": "lib.left"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "conditional"
+              }
+            ],
+            "rank": [],
+            "reason": "unverified closure",
+            "status": "incomplete"
+          },
+          {
+            "blockers": [
+              "lib.right"
+            ],
+            "component": [
+              "lib.left",
+              "lib.right"
+            ],
+            "id": "lib.left",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "conditional",
+                "target": "lib.right"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.left:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "conditional"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "reason": "unverified closure",
+            "status": "incomplete"
+          },
+          {
+            "component": [
+              "lib.left",
+              "lib.right"
+            ],
+            "id": "lib.right",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:9:lib.right:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": [
+                  "4611686018427387904"
+                ],
+                "clause": "declaration:9:lib.right:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "rank rejected",
+                "status": "incomplete",
+                "target": "lib.left"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.right:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "earlier obligation",
+                "status": "blocked"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "status": "incomplete"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:e853d67d759034edd0463dac2349c308736fa0718bd1bb240bb445116e5113f3",
+          "revision": "sha256:8227ed150c61b0d907feeb4c15e1b8bd6af1cc4f869fd33c3b8d901f6e91cf68",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:147b9d428cf563524d38070be255189f38231dafae58d892623cf70baa6e2c4b"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "incomplete",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "reset": {
+        "authority": "none",
+        "functions": [
+          {
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "verified dependency",
+                "status": "proved",
+                "target": "lib.reset"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [],
+            "status": "proved"
+          },
+          {
+            "component": [
+              "lib.reset"
+            ],
+            "id": "lib.reset",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:9:lib.reset:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.reset:expression:10:requires.1",
+                "index": 1,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0",
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.reset:expression:19:body.tail.then.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "proved",
+                "target": "lib.reset"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.reset:expression:29:body.tail.else.tail.else.tail",
+                "index": 1,
+                "phase": "decrease",
+                "reason": "strict descent",
+                "status": "proved",
+                "target": "lib.reset"
+              },
+              {
+                "args": null,
+                "clause": "declaration:9:lib.reset:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "rank": [
+              0,
+              1
+            ],
+            "status": "proved"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:e112cd3c19c49be7fd13da5cb70a36b054432a859c532b623b4e619a682c2ffc",
+          "revision": "sha256:72b7310e80f6993f19a1d858fc1affb869a53b5587d5336da5e492f8e4c74df6",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:2a28183a8b7e86926b0b9c360f71fa02a452cb00f7e9a303fe3ba218ddf10251"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "proved",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "stuck": {
+        "authority": "none",
+        "functions": [
+          {
+            "blockers": [
+              "lib.down"
+            ],
+            "component": [
+              "app.main"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:body.tail",
+                "index": 0,
+                "phase": "dependency",
+                "reason": "unverified dependency",
+                "status": "blocked",
+                "target": "lib.down"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "conditional"
+              }
+            ],
+            "rank": [],
+            "reason": "unverified closure",
+            "status": "incomplete"
+          },
+          {
+            "component": [
+              "lib.down"
+            ],
+            "id": "lib.down",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "conditional"
+              },
+              {
+                "args": [
+                  "4611686018427387904"
+                ],
+                "clause": "declaration:8:lib.down:expression:19:body.tail.else.tail",
+                "index": 0,
+                "phase": "decrease",
+                "reason": "rank rejected",
+                "status": "incomplete",
+                "target": "lib.down"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.down:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "earlier obligation",
+                "status": "blocked"
+              }
+            ],
+            "rank": [
+              0
+            ],
+            "status": "incomplete"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:c5979e350594238f71ae2d93cb9d0fb41a1372d3c2bfc32a2dbad8511d1e738b",
+          "revision": "sha256:bd40229a8f7b315702089e746b76498f6b1b9b8c0ffba77e670b435c24478474",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:b4408e20b90dd2f7106dcb13669299f8e880ce00c8de0093d55e273dec8d15cb"
+        },
+        "limits": {
+          "events": 512,
+          "frames": 32,
+          "rlimit": 100000,
+          "steps": 10000,
+          "timeout_ms": 1000
+        },
+        "profile": "checked-scalar-lexicographic.v1",
+        "runtime_limits_proved": false,
+        "schema": "semaprax.induction.v1",
+        "status": "incomplete",
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "induction.py": "sha256:1bd76662c2814f31ae4013201926a46fa87d8b3727174c652293093189d9c0ad",
+            "induction_replay.py": "sha256:84379687d4ad70cf0f48aa665546254472fed42c27e1ae79de2c8242fb7f5ef4",
+            "induction_terms.py": "sha256:f67dc1f7c98bb844b86176f67770ec751bdb3fb628de9c00054bd49b024b1619",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "prove_induction.py": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      }
+    },
+    "vera": {
+      "bad_base": {
+        "diagnostics": [
+          {
+            "error_code": "E500",
+            "severity": "error"
+          }
+        ],
+        "exit": 1,
+        "obligations": [
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "violated"
+          },
+          {
+            "error_code": null,
+            "kind": "decreases",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "int_overflow",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          }
+        ],
+        "ok": false,
+        "verification": {
+          "assumptions": 0,
+          "tier1_verified": 7,
+          "tier3_runtime": 0,
+          "timeout_ms": 10000,
+          "total": 7
+        },
+        "warnings": []
+      },
+      "bad_step": {
+        "diagnostics": [
+          {
+            "error_code": "E501",
+            "severity": "error"
+          }
+        ],
+        "exit": 1,
+        "obligations": [
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": "E522",
+            "kind": "ensures",
+            "status": "tier3"
+          },
+          {
+            "error_code": "E525",
+            "kind": "decreases",
+            "status": "tier3"
+          },
+          {
+            "error_code": "E501",
+            "kind": "call_pre",
+            "status": "violated"
+          },
+          {
+            "error_code": null,
+            "kind": "int_overflow",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          }
+        ],
+        "ok": false,
+        "verification": {
+          "assumptions": 0,
+          "tier1_verified": 5,
+          "tier3_runtime": 2,
+          "timeout_ms": 10000,
+          "total": 7
+        },
+        "warnings": [
+          {
+            "error_code": "E522",
+            "severity": "warning"
+          },
+          {
+            "error_code": "E525",
+            "severity": "warning"
+          }
+        ]
+      },
+      "good": {
+        "diagnostics": [],
+        "execution": {
+          "file": "probe.vera",
+          "function": "score",
+          "ok": true,
+          "stdout": "",
+          "value": 0
+        },
+        "exit": 0,
+        "obligations": [
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "decreases",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "int_overflow",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          }
+        ],
+        "ok": true,
+        "verification": {
+          "assumptions": 0,
+          "tier1_verified": 8,
+          "tier3_runtime": 0,
+          "timeout_ms": 10000,
+          "total": 8
+        },
+        "warnings": []
+      },
+      "reset": {
+        "diagnostics": [],
+        "execution": {
+          "file": "probe.vera",
+          "function": "score",
+          "ok": true,
+          "stdout": "",
+          "value": 0
+        },
+        "exit": 0,
+        "obligations": [
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": "E525",
+            "kind": "decreases",
+            "status": "tier3"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "int_overflow",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "int_overflow",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          }
+        ],
+        "ok": true,
+        "verification": {
+          "assumptions": 0,
+          "tier1_verified": 10,
+          "tier3_runtime": 1,
+          "timeout_ms": 10000,
+          "total": 11
+        },
+        "warnings": [
+          {
+            "error_code": "E525",
+            "severity": "warning"
+          }
+        ]
+      },
+      "stuck": {
+        "diagnostics": [],
+        "exit": 0,
+        "obligations": [
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": "E525",
+            "kind": "decreases",
+            "status": "tier3"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          }
+        ],
+        "ok": true,
+        "verification": {
+          "assumptions": 0,
+          "tier1_verified": 6,
+          "tier3_runtime": 1,
+          "timeout_ms": 10000,
+          "total": 7
+        },
+        "warnings": [
+          {
+            "error_code": "E525",
+            "severity": "warning"
+          }
+        ]
+      }
+    }
+  },
+  "responses": {
+    "semaprax": {
+      "bad_base": {
+        "compact": {
+          "bytes": 1257,
+          "cl100k_base": 406,
+          "o200k_base": 419,
+          "sha256": "sha256:2309a83e75ba3f13aa06293905b84a7489599f47ad33d3da1948750e61cd1e4a"
+        },
+        "full": {
+          "bytes": 6206,
+          "cl100k_base": 2483,
+          "o200k_base": 2535,
+          "sha256": "sha256:e2faae35769f47c7faa6c975d738f3c1bd43183b1d35ee729a91c8b4ec475eae"
+        }
+      },
+      "bad_step": {
+        "compact": {
+          "bytes": 1272,
+          "cl100k_base": 400,
+          "o200k_base": 416,
+          "sha256": "sha256:af144b56add1d70bfe4d45242de25391ba1cc0f41de379d7f05999fb13d8115c"
+        },
+        "full": {
+          "bytes": 6221,
+          "cl100k_base": 2482,
+          "o200k_base": 2533,
+          "sha256": "sha256:91aea692be0feacc225e86cbd2effe8f79dbf9bb22f9123b8123dfba2a05e172"
+        }
+      },
+      "disconnected": {
+        "compact": {
+          "bytes": 779,
+          "cl100k_base": 260,
+          "o200k_base": 266,
+          "sha256": "sha256:bf035e74359a8f6596c3b0ad368974de6cd09f9c7d266fa0e1cae89f167aa7f4"
+        },
+        "full": {
+          "bytes": 4957,
+          "cl100k_base": 2056,
+          "o200k_base": 2093,
+          "sha256": "sha256:8618756e650277d5dc936a6b001a40c4e2a50055045ead46250aeffcf6140fe6"
+        }
+      },
+      "good": {
+        "compact": {
+          "bytes": 738,
+          "cl100k_base": 240,
+          "o200k_base": 246,
+          "sha256": "sha256:bef5f4a17b4ccd714ac8c683542a36c6adb669104363724d66c029b528bf7349"
+        },
+        "full": {
+          "bytes": 4354,
+          "cl100k_base": 1803,
+          "o200k_base": 1834,
+          "sha256": "sha256:2424bf6432e51229f2b7df60435adb25cc33740929633c7607e3b90c5576f576"
+        }
+      },
+      "mutual": {
+        "compact": {
+          "bytes": 1042,
+          "cl100k_base": 343,
+          "o200k_base": 352,
+          "sha256": "sha256:577df0512ad2f588fb6813deb8fc3182cc761f87d5d7092e4345009e80c7bb29"
+        },
+        "full": {
+          "bytes": 5100,
+          "cl100k_base": 1994,
+          "o200k_base": 2035,
+          "sha256": "sha256:14fc4e2e6001b6630e4db598b90db91906805f05cf214e156e33d6c27b748f6e"
+        }
+      },
+      "mutual_bad": {
+        "compact": {
+          "bytes": 1600,
+          "cl100k_base": 502,
+          "o200k_base": 518,
+          "sha256": "sha256:72f3aabe5a4e3a47cb79dbdcbbb09b709f9b9c46cec9a9000156ae064f062cac"
+        },
+        "full": {
+          "bytes": 7035,
+          "cl100k_base": 2732,
+          "o200k_base": 2798,
+          "sha256": "sha256:b712a747bc614c4c3d0ee9354611ba88f36979fa969994340169d37d7240fd31"
+        }
+      },
+      "mutual_stuck": {
+        "compact": {
+          "bytes": 1161,
+          "cl100k_base": 361,
+          "o200k_base": 368,
+          "sha256": "sha256:98e56d9a09dc09d1790414e36de57e679b61519828689516bacf5b0f227a5f7c"
+        },
+        "full": {
+          "bytes": 5295,
+          "cl100k_base": 2032,
+          "o200k_base": 2075,
+          "sha256": "sha256:a7a26dcaad458fd55d375dbfd2b71a1fbd2c30dbde628ab245264f6021427a36"
+        }
+      },
+      "reset": {
+        "compact": {
+          "bytes": 900,
+          "cl100k_base": 289,
+          "o200k_base": 297,
+          "sha256": "sha256:2ccf5ed47210a03e58405536faf01de14f851661b52cd603b5d62e2d1db5b4f7"
+        },
+        "full": {
+          "bytes": 4691,
+          "cl100k_base": 1891,
+          "o200k_base": 1926,
+          "sha256": "sha256:ad2d99da108d19c428150ac67d86ced2155d0fb922d22592e6760ba0f62c4912"
+        }
+      },
+      "stuck": {
+        "compact": {
+          "bytes": 821,
+          "cl100k_base": 256,
+          "o200k_base": 261,
+          "sha256": "sha256:6c2ffecc009d070582a70c700aa85f1333a02c9ae848af0ae150cb82d109c47b"
+        },
+        "full": {
+          "bytes": 4474,
+          "cl100k_base": 1826,
+          "o200k_base": 1858,
+          "sha256": "sha256:586588c486e804918ca5a4646b4bde95964d358e857adcf6becad712bc7fd80b"
+        }
+      }
+    },
+    "vera": {
+      "bad_base": {
+        "bytes": 3000,
+        "cl100k_base": 866,
+        "o200k_base": 866,
+        "sha256": "sha256:901a9cd2578c0dfc7685e0479f20e0cdc97428e021ab3f31ce1f6d1c7c54fc2f"
+      },
+      "bad_step": {
+        "bytes": 4480,
+        "cl100k_base": 1308,
+        "o200k_base": 1318,
+        "sha256": "sha256:c1282f55e709ee6830798e765e34c3e60dc0afd24d608d7288afec446b8b302f"
+      },
+      "good": {
+        "bytes": 2051,
+        "cl100k_base": 639,
+        "o200k_base": 639,
+        "sha256": "sha256:65460221b1a5cfa0739300ecb15104b7e8014b6631e29c043f9da74b94014c02"
+      },
+      "reset": {
+        "bytes": 3299,
+        "cl100k_base": 996,
+        "o200k_base": 998,
+        "sha256": "sha256:5d3275f14f04738e57ecbd9907dea9a6af75cff2e6347579146cae18470199bb"
+      },
+      "stuck": {
+        "bytes": 2471,
+        "cl100k_base": 743,
+        "o200k_base": 743,
+        "sha256": "sha256:be7d2db37f9ba11dc0b436428829d97dab3d4abeb41c41cc61210f4fff0549fd"
+      }
+    }
+  },
+  "schema": "semaprax.vera-induction-trial.v1",
+  "sources": {
+    "semaprax": {
+      "bad_base": {
+        "bytes": 217,
+        "cl100k_base": 82,
+        "o200k_base": 82,
+        "sha256": "sha256:fe65a5b9f60762a5194ff5d6879b401a5820d543a025ccb625e4d573e63f2df2"
+      },
+      "bad_step": {
+        "bytes": 217,
+        "cl100k_base": 82,
+        "o200k_base": 82,
+        "sha256": "sha256:bde97e76167fd7b6bc4b858e102aad8e82977cef4e189ba2b91f599db0852cfb"
+      },
+      "disconnected": {
+        "bytes": 211,
+        "cl100k_base": 81,
+        "o200k_base": 81,
+        "sha256": "sha256:7f8b07716d5512bcf770d0d975b816dcef8f5436fd78edfd69df6790fedded25"
+      },
+      "good": {
+        "bytes": 217,
+        "cl100k_base": 82,
+        "o200k_base": 82,
+        "sha256": "sha256:e55953acea3bb05e0cf707b2107d0debeed1be5b34f165a243643e584df28119"
+      },
+      "mutual": {
+        "bytes": 349,
+        "cl100k_base": 134,
+        "o200k_base": 134,
+        "sha256": "sha256:632056ec049e560a1e9be98ce91b5405e820730ca8eccf996134af14b1149eca"
+      },
+      "mutual_bad": {
+        "bytes": 349,
+        "cl100k_base": 134,
+        "o200k_base": 134,
+        "sha256": "sha256:b0e08cc6e6df8023ceca6842af64b170c505b6e49a9a8645455216d7c7f615b2"
+      },
+      "mutual_stuck": {
+        "bytes": 345,
+        "cl100k_base": 131,
+        "o200k_base": 131,
+        "sha256": "sha256:147b9d428cf563524d38070be255189f38231dafae58d892623cf70baa6e2c4b"
+      },
+      "reset": {
+        "bytes": 305,
+        "cl100k_base": 120,
+        "o200k_base": 120,
+        "sha256": "sha256:2a28183a8b7e86926b0b9c360f71fa02a452cb00f7e9a303fe3ba218ddf10251"
+      },
+      "stuck": {
+        "bytes": 213,
+        "cl100k_base": 79,
+        "o200k_base": 79,
+        "sha256": "sha256:b4408e20b90dd2f7106dcb13669299f8e880ce00c8de0093d55e273dec8d15cb"
+      }
+    },
+    "vera": {
+      "bad_base": {
+        "bytes": 276,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:702da521510f48d36819ef4a820f62d2d92f796231d88e040f224e83a9f9fed2"
+      },
+      "bad_step": {
+        "bytes": 276,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:3b165bd41e1d207153400a773b75830c93a0b19a43ac92296c4df2d8d2ebf76d"
+      },
+      "good": {
+        "bytes": 276,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:3402ebd3135b837edd0b5ce31224eec158c80eb4367d120324b10391cc84999c"
+      },
+      "reset": {
+        "bytes": 387,
+        "cl100k_base": 155,
+        "o200k_base": 155,
+        "sha256": "sha256:2be5b9bee46fab0153d62f62b1349ad6a5a6ade74c6d2884a3f7b6c20ad3fad3"
+      },
+      "stuck": {
+        "bytes": 272,
+        "cl100k_base": 98,
+        "o200k_base": 98,
+        "sha256": "sha256:87d4cbc846e20fcfd5919d149dc2d9a9d2b37c2d1af8c0e6869e0a8eda5653eb"
+      }
+    }
+  },
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "common": "sha256:845f2cbb822cf2a2adad58f7863072e2f046b116bb68108aa29ad9c0e02a8ead",
+    "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+    "counter": "sha256:b9d29c8227be5cbeb829f30e68569f771730229c1bbc0f8f0e752e55515a9b59",
+    "driver": "sha256:0a4a75c08b6f66a24d4321446ca1759571cdb51667af9d4c3649d8909687a371",
+    "measure": "sha256:950d2724edd3b2365efb15346bb0cafbdae27b806cf6bff45cd1464e4712118f",
+    "packet": "sha256:de9b780cf84fa3a71693763dfaff43630ef0292a511b85baa2e7d846ebd9a70b",
+    "prove_induction": "sha256:37133edda48aa00cf4dbfdabd7bb8328a4f7b205ad11ef2b2c50f466d875c686",
+    "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+    "tokenizer_reference": "sha256:c6f9f805a8b1c8dc72b0560dcd481b14ba8c6138cbbfa988baa03f9904f038aa"
+  },
+  "vera": {
+    "entry_point": "vera.cli:main",
+    "files": 126,
+    "lark_version": "1.3.1",
+    "metadata_sha256": "sha256:8a91e47bbc67922735b8a40d278d181ac67499e8660307fa7a208c28ef09bd23",
+    "package_sha256": "sha256:41162590257cd44ebbfcd532ecab48df3cc389f31106a54d0b80f95534f159cc",
+    "python_version": "3.13.13",
+    "version": "0.2.11",
+    "wasmtime_version": "51.0.0",
+    "z3_version": "5.5.0.0"
+  }
+}

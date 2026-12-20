@@ -78,6 +78,53 @@ fn class_value() -> i64 {
     meter.doubled()
 }
 
+// Copies retain the value at the binding, even when either local is changed.
+@id("case.scalar.copy.source")
+fn scalar_copy_source() -> i64 {
+    let mut source = 8;
+    let snapshot = source;
+    source = 4;
+    snapshot * 10 + source
+}
+
+@id("case.scalar.copy.bool")
+fn scalar_copy_bool() -> i64 {
+    let mut source = true;
+    let snapshot = source;
+    source = false;
+    if snapshot && !source { 1 } else { 0 }
+}
+
+@id("case.scalar.copy.seed")
+fn scalar_copy_seed() -> i64 { 8 }
+
+@id("case.scalar.copy.call")
+fn scalar_copy_call() -> i64 {
+    let mut source = scalar_copy_seed();
+    let snapshot = source;
+    source = 4;
+    snapshot * 10 + source
+}
+
+@id("case.scalar.copy.destination")
+fn scalar_copy_destination() -> i64 {
+    let source = 8;
+    let mut snapshot = source;
+    snapshot = 4;
+    source * 10 + snapshot
+}
+
+@id("case.scalar.copy.branch")
+fn scalar_copy_branch() -> i64 {
+    let mut source = 8;
+    let first = source;
+    let repeated = first;
+    if repeated == 8 { source = 4; } else { source = 3; }
+    let second = source;
+    source = 2;
+    first * 100 + second * 10 + source
+}
+
 @id("app.main")
 fn main() -> i64 { record_flat() }
 "#;
@@ -119,6 +166,15 @@ const COPY_RECORD_CASES: &[(&str, &str, i64)] = &[
     ("case.record.copy.alias", "record_copy_alias", 100_021),
     ("case.record.nested.mutation", "record_nested_mutation", 43),
     ("case.class.value", "class_value", 42),
+    ("case.scalar.copy.source", "scalar_copy_source", 84),
+    ("case.scalar.copy.bool", "scalar_copy_bool", 1),
+    ("case.scalar.copy.call", "scalar_copy_call", 84),
+    (
+        "case.scalar.copy.destination",
+        "scalar_copy_destination",
+        84,
+    ),
+    ("case.scalar.copy.branch", "scalar_copy_branch", 842),
 ];
 
 /// The fixture's entrypoint body, rewritten per case for the Core-Wasm leg:

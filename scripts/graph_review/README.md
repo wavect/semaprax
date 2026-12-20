@@ -1,5 +1,10 @@
 # Review one function and its transitive dependencies
 
+[Prove scalar bodies](BODY_PROOF.md) over the signed 64-bit and Boolean
+domains with an optional trusted Z3 installation. Supply a baseline to check
+both the implementation and contract preservation. Reproduce failures
+through the interpreter and inspect the first affected clause.
+
 [Review every declared contract](AGAINST.md) across two module revisions.
 Inspect lost inputs, weaker guarantees, duplicate clauses and ambiguous
 results. [Generate wrong-body controls](BREAK_BODY.md) for a checked scalar

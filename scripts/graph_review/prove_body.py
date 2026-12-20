@@ -1,0 +1,247 @@
+"""Audit checked scalar bodies and optionally compare contracts with a reference."""
+
+import argparse
+import builtins
+import importlib.metadata
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import against
+import body_replay
+import impact
+import regression
+import review
+from regression import require
+
+MAX_FUNCTIONS = 32
+MAX_OBLIGATIONS = 128
+EXIT = {"proved": 0, "refuted": 3, "incomplete": 4}
+
+
+def tool_ids():
+    # The supported Z3 wheel normally searches the working directory first.
+    # Select the installed package's library directory for this CLI import.
+    distribution = importlib.metadata.distribution("z3-solver")
+    location = Path(distribution.locate_file("z3/lib")).resolve()
+    require(location.is_dir(), "missing Z3 library directory")
+    previous = getattr(builtins, "Z3_LIB_DIRS", None)
+    try:
+        builtins.Z3_LIB_DIRS = [str(location)]
+        import z3
+    finally:
+        if previous is None:
+            del builtins.Z3_LIB_DIRS
+        else:
+            builtins.Z3_LIB_DIRS = previous
+    import body_proof
+    import body_terms
+
+    tools = against.tool_ids()
+    for path in (
+        Path(__file__),
+        Path(body_terms.__file__),
+        Path(body_proof.__file__),
+        Path(body_replay.__file__),
+        Path(regression.__file__),
+    ):
+        tools[path.name] = regression.file_digest(path.resolve())
+    # The wheel searches multiple directories. Bind the actual loaded library
+    # instead of assuming that it chose the adjacent bundled binary.
+    function = z3.z3core.Z3_get_version.__defaults__[0].f
+    library = Path(function._objects["0"]._name)
+    root = Path(z3.__file__).resolve().parent
+    require(
+        library.is_absolute() and library.resolve().parent == location == root / "lib",
+        "expected the bundled Z3 library",
+    )
+    files = sorted(root.glob("*.py"))
+    require(0 < len(files) <= 64, "unexpected solver package")
+    return dict(
+        review=tools,
+        python=regression.file_digest(Path(sys.executable)),
+        solver=dict(
+            version=z3.get_full_version(),
+            package=distribution.version,
+            bindings=review.digest(
+                review.encode({p.name: regression.file_digest(p) for p in files})
+            ),
+            library=regression.file_digest(library),
+        ),
+    )
+
+
+def snapshot(compiler, data):
+    graph, binary = review.compile_snapshot(compiler, data)
+    info, nodes, extra = impact.checked(graph, data, binary)
+    require(
+        0 < len(nodes) <= MAX_FUNCTIONS and set(nodes) == set(info["functions"]),
+        "invalid function inventory or module too large",
+    )
+    require(
+        sum(
+            2 + len(n["requires_graph"]) + len(n["ensures_graph"])
+            for n in nodes.values()
+        )
+        <= MAX_OBLIGATIONS,
+        "too many obligations",
+    )
+    return dict(
+        source=review.digest(data),
+        graph=review.digest(graph),
+        compiler=binary,
+        revision=info["revision"],
+        other=extra,
+    ), nodes
+
+
+def verdict(rows, comparison):
+    statuses = {row["status"] for row in rows}
+    relation = comparison["status"] if comparison else None
+    if "refuted" in statuses or relation == "breaking":
+        return "refuted"
+    if statuses == {"proved"} and relation in (None, "compatible"):
+        return "proved"
+    return "incomplete"
+
+
+def generate(compiler, source, baseline):
+    tools = tool_ids()
+    import body_proof
+
+    data = review.read(source, review.MAX_SOURCE)
+    info, nodes = snapshot(compiler, data)
+    comparison = None
+    reference = None
+    if baseline:
+        original = review.read(baseline, review.MAX_SOURCE)
+        reference, old = snapshot(compiler, original)
+        require(reference["compiler"] == info["compiler"], "compiler drift")
+        comparison = against.compare(
+            old, nodes, reference["other"] != info["other"], False
+        )
+    rows = []
+    remaining = review.MAX_REPORT
+    for identity, node in sorted(nodes.items()):
+        row = body_proof.prove(node)
+        expected = [("requires", i) for i in range(len(node["requires_graph"]))]
+        expected += [("domain", 0), ("body", 0)]
+        expected += [("ensures", i) for i in range(len(node["ensures_graph"]))]
+        require(
+            row["id"] == identity
+            and [(o["phase"], o["index"]) for o in row["obligations"]] == expected,
+            "partial proof inventory",
+        )
+        for item in row["obligations"]:
+            if item["status"] == "refuted":
+                item["replay"] = body_replay.replay(
+                    compiler, data, info["revision"], info["compiler"], node, item
+                )
+        remaining -= len(review.encode(row))
+        require(remaining >= 0, "proof report too large")
+        rows.append(row)
+    require(
+        regression.file_digest(compiler) == info["compiler"] and tool_ids() == tools,
+        "tool drift",
+    )
+    require(
+        review.read(source, review.MAX_SOURCE) == data
+        and (not baseline or review.read(baseline, review.MAX_SOURCE) == original),
+        "source drift",
+    )
+    return dict(
+        schema="semaprax.body-proof.v1",
+        profile="pure-bool-i64.v1",
+        authority="none",
+        status=verdict(rows, comparison),
+        rows=rows,
+        baseline=reference,
+        comparison=comparison,
+        tools=tools,
+        solver_limits=dict(
+            timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT
+        ),
+        **info,
+    )
+
+
+def render(result, compact, budget, prior=None):
+    raw = review.encode(result)
+    require(len(raw) <= review.MAX_REPORT, "full report too large")
+    require(prior is None or prior == raw, "stale receipt")
+    wire = raw
+    if compact:
+        rows = [
+            [
+                r["id"],
+                r["status"],
+                [
+                    [o[key] for key in ("phase", "index", "status", "reason", "args")]
+                    for o in r["obligations"]
+                ],
+            ]
+            for r in result["rows"]
+        ]
+        comparison = result["comparison"]
+        if comparison:
+            comparison = dict(
+                status=comparison["status"],
+                incomplete=comparison["incomplete"],
+                rows=[against.packed(r) for r in comparison["rows"]],
+            )
+        wire = review.encode(
+            dict(
+                schema="semaprax.compact-body-proof.v1",
+                receipt=review.digest(raw),
+                status=result["status"],
+                rows=rows,
+                comparison=comparison,
+            )
+        )
+    require(len(wire) <= budget <= review.MAX_REPORT, "response limit")
+    return wire
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ("compiler", "source", "scratch", "baseline", "verify"):
+        parser.add_argument(
+            "--" + name, type=Path, required=name not in ("baseline", "verify")
+        )
+    parser.add_argument("--compact", action="store_true")
+    parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
+    args = parser.parse_args()
+    saved = tempfile.tempdir
+    try:
+        require(
+            args.scratch.is_absolute() and args.scratch.is_dir(),
+            "private absolute scratch required",
+        )
+        require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
+        tempfile.tempdir = str(args.scratch)
+        prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
+        result = generate(args.compiler, args.source, args.baseline)
+        wire = render(result, args.compact, args.max_bytes, prior)
+        sys.stdout.buffer.write(wire)
+        return EXIT[result["status"]]
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        ArithmeticError,
+        ImportError,
+        RecursionError,
+        subprocess.SubprocessError,
+    ) as exc:
+        print(f"Body verification refused. {exc}", file=sys.stderr)
+        return 2
+    finally:
+        tempfile.tempdir = saved
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

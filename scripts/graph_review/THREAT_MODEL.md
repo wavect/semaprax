@@ -25,12 +25,22 @@ the intended behavior itself is ambiguous.
 | Could a different answer satisfy the same contract? | Two distinct permitted outputs for one input establish ambiguity. Nondeterminism or an intentionally partial specification can be legitimate. Use `--require-unique` only for a task requiring a unique answer. |
 | Can the contract catch a wrong implementation? | [Wrong-body trials](BREAK_BODY.md) execute admitted private mutants on explicit samples. A changed successful return is a concrete difference. A rejected mutant, an identical sample or a failure outside the postcondition gives no evidence that the contract caught a defect. |
 
+## Optional solver evidence
+
+[Static body verification](BODY_PROOF.md) adds a separate trust boundary.
+It trusts the checked graph, scalar lowering and Z3 answers. A solver proof
+of a weakened declaration can still admit the wrong implementation. Supply
+a trusted baseline for a repair. Counterexamples must replay through the
+interpreter, including the selected clause when a contract fails. Neither a
+solver verdict nor a matching interpreter trace establishes backend guard
+coverage.
+
 ## Trust and authority
 
 Choose a trusted compiler, interpreter, Python installation, scripts, sources
 and private scratch directory. The host executes the tools. Provide OS
-isolation for untrusted inputs. Neither review command grants capabilities,
-publishes a transaction, invokes a solver or automatically edits the
+isolation for untrusted inputs. The comparison and mutation commands do not grant capabilities,
+publish a transaction, invoke a solver or automatically edit the
 baseline. These local checks do not prove termination, code generation,
 native or Wasm runtime behavior or absence of failures on other inputs.
 

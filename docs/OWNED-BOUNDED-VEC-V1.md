@@ -71,6 +71,26 @@ full capacity, code 2 is get or set outside the initialized length, and code 3
 is an observable construction or reserve allocation failure. Cleanup cannot
 replace the selected status.
 
+## Length of the provisional result
+
+A function returning a concrete Copy-scalar `Vec<T>` may use
+`vec_len<T>(result)` in an `ensures` expression. For example, the
+[merge fixture](../benchmarks/cross-language-v1/kodo/collections_spx/v020.spx)
+compares its output length with the sum of the two borrowed input lengths.
+A consumed input needs a separate length captured before transfer.
+
+Only the direct shared length query on this provisional result is admitted.
+The source checker retains `SPX-O118` for `vec_capacity<T>(result)`. The
+resolved validator rejects forged operations even if their type and loan
+shape would match. The existing graph records `core.vec.len` and the result
+slot as the place root. The query neither consumes the result nor changes
+publication order. A false clause selects `semaprax.contract.v1` code 2,
+discards the provisional vector and leaves caller output untouched.
+
+Run `cargo test --locked -p semaprax --test owned_data -- vec_result_length --test-threads=1`
+for source controls, hostile HIR, canonical graph round-trip, interpreter,
+native settlement and Core Wasm handle checks.
+
 ## Ownership and mutation
 
 A vector is one non-Copy owner regardless of its element count. Its Copy

@@ -43,7 +43,7 @@ pub(super) fn reject_reserved_function(function: &ResolvedFunction) -> Result<()
             function.id
         )));
     }
-    Ok(())
+    validate_result_uses(function)
 }
 
 pub(super) fn reject_reserved_template(
@@ -159,4 +159,49 @@ pub(super) fn signature(
             op.resolved_return_type(&type_arguments[0])
         },
     )))
+}
+
+// Reject out-of-profile observations even when a forged operation has the
+// same signature and shared-loan plan as the admitted length read.
+fn validate_result_uses(function: &ResolvedFunction) -> Result<(), Diagnostic> {
+    if function.ensures.is_empty() || !crate::vec_ops::resolved_copy_vec(&function.return_type) {
+        return Ok(());
+    }
+    let mut places = 0usize;
+    let mut admitted = 0usize;
+    let mut invalid_view = false;
+    // The existing funded walker visits all roots and owns any spill charge.
+    // The ordinary scope/type validator independently checks phases, identities,
+    // argument ownership and the result's immutable provisional binding.
+    crate::hir::function_value::try_walk(function, |expression| match &expression.kind {
+        ResolvedExprKind::Place(place) if place.root == function.result_id => {
+            places += 1;
+        }
+        ResolvedExprKind::BorrowPlace { place, .. } if place.root == function.result_id => {
+            invalid_view = true;
+        }
+        ResolvedExprKind::Call {
+            callee,
+            type_arguments,
+            instance,
+            args,
+        } if callee.as_str() == crate::vec_ops::LEN_ID
+            && instance.is_none()
+            && expression.ty == ResolvedType::Usize
+            && args.len() == 1
+            && matches!(&args[0].kind, ResolvedExprKind::Place(place)
+                        if place.root == function.result_id && place.projections.is_empty())
+            && matches!(&function.return_type, ResolvedType::Nominal { arguments, .. }
+                        if arguments.as_slice() == type_arguments.as_slice()) =>
+        {
+            admitted += 1;
+        }
+        _ => {}
+    })?;
+    if invalid_view || places != admitted {
+        return Err(hir_error_static(
+            "a provisional Copy Vec result admits only direct vec_len in postconditions",
+        ));
+    }
+    Ok(())
 }

@@ -127,11 +127,20 @@ pub(super) fn check_argument_ownership(
             if super::declared_type::collection_record::vector(types, &param.ty)
                 || crate::map_ops::ast_collection(&param.ty) =>
         {
+            // The postcondition result has an authenticated provisional slot,
+            // not a source local. Admit only the non-consuming length read of
+            // a Copy-scalar Vec; the oracle exposes `result` only in ensures.
+            let result_length = !allow_moves
+                && callee == "vec_len"
+                && matches!(&arg.kind, ExprKind::Var(name) if name == "result")
+                && crate::vec_ops::ast_copy_vec(&actual.ty)
+                && actual.ty == current.payload().return_type;
             if !matches!(actual.mode, ParamMode::Own | ParamMode::Borrow)
-                || source_place(arg, variables, types).is_none_or(|place| {
-                    !place.projections.is_empty()
-                        && !source_collection_field_is_admitted(arg, variables, types)
-                })
+                || (!result_length
+                    && source_place(arg, variables, types).is_none_or(|place| {
+                        !place.projections.is_empty()
+                            && !source_collection_field_is_admitted(arg, variables, types)
+                    }))
             {
                 diagnostics.push(error(program, "SPX-O118", "borrowed Vec requires a named carrier or an authenticated collection-record field", arg.span));
             }

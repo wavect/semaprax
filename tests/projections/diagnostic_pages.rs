@@ -1192,3 +1192,114 @@ fn check_batch_session_editor_symbols_match_one_shot_and_recover() {
         assert!(run.stdout.is_empty());
     }
 }
+
+#[test]
+fn check_batch_session_editor_modules_bind_each_alias_and_recover() {
+    use sha2::{Digest, Sha256};
+    let flags = ["--session-json", "--editor-json"];
+    let helper = r#"module helper;
+@id("lib.score") fn score(x: i64) -> i64 { x }
+"#;
+    let probe = r#"module probe;
+// 🌱 compute(0)
+use function @id("lib.score") from helper as compute;
+@id("app.score") fn score(x: i64) -> i64 { x }
+@id("app.main") fn main() -> i64 { compute(1) + score(compute(2)) }
+"#;
+    let request = format!(" {{\"modules\": {}}} ", serde_json::json!([helper, probe]));
+    let digest = format!(
+        "sha256:{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(request.as_bytes()))
+    );
+    let mut stream = format!("{request}\n");
+    for invalid in [
+        probe.replace("from helper", "from missing"),
+        probe.replace("app.score", "lib.score"),
+        probe.replace("compute(2)", "compute(true)"),
+        helper.to_owned(),
+        "module ?".to_owned(),
+    ] {
+        stream.push_str(&format!(
+            "{}\n",
+            serde_json::json!({"modules":[helper,invalid]})
+        ));
+    }
+    stream.push_str(&format!(
+        "{}\n{request}\n",
+        serde_json::json!({"symbols":helper})
+    ));
+    let out = check_input(&flags, stream.as_bytes());
+    assert!(out.status.success(), "{out:?}");
+    let rows: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[0], rows[7]);
+    assert_eq!(rows[0]["schema"], "semaprax.editor-modules.v1");
+    assert_eq!(rows[0]["request"], digest);
+    for row in &rows[1..6] {
+        assert_eq!(row.get("projection"), Some(&Value::Null), "{row}");
+    }
+    assert_eq!(rows[6]["operation"], "symbols");
+    let p = &rows[0]["projection"];
+    assert_eq!(p["functions"][0]["id"], "lib.score", "{p}");
+    assert_eq!(p["functions"][1]["id"], "app.score");
+    assert_eq!(p["functions"][2]["id"], "app.main");
+    let alias = probe.find("compute;").unwrap();
+    assert_eq!(
+        p["imports"],
+        serde_json::json!([{"doc":1,"name":"compute","target":"lib.score","start":alias,"end":alias+7}])
+    );
+    let calls = p["calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 3);
+    for (i, (needle, target)) in [
+        ("compute(1)", "lib.score"),
+        ("score(compute", "app.score"),
+        ("compute(2)", "lib.score"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let start = probe.find(needle).unwrap();
+        let name = needle.split('(').next().unwrap();
+        assert_eq!(
+            calls[i],
+            serde_json::json!({"doc":1,"name":name,"caller":"app.main","target":target,"start":start,"end":start+name.len()})
+        );
+    }
+}
+
+#[test]
+fn check_batch_session_editor_modules_limits_and_mode_isolation() {
+    let flags = ["--session-json", "--editor-json"];
+    let frame = |sources: Vec<&str>| format!("{}\n", serde_json::json!({"modules":sources}));
+    for invalid in [
+        frame(vec![""]),
+        frame(vec![""; 17]),
+        frame(vec![&"x".repeat(131073); 2]),
+        "{\"modules\":[\"\",\"\"],\"modules\":[]}\n".into(),
+        "{\"modules\":[\"\",\"\"],\"symbols\":\"\"}\n".into(),
+        "{\"modules\":[\"\",null]}\n".into(),
+    ] {
+        let out = check_input(&flags, invalid.as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    let full = frame(vec!["module ?"; 16]).repeat(8);
+    for options in [
+        &["--session-json"][..],
+        &["--session-json", "--verdict-json"][..],
+    ] {
+        let out = check_input(options, full.as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    let ok = check_input(&flags, full.as_bytes());
+    assert!(ok.status.success());
+    assert_eq!(ok.stdout.iter().filter(|&&b| b == b'\n').count(), 8);
+    let fail = check_input(&flags, format!("{full}[\"\"]\n").as_bytes());
+    assert_eq!(fail.status.code(), Some(2));
+    assert_eq!(fail.stdout, ok.stdout);
+}

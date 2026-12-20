@@ -2,6 +2,9 @@
 //! The lexer supplies name token boundaries. The HIR supplies call identities.
 //! A rename additionally needs the ordinary semantic patch preflight.
 
+mod modules;
+pub use modules::modules;
+
 use crate::ast::{Program, Span};
 use crate::hir::{self, ResolvedExprKind};
 use crate::lexer::{Token, TokenKind};

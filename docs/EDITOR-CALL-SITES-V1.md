@@ -106,3 +106,61 @@ unsupported constructs, invalid or overlapping spans, and exceeded limits
 exit 1 without a successful projection. Invalid operation arguments exit 2.
 The operation does not read or write a source file or acquire workspace
 authority.
+
+
+## Explicit module-group inventory
+
+`check --session-json --editor-json` also accepts one LF-terminated frame
+`{"modules":["source one", "source two"]}`. It accepts 2–16 ordered
+UTF-8 sources with a combined limit of 256 KiB. No URI or filesystem path is
+read. The response has exactly `schema`, `request` and `projection`;
+`schema` is `semaprax.editor-modules.v1` and `request` is the SHA-256 digest
+of the exact request bytes without the framing LF. A null projection means
+the group is unsupported or invalid. An empty verified inventory has three empty arrays.
+See [interactive editor requests](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
+for framing and session limits.
+
+A successful projection contains `functions`, `calls` and `imports` in
+source order by zero-based `doc` and byte offset. Function rows contain
+`doc`, `id`, `name`, `start`, `end`, `name_start`, and `name_end`;
+`start` and `end` are the function AST span and the name range selects its
+identifier. Calls contain `doc`, `caller`, `target`, `name`, `start`, and
+`end`; imports contain `doc`, `target`, `name`, `start`, and `end`.
+Their ranges select the local call or import alias spelling. All spans are
+half-open UTF-8 byte offsets into the indexed source, and IDs are stable
+identities. The checked profile admits explicit function imports and direct
+calls between nongeneric functions with explicit IDs. Each target has at
+most one alias per importing module. The compiler caps the inventory at
+4,096 functions, 4,096 imports and 32,768 calls. Names fit 128 bytes and
+IDs fit 256. The workspace checker receives canonical in-memory texts under
+synthetic slot labels. A 1 MiB formatting budget and a token comparison
+that excludes grouping parentheses bound the translation. A missing token
+mapping or unresolved identity refuses the entire projection. Comments and
+whitespace remain in the original buffers. The adapter validates
+source and request binding, identities, name bytes, ranges, call ownership,
+imports and ordering before using the report.
+
+For an agent needing only one function's direct neighborhood, supply the
+same JSON object to:
+
+```sh
+python3 -I -B scripts/editor_lsp/module_context.py --compiler "$SPX" \
+  --scratch "$SSD_TMP" --id lib.score --max-bytes 4096 < modules.json
+```
+
+The CLI canonicalizes its request, checks a fresh compiler receipt and emits
+one LF-terminated array:
+
+```text
+["semaprax.compact-modules-neighborhood.v1", request_sha256, source_sha256s,
+ functions, calls, imports]
+```
+
+Function rows are `[doc,id,name,start,end,name_start,name_end]`, with the
+selected ID at index zero and other direct neighbors ordered by document and
+source position. Call rows are `[doc,caller_index,target_index,name,start,end]`;
+import rows are `[doc,target_index,name,start,end]`. The request digest binds
+the canonical JSON without LF, and the source digests bind each input in
+order. `--max-bytes` includes the final LF and is capped at 4 MiB. An unknown
+ID, refused report or insufficient budget fails without partial output.
+Neither the receipt nor the compact result grants write authority.

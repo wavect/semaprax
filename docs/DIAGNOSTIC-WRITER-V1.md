@@ -221,18 +221,27 @@ error handling. No timer changes compiler acceptance.
 
 ### Standalone editor requests
 
-`semaprax check --session-json --editor-json` explicitly opts into three
+`semaprax check --session-json --editor-json` explicitly opts into four
 frame shapes. A JSON array retains the exact `--verdict-json` response and
-aggregate exit rules. Each of the other two forms counts as one frame and
-one source under the same budgets.
+aggregate exit rules. Each inventory form counts as one frame; a module-group
+frame counts each member toward the session source budget.
 
 | JSON input | Reply on admitted UTF-8 bytes |
 | --- | --- |
+| A source array | `--verdict-json` |
 | A source string | `editor-buffer outline` |
 | An object with only `symbols` holding a source string | `editor-buffer symbols` |
+| An object with only `modules` holding 2–16 source strings | Request-bound `semaprax.editor-modules.v1` inventory |
 
-Both [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh.
-An unsupported or invalid source returns the operation's source-bound
+All [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh. A module group
+has a combined 256 KiB UTF-8 source limit. Its receipt contains `schema`,
+`request` and `projection`; `request` is SHA-256 over the exact JSON request
+bytes excluding the framing LF. A non-null projection contains ordered
+`functions`, `calls` and `imports` with zero-based document indexes. A null
+projection means the group was not admitted. The frame contributes no
+diagnostic exit status and cannot authorize a later source revision.
+
+For the single-source forms, an unsupported or invalid source returns the operation's source-bound
 envelope with `projection` set to JSON null. Inventory requests do not
 contribute a diagnostic exit status. Protocol and budget failures still
 stop the session with exit 2. Duplicate and unknown keys, non-string

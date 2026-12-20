@@ -372,9 +372,10 @@ fn reject(message: &str) -> u8 {
 }
 
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SymbolsRequest {
-    symbols: String,
+#[serde(rename_all = "lowercase")]
+enum EditorRequest {
+    Symbols(String),
+    Modules(Vec<String>),
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
@@ -446,6 +447,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if request.len() > REQUEST {
             return Err(invalid());
         }
+        let mut modules = false;
         let (inventory, sources): (Option<Inventory>, Vec<String>) =
             match (editor, request.trim_ascii_start().first()) {
                 (true, Some(b'"')) => (
@@ -453,9 +455,18 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
                     vec![serde_json::from_slice(&request).map_err(|_| invalid())?],
                 ),
                 (true, Some(b'{')) => {
-                    let frame: SymbolsRequest =
-                        serde_json::from_slice(&request).map_err(|_| invalid())?;
-                    (Some(Inventory::Symbols), vec![frame.symbols])
+                    match serde_json::from_slice(&request).map_err(|_| invalid())? {
+                        EditorRequest::Symbols(text) => (Some(Inventory::Symbols), vec![text]),
+                        EditorRequest::Modules(texts) => {
+                            if !(2..=16).contains(&texts.len())
+                                || texts.iter().map(String::len).sum::<usize>() > SOURCE
+                            {
+                                return Err(invalid());
+                            }
+                            modules = true;
+                            (None, texts)
+                        }
+                    }
                 }
                 _ => (
                     None,
@@ -469,7 +480,16 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return Err(reject("session source count exceeded"));
         }
         items_left -= sources.len();
-        let (response, rejected) = if let Some(op) = inventory {
+        let (response, rejected) = if modules {
+            let value = semaprax::editor_sites::modules(&sources);
+            let hash = semaprax::digest_hex::LowerHex(Sha256::digest(&request));
+            let mut out = Response::default();
+            let receipt = serde_json::json!({"schema":"semaprax.editor-modules.v1",
+                "request":format!("sha256:{hash:x}"),"projection":value});
+            writeln!(out, "{receipt}")
+                .map_err(|_| reject("editor modules response exceeds limit"))?;
+            (out, false)
+        } else if let Some(op) = inventory {
             let value = session_inventory(&sources[0], op);
             let mut out = Response::default();
             writeln!(out, "{value}")

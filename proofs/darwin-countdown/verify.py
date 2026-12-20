@@ -30,8 +30,16 @@ LINKED_THEORIES = {
     "Transfer.lean": "sha256:8c84166f5814e437baf813c5f063a30bb5ae1643fdd4f51def9a208a561eb815",
     "Return.lean": "sha256:738f5b12e9a6b0b7b84a030dd5fc8a5edd70d4983ee5f8571e83cc891ebffce4",
     "Exhaustion.lean": "sha256:68da8caa61f2245414c9c248fb599e4799ce43048c1716456e1efcba9e81bf4d",
+    "entry.py": "sha256:4c2df7094ab495635ebd4b153b16cc3c6d13e77c139b2dfd0836c7c6eba8c4d2",
+    "arena.py": "sha256:86d9f18fd25278f83a079a2f16b741fc4410e30b94422fb522a4c671b12b14bc",
+    "Entry.lean": "sha256:cbe983afb5beaf4439bb984e1a39747ab528b79681efcc8e3f8d20c5e4d4f82e",
+    "Arena.lean": "sha256:4bc334dbbaabbf877400188369df11cdf04398811c9d0a6dfbc05a9fbea669cb",
+    "Runtime.lean": "sha256:e728759fab240add6eebdc5bdb38e1a52d7f673fcd3f497ce69436f900042bda",
+    "exit_path.py": "sha256:936c4a2e0a4694e0c357d5c524cc83f5688f119635c7902e90a188f5870b5d0c",
+    "Exit.lean": "sha256:b52a21cf9cc468e59a271a71fc77d8e48aafae4e506aa4ba4bf5b3453a175c6c",
+    "Outcome.lean": "sha256:26a2a5bcfc820d0b723037b37918f985a0c48bfbd49e8db68f28d2d74618c932",
     "Frame.lean": "sha256:e2022a1d0087181a5c9020f9998d986bc7eda5d1c086a49c466df15f5073af55",
-    "transfer.py": "sha256:3b2a42aa07337bfc0d5a5c74fb7179d7c59562a0018757f7509544080c100614",
+    "transfer.py": "sha256:92d7f97720f498637f7313f232f718cf2a74bd8f5f88955b7ec0bed8da72d2e5",
 }
 STUDY = (1, 3, 17, 254, 255, 300)
 
@@ -58,6 +66,14 @@ def tools(args):
             HERE / "Countdown.lean",
             HERE / "Transfer.lean",
             HERE / "Return.lean",
+            HERE / "entry.py",
+            HERE / "arena.py",
+            HERE / "Entry.lean",
+            HERE / "Arena.lean",
+            HERE / "Runtime.lean",
+            HERE / "exit_path.py",
+            HERE / "Exit.lean",
+            HERE / "Outcome.lean",
             HERE / "Frame.lean",
             HERE / "Exhaustion.lean",
             HERE / "transfer.py",
@@ -171,7 +187,7 @@ def validate(args, data, work):
     raw = review.read(app, macho.MAX_FILE)
     image = macho.parse(raw)
     result = machine.verify(image, n)
-    linked_transfer = transfer.check(image, args.lean, work)
+    linked_transfer = transfer.check(image, args.lean, work, argument=n)
     require(app.read_bytes() == raw, "linked image drift")
     code, out, err = check.run_command([app], work)
     require(
@@ -227,16 +243,17 @@ def generate(args):
         tools(args) == ids and review.read(source, 4096) == data, "source or tool drift"
     )
     return dict(
-        schema="semaprax.darwin-countdown.v3",
+        schema="semaprax.darwin-countdown.v4",
         authority="none",
-        profile="linked-arm64-countdown.v3",
+        profile="linked-arm64-countdown.v4",
         assumptions=[
             "trusted-source-and-tools",
             "modeled-A64-subset",
             "disjoint-aligned-storage",
             "sufficient-stack",
             "ordinary-dyld-and-ABI",
-            "runtime-status-contracts",
+            "modeled-status-push-and-ASCII-domain",
+            "ABI-preserved-live-arena-and-stack",
             "successful-libc-and-IO",
             "unchanged-stack-guard",
         ],

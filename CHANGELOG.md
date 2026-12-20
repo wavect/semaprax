@@ -1,3 +1,8 @@
+## Parallel preview startup and linked native outcomes (2026-12-20)
+
+- [Compare the private worker with Vera](docs/VERA-PARALLEL-REVIEW.md) over fresh seven-edit sessions and isolate formatter startup in ten alternating pairs.
+- [Validate linked main and status publication](proofs/darwin-countdown/README.md#linked-main-and-status-publication) for the Darwin arm64 countdown, including both return paths and their output calls.
+
 ## Preview startup and linked countdown execution (2026-12-20)
 
 - [Measure all seven edits including startup and shutdown](docs/VERA-STARTUP-REVIEW.md) and compare the opt-in compiler worker with Vera and fresh CLI calls.

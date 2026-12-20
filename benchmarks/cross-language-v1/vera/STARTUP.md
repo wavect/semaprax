@@ -4,17 +4,27 @@ See the [local results](../../../docs/VERA-STARTUP-REVIEW.md),
 [phase measurements](startup-phases.json), [comparison](startup-cli.json),
 [raw times](startup-session.json) and [paired differences](startup-cost.json).
 
+The archived worker and proof sources are at
+[51be3b928](https://github.com/wavect/semaprax/tree/51be3b928).
+Use that revision for the original live commands. For the newer worker,
+follow the [parallel startup comparison](PARALLEL.md).
+
 ## Check the archive
 
 Run `python3 -I -B benchmarks/cross-language-v1/vera/audit_startup.py`
 from the repository root with Python 3.13. This uses the standard library
 and checks the committed files against their expected digests. It binds
-the sampled builds and graph digests to the checkout, checks compiler
+the sampled builds and graph digests to the recorded revision, checks compiler
 identities across the measured worker, standard CLI and native receipt,
 recomputes the paired summary and checks all six native outcomes and the
 70 distinct instruction locations. It does not rerun Lean, recompile the
 programs or attest to wall clocks. For the controls, run
 `python3 -B -m unittest -v test_audit_startup` from this directory.
+
+The archive path admits the old worker only for the exact saved session
+and CLI capture together. It checks the prior worker and changed proof
+sources against their recorded pins. Unchanged files are still read from
+the checkout. The live comparison requires the current worker source.
 
 ## Build and measure
 

@@ -280,6 +280,14 @@ the worker initializes its compiler, the parent reads the baseline,
 inventories the solver and checks tool identities. The startup deadline
 includes that work. The first request waits for the ready line, rechecks
 the executable and rejects unsolicited output before sending source.
+Before readiness, up to four scoped threads format fixed character, string,
+unary and Boolean expressions as the launching thread builds a fixed
+integer graph. Independent renderer caches still perform their ordinary
+derivation and replay. A rejected thread allocation runs that check inline.
+All started threads join and the worker checks all results before it sends
+the readiness line. User proposals still run in order on one thread.
+The [startup experiment](../../benchmarks/cross-language-v1/vera/PARALLEL.md)
+uses `--preview-worker-serial` to run the same checks sequentially.
 The ordinary incremental body constructor proves the baseline through the
 live worker. An unproved baseline refuses entry and releases the worker.
 On entry the graph counter includes one baseline request. Later batches

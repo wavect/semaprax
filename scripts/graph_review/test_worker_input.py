@@ -66,6 +66,14 @@ class WorkerInput(unittest.TestCase):
     def reject(self, data):
         self.assertEqual(self.invoke(data, "--preview-worker"), READY)
 
+    def test_serial_and_parallel_handshake_and_first_graph(self):
+        serial = self.invoke(frame(), "--preview-worker-serial", status=0)
+        self.assertTrue(serial.startswith(READY))
+        self.assertEqual(len(serial.splitlines()), 2)
+        for _ in range(3):
+            self.assertEqual(self.invoke(frame(), "--preview-worker", status=0), serial)
+        self.assertEqual(self.invoke(b"", "--preview-worker-serial", "extra"), b"")
+
     def test_duplicates_unknown_keys_and_invalid_types(self):
         for key, value in GRAPH.items():
             with self.subTest(duplicate=key):

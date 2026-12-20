@@ -8,6 +8,12 @@ class Archive(unittest.TestCase):
     def test_archived_evidence(self):
         study.audit(study.captures())
 
+    def test_historical_pair_cannot_authorize_new_reports(self):
+        data = study.captures()
+        data["session"]["cases"]["distinct"]["reports"][0] = "sha256:" + "a" * 64
+        with self.assertRaisesRegex(ValueError, "wrong historical"):
+            study.cost.audit(data["session"], data["cli"], archive_xiv=True)
+
     def test_reject_mixed_evidence(self):
         for path, replacement, reason in [
             (("native", "tools", "compiler"), "other", "native compiler"),

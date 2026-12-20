@@ -24,6 +24,9 @@ class OffsetOverride:
             base.text_end,
         )
 
+    def __getattr__(self, name):
+        return getattr(self.base, name)
+
     def word(self, pc):
         return (
             self.replacement
@@ -41,6 +44,9 @@ class Override:
             base.text_start,
             base.text_end,
         )
+
+    def __getattr__(self, name):
+        return getattr(self.base, name)
 
     def word(self, pc):
         offset = pc - self.symbols[transfer.HELPER] - transfer.START

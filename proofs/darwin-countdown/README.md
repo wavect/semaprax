@@ -33,9 +33,10 @@ be refused. Exit 0 means the checks completed, including an expected
 depth failure where applicable. Exit 2 means refusal. `--verify` rebuilds
 and recomputes all evidence, comparing every byte. Compiler, solver, host,
 linker output or helper changes can invalidate a prior receipt. The
-[v3 receipt](study-v3.json) identifies the current experiment and the linked
-Lean checks. Use the optimized companion CLI from the [startup study](../../benchmarks/cross-language-v1/vera/STARTUP.md)
-to repeat this profile. The [v2 receipt](study-v2.json) covers the earlier
+[v4 receipt](study-v4.json) includes the linked entry, runtime and exit
+checks. Use the optimized companion CLI from the [parallel startup study](../../benchmarks/cross-language-v1/vera/PARALLEL.md)
+to repeat this profile. The [v3 receipt](study-v3.json) covers the helper
+through RET with the status operation supplied as an ABI contract. The [v2 receipt](study-v2.json) covers the earlier
 transfer and conditional return paths.
 The [v1 receipt](study.json) preserves the earlier study without those checks.
 
@@ -69,8 +70,10 @@ release, transaction or runtime action.
 5. [Countdown.lean](Countdown.lean) separately proves totality, soundness,
    result publication, depth restoration and the exact boundary by induction
    over natural numbers. The driver pins this file and checks the five
-   printed axiom inventories. The correspondence between the A64 executor
-   and this relation is reviewed code outside Lean's kernel.
+   printed axiom inventories. A second generated Lean unit specializes the
+   linked words and proves [the main outcome](#linked-main-and-status-publication).
+   The correspondence of the instruction models to A64 is reviewed outside
+   Lean's kernel.
 6. Finally the driver executes the unchanged linked image and compares its
    exit, stdout and stderr with the predicted result and checked interpreter
    outcome. Failure of any layer refuses the receipt.
@@ -107,11 +110,10 @@ prints zero or diagnoses depth exhaustion and exits 73.
   and output, no address wrap, sufficient stack, stable canary, no external
   interference and normal memory accesses. The validator uses symbolic
   base addresses and requires fixed offsets within known regions.
-- The runtime implements its documented status operations. A fresh arena
-  has one available slot. A successful depth push copies the checked fields,
-  leaves detail absent and yields token one at entry. The requirement
-  handler returns a nonzero token. The checker validates call sites and
-  propagation. It assumes these callees' internals.
+- The single-frame symbolic executor uses summaries for runtime calls.
+  The linked Lean model additionally checks the one-slot depth push and
+  reached ASCII validator path. The negative-argument requirement handler
+  remains outside the nonnegative linked proof.
 - Successful C formatting, string comparison and I/O with the checked
   arguments, ordinary ABI clobbers and no asynchronous termination.
   Other runtime failures and machines are outside the claim.
@@ -140,7 +142,7 @@ For each executable, [the driver](transfer.py) extracts the linked helper
 address and instruction words. A generated Lean document checks the address
 range, alignment and exact word lists, then specializes the theorems below.
 The receipt records the words and digests of the theorem source and axiom
-inventory. The verifier pins all five Lean files and the generator.
+inventory. The verifier pins the Lean files and the Python generators.
 It rejects missing proofs, warnings, changed words or an unexpected axiom
 inventory.
 
@@ -202,3 +204,44 @@ depth and publication branches, stack adjustments, canary checks, status
 record pointers, runtime destination, register restoration and RET as inert
 words. They also reject truncated code and changed status strings. The test
 command above sets `LEAN` and `SPX_MACHO` to enable them.
+
+## Linked main and status publication
+
+The [v4 study](study-v4.json) validates six concrete images. The reader
+extracts words and data from each image. The combined Lean unit includes
+the previous 70 helper locations and these four groups.
+
+| Block | Distinct locations | What is checked |
+| --- | ---: | --- |
+| [Main entry](Entry.lean) | 30 | Stack allocation, context, depth one, empty single-slot arena, source literal, helper call and continuation |
+| [Status push](Arena.lean) | 85 | Fixed record fields, capacity, slot offset, copy, detail reset, count and token stores |
+| ASCII domain validator | 12 | Reached ASCII loop and return for the fixed runtime domain |
+| [Main continuations](Exit.lean) | 60 | Result selection, format and call targets, guard, stack restoration, exit code and RET |
+
+The 257 locations are a union of bound words, including untaken branches.
+They do not represent a dynamic instruction count. The model uses
+instruction steps and specialized block semantics for the admitted layout.
+The reader also checks imported stubs and data slots. Check
+[entry.py](entry.py), [arena.py](arena.py) and [exit_path.py](exit_path.py)
+for the extraction boundaries.
+
+[Runtime.lean](Runtime.lean) applies the actual entry conditions to the
+publication model. Given the initialized one-slot arena and the checked
+record, the modeled push returns one, commits count one and writes token
+one. The helper's generic status result is specialized to that token.
+A full or missing arena refuses. Only the fixed ASCII domain is covered.
+[Outcome.lean](Outcome.lean) joins each helper return to its continuation
+and the countdown relation. For arguments through 254 the model returns 0
+and prints `0` followed by a newline. At 255 and above it returns 73 and
+reports the 256-frame limit on stderr. These claims require successful
+validation of the concrete literal and linked layout.
+
+The proof starts at the linked main entry with the loader and ABI already
+in force. It assumes a stable guard, disjoint mapped storage, a live
+context and at least `2560 + 1120 × (min(argument, 255) + 1) + 80` bytes
+of stack plus any stack needed by imports. It assumes ordinary behavior
+of `strcmp`, `memcpy`, `bzero`, `printf` and `fprintf`. It models their
+effects and checks call targets. It does not verify libc, hardware, dyld,
+arbitrary backend lowering or the correctness of the Python extractor.
+The native run after validation checks actual status, stdout and stderr
+against the checked interpreter outcome and the expected host observation.

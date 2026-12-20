@@ -141,9 +141,55 @@ fn answer(frame: &[u8], seq: usize) -> Option<Vec<u8>> {
     (out.len() <= REPLY).then_some(out)
 }
 
-fn serve() -> Option<u8> {
-    // Pay for lazy compiler tables at startup. No user edit is precomputed.
-    snapshot("module probe;\n@id(\"app.main\") fn main() -> i64 { 0 }\n")?;
+// These are closed formatter inputs, independent of the source under review.
+// Each enters its own renderer before the common owned handoff. The ordinary
+// snapshot below still checks the graph and completes any missing derivations.
+fn warm_formats(parallel: bool) -> Option<()> {
+    use semaprax::ast::{Expr, ExprKind, UnaryOp};
+    let expr = |kind| Expr {
+        kind,
+        span: Default::default(),
+    };
+    let examples = [
+        (ExprKind::Char(97), "'a'"),
+        (ExprKind::String("x".into()), "\"x\""),
+        (
+            ExprKind::Unary {
+                op: UnaryOp::Not,
+                value: Box::new(expr(ExprKind::Bool(false))),
+            },
+            "!false",
+        ),
+        (ExprKind::Bool(true), "true"),
+    ];
+    std::thread::scope(|scope| {
+        let mut jobs = Vec::new();
+        let mut valid = true;
+        for (kind, expected) in &examples {
+            let check = || semaprax::format::expr(&expr(kind.clone()), 0) == *expected;
+            if parallel {
+                // Resource exhaustion falls back to the same fixed check inline.
+                if let Ok(job) = std::thread::Builder::new()
+                    .stack_size(4 << 20)
+                    .spawn_scoped(scope, check)
+                {
+                    jobs.push(job);
+                    continue;
+                }
+            }
+            valid &= check();
+        }
+        let graph = snapshot("module probe;\n@id(\"app.main\") fn main() -> i64 { 0 }\n");
+        valid &= graph.is_some();
+        for job in jobs {
+            valid &= job.join().unwrap_or(false);
+        }
+        valid.then_some(())
+    })
+}
+
+fn serve(parallel: bool) -> Option<u8> {
+    warm_formats(parallel)?;
     let mut output = io::stdout().lock();
     output.write_all(b"ready\n").ok()?;
     output.flush().ok()?;
@@ -168,7 +214,8 @@ fn serve() -> Option<u8> {
 
 fn run(args: &[String]) -> Option<u8> {
     let req = match args {
-        [op] if op == "--preview-worker" => return serve(),
+        [op] if op == "--preview-worker" => return serve(true),
+        [op] if op == "--preview-worker-serial" => return serve(false),
         [op, path] if op == "graph" && path == "snapshot.spx" => Request {
             op: op.clone(),
             source: read(path)?,

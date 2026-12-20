@@ -109,9 +109,12 @@ adequate resources. Runtime fuel and depth remain interpreter decisions.
 partitions in `parametric.py`, independently of instance emission.
 [Darwin countdown validation](../proofs/darwin-countdown/README.md) runs
 after ordinary native linking. The local reader and A64 executor check
-selected frames under explicit runtime and loader contracts. Lean checks
-the mathematical recurrence separately. Neither route grants publication
-authority or changes compiler admission.
+selected frames under explicit runtime and loader contracts. For the pinned
+Darwin arm64 countdown, Lean also binds the entry, recursive helper,
+status record publication and return continuations to words in the same
+image. The model assumes correct extraction, block semantics, disjoint
+storage, ABI and imported call behavior. These checks are local evidence
+with no publication or compiler admission authority.
 
 [Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
 and graphs before `proof_delta.py` aligns the obligations. Body previews

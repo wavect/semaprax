@@ -4,6 +4,9 @@ from pathlib import Path
 import subprocess
 
 import review
+import arena
+import entry
+import exit_path
 from macho import require
 
 HERE = Path(__file__).resolve().parent
@@ -536,8 +539,24 @@ end LinkedTransfer
     return doc.encode(), words, returns, frames, status
 
 
-def check(image, lean, work):
+def runtime_document(image, n):
     doc, words, returns, frames, status = document(image)
+    arena_text, publication = arena.document(image)
+    entry_text, initial = entry.document(image, n)
+    suffix = "\n".join((arena_text, entry_text, (HERE / "Runtime.lean").read_text()))
+    return doc + suffix.encode(), words, returns, frames, status, publication, initial
+
+
+def check(image, lean, work, *, argument=None):
+    # Direct instruction mutation tests have no source. The production study
+    # always supplies the independently parsed source literal.
+    if argument is None:
+        argument = (image.word(image.entry + 112) >> 5) & 0xFFFF
+    doc, words, returns, frames, status, publication, initial = runtime_document(
+        image, argument
+    )
+    continuation, final = exit_path.document(image)
+    doc += (continuation + "\n" + (HERE / "Outcome.lean").read_text()).encode()
     path = work / "linked-transfer.lean"
     path.write_bytes(doc)
     result = subprocess.run(
@@ -551,6 +570,11 @@ def check(image, lean, work):
     )
     output = result.stdout.decode("utf-8")
     required = (
+        *exit_path.REQUIRED,
+        "'LinkedExit.observable' depends on axioms: [propext, Classical.choice, Quot.sound]",
+        *entry.REQUIRED,
+        *arena.REQUIRED,
+        "'LinkedEntry.runtime' depends on axioms: [propext, Classical.choice, Quot.sound]",
         "'LinkedTransfer.Limit.linked' does not depend on any axioms",
         "'LinkedTransfer.Limit.push' depends on axioms: [propext, Quot.sound]",
         "'LinkedTransfer.failure_run' depends on axioms: [propext, Classical.choice, Quot.sound]",
@@ -594,6 +618,9 @@ def check(image, lean, work):
     return {
         "helper": image.symbols[HELPER],
         "block_offset": START,
+        "arena": publication,
+        "initial": initial,
+        "exit": final,
         "words": words,
         "return_words": returns,
         "frame_words": frames,

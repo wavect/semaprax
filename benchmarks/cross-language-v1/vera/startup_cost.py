@@ -78,8 +78,10 @@ def checkout_tools(reference):
     return tools
 
 
-def check_tools(reference, tools, comparison):
+def check_tools(reference, tools, comparison, *, archive_xiv=False):
     expected = checkout_tools(reference)
+    if archive_xiv:
+        expected["drivers"]["scripts/graph_review/preview_worker.rs"] = XIV_WORKER
     for name in ("compiler", "library"):
         expected[name] = identity(tools[name])
     require(comparison["compiler"] == tools["compiler"], "compiler mismatch")
@@ -185,12 +187,27 @@ def summarize(case, rotation):
     )
 
 
-def audit(session, comparison, historical=None):
+# Only the exact previously committed pair may use the historical worker.
+# The CLI always requires current producer identities.
+XIV_WORKER = "sha256:e4a3fa456575d5aa896f463c047883d3c8d0c8d301a6e35393e7ce625110cbd9"
+
+
+def audit(session, comparison, historical=None, *, archive_xiv=False):
+    if archive_xiv:
+        require(
+            digest(encode(session))
+            == "sha256:e75649991f3b359940ce4c1513d6b4a4c70073cd2b244f61218d1ca32c092f7f"
+            and digest(encode(comparison))
+            == "sha256:6104536a43701c45f2a1634cbda5621ed6e9e77c6958dafa577ef17d5c33cc95",
+            "wrong historical session or comparison",
+        )
     reference = read(HERE / "resident-session.json", SESSION)
     oracle = read(HERE / "resident-cli.json", COMPARISON)
     if historical is not None:
         same(historical, reference, "historical capture drift")
-    check_tools(reference, session["tools"], comparison["tools"])
+    check_tools(
+        reference, session["tools"], comparison["tools"], archive_xiv=archive_xiv
+    )
     same(comparison, dict(oracle, tools=comparison["tools"]), "CLI work or reply drift")
     same(
         session,

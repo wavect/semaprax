@@ -40,6 +40,9 @@ def phases(doc, tools):
         lock=ROOT / "Cargo.lock",
     )
     pins = {k: digest(v.read_bytes()) for k, v in paths.items()}
+    # The archive belongs to 51be3b928. Its worker and proof generator
+    # differ from the live checkout and are identified by their exact pins.
+    pins["worker"] = cost.XIV_WORKER
     graphs = set()
     for profile in ("development", "optimized"):
         group = doc[profile]
@@ -69,6 +72,10 @@ def native(doc, cli):
     same(doc["tools"]["compiler"], cli, "wrong native compiler")
     same(doc["whole_backend_proved"], False, "wrong proof scope")
     same(doc["profile"], "linked-arm64-countdown.v3", "wrong native profile")
+    prior = {
+        "transfer.py": "sha256:3b2a42aa07337bfc0d5a5c74fb7179d7c59562a0018757f7509544080c100614",
+        "verify.py": "sha256:29308598e4bc1002087f698f55348252cb20b2c95a8b47536cf970089d3a9b83",
+    }
     for name in (
         "Countdown.lean",
         "Transfer.lean",
@@ -86,7 +93,7 @@ def native(doc, cli):
         directory = ROOT / "scripts/verification_audit" if name == "check.py" else PROOF
         same(
             doc["tools"]["validation"][name],
-            digest((directory / name).read_bytes()),
+            prior[name] if name in prior else digest((directory / name).read_bytes()),
             "proof source drift",
         )
     args = [row["validation"]["argument"] for row in doc["cases"]]
@@ -132,9 +139,20 @@ def audit(data):
     phases(data["phases"], tools)
     native(data["native"], tools["cli"])
     summary = cost.audit(
-        data["session"], data["cli"], read(HERE / "resident-session.json", cost.SESSION)
+        data["session"],
+        data["cli"],
+        read(HERE / "resident-session.json", cost.SESSION),
+        archive_xiv=True,
     )
+    # Compare computed values separately from the historical analyzer identity.
+    same(
+        data["cost"]["inputs"]["analyzer"],
+        "sha256:27c8c37a22abdc82ea5d80b7993f876300c5c78a0e7e8f54ec9b075846d0f309",
+        "wrong archived analyzer",
+    )
+    summary["inputs"]["analyzer"] = data["cost"]["inputs"]["analyzer"]
     same(summary, data["cost"], "paired summary drift")
+    same(data, captures(), "archive drift")
 
 
 if __name__ == "__main__":

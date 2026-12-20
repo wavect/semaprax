@@ -1,6 +1,6 @@
 # Vera contract evolution trial
 
-[Review and results](../../../docs/VERA-REVIEW.md) · [Local capture](local.json) · [Second capture](replay.json) · [Startup comparison](STARTUP.md)
+[Review and results](../../../docs/VERA-REVIEW.md) · [Local capture](local.json) · [Second capture](replay.json) · [Startup comparison](STARTUP.md) · [Parallel startup and native replay](PARALLEL.md)
 
 This opt-in experiment compares a body verifier with a revision comparison
 and sampled interpreter trials. These tools answer different questions.

@@ -769,3 +769,79 @@ fn inherited_methods_upcast_drop_free_suffixes_through_calls() {
     assert!(verify::verify(&program).is_empty());
     hir::resolve(&program).expect("drop-free inherited call resolves");
 }
+
+#[test]
+fn inherited_method_preserves_explicit_arguments_and_prior_sibling() {
+    use hir::ResolvedExprKind::{Call, Int, Upcast};
+
+    // Re-entering the receiver at .source must preserve both arguments
+    // and the already-resolved left sibling of the enclosing call.
+    let source = r#"module test.inherited.args;
+@id("base") class Base {
+    @id("base.x") x: i64,
+    @id("base.delta") fn delta(self: Base, left: i64, right: i64) -> i64 {
+        self.x + left - right
+    }
+}
+@id("child") class Child : Base { @id("child.y") y: i64, }
+@id("subtract") fn subtract(first: i64, second: i64) -> i64 { first - second }
+@id("app.main") fn main() -> i64 {
+    let c = Child { x: 40, y: 7 };
+    subtract(100, c.delta(11, 3))
+}
+"#;
+    let program = parse_ok(source);
+    assert!(verify::verify(&program).is_empty());
+    let canonical = format::canonical(&program);
+    assert_eq!(format::canonical(&parse_ok(&canonical)), canonical);
+    let checked = hir::resolve(&program).expect("inherited multi-argument call resolves");
+    let main = checked
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == "app.main")
+        .unwrap();
+    let mut found = 0;
+    hir::function_value::walk(main, |expr| {
+        let Call { callee, args, .. } = &expr.kind else {
+            return;
+        };
+        if callee.as_str() != "subtract" {
+            return;
+        }
+        found += 1;
+        assert_eq!(args.len(), 2);
+        assert!(matches!(args[0].kind, Int(100)));
+        assert!(args[0].id.as_str().ends_with(".arg.0"));
+        let Call { callee, args, .. } = &args[1].kind else {
+            panic!("missing method call")
+        };
+        assert_eq!(callee.as_str(), "base.delta");
+        assert_eq!(args.len(), 3);
+        for (index, arg) in args.iter().enumerate() {
+            assert!(arg.id.as_str().ends_with(&format!(".arg.1.arg.{index}")));
+        }
+        let Upcast { source } = &args[0].kind else {
+            panic!("missing receiver upcast")
+        };
+        assert_eq!(args[0].ty.nominal_id().unwrap().as_str(), "base");
+        assert_eq!(source.ty.nominal_id().unwrap().as_str(), "child");
+        assert!(source.id.as_str().ends_with(".arg.1.arg.0.source"));
+        assert!(matches!(args[1].kind, Int(11)));
+        assert!(matches!(args[2].kind, Int(3)));
+    });
+    assert_eq!(found, 1);
+    let json = graph::to_json(&program).unwrap();
+    assert!(json.contains(".arg.1.arg.0.source"));
+    assert!(json.contains("base.delta"));
+
+    // 100 - (40 + 11 - 3) = 52. Reversing the method arguments yields 68.
+    if command_available("clang") {
+        let generated = semaprax::codegen::emit_c(&program).unwrap();
+        crate::probes::assert_native_main_exit_at_o0_o2(&generated, "inherited-args", 52);
+    }
+    if command_available("node") {
+        let result = crate::probes::verify_web(&program, &["52"]);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "52");
+    }
+}

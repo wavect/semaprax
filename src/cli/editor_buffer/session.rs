@@ -38,64 +38,128 @@ fn body(reader: &mut impl Read, len: &str) -> Result<String, u8> {
     String::from_utf8(buf).map_err(|_| 1)
 }
 
+struct Edit {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+fn edit(reader: &mut impl Read, fields: &[&str], remaining: &mut usize) -> Result<Edit, u8> {
+    let [start, end, len] = fields else {
+        return Err(1);
+    };
+    let start = number(start).ok_or(1u8)?;
+    let end = number(end).ok_or(1u8)?;
+    *remaining = remaining.checked_sub(number(len).ok_or(1u8)?).ok_or(1u8)?;
+    Ok(Edit {
+        start,
+        end,
+        text: body(reader, len)?,
+    })
+}
+
+enum Action<'a> {
+    Read,
+    Stats,
+    Accept(&'a str),
+    Replace(Vec<Edit>),
+}
+
+fn parse<'a>(header: &'a str, reader: &mut impl BufRead) -> Result<(usize, Action<'a>), u8> {
+    let fields: Vec<_> = header.split(' ').collect();
+    let mut remaining = MAX_INPUT as usize;
+    let generation = fields.get(1).and_then(|s| number(s)).ok_or(1u8)?;
+    // Always consume a framed request before comparing revisions. A stale
+    // body must never become a command, even after an invalid first range.
+    let action = match fields.as_slice() {
+        ["read", _] => Action::Read,
+        ["stats", _] => Action::Stats,
+        ["accept", _, digest] => Action::Accept(digest),
+        ["edit", _, args @ ..] => Action::Replace(vec![edit(reader, args, &mut remaining)?]),
+        ["patch", _, count] => {
+            let count = number(count).filter(|n| (1..=64).contains(n)).ok_or(1u8)?;
+            let mut edits = Vec::with_capacity(count);
+            for _ in 0..count {
+                let header = line(reader)?.ok_or(1u8)?;
+                edits.push(edit(
+                    reader,
+                    &header.split(' ').collect::<Vec<_>>(),
+                    &mut remaining,
+                )?);
+            }
+            Action::Replace(edits)
+        }
+        _ => return Err(1),
+    };
+    Ok((generation, action))
+}
+
+fn apply(source: &str, edits: Vec<Edit>) -> Option<String> {
+    let mut result = String::new();
+    let mut cursor = 0;
+    let mut previous = None;
+    for edit in edits {
+        if previous == Some(edit.start) || source.get(edit.start..edit.end).is_none() {
+            return None;
+        }
+        result.push_str(source.get(cursor..edit.start)?);
+        result.push_str(&edit.text);
+        previous = Some(edit.start);
+        cursor = edit.end;
+    }
+    result.push_str(source.get(cursor..)?);
+    (result.len() <= MAX_INPUT as usize).then_some(result)
+}
+
 struct Session {
     source: String,
     generation: usize,
     proposal: Option<Proposal>,
+    incremental: bool,
+    work: create::BatchWork,
 }
 
 impl Session {
     fn request(
         &mut self,
         header: &str,
-        reader: &mut impl Read,
+        reader: &mut impl BufRead,
         budget: usize,
     ) -> Result<String, u8> {
-        let fields: Vec<_> = header.split(' ').collect();
-        let kind = fields[0];
-        // Consume a complete edit even on a stale generation, so its body
-        // cannot be interpreted as the next command.
-        let replacement = match fields.as_slice() {
-            ["edit", _, _, _, len] => Some(body(reader, len)?),
-            ["accept", _, _] | ["read", _] => None,
-            _ => return Err(1),
-        };
-        if number(fields[1]).ok_or(1u8)? != self.generation {
+        let (generation, action) = parse(header, reader)?;
+        if generation != self.generation {
             return Ok("stale\n".into());
         }
-        let candidate = match kind {
-            "read" => return Ok(format!("{}\n{}", self.source.len(), self.source)),
-            "accept" => match &self.proposal {
-                Some(p) if p.digest == fields[2] => match &p.candidate {
+        let candidate = match action {
+            Action::Read => return Ok(format!("{}\n{}", self.source.len(), self.source)),
+            Action::Stats => {
+                let (checked, reused) = self.work.counts();
+                return Ok(format!("checked {checked} reused {reused}\n"));
+            }
+            Action::Accept(digest) => match &self.proposal {
+                Some(p) if p.digest == digest => match &p.candidate {
                     Some(text) => text.clone(),
                     None => return Ok("none\n".into()),
                 },
                 Some(_) => return Ok("stale\n".into()),
                 None => return Ok("none\n".into()),
             },
-            _ => {
-                let start = number(fields[2]).ok_or(1u8)?;
-                let end = number(fields[3]).ok_or(1u8)?;
-                let text = replacement.ok_or(1u8)?;
-                if self.source.get(start..end).is_none()
-                    || self.source.len() - (end - start) + text.len() > MAX_INPUT as usize
-                {
-                    return Ok("range\n".into());
-                }
-                let mut next = self.source.clone();
-                next.replace_range(start..end, &text);
-                next
-            }
+            Action::Replace(edits) => match apply(&self.source, edits) {
+                Some(next) => next,
+                None => return Ok("range\n".into()),
+            },
         };
-        let count = match create::checked_batch(&candidate, true) {
+        let work = match self.work.check(&self.source, &candidate, self.incremental) {
             Err(member) => return Ok(format!("invalid {member}\n")),
-            Ok((_, count)) => count,
+            Ok(work) => work,
         };
-        let reply = format!("ok {} {count}\n", self.generation + 1);
+        let (checked, reused) = work.counts();
+        let reply = format!("ok {} {}\n", self.generation + 1, checked + reused);
         if reply.len() <= budget {
             self.generation += 1;
             self.source = candidate;
             self.proposal = None;
+            self.work = work;
         }
         Ok(reply)
     }
@@ -108,7 +172,11 @@ fn send(out: &mut impl Write, bytes: &[u8]) -> Result<(), u8> {
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
-    let [limit] = args else { return Err(2) };
+    let (limit, incremental) = match args {
+        [limit] => (limit, false),
+        [limit, flag] if flag == "--incremental" => (limit, true),
+        _ => return Err(2),
+    };
     let budget = number(limit)
         .filter(|n| (1..=super::MAX_REPORT).contains(n))
         .ok_or(2u8)?;
@@ -126,6 +194,8 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let mut state = Session {
         source,
         generation: 0,
+        incremental,
+        work: proposal.work.clone(),
         proposal: Some(proposal),
     };
     for _ in 0..MAX_REQUESTS {

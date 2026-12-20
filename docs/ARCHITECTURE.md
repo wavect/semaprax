@@ -241,8 +241,10 @@ single verification. The [Quick Fix provider](../editors/vscode/TECHNICAL.md#che
 independently reconstructs the candidate at byte and UTF-16 offsets before
 offering an editor-owned edit.
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
-[standalone call sites](EDITOR-CALL-SITES-V1.md). Rename also requires the
-existing semantic patch preflight. The VS Code client checks the digest and
+[standalone call sites](EDITOR-CALL-SITES-V1.md). Free-function rename requires
+semantic patch preflight. The independent method preview in
+`src/editor_sites/methods.rs` re-resolves the edited buffer and compares
+the ordered caller and callee identities. It cannot issue a patch. The VS Code client checks the digest and
 live buffer before exposing results. The [bounded diagnostic projection](CANONICAL-COMMENTS-V1.md#bounded-diagnostic-pages)
 in `src/cli/editor_buffer/explain.rs` preserves the whole input's status.
 `src/cli/editor_buffer/explain_context.rs` uses the read-only
@@ -291,7 +293,9 @@ use that module's original byte ranges and recheck all candidates before
 emitting any proposed local call replacement.
 [Interactive repairs](EDITOR-SKETCH-V1.md#keep-a-batch-open) in
 `src/cli/editor_buffer/session.rs` retain a single private generation,
-consume framed input and use the same checker before every promotion.
+consume framed input and validate each candidate. The opt-in incremental
+path in `src/cli/editor_buffer/create.rs` reuses the checked frame size
+only for a byte-identical independent member of the previous generation.
 [Argument completion](EDITOR-COMPLETE-V1.md) in
 `src/cli/editor_buffer/complete.rs` uses the parser to locate the gap,
 then validates each candidate against the resolved call and case IDs.
@@ -3429,6 +3433,12 @@ restore serialized HIR into this cache. `candidate/draft.rs` now carries
 disjoint expression holes as well as whole-body holes; completed fills pass
 ordinary candidate admission and reauthenticate surviving selections against
 the resulting canonical source. Neither cache nor draft owns source authority.
+
+[Project overlays](PROJECT-OVERLAY-V1.md) in `src/cli_driver/project_overlay.rs`
+select existing sources in one authenticated snapshot. A local semantic
+cache checks all replacements together. The retained graph supplies the
+import dependencies. The optional independent build compares accepted
+revisions or ordered diagnostics before the loader rechecks the base.
 
 `workspace_graph/custody.rs` transfers the restored current invocation's
 parsed programs and source metadata into separate immutable owners. Its actual

@@ -33,7 +33,7 @@ The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
 | `documentHighlight` | Ordered declaration and direct uses of a checked function |
 | `prepareCallHierarchy` | Snapshot-bound hierarchy item for a function or its direct call |
 | `semanticTokens/full`, `semanticTokens/full/delta`, `semanticTokens/range` | Declaration names and checked direct calls in negotiated position units |
-| `prepareRename`, `rename` | Checked function rename with a versioned declaration and all direct call edits |
+| `prepareRename`, `rename` | Checked function or eligible class method rename with a versioned declaration and all direct call edits |
 | `formatting` | Canonical formatter edits, after reconstructing the candidate and checking its digest |
 | `codeAction` | One complete checked quick fix if the selected diagnostic matches current evidence |
 
@@ -65,7 +65,16 @@ result including LF return failure without a partial answer. The adapter
 limits input to 256 KiB and compiler and compact responses to 4 MiB each.
 
 Direct call navigation uses the [checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
-In standalone mode it excludes local variables, imports, types, indirect calls
+In standalone mode the server checks class method IDs against their enclosing
+class in the outline. Method hovers include the declaring class ID. References,
+highlights and call hierarchy use the resolved target even when several
+classes declare the same name. The method token and call hierarchy kind are
+preserved. Rename requests use fresh compiler evidence, and both sides of
+an override refuse preparation and edits. The preview never writes source.
+See [method navigation tests](test_method_sites.py) for UTF-8 and UTF-16
+queries over the same unsaved CRLF buffer.
+
+Standalone call navigation excludes local variables, imports, indirect calls
 and invalid modules. Unsupported navigation returns no locations. Rename refuses
 `main`, unchanged names, capture and collisions. The client must advertise
 `workspace.workspaceEdit.documentChanges` to enable rename and quick fixes.

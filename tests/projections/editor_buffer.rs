@@ -7,6 +7,10 @@ mod complete;
 mod hierarchy;
 #[path = "editor_buffer/hints.rs"]
 mod hints;
+#[path = "editor_buffer/incremental.rs"]
+mod incremental;
+#[path = "editor_buffer/methods.rs"]
+mod methods;
 #[path = "editor_buffer/session.rs"]
 mod session;
 #[path = "editor_buffer/sketch.rs"]

@@ -206,10 +206,12 @@ each command before sending the next one.
 | `accept 0 HEX` | Apply every pending edit after checking generation and the exact opening digest. |
 | `edit G START END SIZE` | Replace `[START,END)` in generation G with SIZE raw bytes after LF. Insert when START equals END. Delete with SIZE zero. |
 | `read G` | Request the current raw batch. The reply is its byte length, LF and exactly those bytes. |
+| `patch G COUNT` | Submit COUNT replacement frames as one change in generation G. |
+| `stats G` | Report the validation work for the current generation. |
 
 Every edit uses byte offsets in the current **sketch** batch, including
 the separators. Both endpoints must be UTF-8 boundaries. Each successful
-mutation rechecks the entire candidate batch, advances the generation
+mutation validates the entire candidate batch, advances the generation
 by one and clears any opening proposal. The response is `ok G COUNT`
 and LF with the new generation and member count. No previous generation
 can be read or reused. A checked repair still needs review for intent.
@@ -233,3 +235,46 @@ The process exit alone says nothing about whether a proposal was accepted.
 The [protocol tests](../tests/projections/editor_buffer/session.rs)
 cover replay, refusal and byte limits. The [live comparison](THERA-SESSION-REVIEW.md)
 waits for each reply and checks the final bytes after a late failure.
+
+## Atomic patches and incremental checking
+
+Use `patch G COUNT` and LF followed by 1–64 replacement frames.
+Each frame is `START END SIZE`, LF and exactly SIZE raw bytes.
+All ranges refer to the same original generation G. Sort them by
+strictly increasing start byte. Adjacent ranges are allowed. Overlap,
+duplicate starts and invalid endpoints return `range`. The client
+must still supply the entire framed request when stale or out of range.
+An invalid frame, a count outside the bound or more than 64 KiB of
+combined replacement bodies terminates the session. A patch counts as
+one command. Only the complete candidate can advance the generation.
+
+```sh
+draft='a app
+return 10
+---
+b app
+return 20'
+printf '%s\n%spatch 0 2\n13 15 3\n11133 35 1\n7stats 1\nread 1\n' "${#draft}" "$draft" |
+  semaprax editor-buffer sketch-session 4096 --incremental
+```
+
+The example changes the results to 111 and 7. The first replacement
+grows by a byte. The second range still starts at byte 33 of the
+original input. Each body's length determines where the next header begins.
+
+By default every mutation checks all members afresh. With
+`--incremental`, the checker splits the new batch first. It can reuse
+a previously successful member's canonical framed byte cost when
+**all input bytes** of that member match, even if its position changed.
+The independent sketch grammar excludes imports and shared declarations.
+There is no cross-process cache. Only the current generation can supply
+a hit. A changed separator can change which members qualify. The checker
+reapplies the member count and combined canonical output bounds on every
+candidate, including duplicate hits.
+
+`stats G` returns `checked N reused M` and LF. The numbers cover only
+the most recent accepted generation's member validation. Generation zero
+counts opening inspections, including failed members. Separate work to
+verify proposals is excluded. Failed requests preserve the prior counts
+and cannot populate the cache. See the [differential regressions](../tests/projections/editor_buffer/incremental.rs)
+and [measured edit sequence](THERA-INCREMENTAL-REVIEW.md).

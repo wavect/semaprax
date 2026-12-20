@@ -66,12 +66,15 @@ def _build(doc, encoding):
     if doc.sites is not None:
         functions = doc.sites["functions"]
         calls = doc.sites["calls"]
-        names = {row["id"]: row["name"] for row in functions}
+        names = {
+            row["id"]: (row["name"], "method" if "owner" in row else "function")
+            for row in functions
+        }
         if doc.outline is None:
             for row in functions:
-                add(row["start"], row["end"], row["name"], "function", 1)
+                add(row["start"], row["end"], *names[row["id"]], 1)
         for row in calls:
-            add(row["start"], row["end"], names[row["target"]], "function", 0)
+            add(row["start"], row["end"], *names[row["target"]], 0)
     ordered = sorted(found.items())
     if any(ordered[i][0][1] > ordered[i + 1][0][0] for i in range(len(ordered) - 1)):
         raise ValueError("overlapping tokens")

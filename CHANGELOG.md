@@ -1,3 +1,10 @@
+## Unsaved projects, method calls and incremental edits (2026-12-20)
+
+- [Check several project buffers together](docs/PROJECT-OVERLAY-V1.md) and compare their results with a cold build.
+- [Complete method arguments](docs/EDITOR-COMPLETE-V1.md), [navigate calls and preview method renames](docs/EDITOR-CALL-SITES-V1.md) by resolved identity.
+- [Edit multiple drafts atomically](docs/EDITOR-SKETCH-V1.md#atomic-patches-and-incremental-checking) and inspect exact member reuse.
+- [Replay the Thera language server comparison](docs/THERA-INCREMENTAL-REVIEW.md).
+
 ## Interactive repairs and checked editor suggestions (2026-12-20)
 
 - [Keep sketches open](docs/EDITOR-SKETCH-V1.md#keep-a-batch-open) and [complete missing call arguments](docs/EDITOR-COMPLETE-V1.md).

@@ -61,7 +61,11 @@ def _sites(source, index, report):
     for f in report["functions"]:
         if (
             type(f) is not dict
-            or set(f) != {"id", "name", "start", "end"}
+            or set(f)
+            not in (
+                {"id", "name", "start", "end"},
+                {"id", "name", "start", "end", "owner", "renamable"},
+            )
             or type(f["id"]) is not str
             or not f["id"]
             or len(f["id"].encode()) > 256
@@ -72,6 +76,15 @@ def _sites(source, index, report):
             or not _NAME.fullmatch(f["name"])
         ):
             raise ValueError("invalid function")
+        if "owner" in f and (
+            type(f["owner"]) is not str
+            or not f["owner"]
+            or f["owner"] == f["id"]
+            or len(f["owner"].encode()) > 256
+            or any(ord(c) < 32 for c in f["owner"])
+            or type(f["renamable"]) is not bool
+        ):
+            raise ValueError("invalid method owner or rename eligibility")
         a, _ = span(f, f["name"])
         if a <= prev:
             raise ValueError("unordered functions")
@@ -119,16 +132,36 @@ def validate_symbols(source, declarations, receipt):
 def checked_functions(source, index, report, declarations):
     """Match the direct-call profile to exact outline identities and owner extents."""
     _sites(source, index, report)
-    if type(declarations) is not list or len(report["functions"]) != len(declarations):
+    if type(declarations) is not list:
+        raise ValueError("incomplete function inventory")
+    callables = []
+    for node in declarations:
+        if node["kind"] == "function":
+            callables.append((node, None))
+        elif node["kind"] in ("record", "class"):
+            for child in node["children"]:
+                if child["kind"] == "field":
+                    continue
+                if child["kind"] != "method" or node["kind"] != "class":
+                    raise ValueError("unexpected member")
+                if not node["start"] <= child["start"] < child["end"] <= node["end"]:
+                    raise ValueError("method outside class")
+                callables.append((child, node["id"]))
+        else:
+            raise ValueError("unsupported call inventory")
+    if len(report["functions"]) != len(callables):
         raise ValueError("incomplete function inventory")
     nodes = {}
-    for site, node in zip(report["functions"], declarations, strict=True):
-        if node["kind"] != "function" or site != dict(
+    for site, (node, owner) in zip(report["functions"], callables, strict=True):
+        expected = dict(
             id=node["id"],
             name=node["name"],
             start=node["name_start"],
             end=node["name_end"],
-        ):
+        )
+        if owner is not None:
+            expected.update(owner=owner, renamable=site.get("renamable"))
+        if site != expected:
             raise ValueError("mismatched declaration")
         nodes[node["id"]] = node
     for call in report["calls"]:
@@ -224,13 +257,21 @@ def _answer(
             return empty
         report = _project(compiler, scratch, source, "symbols")
         funcs = _sites(source, index, report)
+        if any("owner" in node for node in funcs.values()):
+            from outline import load
+
+            checked_functions(source, index, report, load(compiler, scratch, source))
 
     def location(row):
         return {"uri": uri, "range": index.range(row["start"], row["end"])}
 
     if method == "textDocument/documentSymbol":
         return [
-            {"name": f["name"], "kind": 12, "location": location(f)}
+            {
+                "name": f["name"],
+                "kind": 6 if "owner" in f else 12,
+                "location": location(f),
+            }
             for f in report["functions"]
         ]
     offset = index.offset(params["position"])
@@ -248,10 +289,11 @@ def _answer(
         return empty
     calls = [c for c in report["calls"] if c["target"] == selected["id"]]
     if method == "textDocument/hover":
+        owner = f"\nOwner: {selected['owner']}" if "owner" in selected else ""
         return {
             "contents": {
                 "kind": "plaintext",
-                "value": f"{selected['name']} ({selected['id']})\nDirect uses: {len(calls)}",
+                "value": f"{selected['name']} ({selected['id']}){owner}\nDirect uses: {len(calls)}",
             }
         }
     if method == "textDocument/definition":
@@ -265,7 +307,7 @@ def _answer(
             return empty
         rows = ([selected] if context["includeDeclaration"] else []) + calls
         return [location(row) for row in sorted(rows, key=lambda row: row["start"])]
-    if selected["name"] == "main":
+    if selected["name"] == "main" or not selected.get("renamable", True):
         return empty
     if method == "textDocument/prepareRename":
         active = next(

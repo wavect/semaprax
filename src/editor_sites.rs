@@ -1,7 +1,9 @@
 //! Checked one-shot navigation for explicit, standalone functions.
 //! The lexer supplies name token boundaries. The HIR supplies call identities.
-//! A rename additionally needs the ordinary semantic patch preflight.
+//! Free functions need ordinary semantic patch preflight. Method previews
+//! independently resolve and compare both buffers without patch authority.
 
+mod methods;
 mod modules;
 pub use modules::{module_review, modules};
 
@@ -26,6 +28,7 @@ struct Site<'a> {
 
 struct Index<'a> {
     functions: BTreeMap<&'a str, &'a crate::ast::Function>,
+    methods: methods::Methods<'a>,
     calls: Vec<Site<'a>>,
 }
 
@@ -39,8 +42,7 @@ fn name_token(tokens: &[Token], span: Span, name: &str) -> Option<Span> {
 }
 
 fn index<'a>(program: &'a Program, tokens: &[Token]) -> Option<Index<'a>> {
-    if !program.types.is_empty()
-        || !program.interfaces.is_empty()
+    if !program.interfaces.is_empty()
         || !program.protocols.is_empty()
         || !program.implementations.is_empty()
         || !program.session_protocols.is_empty()
@@ -50,8 +52,10 @@ fn index<'a>(program: &'a Program, tokens: &[Token]) -> Option<Index<'a>> {
     {
         return None;
     }
+    let mut declarations = program.functions.iter().collect::<Vec<_>>();
+    let methods = methods::Methods::collect(program, &mut declarations)?;
     let mut functions = BTreeMap::new();
-    for f in &program.functions {
+    for f in declarations {
         if !f.explicit_id
             || !f.type_parameters.is_empty()
             || f.stable_id.len() > MAX_ID
@@ -72,6 +76,11 @@ fn index<'a>(program: &'a Program, tokens: &[Token]) -> Option<Index<'a>> {
     let mut calls = Vec::new();
     for function in &checked.functions {
         let owner = *functions.get(function.id.as_str())?;
+        let mut method_tokens = if methods.owners.is_empty() {
+            BTreeMap::new()
+        } else {
+            methods::tokens(owner, tokens)?
+        };
         let mut pending = vec![&function.body];
         pending.extend(&function.requires);
         pending.extend(&function.ensures);
@@ -82,7 +91,12 @@ fn index<'a>(program: &'a Program, tokens: &[Token]) -> Option<Index<'a>> {
                     if calls.len() >= MAX_CALLS {
                         return None;
                     }
-                    let span = name_token(tokens, expr.span, &target.name)?;
+                    let span = if methods.owners.contains_key(callee.as_str()) {
+                        let method = method_tokens.remove(&(expr.span.start, expr.span.end))?;
+                        name_token(tokens, method, &target.name)?
+                    } else {
+                        name_token(tokens, expr.span, &target.name)?
+                    };
                     calls.push(Site {
                         caller: &owner.stable_id,
                         target: &target.stable_id,
@@ -96,16 +110,35 @@ fn index<'a>(program: &'a Program, tokens: &[Token]) -> Option<Index<'a>> {
             }
             hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
         }
+        if !method_tokens.is_empty() {
+            return None;
+        }
     }
     calls.sort_unstable_by_key(|row| row.span.start);
     if calls.windows(2).any(|p| p[0].span.end > p[1].span.start) {
         return None;
     }
-    Some(Index { functions, calls })
+    Some(Index {
+        functions,
+        methods,
+        calls,
+    })
 }
 
-fn declaration(f: &crate::ast::Function) -> Value {
-    json!({"id":f.stable_id,"name":f.name,"start":f.name_span.start,"end":f.name_span.end})
+fn declaration(index: &Index<'_>, f: &crate::ast::Function) -> Value {
+    let mut row =
+        json!({"id":f.stable_id,"name":f.name,"start":f.name_span.start,"end":f.name_span.end});
+    let id = f.stable_id.as_str();
+    if let Some(owner) = index.methods.owners.get(id) {
+        row["owner"] = json!(owner);
+        row["renamable"] = json!(
+            f.name != "main"
+                && !id.is_empty()
+                && !id.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+                && !index.methods.overrides.contains(id)
+        );
+    }
+    row
 }
 
 fn site(row: &Site<'_>) -> Value {
@@ -125,7 +158,12 @@ pub fn symbols(source: &str, at: Option<usize>) -> Option<Value> {
         let hit = index.calls.iter().find(|row| contains(row.span));
         let target = match hit {
             Some(row) => *index.functions.get(row.target)?,
-            None => match program.functions.iter().find(|f| contains(f.name_span)) {
+            None => match index
+                .functions
+                .values()
+                .copied()
+                .find(|f| contains(f.name_span))
+            {
                 Some(f) => f,
                 None => return Some(json!({"match":null})),
             },
@@ -136,13 +174,14 @@ pub fn symbols(source: &str, at: Option<usize>) -> Option<Value> {
             .filter(|row| row.target == target.stable_id)
             .count();
         return Some(
-            json!({"match":{"function":declaration(target),"call":hit.map(site),"uses":uses}}),
+            json!({"match":{"function":declaration(&index, target),"call":hit.map(site),"uses":uses}}),
         );
     }
-    let functions = program
-        .functions
-        .iter()
-        .map(declaration)
+    let mut ordered = index.functions.values().copied().collect::<Vec<_>>();
+    ordered.sort_unstable_by_key(|f| f.name_span.start);
+    let functions = ordered
+        .into_iter()
+        .map(|f| declaration(&index, f))
         .collect::<Vec<_>>();
     let calls = index.calls.iter().map(site).collect::<Vec<_>>();
     Some(json!({"functions":functions,"calls":calls}))
@@ -222,12 +261,16 @@ pub fn rename(source: &str, target: &str, replacement: &str) -> Option<Value> {
     let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
     let index = index(&program, &tokens)?;
     let f = *index.functions.get(target)?;
+    let method = index.methods.owners.contains_key(target);
     if f.name == "main"
         || replacement == "main"
-        || program
-            .functions
-            .iter()
-            .any(|other| other.name == replacement)
+        || f.name == replacement
+        || index.methods.overrides.contains(target)
+        || (!method
+            && program
+                .functions
+                .iter()
+                .any(|other| other.name == replacement))
     {
         return None;
     }
@@ -258,20 +301,24 @@ pub fn rename(source: &str, target: &str, replacement: &str) -> Option<Value> {
     if candidate.len() > MAX_INPUT {
         return None;
     }
-    let patch = format!(
-        "base {}\nrename {target} to {replacement}\nrequire no-new-effects\n",
-        crate::graph::revision(&program)
-    );
-    let checked =
-        crate::patch::preflight_impact_owned(source.to_owned(), patch, LABEL.into()).ok()?;
-    let mut actual = checked
-        .planned_edits()
-        .iter()
-        .map(|edit| (edit.replacement == replacement).then_some((edit.start, edit.end)))
-        .collect::<Option<Vec<_>>>()?;
-    actual.sort_unstable();
-    if actual != spans {
-        return None;
+    if method {
+        methods::preserves(&index, &candidate, target, replacement)?;
+    } else {
+        let patch = format!(
+            "base {}\nrename {target} to {replacement}\nrequire no-new-effects\n",
+            crate::graph::revision(&program)
+        );
+        let checked =
+            crate::patch::preflight_impact_owned(source.to_owned(), patch, LABEL.into()).ok()?;
+        let mut actual = checked
+            .planned_edits()
+            .iter()
+            .map(|edit| (edit.replacement == replacement).then_some((edit.start, edit.end)))
+            .collect::<Option<Vec<_>>>()?;
+        actual.sort_unstable();
+        if actual != spans {
+            return None;
+        }
     }
     let edits = spans
         .into_iter()

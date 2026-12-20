@@ -10,6 +10,7 @@ use std::io::{Read, Write};
 
 const MAX_CASES: usize = 12;
 const MAX_PARAMS: usize = 32;
+const MAX_TARGETS: usize = 32;
 
 fn digest(source: &str) -> String {
     format!(
@@ -90,7 +91,43 @@ impl<'a> Gap<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    function: &'a Function,
+    holder: Option<&'a str>,
+}
+
+// Enumerate hypotheses only. Neither spelling nor declaration order can
+// choose a class. A checked call below supplies the actual declaration ID.
+fn declarations(program: &Program) -> impl Iterator<Item = Target<'_>> {
+    let globals = program.functions.iter().map(|function| Target {
+        function,
+        holder: None,
+    });
+    let methods = program
+        .types
+        .iter()
+        .filter_map(|ty| {
+            let TypeDeclarationKind::Class { methods, .. } = &ty.kind else {
+                return None;
+            };
+            (ty.explicit_id && ty.stable_id.len() <= 256 && ty.type_parameters.is_empty())
+                .then_some((ty.stable_id.as_str(), methods))
+        })
+        .flat_map(|(id, methods)| {
+            methods.iter().map(move |function| Target {
+                function,
+                holder: Some(id),
+            })
+        });
+    globals.chain(methods).filter(|target| {
+        let f = target.function;
+        f.explicit_id && f.stable_id.len() <= 256 && f.type_parameters.is_empty()
+    })
+}
+
 struct Call {
+    dispatch: Option<&'static str>,
     owner: String,
     name: String,
     start: usize,
@@ -103,7 +140,10 @@ struct Call {
 fn locate_call(program: &Program, at: usize) -> Option<Call> {
     let mut found = None;
     let mut ambiguous = false;
-    for owner in &program.functions {
+    for Target {
+        function: owner, ..
+    } in declarations(program)
+    {
         for root in owner
             .requires
             .iter()
@@ -111,22 +151,27 @@ fn locate_call(program: &Program, at: usize) -> Option<Call> {
             .chain(std::iter::once(&owner.body))
         {
             root.visit_all_nodes(&mut |node| {
-                let ExprKind::Call {
-                    name,
-                    args,
-                    type_arguments,
-                } = &node.kind
-                else {
-                    return;
+                let (name, args, dispatch) = match &node.kind {
+                    ExprKind::Call {
+                        name,
+                        args,
+                        type_arguments,
+                    } if type_arguments.is_empty() => (name, args, None),
+                    ExprKind::MethodCall {
+                        method,
+                        args,
+                        type_arguments,
+                        ..
+                    } if type_arguments.is_empty() => (method, args, Some("method")),
+                    ExprKind::SuperMethod { method, args, .. } => (method, args, Some("super")),
+                    _ => return,
                 };
-                if !type_arguments.is_empty() || !owner.explicit_id || owner.stable_id.len() > 256 {
-                    return;
-                }
                 if let Some(active) = args.iter().position(|a| {
                     a.span.start == at && a.span.end == at + 1 && matches!(a.kind, ExprKind::Int(0))
                 }) {
                     ambiguous |= found.is_some();
                     found = Some(Call {
+                        dispatch,
                         owner: owner.stable_id.clone(),
                         name: name.clone(),
                         start: node.span.start,
@@ -205,27 +250,93 @@ fn choices<'a>(program: &'a Program, ty: &Type, prefix: &str) -> Option<Vec<Choi
     Some(result)
 }
 
-fn verified(
+struct Proposal<'a> {
+    insert: String,
+    choice: Choice<'a>,
+    targets: Vec<Target<'a>>,
+}
+
+fn proposals<'a>(
+    program: &'a Program,
+    call: &Call,
+    prefix: &str,
+    close: &str,
+) -> Option<Vec<Proposal<'a>>> {
+    let mut result: Vec<Proposal<'a>> = Vec::new();
+    let matches = declarations(program).filter(|target| {
+        target.function.name == call.name && target.holder.is_some() == call.dispatch.is_some()
+    });
+    for (index, target) in matches.enumerate() {
+        if index >= MAX_TARGETS {
+            return None;
+        }
+        let Some(visible) = target
+            .function
+            .params
+            .get(usize::from(target.holder.is_some())..)
+        else {
+            continue;
+        };
+        if visible.len() > MAX_PARAMS || call.supplied >= visible.len() {
+            continue;
+        }
+        let missing = visible.len() - call.supplied;
+        let params = &visible[call.active..call.active + missing];
+        if params.iter().any(|p| p.mode != ParamMode::Value) {
+            continue;
+        }
+        let Some(mut tail) = params[1..]
+            .iter()
+            .try_fold(String::new(), |mut tail, param| {
+                tail.push_str(", ");
+                tail.push_str(scalar(&param.ty)?);
+                Some(tail)
+            })
+        else {
+            continue;
+        };
+        tail.push_str(close);
+        let Some(examples) = choices(program, &params[0].ty, prefix) else {
+            continue;
+        };
+        for choice in examples {
+            let insert = format!("{}{tail}", choice.expression.strip_prefix(prefix)?);
+            // Check identical insertions once, even across a chain of overrides.
+            if let Some(proposal) = result.iter_mut().find(|p| p.insert == insert) {
+                if proposal.choice.variant != choice.variant {
+                    return None;
+                }
+                proposal.targets.push(target);
+            } else {
+                if result.len() >= MAX_CASES {
+                    return None;
+                }
+                result.push(Proposal {
+                    insert,
+                    choice,
+                    targets: vec![target],
+                });
+            }
+        }
+    }
+    Some(result)
+}
+
+fn verified<'a>(
+    program: &'a Program,
     candidate: &str,
     call: &Call,
-    target: &Function,
-    choice: &Choice<'_>,
+    proposal: &Proposal<'a>,
     start: usize,
-) -> bool {
-    let Ok(program) = semaprax::parse(candidate, LABEL) else {
-        return false;
-    };
-    let Ok(checked) = hir::resolve(&program) else {
-        return false;
-    };
-    let Some(owner) = checked
+) -> Option<(Target<'a>, Option<&'a str>)> {
+    let ast = semaprax::parse(candidate, LABEL).ok()?;
+    let checked = hir::resolve(&ast).ok()?;
+    let owner = checked
         .functions
         .iter()
-        .find(|f| f.id.as_str() == call.owner)
-    else {
-        return false;
-    };
-    let mut matches = 0;
+        .find(|f| f.id.as_str() == call.owner)?;
+    let mut found = None;
+    let mut ambiguous = false;
     hir::function_value::walk(owner, |expr| {
         let ResolvedExprKind::Call {
             callee,
@@ -236,17 +347,52 @@ fn verified(
         else {
             return;
         };
-        if expr.span.start != call.start
-            || callee.as_str() != target.stable_id
-            || args.len() != target.params.len()
-        {
+        if expr.span.start != call.start {
             return;
         }
-        let arg = &args[call.active];
-        if arg.span.start != start || arg.span.end != start + choice.expression.len() {
+        let Some(target) = proposal
+            .targets
+            .iter()
+            .find(|t| t.function.stable_id == callee.as_str())
+        else {
+            return;
+        };
+        if args.len() != target.function.params.len() {
             return;
         }
-        if let Some((ty, member)) = choice.variant {
+        let receiver = if let Some(holder) = target.holder {
+            // The lowered first argument has the declaring class's type.
+            // For an inherited dispatch its upcast preserves the static
+            // receiver type at the call site in the source expression.
+            let first = &args[0];
+            if first.ty.nominal_id().map(|id| id.as_str()) != Some(holder) {
+                return;
+            }
+            let original = match &first.kind {
+                ResolvedExprKind::Upcast { source } => source.as_ref(),
+                _ => first,
+            };
+            let Some(id) = original.ty.nominal_id() else {
+                return;
+            };
+            let Some(class) = program.types.iter().find(|ty| {
+                ty.stable_id == id.as_str()
+                    && ty.explicit_id
+                    && ty.stable_id.len() <= 256
+                    && ty.type_parameters.is_empty()
+                    && matches!(ty.kind, TypeDeclarationKind::Class { .. })
+            }) else {
+                return;
+            };
+            Some(class.stable_id.as_str())
+        } else {
+            None
+        };
+        let arg = &args[call.active + usize::from(receiver.is_some())];
+        if arg.span.start != start || arg.span.end != start + proposal.choice.expression.len() {
+            return;
+        }
+        if let Some((ty, member)) = proposal.choice.variant {
             let ResolvedExprKind::ConstructVariant { variant, case, .. } = &arg.kind else {
                 return;
             };
@@ -254,9 +400,14 @@ fn verified(
                 return;
             }
         }
-        matches += 1;
+        ambiguous |= found.is_some();
+        found = Some((*target, receiver));
     });
-    matches == 1
+    if ambiguous {
+        None
+    } else {
+        found
+    }
 }
 
 fn project(gap: &Gap<'_>) -> Option<Value> {
@@ -275,49 +426,44 @@ fn project(gap: &Gap<'_>) -> Option<Value> {
         return None;
     }
     let call = locate_call(&program, gap.start)?;
-    let target = program.functions.iter().find(|f| f.name == call.name)?;
-    if !target.explicit_id
-        || target.stable_id.len() > 256
-        || !target.type_parameters.is_empty()
-        || target.params.len() > MAX_PARAMS
-        || call.supplied >= target.params.len()
-    {
-        return None;
-    }
-    let missing = target.params.len() - call.supplied;
-    let params = target.params.get(call.active..call.active + missing)?;
-    if params.iter().any(|p| p.mode != ParamMode::Value) {
-        return None;
-    }
-    let mut tail = String::new();
-    for param in &params[1..] {
-        tail.push_str(", ");
-        tail.push_str(scalar(&param.ty)?);
-    }
-    tail.push_str(&close);
     let prefix = &gap.source[gap.start..gap.cursor];
     let mut options = Vec::new();
-    for choice in choices(&program, &params[0].ty, prefix)? {
-        let insert = format!("{}{tail}", choice.expression.strip_prefix(prefix)?);
-        let candidate = gap.splice(gap.cursor, &insert)?;
-        if verified(&candidate, &call, target, &choice, gap.start) {
-            options.push(json!({"text":insert,"variant":choice.variant.map(|v|v.0),"case":choice.variant.map(|v|v.1),"candidate_sha256":digest(&candidate)}));
+    let mut selected: Option<(Target<'_>, Option<&str>)> = None;
+    for proposal in proposals(&program, &call, prefix, &close)? {
+        let candidate = gap.splice(gap.cursor, &proposal.insert)?;
+        if let Some((target, receiver)) =
+            verified(&program, &candidate, &call, &proposal, gap.start)
+        {
+            if selected.is_some_and(|(prior, class)| {
+                prior.function.stable_id != target.function.stable_id || class != receiver
+            }) {
+                return None;
+            }
+            selected = Some((target, receiver));
+            options.push(json!({"text":proposal.insert,"variant":proposal.choice.variant.map(|v|v.0),"case":proposal.choice.variant.map(|v|v.1),"candidate_sha256":digest(&candidate)}));
         }
     }
-    if options.is_empty() {
-        return None;
-    }
-    let signature = target
+    let (target, receiver) = selected?;
+    let function = target.function;
+    let signature = function
         .params
         .iter()
+        .skip(usize::from(receiver.is_some()))
         .map(|p| json!({"name":p.name,"type":p.ty.to_string(),"mode":p.mode.text()}))
         .collect::<Vec<_>>();
-    Some(json!({
-        "schema":"semaprax.complete.v1", "owner":call.owner, "target":target.stable_id,
-        "name":target.name, "parameters":signature, "result":target.return_type.to_string(),
+    let missing = signature.len() - call.supplied;
+    let mut output = json!({
+        "schema":"semaprax.complete.v1", "owner":call.owner, "target":function.stable_id,
+        "name":function.name, "parameters":signature, "result":function.return_type.to_string(),
         "active":call.active, "missing":missing, "call_start":call.start,
         "start":gap.cursor,"end":gap.cursor,"options":options
-    }))
+    });
+    if let Some(id) = receiver {
+        output["receiver"] = json!(id);
+        output["declaring_class"] = json!(target.holder);
+        output["dispatch"] = json!(call.dispatch);
+    }
+    Some(output)
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {

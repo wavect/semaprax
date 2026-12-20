@@ -81,7 +81,7 @@ def _index(doc, encoding):
 def _item(doc, uri, index, source_hash, node):
     return {
         "name": node["name"],
-        "kind": 12,
+        "kind": _KIND[node["kind"]],
         "uri": uri,
         "range": index.range(node["start"], node["end"]),
         "selectionRange": index.range(node["name_start"], node["name_end"]),

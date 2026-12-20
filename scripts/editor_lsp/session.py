@@ -351,7 +351,10 @@ class Server:
                     sites_needed
                     and doc.sites is None
                     and doc.outline is not None
-                    and all(node["kind"] == "function" for node in doc.outline)
+                    and all(
+                        node["kind"] in ("function", "class", "record")
+                        for node in doc.outline
+                    )
                 ):
                     doc.sites = self.worker.symbols(doc.source, doc.outline)
                 one_shot = method in RENAME_METHODS or method in (
@@ -399,6 +402,10 @@ class Server:
                         params,
                         cached=doc.sites if sites_needed else None,
                     )
+                    # Method sites coexist with type and field declarations.
+                    # Keep outline navigation for names outside the call index.
+                    if result is None and method in READ_METHODS:
+                        result = self.outline_answer(doc, uri, method, params)
                 response = reply(ident, result)
                 frame(response)
                 return response

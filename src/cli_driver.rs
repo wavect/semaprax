@@ -42,6 +42,8 @@ mod native_test;
 mod options;
 #[path = "cli_driver/persistence_dispatch.rs"]
 mod persistence_dispatch;
+#[path = "cli_driver/project_overlay.rs"]
+mod project_overlay;
 #[path = "cli_driver/project_scaffold_options.rs"]
 mod project_scaffold_options;
 #[path = "cli_driver/report_options.rs"]
@@ -178,6 +180,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check if doc_examples::selected(&args) => doc_examples::run(&args),
         CommandId::Check if lint::selected(&args) => lint::run(&args),
+        CommandId::Check if project_overlay::selected(&args) => project_overlay::run(&args),
         CommandId::Check => {
             let options = cli::project::parse_check_options(&args[1..])?;
             let json = options.json;

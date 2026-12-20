@@ -13,10 +13,14 @@ fn request(marked: &str) -> (String, usize) {
 }
 
 fn complete(marked: &str) -> Value {
+    complete_in(marked, "app.main")
+}
+
+fn complete_in(marked: &str, owner_id: &str) -> Value {
     let (source, offset) = request(marked);
     let doc = projection(&["complete", &offset.to_string(), "65536"], &source);
     assert_eq!(doc["schema"], "semaprax.complete.v1");
-    assert_eq!(doc["owner"], "app.main");
+    assert_eq!(doc["owner"], owner_id);
     assert_eq!(doc["start"], offset);
     assert_eq!(doc["end"], offset);
     let choices = doc["options"].as_array().unwrap();
@@ -30,14 +34,31 @@ fn complete(marked: &str) -> Value {
         let owner = checked
             .functions
             .iter()
-            .find(|f| f.id.as_str() == "app.main")
+            .find(|f| f.id.as_str() == owner_id)
             .unwrap();
         let mut found = 0;
         semaprax::hir::function_value::walk(owner, |expr| {
             if let semaprax::hir::ResolvedExprKind::Call { callee, args, .. } = &expr.kind {
-                if doc["call_start"] == expr.span.start {
-                    assert_eq!(doc["target"], callee.as_str());
-                    let arg = &args[doc["active"].as_u64().unwrap() as usize];
+                // A method and its receiver (e.g. make().add()) can share a start.
+                if doc["call_start"] == expr.span.start && doc["target"] == callee.as_str() {
+                    let hidden = usize::from(doc.get("receiver").is_some());
+                    assert_eq!(
+                        doc["parameters"].as_array().unwrap().len() + hidden,
+                        args.len()
+                    );
+                    if hidden == 1 {
+                        let this = &args[0];
+                        assert_eq!(
+                            doc["declaring_class"],
+                            this.ty.nominal_id().unwrap().as_str()
+                        );
+                        let original = match &this.kind {
+                            semaprax::hir::ResolvedExprKind::Upcast { source } => source.as_ref(),
+                            _ => this,
+                        };
+                        assert_eq!(doc["receiver"], original.ty.nominal_id().unwrap().as_str());
+                    }
+                    let arg = &args[hidden + doc["active"].as_u64().unwrap() as usize];
                     assert!(arg.span.start <= offset && offset < arg.span.end);
                     if let semaprax::hir::ResolvedExprKind::ConstructVariant {
                         variant, case, ..
@@ -207,4 +228,180 @@ fn exact_budget_digests_and_invalid_requests_never_emit_partial_json() {
     ] {
         refused(source.as_bytes(), args, 2);
     }
+}
+
+const METHODS: &str = r#"module counts;
+@id("other") class Other {
+    @id("other.k") k: i64,
+    @id("other.add") fn add(self: Other, flag: bool) -> i64 { if flag { self.k } else { 0 } }
+}
+@id("counter") class Counter {
+    @id("counter.n") n: i64,
+    @id("counter.add") fn add(self: Counter, left: i64, right: i64) -> i64 { self.n + left + right }
+}
+@id("child") class Child : Counter {
+    @id("child.b") b: i64,
+    @id("child.add") fn add(self: Child, left: i64, right: i64) -> i64 { super.add(left, right) + self.b }
+}
+@id("leaf") class Leaf : Child { @id("leaf.c") c: i64, }
+@id("global.add") fn add(flag: bool) -> i64 { if flag { 1 } else { 0 } }
+@id("make") fn make() -> Counter { Counter { n: 1 } }
+@id("app.main") fn main() -> i64 "#;
+
+#[test]
+fn method_signature_hides_self_and_uses_checked_receiver_on_expression_and_binding() {
+    let second = complete(&format!(
+        "{METHODS}{{ let c = Counter {{ n: 1 }}; c.add(1, | }}"
+    ));
+    assert_eq!(second["target"], "counter.add");
+    assert_eq!(second["dispatch"], "method");
+    assert_eq!(second["receiver"], "counter");
+    assert_eq!(second["declaring_class"], "counter");
+    assert_eq!(second["active"], 1);
+    assert_eq!(second["missing"], 1);
+    assert_eq!(second["parameters"][0]["name"], "left");
+    assert_eq!(second["parameters"][1]["name"], "right");
+    assert_eq!(second["options"][0]["text"], "0)");
+    let first = complete(&format!("{METHODS}{{ make().add(|) }}"));
+    assert_eq!(first["active"], 0);
+    assert_eq!(first["missing"], 2);
+    assert_eq!(first["target"], "counter.add");
+    assert_eq!(first["options"][0]["text"], "0, 0");
+    let other = complete(&format!(
+        "{METHODS}{{ let o = Other {{ k: 3 }}; o.add(|) }}"
+    ));
+    assert_eq!(other["target"], "other.add");
+    assert_eq!(other["options"][0]["text"], "false");
+    let free = complete(&format!("{METHODS}{{ add(|) }}"));
+    assert_eq!(free["target"], "global.add");
+    for key in ["receiver", "declaring_class", "dispatch"] {
+        assert!(free.get(key).is_none());
+    }
+}
+
+#[test]
+fn method_overrides_inherited_calls_and_super_bind_actual_declarations() {
+    for (binding, class) in [
+        ("Child { n: 1, b: 2 }", "child"),
+        ("Leaf { n: 1, b: 2, c: 3 }", "leaf"),
+    ] {
+        let doc = complete(&format!("{METHODS}{{ let o = {binding}; o.add(|, 7) }}"));
+        assert_eq!(doc["receiver"], class);
+        assert_eq!(doc["declaring_class"], "child");
+        assert_eq!(doc["target"], "child.add");
+        assert_eq!(doc["options"].as_array().unwrap().len(), 1);
+        assert_eq!(doc["options"][0]["text"], "0");
+    }
+    let body = format!("{METHODS}{{ 1 }}");
+    let parent = complete_in(
+        &body.replace("super.add(left, right)", "super.add(left, |)"),
+        "child.add",
+    );
+    assert_eq!(parent["receiver"], "child");
+    assert_eq!(parent["declaring_class"], "counter");
+    assert_eq!(parent["target"], "counter.add");
+    assert_eq!(parent["dispatch"], "super");
+    assert_eq!(parent["active"], 1);
+    let global = complete_in(
+        &body.replace("super.add(left, right)", "add(|)"),
+        "child.add",
+    );
+    assert_eq!(global["target"], "global.add");
+    assert!(global.get("receiver").is_none());
+}
+
+#[test]
+fn method_variant_examples_never_cross_receivers_or_prefix_owners() {
+    let source = CASES.replace(
+        "@id(\"app.main\")",
+        r#"
+@id("a") class A {
+    @id("a.x") x: i64,
+    @id("a.pick") fn pick(self: A, state: First) -> i64 { self.x }
+}
+@id("b") class B {
+    @id("b.x") x: i64,
+    @id("b.pick") fn pick(self: B, state: Second) -> i64 { self.x }
+}
+@id("app.main")"#,
+    );
+    let body = format!("{source}{{ let b = B {{ x: 8 }}; b.pick(|) }}");
+    let doc = complete(&body);
+    assert_eq!(doc["target"], "b.pick");
+    assert_eq!(doc["options"].as_array().unwrap().len(), 2);
+    assert_eq!(doc["options"][0]["case"], "second.ready");
+    assert_eq!(doc["options"][1]["case"], "second.wait");
+    let one = complete(&body.replace('|', "Second::Re|"));
+    assert_eq!(one["options"][0]["text"], "ady {}");
+    blocked(&body.replace('|', "First::Re|"));
+}
+
+#[test]
+fn method_refusals_do_not_fall_back_to_another_class_or_free_function() {
+    for body in [
+        "missing.add(|)",
+        "Counter::add(|)",
+        "super.add(|)",
+        "make().add(false, |)",
+        "make().add(1, 2, |)",
+        "make().unknown(|)",
+        "let n = 1; n.add(|)",
+    ] {
+        blocked(&format!("{METHODS}{{ {body} }}"));
+    }
+    let inherited = format!("{METHODS}{{ let l = Leaf {{ n: 1, b: 2, c: 3 }}; l.add(|) }}");
+    for id in ["leaf", "child", "child.add"] {
+        blocked(&inherited.replace(&format!("@id(\"{id}\")"), ""));
+    }
+    let mut crowded = METHODS.to_owned();
+    for i in 0..30 {
+        if i == 29 {
+            // Three original methods and 29 more yield only three distinct edits.
+            let at_limit = complete(&format!("{crowded}{{ make().add(|) }}"));
+            assert_eq!(at_limit["target"], "counter.add");
+            assert_eq!(at_limit["options"].as_array().unwrap().len(), 1);
+        }
+        crowded = crowded.replace(
+            "@id(\"app.main\")",
+            &format!(
+                r#"
+@id("extra{i}") class Extra{i} {{
+    @id("extra{i}.x") x: i64,
+    @id("extra{i}.add") fn add(self: Extra{i}, value: i64) -> i64 {{ self.x + value }}
+}}
+@id("app.main")"#
+            ),
+        );
+    }
+    blocked(&format!("{crowded}{{ make().add(|) }}"));
+}
+
+#[test]
+fn method_reply_byte_budget_and_replayed_graph_cost() {
+    let marked = format!("{METHODS}{{ make().add(1, | }}");
+    let doc = complete(&marked);
+    let (mut text, offset) = request(&marked);
+    let pos = offset.to_string();
+    let output = invoke_args(&["complete", &pos, "65536"], text.as_bytes());
+    assert!(output.status.success());
+    let n = output.stdout.len();
+    let exact = invoke_args(&["complete", &pos, &n.to_string()], text.as_bytes());
+    assert!(exact.status.success());
+    assert_eq!(exact.stdout, output.stdout);
+    assert_eq!(exact.stdout.last(), Some(&b'\n'));
+    refused(
+        text.as_bytes(),
+        &["complete", &pos, &(n - 1).to_string()],
+        1,
+    );
+    text.insert_str(offset, doc["options"][0]["text"].as_str().unwrap());
+    let ast = semaprax::parse(&text, "editor.spx").unwrap();
+    let graph = semaprax::graph::to_json(&ast).unwrap();
+    let decoded: Value = serde_json::from_str(&graph).unwrap();
+    assert_ne!(decoded, json!(null));
+    assert!(n < graph.len());
+    eprintln!(
+        "checked method completion reply {n} bytes, replayed semantic graph {} bytes",
+        graph.len()
+    );
 }

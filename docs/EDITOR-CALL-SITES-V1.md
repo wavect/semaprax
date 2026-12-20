@@ -16,7 +16,9 @@ semaprax editor-buffer rename demo.helper compute < demo.spx
 ```
 
 * `symbols` returns `functions` and `calls` in source order. Each function
-  has `id`, `name`, `start` and `end`. Each direct call has `caller` and
+  has `id`, `name`, `start` and `end`. Class method rows additionally
+  carry `owner` (the declaring class ID) and `renamable` (whether a
+  single-method preview can be requested). Each direct call has `caller` and
   `target` stable IDs and `start` and `end` enclosing just the callee name.
   Repetitions and uses in preconditions and postconditions count separately.
 * `at OFFSET` takes a decimal byte offset. Its `match` is null outside these
@@ -27,19 +29,39 @@ semaprax editor-buffer rename demo.helper compute < demo.spx
 * `rename ID NAME` returns `target`, old `name`, `replacement`, ascending
   `edits` with `start` and `end`, and `candidate_sha256` over the exact
   resulting bytes. Apply edits from the end or reconstruct by concatenating
-  untouched slices and the replacement. The compiler compares every range and
+  untouched slices and the replacement. For free functions the compiler compares every range and
   replacement against semantic patch preflight at the input revision with
   `require no-new-effects`. Collisions, capture, renaming `main`, choosing
   `main` and unchanged names fail. The replacement must match
   `[a-z_][a-z_0-9]*`, pass the language checks and fit 128 bytes.
 
-The profile covers verified standalone functions with explicit IDs and direct
-calls. Types declared in the module, imports, interfaces, protocols, agents,
-implementations, generics, closures, function references, indirect calls and
+The profile covers verified standalone functions and class methods with
+explicit IDs and direct calls. Up to 4,096 classes and records with explicit
+IDs and no invariants are admitted. Method indexing follows up to 64 parent
+edges from each declaring class. Other user-defined types, imports,
+interfaces, protocols, agents, implementations, generics, closures, function references, indirect calls and
 sites without an exact matching identifier token are outside this profile.
 Bounds are 1 MiB per input and candidate, 4,096 functions, 32,768 calls,
 256 bytes per ID, 128 bytes per function name and 16 MiB per response.
 Rename also caps the product of token and edit counts at 8,000,000.
+
+For `child.step().get()`, each source expression has an exact method token.
+The compiler pairs both expression bounds with the checked HIR call to
+recover the actual callee. This distinguishes repeated starting offsets,
+inherited methods, calls to `super` and equal spellings on unrelated classes.
+Missing or unmatched method sites refuse the whole projection. The same
+pairing supplies `at` and the grouped `calls` queries.
+
+Method rename uses a separate, read-only preview. It rechecks and resolves
+the entire candidate after replacing the declaration and only calls bound
+to its ID. It requires the same declaration identities, unchanged names
+outside the target, identical class ownership and override memberships, and
+the same ordered caller and callee IDs. Both sides of an override relation
+are ineligible for a single-method rename. A new override, even without
+callers, also refuses. A true `renamable` flag cannot preapprove a particular
+replacement. The preview adds no semantic patch operation or file authority.
+The [method tests](../tests/projections/editor_buffer/methods.rs) exercise
+these checks on unsaved input.
 A bad operation, arity or non-decimal offset exits 2. Invalid source,
 unsupported profiles, bad positions and refused edits exit 1 without a
 successful projection. Consumers must check the process status.
@@ -121,7 +143,8 @@ Its source limit is 256 KiB and its response limit is 4 MiB including LF.
 The server checks the operation and digest, every function against the
 ordered declaration outline, and every call against the caller's extent and
 target name bytes. A positive inventory belongs to exactly one live document
-snapshot. A rename still obtains its own inventory and patch preflight.
+snapshot. A rename still obtains a fresh inventory and runs the applicable
+free-function or method checks.
 
 For checked static implementations and direct class parents or children,
 use [the hierarchy query](EDITOR-HIERARCHY-V1.md) on the same source bytes.

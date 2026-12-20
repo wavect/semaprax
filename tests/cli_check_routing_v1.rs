@@ -909,3 +909,267 @@ fn lint_fix_preview_refuses_stale_even_when_graph_revision_matches() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+fn overlay_project() -> PathBuf {
+    let root = fixture();
+    fs::create_dir(root.join("src")).unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
+    for path in [
+        "semaprax.toml",
+        "src/core.spx",
+        "src/app.spx",
+        "src/tests.spx",
+    ] {
+        fs::copy(example.join(path), root.join(path)).unwrap();
+    }
+    root
+}
+
+fn overlay_input(root: &Path, rows: serde_json::Value) -> serde_json::Value {
+    let base = cli(root, &["semaprax.toml", "--json"]);
+    assert!(base.status.success(), "{base:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&base.stdout).unwrap();
+    serde_json::json!({"schema":"semaprax.project-overlay.v1","base_revision":doc["revision"],"overlays":rows})
+}
+
+fn overlay_cli(root: &Path, input: &[u8], compare: bool) -> Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+    cmd.current_dir(root)
+        .args(["check", "semaprax.toml", "--overlay"]);
+    if compare {
+        cmd.arg("--compare-cold");
+    }
+    let mut child = cmd
+        .arg("--json")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn overlay_report(
+    root: &Path,
+    req: &serde_json::Value,
+    compare: bool,
+    status: i32,
+) -> serde_json::Value {
+    let out = overlay_cli(root, req.to_string().as_bytes(), compare);
+    assert_eq!(out.status.code(), Some(status), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schema"], "semaprax.project-overlay-report.v1");
+    report
+}
+
+fn overlay_source(source: &str) -> String {
+    semaprax::format::canonical(&semaprax::parse(source, "overlay.spx").unwrap())
+}
+
+#[test]
+fn project_overlay_provider_edit_reuses_ast_and_matches_fresh_graph_without_publication() {
+    use serde_json::json;
+    let root = overlay_project();
+    let path = root.join("src/core.spx");
+    let core = fs::read_to_string(&path).unwrap();
+    let edited = overlay_source(&core.replace("left + right", "left + right + 1"));
+    let mut req = overlay_input(&root, json!([{"path":"src/core.spx","source":edited}]));
+    let report = overlay_report(&root, &req, true, 0);
+    assert_eq!(report, overlay_report(&root, &req, true, 0));
+    assert_eq!(report["status"], "verified");
+    assert_eq!(report["base_revision"], req["base_revision"]);
+    assert_ne!(report["revision"], req["base_revision"]);
+    assert_eq!(report["changed"], json!(["src/core.spx"]));
+    assert_eq!(report["invalidated_sources"], report["changed"]);
+    assert_eq!(report["work"]["modules_parsed"], 1);
+    assert_eq!(report["work"]["modules_reused"], 2);
+    assert_eq!(report["work"]["full_cross_file_checks"], true);
+    assert_eq!(report["work"]["full_link_and_profile_admission"], true);
+    assert_eq!(report["work"]["full_HIR_validation"], true);
+    assert_eq!(report["cold"]["matched"], true);
+    assert_eq!(report["cold"]["work"]["modules_parsed"], 3);
+    assert_eq!(report["cold"]["work"]["checked_HIR_reused"], 0);
+    assert_eq!(
+        report["dependencies"]["base"]["direct"],
+        json!(["src/app.spx", "src/tests.spx"])
+    );
+    assert_eq!(
+        report["dependencies"]["candidate"],
+        report["dependencies"]["base"]
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), core);
+    req["overlays"][0]["source"] = json!(core);
+    let unchanged = overlay_report(&root, &req, false, 0);
+    assert_eq!(unchanged["revision"], req["base_revision"]);
+    assert_eq!(unchanged["work"]["modules_parsed"], 0);
+    assert_eq!(unchanged["work"]["checked_HIR_reused"], 3);
+    assert_eq!(unchanged["changed"], json!([]));
+    assert!(unchanged["cold"].is_null());
+    // An ordinary authenticated build on the same bytes is a separate oracle.
+    fs::write(&path, edited).unwrap();
+    assert_eq!(
+        overlay_input(&root, json!([]))["base_revision"],
+        report["revision"]
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn project_overlay_joint_api_change_rechecks_callers_and_refuses_broken_provider() {
+    use serde_json::json;
+    let root = overlay_project();
+    let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+    let core = read("src/core.spx");
+    let provider = overlay_source(
+        &core
+            .replace(
+                "fn add(left: i64, right: i64)",
+                "fn add(left: i64, right: i64, extra: i64)",
+            )
+            .replace("left + right", "left + right + extra"),
+    );
+    let mut req = overlay_input(&root, json!([{"path":"src/core.spx","source":provider}]));
+    let broken = overlay_report(&root, &req, true, 1);
+    assert_eq!(broken["status"], "rejected", "{broken}");
+    assert_eq!(broken["cold"]["matched"], true);
+    assert!(broken["total"].as_u64().unwrap() > 0);
+    assert!(broken.get("revision").is_none());
+    let app =
+        overlay_source(&read("src/app.spx").replace("divide(4, 2), 2))", "divide(4, 2), 2), 0)"));
+    let tests = overlay_source(&read("src/tests.spx").replace("add(19, 23)", "add(19, 23, 0)"));
+    req["overlays"] = json!([{"path":"src/core.spx","source":provider},
+        {"path":"src/app.spx","source":app},{"path":"src/tests.spx","source":tests}]);
+    let joint = overlay_report(&root, &req, true, 0);
+    assert_eq!(joint["cold"]["matched"], true);
+    assert_eq!(
+        joint["changed"],
+        json!(["src/app.spx", "src/core.spx", "src/tests.spx"])
+    );
+    req["overlays"].as_array_mut().unwrap().reverse();
+    assert_eq!(joint, overlay_report(&root, &req, true, 0));
+    assert_eq!(read("src/core.spx"), core);
+    assert_eq!(
+        overlay_input(&root, json!([]))["base_revision"],
+        req["base_revision"]
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn project_overlay_distinguishes_direct_transitive_and_changed_module_edges() {
+    use serde_json::json;
+    let root = overlay_project();
+    let manifest = root.join("semaprax.toml");
+    let text = fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("\"src/core.spx\"", "\"src/bridge.spx\", \"src/core.spx\"");
+    fs::write(manifest, text).unwrap();
+    let bridge = overlay_source(
+        r#"module calculator.bridge;
+use function @id("calculator.add") from calculator.core as add;
+@id("calculator.bridge.plus") fn plus(a: i64,b: i64) -> i64 { add(a,b) }"#,
+    );
+    let app = overlay_source(
+        r#"module calculator.app;
+use function @id("calculator.bridge.plus") from calculator.bridge as plus;
+@id("calculator.app.main") fn main() -> i64 { plus(19,23) }"#,
+    );
+    fs::write(root.join("src/bridge.spx"), bridge).unwrap();
+    fs::write(root.join("src/app.spx"), app).unwrap();
+    let core = fs::read_to_string(root.join("src/core.spx"))
+        .unwrap()
+        .replace("left + right", "left - right");
+    let mut req = overlay_input(&root, json!([{"path":"src/core.spx","source":core}]));
+    let doc = overlay_report(&root, &req, false, 0);
+    assert_eq!(
+        doc["dependencies"]["base"]["direct"],
+        json!(["src/bridge.spx", "src/tests.spx"])
+    );
+    assert_eq!(
+        doc["dependencies"]["base"]["transitive"],
+        json!(["src/app.spx"])
+    );
+    req["overlays"] = json!([{"path":"src/app.spx","source":include_str!("../examples/calculator-project/src/app.spx")}]);
+    let changed = overlay_report(&root, &req, true, 0);
+    assert_eq!(
+        changed["dependencies"]["added"],
+        json!([["src/app.spx", "src/core.spx"]])
+    );
+    assert_eq!(
+        changed["dependencies"]["removed"],
+        json!([["src/app.spx", "src/bridge.spx"]])
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn project_overlay_refuses_stale_unauthored_and_noncanonical_proposals() {
+    use serde_json::json;
+    let root = overlay_project();
+    let core = fs::read_to_string(root.join("src/core.spx")).unwrap();
+    let mut req = overlay_input(
+        &root,
+        json!([{"path":"src/core.spx","source":format!("{core}\n")}]),
+    );
+    let doc = overlay_report(&root, &req, false, 1);
+    assert_eq!(doc["status"], "rejected");
+    assert_eq!(doc["diagnostics"][0]["code"], "SPX-G170");
+    for path in [
+        "../other.spx",
+        "src/./core.spx",
+        "semaprax.toml",
+        "dependencies/std.io/0.1.0/io.spx",
+    ] {
+        req["overlays"][0]["path"] = json!(path);
+        let refused = overlay_report(&root, &req, false, 1);
+        assert_eq!(refused["reason"], "not_authored_source");
+    }
+    req["base_revision"] = json!(format!("sha256:{}", "0".repeat(64)));
+    assert_eq!(
+        overlay_report(&root, &req, false, 1)["reason"],
+        "stale_base"
+    );
+    assert_eq!(fs::read_to_string(root.join("src/core.spx")).unwrap(), core);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn project_overlay_wire_contract_is_closed_and_bounded() {
+    use serde_json::json;
+    let root = fixture();
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let row = json!({"path":"src/core.spx","source":"bad"});
+    let input = |items: serde_json::Value| {
+        json!({"schema":"semaprax.project-overlay.v1","base_revision":digest,"overlays":items})
+            .to_string()
+    };
+    for malformed in [
+        input(json!([])),
+        input(json!([row, row])),
+        input(json!([["src/core.spx", "bad"]])),
+        input(json!([{"path":"src/core.spx","source":"bad","other":1}])),
+        input(json!([row])).replace("\"overlays\":", "\"overlays\":[],\"overlays\":"),
+        input(json!([row])).replace(&digest, "not-a-digest"),
+        input(json!([row])).replace("overlay.v1", "overlay.v2"),
+        input(json!([row])) + " trailing",
+        " ".repeat((1 << 20) + 1),
+    ] {
+        let out = overlay_cli(&root, malformed.as_bytes(), false);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+    }
+    for args in [
+        &["semaprax.toml", "--overlay"][..],
+        &["other.spx", "--overlay", "--json"],
+        &["semaprax.toml", "--overlay", "--json", "--compare-cold"],
+    ] {
+        let out = cli(&root, args);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    fs::remove_dir_all(root).unwrap();
+}

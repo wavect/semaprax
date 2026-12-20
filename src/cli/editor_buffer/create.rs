@@ -231,7 +231,7 @@ pub(super) fn sketches(input: &str, operation: &str) -> Result<String, usize> {
     Ok(output)
 }
 
-pub(super) fn checked_batch(input: &str, batch: bool) -> Result<(String, usize), usize> {
+fn checked_batch(input: &str, batch: bool) -> Result<(String, usize), usize> {
     let mut count = 0;
     let mut output = String::new();
     for (i, member) in input.split(SEPARATOR).enumerate() {
@@ -333,9 +333,58 @@ pub(super) struct Proposal {
     pub digest: String,
     pub candidate: Option<String>,
     pub report: serde_json::Value,
+    pub work: BatchWork,
+}
+
+/// A length is retained only after the standalone member's full checks.
+/// Entry order is the split order in the corresponding immutable source.
+#[derive(Clone, Default)]
+pub(super) struct BatchWork {
+    costs: Vec<Option<usize>>,
+    reused: usize,
+}
+
+impl BatchWork {
+    pub fn counts(&self) -> (usize, usize) {
+        (self.costs.len() - self.reused, self.reused)
+    }
+
+    pub fn check(&self, original: &str, candidate: &str, incremental: bool) -> Result<Self, usize> {
+        let mut next = Self::default();
+        let mut total = 0;
+        for (i, input) in candidate.split(SEPARATOR).enumerate() {
+            if i >= MAX_MEMBERS {
+                return Err(i + 1);
+            }
+            // Members cannot import one another. Keep the key byte-exact,
+            // even for whitespace changes. Never look outside this generation.
+            let cached = if incremental {
+                original
+                    .split(SEPARATOR)
+                    .zip(&self.costs)
+                    .find_map(|(old, cost)| if old == input { *cost } else { None })
+            } else {
+                None
+            };
+            let cost = match cached {
+                Some(length) => {
+                    next.reused += 1;
+                    length
+                }
+                None => wire_len(&sketch(input).map_err(|_| i + 1)?, true),
+            };
+            total += cost;
+            if total > MAX_OUTPUT {
+                return Err(i + 1);
+            }
+            next.costs.push(Some(cost));
+        }
+        Ok(next)
+    }
 }
 
 struct Findings {
+    work: BatchWork,
     members: usize,
     failures: Vec<serde_json::Value>,
     edits: Vec<(usize, Range<usize>, String)>,
@@ -359,6 +408,7 @@ impl Findings {
         let digest = digest(source);
         Ok(Proposal {
             report: json!(["se1", digest, self.members, rows]),
+            work: self.work.clone(),
             digest,
             candidate: (!rows.is_empty()).then_some(candidate),
         })
@@ -396,15 +446,21 @@ fn inspect(source: &str, mode: Review) -> Result<Findings, u8> {
     let mut failures = Vec::new();
     let mut base = 0;
     let mut staged = 0;
+    let mut work = BatchWork::default();
     for (i, input) in source.split(SEPARATOR).enumerate() {
         let problem = match sketch(input) {
             Ok(text) => {
-                staged += wire_len(&text, true);
+                let cost = wire_len(&text, true);
+                staged += cost;
+                if staged <= MAX_OUTPUT {
+                    work.costs.push(Some(cost));
+                }
                 (staged > MAX_OUTPUT).then_some(Problem::Limit)
             }
             Err(problem) => Some(problem),
         };
         if let Some(problem) = problem {
+            work.costs.push(None);
             if mode == Review::Edits {
                 if let Some((r, name)) = replacement(input, &problem) {
                     edits.push((i + 1, base + r.start..base + r.end, name));
@@ -415,6 +471,7 @@ fn inspect(source: &str, mode: Review) -> Result<Findings, u8> {
         base += input.len() + SEPARATOR.len();
     }
     Ok(Findings {
+        work,
         members,
         failures,
         edits,

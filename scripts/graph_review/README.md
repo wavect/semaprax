@@ -1,5 +1,9 @@
 # Review one function and its transitive dependencies
 
+[Check unspecialized generic contracts](TEMPLATES.md) using equality partitions.
+[Validate linked countdown programs](../../proofs/darwin-countdown/README.md)
+against the native depth limit on Darwin arm64.
+
 [Check recursion by induction](INDUCTION.md) for a local scalar module.
 Inspect failing measures separately from replayed program errors.
 

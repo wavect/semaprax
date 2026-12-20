@@ -105,6 +105,14 @@ bounds concrete evaluation before asking the interpreter to reproduce
 a fault. `prove_induction.py` emits local evidence. This proof assumes
 adequate resources. Runtime fuel and depth remain interpreter decisions.
 
+[Parametric proofs](../scripts/graph_review/TEMPLATES.md) enumerate equality
+partitions in `parametric.py`, independently of instance emission.
+[Darwin countdown validation](../proofs/darwin-countdown/README.md) runs
+after ordinary native linking. The local reader and A64 executor check
+selected frames under explicit runtime and loader contracts. Lean checks
+the mathematical recurrence separately. Neither route grants publication
+authority or changes compiler admission.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

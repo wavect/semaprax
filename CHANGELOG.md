@@ -1,3 +1,8 @@
+## Parametric and linked countdown verification (2026-12-20)
+
+- [Check generic equality contracts](scripts/graph_review/TEMPLATES.md) before instantiation and report abstract counterexamples.
+- [Validate linked Darwin arm64 countdown programs](proofs/darwin-countdown/README.md) against the admission limit, with a separate Lean proof of the recurrence.
+
 ## Scalar recursion analysis (2026-12-20)
 
 - [Check decreasing recursive calls](scripts/graph_review/INDUCTION.md), including mutual calls and two-counter resets, with an optional local solver.

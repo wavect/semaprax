@@ -191,3 +191,6 @@ the separate checked-interpreter command with the live inputs and full report.
 [Bounded multi-variable comparison](SMT.md) checks an explicit signed
 integer domain with a caller-selected local Z3 and replays inputs removed
 by a new precondition against both module versions.
+
+[Coordinate a review](COORDINATE.md) with separate before/after and
+interface/impact tasks, or execute the same checks in one serial invocation.

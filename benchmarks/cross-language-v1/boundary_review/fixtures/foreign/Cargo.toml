@@ -1,0 +1,10 @@
+[package]
+name = "fixture_math"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "rust/honest.rs"
+
+[workspace]

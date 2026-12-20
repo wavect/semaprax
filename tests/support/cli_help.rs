@@ -7,6 +7,32 @@ mod reserve_dir;
 
 use super::CLI_BINARY;
 
+const DEV_LINE: &str =
+    "semaprax dev <semaprax.toml> --jsonl|--human [--interpreter|--source-agent]\n";
+const EDITOR_LINE: &str = "semaprax editor-buffer query|format-edits|check|triage <max-bytes>|suggest <max-bytes>|preview <source-sha256> <candidate-sha256>|explain <offset> <max-bytes>|symbols|outline|at <byte>|rename <stable-id> <new-name>|compact-source <max-bytes>|compact-source-text <max-bytes>|compact-source-reversible <max-bytes>|compact-source-replay <source-sha256> <candidate-sha256>\n";
+const CHECK_LINES: &[&str] = &[
+    "semaprax check [<file>|<dir>|semaprax.toml|--manifest-path path] [--json]\n",
+    "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",
+    "semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]\n",
+    "semaprax check <project> --targets [--target <name>]\n",
+    "semaprax check --batch-json\n",
+    "semaprax check --verdict-json\n",
+    "semaprax check --brief-json\n",
+    "semaprax check --fs-readonly-json\n",
+    "semaprax check --edits-json [--multi] [--full]\n",
+    "semaprax check --session-json [--verdict-json|--editor-json]\n",
+];
+
+pub(super) fn assert_catalog_prefix(help: &str) {
+    let checks = CHECK_LINES.concat();
+    assert!(help.starts_with(&format!(
+        "{BANNER}\nUsage:\n{DEV_LINE}{EDITOR_LINE}{checks}"
+    )));
+    assert_eq!(help.matches(DEV_LINE).count(), 1);
+    assert_eq!(help.matches(EDITOR_LINE).count(), 1);
+    assert_eq!(help.matches("\nsemaprax check ").count(), CHECK_LINES.len());
+}
+
 pub(super) const BANNER: &str = "SEMAPRAX — Meaning in. Verified machine code out.\n";
 pub(super) const GUIDE_MAX_BYTES: usize = 2048;
 pub(super) const DOCTOR_LINE: &str =

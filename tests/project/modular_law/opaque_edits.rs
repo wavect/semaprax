@@ -33,14 +33,7 @@ fn observe(
         Ok(v) => (true, format!("{:?}", v.proof), v.work.fresh, v.work.reused),
         Err(e) => (false, format!("{e:?}"), 0, 0),
     };
-    (
-        ok,
-        trace,
-        fresh as usize,
-        reused as usize,
-        queries as u64,
-        elapsed,
-    )
+    (ok, trace, fresh, reused, queries as u64, elapsed)
 }
 
 #[test]

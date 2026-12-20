@@ -314,7 +314,6 @@ macro_rules! diagnostic_source_inventory {
         audit_source_join!(
             include_str!("../../../../../src/diagnostic.rs"),
             include_str!("../../../../../src/diagnostic/refusal_tests.rs"),
-            include_str!("../../../../../src/diagnostic/positions.rs"),
             include_str!("../../../../../src/workspace_report.rs"),
             include_str!("../../../../../src/workspace_report/tests.rs"),
             include_str!("../../../../../src/workspace_report/original.rs"),

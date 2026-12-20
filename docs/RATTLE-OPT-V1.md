@@ -79,6 +79,10 @@ The [eighteenth review](RATTLE-EIGHTEENTH-REVIEW.md) covers #1116 through #1121.
 It separates frame extraction from workspace refresh, validates latency
 evidence and bounds pending hot reload operations.
 
+The [nineteenth review](RATTLE-NINETEENTH-REVIEW.md) covers #1122 through #1125.
+It profiles a 100-caller edit, shares the checked entry during Web root
+selection and compares complete responses from two local compilers.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

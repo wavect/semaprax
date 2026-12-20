@@ -117,6 +117,21 @@ by the host. A warm label alone cannot establish that a cache was populated.
 - Counterfactual measurement such as #1009, and integration with
   `docs/WORKFLOW-PROFILING-V1.md`.
 
+## Paired compiler refresh (#1125)
+
+Run `python3 -I paired_refresh.py --baseline "$OLD_SPX" --candidate "$SPX"`
+from this directory with two different absolute compiler paths and Python
+3.11+. Both compilers stay resident for each Project. Only one request
+runs at a time. One caller and 100 callers exercise the same helper.
+The old compiler formats the temporary fixtures once before either
+service opens them. All compared frames include the LF. A missing,
+different or malformed reply fails the experiment before timing is scored.
+
+The [review](../../../docs/RATTLE-NINETEENTH-REVIEW.md) describes the
+[raw local measurements](local-paired-refresh.json), tool identities
+and limitations. The offline unit tests recount summaries from recorded
+observations. They cannot authenticate the original execution.
+
 ## Workspace response measurement (#1120)
 
 The [checked refresh measurements](local-refresh-checked.json) use a shared

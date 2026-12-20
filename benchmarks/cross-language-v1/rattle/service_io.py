@@ -169,6 +169,7 @@ class Client:
         end = time.monotonic_ns()
         remaining(ticket.deadline)
         self.pending.popleft()
+        self.last_frame = raw  # exact LF-terminated bytes for paired comparisons
         return reply, dict(
             serialize=(ticket.encoded - ticket.start) // 1000,
             roundtrip=(end - ticket.encoded) // 1000,

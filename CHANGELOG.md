@@ -1,3 +1,9 @@
+## Project refresh (2026-12-20)
+
+- Reuse the freshly linked entry for Web root selection and move selected bodies out of the inventory.
+- Reject unrelated builtin identities before scanning six catalogues. Move owned service source buffers into the frontend.
+- [Compare retained edits on one and 100 callers](docs/RATTLE-NINETEENTH-REVIEW.md) with exact service reply checks.
+
 ## Workspace feedback and editor reliability (2026-12-20)
 
 - Validate hot reload acknowledgements and bound stalled requests in VS Code.

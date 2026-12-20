@@ -36,6 +36,7 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
     let mut options = properties::PropertyTestOptions::default();
     let mut probes = properties::MAX_PROBES;
     let mut strict = false;
+    let mut mutate = false;
     let mut brief = false;
     let mut expand = None;
     let mut verify = None;
@@ -43,6 +44,10 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
     while let Some(option) = args.next() {
         if !seen.insert(option) {
             return Err(invalid("duplicate option"));
+        }
+        if option == "--mutate-results" {
+            mutate = true;
+            continue;
         }
         if option == "--brief" {
             brief = true;
@@ -78,11 +83,15 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
         return Err(invalid("choose --brief or --expand"));
     }
     let previous = verify.map(expected).transpose()?;
-    let output = properties::reduce_guided(path, id, options.seed, options.max_cases, probes)
-        .map_err(|errors| {
-            report_all(&errors, false);
-            2
-        })?;
+    let run = if mutate {
+        properties::mutate_results
+    } else {
+        properties::reduce_guided
+    };
+    let output = run(path, id, options.seed, options.max_cases, probes).map_err(|errors| {
+        report_all(&errors, false);
+        2
+    })?;
     if let Some(bytes) = previous {
         if bytes.strip_suffix(b"\n") != Some(output.as_bytes()) {
             eprintln!("properties --guided: receipt mismatch");
@@ -95,14 +104,19 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
     }
     let value: serde_json::Value =
         serde_json::from_str(&output).map_err(|_| invalid("invalid guided report"))?;
-    let decision = decision(&value);
+    let reason = outcome(&value);
+    let decision = match reason {
+        "counterexample" | "survivor" => 3,
+        "complete" | "all_rejected" => 0,
+        _ => 4,
+    };
     let digest = semaprax::audit_capsule::sha256_digest(format!("{output}\n").as_bytes());
     if expand.is_some_and(|expected| expected != digest) {
         eprintln!("properties --guided: evidence mismatch");
         return Err(1);
     }
     if brief {
-        println!("{}", summary(&value, decision, digest));
+        println!("{}", summary(&value, reason, digest));
     } else {
         println!("{output}");
     }
@@ -113,24 +127,13 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
     }
 }
 
-fn decision(value: &serde_json::Value) -> u8 {
-    if value["observation"]["outcome"] == "counterexample" {
-        3
-    } else if value["complete"] != true
-        || value["runtime"] != 0
-        || value["passed"] == 0
-        || value["ensures"] == 0
-    {
-        4
-    } else {
-        0
-    }
-}
-
-fn summary(value: &serde_json::Value, decision: u8, digest: String) -> serde_json::Value {
+fn outcome(value: &serde_json::Value) -> &'static str {
     let obs = &value["observation"];
-    let reason = if decision == 3 {
+    let audit = &value["mutations"];
+    if obs["outcome"] == "counterexample" {
         "counterexample"
+    } else if !audit["first_survivor"].is_null() {
+        "survivor"
     } else if obs["outcome"] == "empty_domain" {
         "empty_domain"
     } else if obs["outcome"] == "deferred" {
@@ -139,17 +142,40 @@ fn summary(value: &serde_json::Value, decision: u8, digest: String) -> serde_jso
         "runtime_failure"
     } else if value["ensures"] == 0 {
         "no_postconditions"
+    } else if !audit["first_inconclusive"].is_null() {
+        "mutation_inconclusive"
+    } else if audit["probe_limit"] == true {
+        "probe_limit"
     } else if value["complete"] != true {
         "sampled"
     } else if value["passed"] == 0 {
         "all_filtered"
-    } else {
+    } else if audit.is_null() {
         "complete"
-    };
+    } else if audit["attempted"] == 0 || audit["rejected"] != audit["attempted"] {
+        "mutation_inconclusive"
+    } else {
+        "all_rejected"
+    }
+}
+
+fn summary(value: &serde_json::Value, reason: &str, digest: String) -> serde_json::Value {
+    let obs = &value["observation"];
     let mut out = serde_json::json!({"schema":"semaprax.property-brief.v1",
         "id":value["stable_id"],"outcome":reason,"attempted":value["attempted"],
         "passed":value["passed"],"filtered":value["filtered"],"runtime":value["runtime"],"evidence":digest});
-    if decision == 3 {
+    if let Some(audit) = value.get("mutations") {
+        out["schema"] = "semaprax.property-mutations-brief.v1".into();
+        out["mutations"] = serde_json::json!({"attempted":audit["attempted"],
+            "rejected":audit["rejected"],"survived":audit["survived"],
+            "inconclusive":audit["inconclusive"],"probe_limit":audit["probe_limit"]});
+        if reason == "survivor" {
+            out["witness"] = audit["first_survivor"].clone();
+        } else if reason == "mutation_inconclusive" {
+            out["reason"] = audit["first_inconclusive"]["reason"].clone();
+        }
+    }
+    if reason == "counterexample" {
         out["clause"] = obs["ensures_index"].clone();
         out["witness"] = obs["reduced"].clone();
     }

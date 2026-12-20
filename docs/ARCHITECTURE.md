@@ -284,6 +284,9 @@ fresh check, graph and optional concrete interpreter observations.
 opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
 The separate [backend audit](../scripts/verification_audit/BACKENDS.md)
 executes trusted local builds with operator-selected Clang and Node.
+The [backend matrix](../scripts/verification_audit/MATRIX.md) exercises
+the same execution paths with checked calls derived from guided property
+domains. Boundary probes are separate from accepted inputs.
 The
 [interface diff](../scripts/graph_review/API_DIFF.md) and
 [periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected
@@ -2098,6 +2101,11 @@ verified representations.
 reports and [single-function reduction](PROPERTY-WITNESS-V1.md). The
 `property_witness` and `brace_preview` examples read caller-selected paths
 and compare opaque receipts to fresh output. Neither applies edits.
+
+The [result mutation check](PROPERTY-MUTATIONS-V1.md) reuses the scalar
+evaluator and the current function's postconditions. A surviving alternate
+value witnesses a permitted output on one input. It grants no authority to
+replace the function or its result.
 
 Scoped Vec field reads add a feature-conditional Graph v75 projection in
 `src/graph/scoped_vec_field.rs`; it preserves prior graph bytes when the feature
@@ -4346,6 +4354,11 @@ binding the complete underlying artifact digest while applying the caller's
 byte bound only to transferred compact bytes. File inputs retain the existing
 Agent Context v1/v2 route and bytes. Direction, depth, and node bounds map
 exactly; Project context rejects file-only facet filters.
+
+`src/cli/resolve/review.rs` compares the replayed baseline with the
+candidate [project resolution](PROJECT-DEPENDENCY-RESOLUTION-V1.md).
+Both caches are explicit inputs. Review neither updates the stored
+resolution nor fetches a missing provider.
 
 `src/cli/add.rs` extends a table manifest through
 `ProjectManifest::with_dependency`, which inserts the row, renders the

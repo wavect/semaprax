@@ -8,6 +8,9 @@ Use `--guided` when a narrow precondition filters out the usual scalar lattice.
 This opt-in command checks one explicit function ID. The ordinary
 [property report](PROPERTY-TESTS-V1.md) and [property witness
 example](PROPERTY-WITNESS-V1.md) retain their existing formats and streams.
+To inspect a passing implementation for underconstrained results, use
+[alternate result checks](PROPERTY-MUTATIONS-V1.md). To compare concrete
+executions, run the [backend matrix](../scripts/verification_audit/MATRIX.md).
 
 ```text
 semaprax properties <file> --guided <stable-id> [--max-cases N] [--seed N] [--max-probes N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]

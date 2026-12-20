@@ -3,8 +3,8 @@ mod scalar_types;
 mod witness;
 use witness::Case;
 pub use witness::{
-    reduce_counterexample, reduce_guided, reduce_targeted, TargetedMode, TargetedOptions,
-    WitnessRange, MAX_PROBES,
+    mutate_results, reduce_counterexample, reduce_guided, reduce_targeted, TargetedMode,
+    TargetedOptions, WitnessRange, MAX_PROBES,
 };
 
 use crate::ast::{

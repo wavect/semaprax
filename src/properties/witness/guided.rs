@@ -1,5 +1,6 @@
 //! Checked preconditions restrict the candidate set. They never replace evaluation.
 use super::*;
+mod mutations;
 
 struct Domain<'a> {
     name: &'a str,
@@ -262,6 +263,7 @@ struct Counts {
     runtime: usize,
     first_runtime: Option<Json>,
     first_nested: Option<Json>,
+    audit: Option<mutations::Audit>,
 }
 
 impl Counts {
@@ -275,21 +277,27 @@ impl Counts {
         let i = self.attempted;
         self.attempted += 1;
         a.nested_failure = None;
-        let case = a.classify(f, env.clone());
+        let case = a.checked_result(f, env.clone());
         if let Some((id, clause)) = a.nested_failure {
             self.first_nested.get_or_insert_with(
                 || json!({"callee_id":id,"ensures_index":clause,"case_index":i}),
             );
         }
         match case {
-            Case::Passed => self.passed += 1,
-            Case::Filtered => self.filtered += 1,
-            Case::Runtime(reason) => {
+            Ok(actual) => {
+                self.passed += 1;
+                if let Some(audit) = &mut self.audit {
+                    audit.observe(a, f, &env, actual, i, cap);
+                }
+            }
+            Err(Case::Passed) => unreachable!("passing cases carry their result"),
+            Err(Case::Filtered) => self.filtered += 1,
+            Err(Case::Runtime(reason)) => {
                 self.runtime += 1;
                 self.first_runtime.get_or_insert_with(||json!({"case_index":i,"reason":reason.text(),
                     "arguments":env.iter().map(|(name,v)|json!({"name":name,"value":v.render()})).collect::<Vec<_>>() }));
             }
-            Case::Failed(ordinal, result) => {
+            Err(Case::Failed(ordinal, result)) => {
                 let mut failure = Failure {
                     original: tuple(&env, result),
                     arguments: env,
@@ -298,15 +306,18 @@ impl Counts {
                     probes: 0,
                     accepted: 0,
                 };
-                let stop = failure.reduce(a, f, cap);
+                let spent = self.audit.as_ref().map_or(0, |audit| audit.attempted);
+                let stop = failure.reduce(a, f, cap - spent);
                 return Some(
                     json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
                     "original":failure.original,"reduced":tuple(&failure.arguments,failure.result),
                     "probes":failure.probes,"accepted":failure.accepted,"stop":stop}),
                 );
             }
-            Case::Exhausted => return Some(json!({"outcome":"deferred","reason":"step_budget"})),
-            Case::Unsupported(reason) => {
+            Err(Case::Exhausted) => {
+                return Some(json!({"outcome":"deferred","reason":"step_budget"}))
+            }
+            Err(Case::Unsupported(reason)) => {
                 return Some(json!({"outcome":"deferred","reason":reason}))
             }
         }
@@ -320,8 +331,12 @@ pub(super) fn search<'a>(
     f: &'a Function,
     options: &PropertyTestOptions,
     cap: usize,
+    mutate: bool,
 ) -> Json {
-    let mut counts = Counts::default();
+    let mut counts = Counts {
+        audit: mutate.then(mutations::Audit::default),
+        ..Counts::default()
+    };
     let deferred = Analyzer::admission(f)
         .or_else(|| {
             f.params
@@ -329,9 +344,16 @@ pub(super) fn search<'a>(
                 .any(|p| !matches!(p.ty, Type::I64 | Type::Bool))
                 .then_some(REASON_UNSUPPORTED_PARAMETER_TYPE)
         })
+        .or_else(|| {
+            (mutate && !matches!(f.return_type, Type::I64 | Type::Bool))
+                .then_some(REASON_UNSUPPORTED_RESULT_TYPE)
+        })
         .or_else(|| a.scan_function_contracts_and_body(f));
     let mut result = json!({"mode":"deferred","domains":[],"residual_guards":0,"total":null,"complete":false,
         "attempted":0,"passed":0,"runtime":0,"filtered":0,"ensures":f.ensures.len(),"first_runtime":null});
+    if let Some(audit) = &counts.audit {
+        result["mutations"] = audit.report();
+    }
     if let Some(reason) = deferred {
         result["observation"] = json!({"outcome":"deferred","reason":reason});
         return result;
@@ -374,6 +396,9 @@ pub(super) fn search<'a>(
     }
     result["complete"] =
         json!(exhaustive == Some(counts.attempted as u128) && observation["outcome"] != "deferred");
+    if let Some(audit) = &counts.audit {
+        result["mutations"] = audit.report();
+    }
     result["attempted"] = json!(counts.attempted);
     result["passed"] = json!(counts.passed);
     result["runtime"] = json!(counts.runtime);

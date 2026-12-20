@@ -1,3 +1,10 @@
+## Result sensitivity, backend comparisons and dependency review (2026-12-21)
+
+- [Find alternate results admitted by a postcondition](docs/PROPERTY-MUTATIONS-V1.md) and replay the first witness.
+- [Compare the interpreter, native executable and Core Wasm](scripts/verification_audit/MATRIX.md) on matched inputs and rejected controls.
+- [Review a package resolution](docs/PROJECT-DEPENDENCY-RESOLUTION-V1.md#review-a-candidate-resolution) against a replayed baseline and trace affected roots without installing dependencies.
+- [Compare six execution paths with Intent](docs/INTENT-TARGETS-REVIEW.md) at the JavaScript integer precision boundary.
+
 ## Contract coverage, project goals and editor navigation (2026-12-21)
 
 - [Generate guided inputs and replay failures](docs/PROPERTY-GUIDED-V1.md) through the installed compiler.

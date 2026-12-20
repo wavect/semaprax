@@ -61,6 +61,10 @@ pub(super) fn resolve(args: &[String]) -> Result<(), u8> {
             Err(2)
         }
         Err(cli::resolve::ResolveCliError::Domain(errors)) => Err(report(&errors, false)),
+        Err(cli::resolve::ResolveCliError::StrictChange(review)) => {
+            println!("{review}");
+            Err(3)
+        }
     }
 }
 

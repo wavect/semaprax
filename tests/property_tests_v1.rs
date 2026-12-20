@@ -1260,3 +1260,6 @@ fn guided_brief_never_substitutes_for_full_verification() {
         .stdout
         .is_empty());
 }
+
+#[path = "property_tests_v1/mutations.rs"]
+mod mutations;

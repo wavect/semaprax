@@ -1,5 +1,9 @@
 # Reproduce the Intent contract comparison
 
+The [second study](TARGETS.md) reuses these fixtures for a comparison
+across six execution paths, including inputs near the precision limit of
+JavaScript numbers.
+
 This local experiment uses trusted executables and a fresh private scratch
 directory. Each tool runs with the operator's permissions. Review the
 upstream checkout and [driver](study.py) first. Use a single job and run

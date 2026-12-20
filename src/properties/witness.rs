@@ -50,37 +50,49 @@ impl<'a> Analyzer<'a> {
 
     /// The generator and reducer must agree even when an earlier predicate
     /// traps, a guard filters the input, or another clause fails first.
-    pub(super) fn classify(&mut self, f: &Function, mut env: Environment) -> Case {
-        let evaluate = |this: &mut Self, expr: &Expr, env: &mut Environment| match this
-            .evaluate(expr, env, 0)
-        {
+    pub(super) fn classify(&mut self, f: &Function, env: Environment) -> Case {
+        self.checked_result(f, env)
+            .map_or_else(|case| case, |_| Case::Passed)
+    }
+
+    fn scalar(&mut self, expr: &Expr, env: &mut Environment) -> Result<Value, Case> {
+        match self.evaluate(expr, env, 0) {
             Outcome::Value(v) => Ok(v),
             Outcome::Runtime(r) => Err(Case::Runtime(r)),
             Outcome::Unsupported(reason) => Err(Case::Unsupported(reason)),
             Outcome::Exhausted => Err(Case::Exhausted),
-        };
+        }
+    }
+
+    fn checked_result(&mut self, f: &Function, mut env: Environment) -> Result<Value, Case> {
         for clause in &f.requires {
-            match evaluate(self, clause, &mut env) {
-                Ok(Value::Bool(true)) => {}
-                Ok(Value::Bool(false)) => return Case::Filtered,
-                Ok(_) => return Case::Unsupported(REASON_ILL_TYPED_EXPRESSION),
-                Err(case) => return case,
+            match self.scalar(clause, &mut env)? {
+                Value::Bool(true) => {}
+                Value::Bool(false) => return Err(Case::Filtered),
+                _ => return Err(Case::Unsupported(REASON_ILL_TYPED_EXPRESSION)),
             }
         }
-        let result = match evaluate(self, &f.body, &mut env) {
-            Ok(value) => value,
-            Err(case) => return case,
-        };
+        let result = self.scalar(&f.body, &mut env)?;
+        self.postconditions(f, env, result)
+    }
+
+    // Substitutions and actual results must use the same checked evaluator,
+    // short-circuit order, nested contract policy and step accounting.
+    fn postconditions(
+        &mut self,
+        f: &Function,
+        mut env: Environment,
+        result: Value,
+    ) -> Result<Value, Case> {
         env.push(("result".to_owned(), result));
         for (index, clause) in f.ensures.iter().enumerate() {
-            match evaluate(self, clause, &mut env) {
-                Ok(Value::Bool(true)) => {}
-                Ok(Value::Bool(false)) => return Case::Failed(index, result),
-                Ok(_) => return Case::Unsupported(REASON_ILL_TYPED_EXPRESSION),
-                Err(case) => return case,
+            match self.scalar(clause, &mut env)? {
+                Value::Bool(true) => {}
+                Value::Bool(false) => return Err(Case::Failed(index, result)),
+                _ => return Err(Case::Unsupported(REASON_ILL_TYPED_EXPRESSION)),
             }
         }
-        Case::Passed
+        Ok(result)
     }
 }
 
@@ -237,7 +249,14 @@ pub fn reduce_counterexample(
     max_cases: usize,
     max_probes: usize,
 ) -> Result<String, Vec<Diagnostic>> {
-    run_witness(path, stable_id, seed, max_cases, max_probes, false)
+    run_witness(
+        path,
+        stable_id,
+        seed,
+        max_cases,
+        max_probes,
+        Search::Witness,
+    )
 }
 
 /// Infer candidate domains from the checked function's own preconditions.
@@ -248,7 +267,32 @@ pub fn reduce_guided(
     max_cases: usize,
     max_probes: usize,
 ) -> Result<String, Vec<Diagnostic>> {
-    run_witness(path, stable_id, seed, max_cases, max_probes, true)
+    run_witness(path, stable_id, seed, max_cases, max_probes, Search::Guided)
+}
+
+/// Check whether authored postconditions reject a bounded set of alternate
+/// results for the same inputs that passed the ordinary guided check.
+pub fn mutate_results(
+    path: &Path,
+    stable_id: &str,
+    seed: u64,
+    max_cases: usize,
+    max_probes: usize,
+) -> Result<String, Vec<Diagnostic>> {
+    run_witness(
+        path,
+        stable_id,
+        seed,
+        max_cases,
+        max_probes,
+        Search::Mutations,
+    )
+}
+
+enum Search {
+    Witness,
+    Guided,
+    Mutations,
 }
 
 fn run_witness(
@@ -257,7 +301,7 @@ fn run_witness(
     seed: u64,
     max_cases: usize,
     max_probes: usize,
-    guided: bool,
+    mode: Search,
 ) -> Result<String, Vec<Diagnostic>> {
     let options =
         PropertyTestOptions::new(max_cases, 1, DEFAULT_MAX_BYTES, seed).map_err(|d| vec![d])?;
@@ -283,16 +327,19 @@ fn run_witness(
     let revision = graph::revision(&program);
     let mut analyzer = Analyzer::new(&program);
     analyzer.strict_nested = true;
-    let (schema, details) = if guided {
-        (
-            "semaprax.property-guided.v1",
-            guided::search(&mut analyzer, index, f, &options, max_probes),
-        )
-    } else {
-        (
+    let (schema, details) = match mode {
+        Search::Witness => (
             "semaprax.property-witness.v1",
             json!({"observation":search(&mut analyzer,index,f,&options,max_probes)}),
-        )
+        ),
+        Search::Guided => (
+            "semaprax.property-guided.v1",
+            guided::search(&mut analyzer, index, f, &options, max_probes, false),
+        ),
+        Search::Mutations => (
+            "semaprax.property-mutations.v1",
+            guided::search(&mut analyzer, index, f, &options, max_probes, true),
+        ),
     };
     let mut report = json!({"schema":schema,"authority":"none",
         "source_sha256":source_digest(snapshot.source()),"revision":revision,"stable_id":stable_id,

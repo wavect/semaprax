@@ -70,6 +70,7 @@ Audience: all documentation readers.
 - [Thera on repeated diagnostic pulls and resident projects](THERA-WORKSPACE-REVIEW.md)
 - [Thera on closed callers and small project edits](THERA-DISCOVERY-REVIEW.md)
 - [Thera on project scale and checked rename](THERA-SCALE-REVIEW.md)
+- [Intent on weak contracts, integer precision and package review](INTENT-TARGETS-REVIEW.md)
 - [Intent on contract coverage, repair and evidence](INTENT-REVIEW.md)
 - [Vera XV on parallel startup and native output paths](VERA-PARALLEL-REVIEW.md)
 - [Vera XII on bounded input generation, review cost and distinguishing suites](VERA-GENERATION-REVIEW.md)
@@ -614,6 +615,7 @@ Audience: all documentation readers.
 - [Semantic Target Evidence](SEMANTIC-TARGET-EVIDENCE-V1.md)
 - [Property-test generation](PROPERTY-TESTS-V1.md)
 - [Reproducible property witnesses](PROPERTY-WITNESS-V1.md)
+- [Check whether postconditions reject alternate results](PROPERTY-MUTATIONS-V1.md)
 - [Generate inputs from checked guards](PROPERTY-GUIDED-V1.md)
 - [Typed hygienic generation](HYGIENIC-GEN-V1.md)
 

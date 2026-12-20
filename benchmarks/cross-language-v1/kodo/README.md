@@ -33,3 +33,21 @@ overflow at the upper boundary.
 These ranges and algorithms are material differences when comparing costs.
 The calls are execution samples. Neither a passing vector nor a nonempty
 clause list proves a function correct for its full input domain.
+
+## Token replay
+
+With tiktoken 0.12.0 and both vocabularies cached locally, run
+`python3 -I -B measure.py --compiler "$SPX" --kodo "$KODO"` from this
+directory. The script reuses the repository's offline tokenizer pins,
+checks the function inventory and refuses truncation. It reads upstream
+objects from the specified commit, ignoring checkout edits. Each token
+count includes the exact bytes hashed in the receipt, including final LF.
+
+Complete-file totals include each language's different entrypoint and module
+metadata. Algorithm slices start with the SEMAPRAX ID or the first indented
+Kōdo function line. They end after the closing brace and LF, retain original
+whitespace and contracts and exclude both entrypoints. These slices compare
+the submitted solutions, including different algorithm choices and
+preconditions. They do not measure intrinsic syntax cost. Graph and review
+wire counts cover SEMAPRAX only. Responses exclude model prompts and
+requests. The SHA-256 values bind a specific local run.

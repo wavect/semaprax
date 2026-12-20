@@ -15,6 +15,7 @@ const navigation = require('./navigation');
 const formatting = require('./format');
 const editorBuffer = require('./editor-buffer');
 const liveDiagnostics = require('./live-diagnostics');
+const semanticSites = require('./semantic-sites');
 const { SourceIndex } = require('./positions');
 const { openExplorer, stableId } = require('./explorer');
 const { revealCurrentSource } = require('./explorer-reveal');
@@ -689,6 +690,77 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       diagnostic.code = record.code; diagnostic.source = 'SEMAPRAX'; return diagnostic;
     }))
   });
+  // Symbol sites are compiler-resolved against the captured standalone buffer.
+  // Every operation checks cancellation, identity, version, bytes and (for a
+  // clean document) the saved source around each child invocation.
+  const siteRuns = new Set();
+  async function withSites(doc, token, action) {
+    const binary = compiler(), file = doc?.uri?.fsPath;
+    if (!binary || !vscode.workspace.isTrusted || doc?.uri?.scheme !== 'file' || !file.endsWith('.spx') ||
+        token?.isCancellationRequested || navigationSubject(doc).project || siteRuns.size >= 4) return null;
+    const snapshot = editorBuffer.capture(doc);
+    const saved = doc.isDirty ? null : navigation.captureSource(fs, file, doc);
+    if (!snapshot || snapshot.bytes.length > 1024 * 1024 || (!doc.isDirty && !saved)) return null;
+    const controller = new AbortController(); siteRuns.add(controller);
+    const subscription = token?.onCancellationRequested(() => controller.abort());
+    const current = () => !controller.signal.aborted && !token?.isCancellationRequested && vscode.workspace.isTrusted &&
+      compiler() === binary && !navigationSubject(doc).project && editorBuffer.unchanged(snapshot, openDocument(file)) &&
+      (!saved || navigation.sourceUnchanged(fs, file, saved, openDocument(file)));
+    const request = async (operation, args = []) => {
+      if (!current()) return null;
+      const result = await navigation.runCommand(spawn, binary, ['editor-buffer', operation, ...args], path.dirname(file),
+        { signal: controller.signal, stdin: snapshot.bytes });
+      return current() ? editorBuffer.projection(result, operation, snapshot.bytes) : null;
+    };
+    try {
+      const sites = semanticSites.decode(await request('symbols'), snapshot.bytes);
+      if (!sites || !current()) return null;
+      const result = await action(sites, request, snapshot.bytes);
+      return current() ? result : null;
+    } catch { return null; }
+    finally { subscription?.dispose(); siteRuns.delete(controller); }
+  }
+  const siteRange = r => new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn);
+  const callDefinitionProvider = {
+    async provideDefinition(doc, position, token) {
+      return (await withSites(doc, token, sites => {
+        const selected = semanticSites.select(sites, position);
+        return selected ? new vscode.Location(doc.uri, siteRange(selected.target.range)) : null;
+      })) || undefined;
+    }
+  };
+  const callReferencesProvider = {
+    async provideReferences(doc, position, context, token) {
+      return (await withSites(doc, token, sites => {
+        const selected = semanticSites.select(sites, position);
+        if (!selected) return [];
+        const matches = sites.calls.filter(call => call.target === selected.target.id);
+        if (context.includeDeclaration) matches.unshift(selected.target);
+        return matches.map(row => new vscode.Location(doc.uri, siteRange(row.range)));
+      })) || [];
+    }
+  };
+  const callRenameProvider = {
+    async prepareRename(doc, position, token) {
+      return (await withSites(doc, token, sites => {
+        const selected = semanticSites.select(sites, position);
+        if (!selected || selected.target.name === 'main') return null;
+        return { range: siteRange(selected.item.range), placeholder: selected.target.name };
+      })) || undefined;
+    },
+    async provideRenameEdits(doc, position, newName, token) {
+      return (await withSites(doc, token, async (sites, request, bytes) => {
+        const selected = semanticSites.select(sites, position);
+        if (!selected || selected.target.name === 'main' || typeof newName !== 'string' || newName.length > 128 || !/^[a-z_][a-z0-9_]*$/.test(newName)) return null;
+        const projection = await request('rename', [selected.target.id, newName]);
+        const edits = semanticSites.rename(projection, sites, bytes, selected.target, newName);
+        if (!edits) return null;
+        const workspaceEdit = new vscode.WorkspaceEdit();
+        for (const edit of edits) workspaceEdit.replace(doc.uri, siteRange(edit.range), edit.replacement);
+        return workspaceEdit;
+      })) || undefined;
+    }
+  };
   const outlineProvider = {
     async provideDocumentSymbols(doc, token) {
       const rows = await semanticRows(doc, token, 'outline');
@@ -745,7 +817,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       finally { subscription?.dispose(); if (formatRuns.get(file) === controller) formatRuns.delete(file); }
     }
   };
-  const dispose = () => { live.dispose(); for (const child of running.values()) child.kill(); running.clear(); for (const controller of formatRuns.values()) controller.abort(); formatRuns.clear(); for (const controller of semanticRuns.values()) controller.abort(); semanticRuns.clear(); lensQueries.dispose(); };
+  const dispose = () => { live.dispose(); for (const controller of siteRuns) controller.abort(); siteRuns.clear(); for (const child of running.values()) child.kill(); running.clear(); for (const controller of formatRuns.values()) controller.abort(); formatRuns.clear(); for (const controller of semanticRuns.values()) controller.abort(); semanticRuns.clear(); lensQueries.dispose(); };
   const sourceWatcher = vscode.workspace.createFileSystemWatcher('**/{*.spx,semaprax.toml}');
   for (const event of [sourceWatcher.onDidCreate, sourceWatcher.onDidChange, sourceWatcher.onDidDelete]) context.subscriptions.push(event(uri => { if (relevantSource(uri)) invalidateLenses(); }));
   context.subscriptions.push(collection, transient, output, vscode.workspace.onDidSaveTextDocument(onSave), { dispose }, sourceWatcher,
@@ -757,12 +829,15 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     vscode.languages.registerCodeLensProvider({ language: 'semaprax', scheme: 'file' }, lensProvider),
     vscode.languages.registerDocumentFormattingEditProvider({ language: 'semaprax', scheme: 'file' }, formatProvider),
     vscode.languages.registerDocumentSymbolProvider({ language: 'semaprax', scheme: 'file' }, outlineProvider),
+    vscode.languages.registerDefinitionProvider({ language: 'semaprax', scheme: 'file' }, callDefinitionProvider),
+    vscode.languages.registerReferenceProvider({ language: 'semaprax', scheme: 'file' }, callReferencesProvider),
+    vscode.languages.registerRenameProvider({ language: 'semaprax', scheme: 'file' }, callRenameProvider),
     vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, declarationHoverProvider),
     vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, { provideHover: rustImportHover }),
     vscode.languages.registerCompletionItemProvider({ language: 'semaprax', scheme: 'file' }, rustCompletionProvider, ':'),
     vscode.languages.registerDefinitionProvider({ language: 'semaprax', scheme: 'file' }, rustDefinitionProvider),
     vscode.languages.registerCodeActionsProvider({ language: 'semaprax', scheme: 'file' }, rustImportFixProvider));
-  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, goToDeclaration, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider, live, transient } : undefined };
+  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, goToDeclaration, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider, callDefinitionProvider, callReferencesProvider, callRenameProvider, live, transient } : undefined };
 }
 function activate(context) {
   let hotReload;

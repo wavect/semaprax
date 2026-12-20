@@ -229,3 +229,11 @@ the response's exact source digest and the document identity, version and
 bytes before exposing results. Formatting returns proposed editor edits and
 does not save the file. Unsaved Project members remain unsupported because a
 single buffer does not capture their full dependency closure.
+
+For the compiler's admitted standalone call subset, Go to Definition, Find All
+References and Rename use resolved stable identities and exact source-token
+spans. Both saved and dirty buffers are supported; Project members and
+unsupported call shapes are refused. Rename proposes editor edits after the
+compiler validates the candidate and the extension replays and hashes every
+edit. It does not write the file. The editor must still apply the proposed
+edits; the extension checks the document again before returning them.

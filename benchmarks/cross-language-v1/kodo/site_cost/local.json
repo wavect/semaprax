@@ -1,0 +1,159 @@
+{
+  "compiler_sha256": "sha256:28f374ba00afb4ae18921812a429c0d35f9af7f50dfd915903703a6f04198a70",
+  "rows": [
+    {
+      "calls": 1,
+      "source": {
+        "bytes": 160,
+        "cl100k_base": 55,
+        "o200k_base": 54,
+        "sha256": "sha256:38af0d98f87c06dde78ad6f6b9ccfe39ae7a3aebb5209ccba120e8711d2f759f"
+      },
+      "wires": {
+        "comment": {
+          "bytes": 174,
+          "cl100k_base": 68,
+          "o200k_base": 68,
+          "offset": 22,
+          "sha256": "sha256:5c212c39faea4504d7cc9190cc4f534c5fcc5287a067d5d4ac14dc97768bb898"
+        },
+        "declaration": {
+          "bytes": 260,
+          "cl100k_base": 94,
+          "o200k_base": 94,
+          "offset": 64,
+          "sha256": "sha256:84d7aec93c68aef745e090b734a13b4004f61b29ddf4f804a5ecfb70d8060a6e"
+        },
+        "first": {
+          "bytes": 322,
+          "cl100k_base": 110,
+          "o200k_base": 111,
+          "offset": 141,
+          "sha256": "sha256:61c19530b1a712a1706fbea3e46521a6cb25bf715b7ca5fd651f268bcf8295c3"
+        },
+        "last": {
+          "bytes": 322,
+          "cl100k_base": 110,
+          "o200k_base": 111,
+          "offset": 141,
+          "sha256": "sha256:61c19530b1a712a1706fbea3e46521a6cb25bf715b7ca5fd651f268bcf8295c3"
+        },
+        "symbols": {
+          "bytes": 368,
+          "cl100k_base": 123,
+          "o200k_base": 125,
+          "offset": null,
+          "sha256": "sha256:64258b2e81c77a864994421429fc4a1c20896b34434c503b69ace6a07f2aa346"
+        }
+      }
+    },
+    {
+      "calls": 16,
+      "source": {
+        "bytes": 532,
+        "cl100k_base": 190,
+        "o200k_base": 189,
+        "sha256": "sha256:9d5d6c037352287aa950f880f9dbad185f71f6a755cb23490e79c5322abdd60c"
+      },
+      "wires": {
+        "comment": {
+          "bytes": 174,
+          "cl100k_base": 65,
+          "o200k_base": 65,
+          "offset": 22,
+          "sha256": "sha256:fe62959b5337df2076b5fd27c51a77afdb6977ad32b2f34612294f7a37c81c38"
+        },
+        "declaration": {
+          "bytes": 261,
+          "cl100k_base": 91,
+          "o200k_base": 91,
+          "offset": 64,
+          "sha256": "sha256:e7dfee3dddb97e873bca522d8d1705dd8afb98fc262cdc39d4c9ca9ee714d54a"
+        },
+        "first": {
+          "bytes": 323,
+          "cl100k_base": 107,
+          "o200k_base": 108,
+          "offset": 141,
+          "sha256": "sha256:7e0914594b511f74d9738e7ab73d8853b8bc89ae9bde4ffe59ed0d377d2ba1f9"
+        },
+        "last": {
+          "bytes": 323,
+          "cl100k_base": 107,
+          "o200k_base": 108,
+          "offset": 512,
+          "sha256": "sha256:8cfad0ead82ae42ad72c85724924cf074a9d388f570a26a65eb70d28e06dd22e"
+        },
+        "symbols": {
+          "bytes": 1373,
+          "cl100k_base": 390,
+          "o200k_base": 392,
+          "offset": null,
+          "sha256": "sha256:0f30c0bbcd0b835e877027a231a4f2486b92adeb208d9380b60aa83549e02ac3"
+        }
+      }
+    },
+    {
+      "calls": 128,
+      "source": {
+        "bytes": 3500,
+        "cl100k_base": 1198,
+        "o200k_base": 1197,
+        "sha256": "sha256:9bf429a4cb061f57db7c53940aeb68286e4eefabe39ea268051d63c108f99f84"
+      },
+      "wires": {
+        "comment": {
+          "bytes": 174,
+          "cl100k_base": 64,
+          "o200k_base": 63,
+          "offset": 22,
+          "sha256": "sha256:68be867e4b4f7da9ab320c5ec3e82f2896c49a3b0b798cbf8bcd9557d70e2574"
+        },
+        "declaration": {
+          "bytes": 262,
+          "cl100k_base": 90,
+          "o200k_base": 89,
+          "offset": 64,
+          "sha256": "sha256:ec667ab4788638db496b406a2b8918e1a46a54cdd3a866e82695a873aa17bd35"
+        },
+        "first": {
+          "bytes": 324,
+          "cl100k_base": 106,
+          "o200k_base": 106,
+          "offset": 141,
+          "sha256": "sha256:1072951742278be96de071874ce35c02145bf4469c4a4107d59d0990ce746dee"
+        },
+        "last": {
+          "bytes": 326,
+          "cl100k_base": 108,
+          "o200k_base": 108,
+          "offset": 3479,
+          "sha256": "sha256:1e7a6b86250c68eca589667f422144835e16b7987859b6277722c5ef497d4c70"
+        },
+        "symbols": {
+          "bytes": 9065,
+          "cl100k_base": 2593,
+          "o200k_base": 2594,
+          "offset": null,
+          "sha256": "sha256:c4a20f8d8f0ed8519d7cc3a34db8d5a6a8d1ab25b9d16a3aad6b19e3eda797c7"
+        }
+      }
+    }
+  ],
+  "schema": "semaprax.kodo-editor-sites-cost.v1",
+  "script_sha256": "sha256:8f85b163261b0a2ffe45f973a570dabd16bffa059612752334b7c873b9ed3ff1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ]
+}

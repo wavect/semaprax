@@ -1,3 +1,9 @@
+## Compare alternative edits (2026-12-20)
+
+- [Review a batch of alternatives](scripts/graph_review/BATCH.md) against one saved baseline with independent replay.
+- [Find competing conflicts](scripts/graph_review/CONFLICT_SETS.md) and check what each minimal relaxation would admit.
+- [Compare Vera and SEMAPRAX](docs/VERA-ALTERNATIVES-REVIEW.md) on edit throughput, premise correction and arithmetic boundaries.
+
 ## Premise explanations and repair checks (2026-12-20)
 
 - [Explain contradictory scalar preconditions](scripts/graph_review/CONTRADICTION.md) with one witness per necessary clause.

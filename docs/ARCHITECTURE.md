@@ -127,7 +127,13 @@ sends two bounded buffers to a machine-selected local proof driver. With
 `prove_body.py` controls [function reuse](../scripts/graph_review/INCREMENTAL.md)
 inside the session. `against.py` can reuse complete compatible contract rows
 at the same valuation budget position. It always recomputes the module
-decision. A compiler graph is still required for every edit.
+decision. The editor still requests a compiler graph for every edit.
+A separate local [batch command](../scripts/graph_review/BATCH.md) reuses the
+proved baseline on exact byte identity and can share clear results within a
+bounded set of alternatives. Full receipt replay checks every pair cold.
+[Conflict analysis](../scripts/graph_review/CONFLICT_SETS.md) checks proposed
+relaxations on private graph projections. These projections do not edit
+source or establish that a recompiled program will behave the same way.
 [Behavior comparison](../scripts/graph_review/BEHAVIOR_PREVIEW.md)
 searches for different results on shared inputs and verifies each witness
 with two ordinary interpreter calls. [Local replay](../scripts/graph_review/LOCAL_REPLAY.md)

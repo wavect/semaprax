@@ -425,3 +425,41 @@ separate instrumented pass. Check `pins` before comparing two runs.
 Wall times vary. It verifies against cold outputs on each revision and
 compares across revisions after substituting the four changed tool hashes
 within tool identities. The LSP reference uses the released Vera package.
+
+## Alternative edits, interacting conflicts and integer boundaries
+
+Use the trusted Python, compiler, private scratch and extra LSP directory
+described in [diagnostic trials](#diagnostic-and-module-trials). Prepare
+the two pinned token encodings offline. Run these focused commands
+separately from the root with `TMPDIR` set to the same scratch directory.
+
+```sh
+bench=benchmarks/cross-language-v1/vera
+measure_alternatives() {
+  driver="$bench/${1}_trial.py"
+  shift
+  "$PYTHON" -I -B "$driver" --compiler "$SPX" --scratch "$SCRATCH" "$@"
+}
+measure_alternatives conflict > "$SCRATCH/conflict.json"
+measure_alternatives conflict --verify "$SCRATCH/conflict.json"
+measure_alternatives overflow > "$SCRATCH/overflow.json"
+measure_alternatives overflow --verify "$SCRATCH/overflow.json"
+measure_alternatives batch --lsp-dir "$LSP_DIR" > "$SCRATCH/batch.json"
+```
+
+The first two drivers check full local receipt equality on replay. The
+timing capture varies by design. Each workload in `batch_trial.py` starts
+with seven fresh cold decisions. Four new sessions then measure the two
+orders, sequential then batched and batched then sequential. A separate
+instrumented session per mode counts calls. Every SEMAPRAX reply is checked
+byte for byte against cold generation. Two Vera sessions each compare every
+reply with a separately initialized verification session.
+
+Elapsed preview times include packet construction and generation of individual
+replies. They exclude initialization, cold oracles, instrumentation, aggregate
+serialization, token counting, process launch, transport and editor UI.
+The repeated workload matches the earlier seven edits. The distinct workload
+keeps the unchanged input once and replaces the final three repeats with
+different whitespace changes. These are tiny alternatives to one baseline,
+not seven cumulative edits. See the [study](../../../docs/VERA-ALTERNATIVES-REVIEW.md)
+for workload-specific comparisons and evidence limits.

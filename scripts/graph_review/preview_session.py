@@ -5,6 +5,7 @@ import copy
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 import hashlib
+import io
 import os
 import json
 from pathlib import Path
@@ -34,7 +35,7 @@ WIRE_LIMIT = edit_packet.LIMIT + review.MAX_REPORT + 1024
 # itself never stores these bytes or accepts an externally supplied identity.
 _MAX_PINNED = 256 << 20
 _MIN_PINNED = 1 << 20
-_CHUNK = 1 << 20
+_CHUNK = 512 << 10
 _accelerated = ContextVar("accelerated_preview", default=None)
 
 
@@ -55,6 +56,7 @@ class _ToolReads:
     def __init__(self):
         self.metrics = _ReadStats()
         self._entries = {}
+        self._buffer = bytearray()
         self._remaining = _MAX_PINNED
         self._priming = True
         self.worker = None
@@ -65,7 +67,18 @@ class _ToolReads:
         if path in self._entries:
             digest, chunks = self._entries[path]
             for chunk in chunks:
-                require(stream.read(len(chunk)) == chunk, "tool byte drift")
+                # Reuse a single bounded buffer for complete file blocks.
+                # A short read must fail even if the buffer tail still matches.
+                if len(chunk) == _CHUNK and type(stream) is io.BufferedReader:
+                    if not self._buffer:
+                        self._buffer = bytearray(_CHUNK)
+                    require(
+                        stream.readinto(self._buffer) == len(chunk)
+                        and self._buffer == chunk,
+                        "tool byte drift",
+                    )
+                else:
+                    require(stream.read(len(chunk)) == chunk, "tool byte drift")
             require(stream.read(1) == b"", "tool length drift")
             counts["hits"] += 1
             counts["compared_bytes"] += sum(map(len, chunks))
@@ -99,6 +112,7 @@ class _ToolReads:
 
     def close(self):
         self._entries = {}
+        self._buffer.clear()
         self.metrics._active = False
 
     @contextmanager
@@ -253,7 +267,13 @@ class Session:
                 binary = regression.file_digest(compiler)
                 worker = stack.enter_context(
                     preview_worker.start(
-                        compiler, binary, scratch, reads.metrics._counts
+                        compiler,
+                        binary,
+                        scratch,
+                        reads.metrics._counts,
+                        # Inventory the solver during the worker's first graph.
+                        # The first exchange still waits and rechecks every byte.
+                        defer_ready=True,
                     )
                 )
             reads.worker = worker

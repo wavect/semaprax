@@ -112,6 +112,21 @@ class ByteIdentity(unittest.TestCase):
         self.assertFalse(metrics.active)
         self.assertEqual((session.version, dict(session.stats)), (-1, before))
 
+    def test_reused_block_cannot_mask_truncation_or_inner_drift(self):
+        for changed in (b"abcda", b"abcdabXdxy"):
+            self.compiler.write_bytes(b"abcdabcdxy")
+            pins = ps._ToolReads()
+            with pins.checking():
+                digest = regression.file_digest(self.compiler)
+                pins.freeze()
+                self.assertEqual(regression.file_digest(self.compiler), digest)
+                self.assertEqual(pins._buffer, b"abcd")
+            self.compiler.write_bytes(changed)
+            with self.assertRaisesRegex(ValueError, "tool byte drift"), pins.checking():
+                regression.file_digest(self.compiler)
+            self.assertFalse(pins._buffer)
+            self.assertFalse(pins.metrics.active)
+
     def test_short_reads_and_exact_aggregate_limit(self):
         second = self.root / "second"
         second.write_bytes(b"abcdefgh")

@@ -195,7 +195,10 @@ The same context supports separate compiler calls with the default
 compares its SHA-256 identities with the session. While reading that
 inventory it keeps immutable byte strings for large files, including the
 compiler and solver when they fit. The minimum size is 1 MiB per file,
-the chunk size is 1 MiB and the total retained payload is at most 256 MiB.
+the chunk size is 512 KiB and the total retained payload is at most 256 MiB.
+Complete buffered file blocks share one additional 512 KiB comparison
+buffer within the scope. Read length is checked before every comparison.
+A truncated read cannot reuse stale bytes from the previous block.
 Smaller or excess files continue through streaming SHA-256.
 
 During a batch every check on a retained tool opens the file again, reads
@@ -272,8 +275,12 @@ with Session.open_resident(compiler, before, scratch) as (session, reads):
     replies = session.preview_batch(edits)
 ```
 
-This checks the compiler bytes before and after the single launch. The
-ordinary incremental body constructor then proves the baseline through the
+This checks the compiler bytes before and after the single launch. While
+the worker initializes its compiler, the parent reads the baseline,
+inventories the solver and checks tool identities. The startup deadline
+includes that work. The first request waits for the ready line, rechecks
+the executable and rejects unsolicited output before sending source.
+The ordinary incremental body constructor proves the baseline through the
 live worker. An unproved baseline refuses entry and releases the worker.
 On entry the graph counter includes one baseline request. Later batches
 use the same process and the same byte inventory. Only the constructor

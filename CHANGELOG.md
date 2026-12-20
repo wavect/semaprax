@@ -1,3 +1,8 @@
+## Preview startup and linked countdown execution (2026-12-20)
+
+- [Measure all seven edits including startup and shutdown](docs/VERA-STARTUP-REVIEW.md) and compare the opt-in compiler worker with Vera and fresh CLI calls.
+- [Check linked entry, recursive calls and depth failure in Lean](proofs/darwin-countdown/README.md#recursive-execution) for the Darwin arm64 countdown helper.
+
 ## Resident previews and linked A64 proofs (2026-12-20)
 
 - [Start a single worker](scripts/graph_review/BATCH.md#run-one-compiler-from-baseline-through-replay-of-a-witness) for baseline checks, graph generation and live witness replay.

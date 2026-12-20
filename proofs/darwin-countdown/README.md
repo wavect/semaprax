@@ -33,7 +33,10 @@ be refused. Exit 0 means the checks completed, including an expected
 depth failure where applicable. Exit 2 means refusal. `--verify` rebuilds
 and recomputes all evidence, comparing every byte. Compiler, solver, host,
 linker output or helper changes can invalidate a prior receipt. The
-[v2 receipt](study-v2.json) identifies the measured build and linked Lean checks.
+[v3 receipt](study-v3.json) identifies the current experiment and the linked
+Lean checks. Use the optimized companion CLI from the [startup study](../../benchmarks/cross-language-v1/vera/STARTUP.md)
+to repeat this profile. The [v2 receipt](study-v2.json) covers the earlier
+transfer and conditional return paths.
 The [v1 receipt](study.json) preserves the earlier study without those checks.
 
 Only use trusted tools, installed libraries, sources and private directories.
@@ -137,7 +140,7 @@ For each executable, [the driver](transfer.py) extracts the linked helper
 address and instruction words. A generated Lean document checks the address
 range, alignment and exact word lists, then specializes the theorems below.
 The receipt records the words and digests of the theorem source and axiom
-inventory. The verifier pins all three Lean files and the generator.
+inventory. The verifier pins all five Lean files and the generator.
 It rejects missing proofs, warnings, changed words or an unexpected axiom
 inventory.
 
@@ -156,15 +159,46 @@ inventory.
   smaller argument, the restored child depth, and either a zero result
   slot on success or a nonzero 32-bit status. Caller depth is 1 through 255.
   `total_outcome` obtains the separate mathematical outcome by induction.
+- [Frame](Frame.lean) checks 15 entry and 12 exit words. It tracks saved
+  x19–x22 and x27–x30, reserved x18, the stack pointer, depth, return status
+  and canaries. It proves both depth destinations, the branch to the guard
+  failure call site and the restoration of registers and stack through RET
+  when the guard matches.
+- [Exhaustion](Exhaustion.lean) checks the remaining 17 words from `0x3c`
+  through `0x7c` as one block. The validator checks the linked strings and
+  reads the status payload. Lean checks the words, payload and BL destination.
+  The block assumes the status arena returns one and writes a nonzero 32-bit
+  token. It models the token load and conditional branch past publication.
+  The separate bit-vector validator checks the individual instructions.
 
-These are conditional proofs on reached states. They assume the indicated
-registers and live, disjoint memory regions, the callee contract, correct
-Mach-O extraction and correspondence of the modeled instruction subset
-to A64. They do not prove reachability from process entry, arbitrary hardware
-memory behavior, the epilogue, loader or source lowering. The wider symbolic
-validator checks additional paths under the assumptions above.
+### Recursive execution
+
+The generated `MachineRun` relation connects linked entry, transfer, child
+execution, publication and exit. On success the zero case executes through
+RET. For a positive argument the child inherits the actual BL link register
+and saved argument. Its restored PC selects the continuation. Induction
+derives the child result and restored depth. `modeled_isolation` derives
+the handoff conditions from the frame fields and stack arithmetic.
+`machineRun_closed` constructs a finite execution for `n + d < 256`.
+
+When `n + d ≥ 256`, `failure_run` inducts on the number of frames left
+before the limit. The ceiling frame invokes the modeled status operation.
+Every parent returns the same token without changing the caller output.
+`linked_countdown` joins both executions to [the source relation](Countdown.lean).
+For a nonnegative signed argument `n` and entry depth `1 ≤ d ≤ 256`,
+it requires an aligned stack with at least `1120 × (min(n, 256 − d) + 1)`
+bytes available, nonwrapping addresses and an unchanged guard.
+Both outcomes restore the entry depth, stack pointer and return PC.
+
+These 70 distinct instruction locations belong to one linked helper layout.
+The model uses separate immutable frames and named memory slots. It assumes
+physical storage separation, readable mapped data, the loader and ABI,
+the status arena contract, correct Mach-O extraction and correspondence
+between the modeled operations and A64. It does not derive process entry,
+runtime internals or arbitrary source lowering in Lean.
 
 [Negative controls](test_transfer.py) mutate the decrement, call target,
-zero guard, depth restoration, status and result branches and publication
-store as inert words. They also reject a truncated block. The test command
-above sets `LEAN` and `SPX_MACHO` to enable them.
+depth and publication branches, stack adjustments, canary checks, status
+record pointers, runtime destination, register restoration and RET as inert
+words. They also reject truncated code and changed status strings. The test
+command above sets `LEAN` and `SPX_MACHO` to enable them.

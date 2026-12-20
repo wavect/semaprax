@@ -86,6 +86,11 @@ check_alternatives --resident --compact
 check_alternatives --verify "$SCRATCH/full.json"
 ```
 
+For the opt-in [startup comparison](../../benchmarks/cross-language-v1/vera/STARTUP.md),
+add `--optimized --companions`. This builds a worker, the standard CLI
+and a graph timing probe against one library. The default profile and
+the worker protocol are unchanged.
+
 A fresh resident request checks the baseline and every new proposal in
 one compiler. Full and compact replies use the same schema and budgets
 as the ordinary command. Keep the worker executable as `--compiler`

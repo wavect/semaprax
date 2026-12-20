@@ -92,8 +92,20 @@ class _Worker:
         counters.update(worker_graph=0, worker_interpret=0, worker_trace=0)
         self.stamp = original
         self.aborted = False
+        # The deadline includes any concurrent inventory work by the parent.
+        self.startup_deadline = monotonic() + TIMEOUT
 
     def check(self):
+        if self.startup_deadline is not None:
+            require(
+                _line(self.process.stdout, 6, self.startup_deadline) == b"ready\n",
+                "worker startup",
+            )
+            require(
+                regression.file_digest(self.compiler) == self.binary,
+                "worker startup drift",
+            )
+            self.startup_deadline = None
         require(
             self.process.poll() is None
             and graph_batch.stamp(self.compiler) == self.stamp,
@@ -181,7 +193,7 @@ class _Worker:
 
 
 @contextmanager
-def start(compiler, binary, scratch, counters):
+def start(compiler, binary, scratch, counters, *, defer_ready=False):
     require(os.name == "posix", "preview worker requires Unix")
     original = graph_batch.stamp(compiler)
     with tempfile.TemporaryDirectory(prefix="preview-worker-", dir=scratch) as root:
@@ -199,14 +211,8 @@ def start(compiler, binary, scratch, counters):
             try:
                 for pipe in (process.stdin, process.stdout, process.stderr):
                     os.set_blocking(pipe.fileno(), False)
-                require(
-                    _line(process.stdout, 6, monotonic() + TIMEOUT) == b"ready\n",
-                    "worker startup",
-                )
-                require(
-                    regression.file_digest(compiler) == binary, "worker startup drift"
-                )
-                worker.check()
+                if not defer_ready:
+                    worker.check()
                 yield worker
                 if worker.aborted:
                     return

@@ -59,6 +59,7 @@ Audience: all documentation readers.
 - [Vera III on call boundaries and concrete generic instances](VERA-CALL-REVIEW.md)
 - [Independent graph batch protocol](GRAPH-BATCH-V1.md)
 - [Vera XIII on resident previews and linked A64 proofs](VERA-RESIDENT-REVIEW.md)
+- [Vera XIV on startup costs and linked recursive execution](VERA-STARTUP-REVIEW.md)
 - [Vera XII on bounded input generation, review cost and distinguishing suites](VERA-GENERATION-REVIEW.md)
 - [Vera XI on compiler reuse, fixed contracts and generated inputs](VERA-COVERAGE-REVIEW.md)
 - [Vera X on batch previews, competing repairs and overflow](VERA-ALTERNATIVES-REVIEW.md)

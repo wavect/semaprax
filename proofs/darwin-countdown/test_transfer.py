@@ -16,6 +16,7 @@ IMAGE = os.environ.get("SPX_MACHO")
 
 class OffsetOverride:
     def __init__(self, base, offset, word):
+        self.read = base.read
         self.base, self.offset, self.replacement = base, offset, word
         self.symbols, self.text_start, self.text_end = (
             base.symbols,
@@ -33,6 +34,7 @@ class OffsetOverride:
 
 class Override:
     def __init__(self, base, index, word):
+        self.read = base.read
         self.base, self.index, self.replacement = base, index, word
         self.symbols, self.text_start, self.text_end = (
             base.symbols,
@@ -81,6 +83,55 @@ class LinkedTransfer(unittest.TestCase):
                         ValueError, "linked Lean proof refused"
                     ):
                         transfer.check(modified, Path(LEAN), Path(root))
+
+    def test_linked_entry_and_epilogue_mutations(self):
+        image = macho.parse(Path(IMAGE).read_bytes())
+        with tempfile.TemporaryDirectory() as root:
+            for offset, original, changed in [
+                (0x00, 0xA9BC6FFC, 0xA9BD6FFC),
+                (0x34, 0x7104011F, 0x71000D1F),
+                (0x38, 0x540003E3, 0x540003E2),
+                (0x94, 0xEB08013F, 0xEB09013F),
+                (0x98, 0x54000921, 0x54000920),
+                (0x9C, 0x911083FF, 0x911043FF),
+                (0xA4, 0xA9424FF4, 0xA9414FF4),
+                (0xB0, 0xD65F03C0, 0xD65F0200),
+            ]:
+                with self.subTest(offset=offset):
+                    self.assertEqual(
+                        image.word(image.symbols[transfer.HELPER] + offset), original
+                    )
+                    with self.assertRaisesRegex(
+                        ValueError, "linked Lean proof refused"
+                    ):
+                        transfer.check(
+                            OffsetOverride(image, offset, changed),
+                            Path(LEAN),
+                            Path(root),
+                        )
+
+    def test_status_construction_and_branch_mutations(self):
+        image = macho.parse(Path(IMAGE).read_bytes())
+        with tempfile.TemporaryDirectory() as root:
+            for offset, old, new in [
+                (0x64, 0x910053E2, 0x910063E2),
+                (0x6C, 0x940000AF, 0x940000AE),
+                (0x7C, 0x35000040, 0x34000040),
+            ]:
+                with self.subTest(offset=offset):
+                    self.assertEqual(
+                        image.word(image.symbols[transfer.HELPER] + offset), old
+                    )
+                    with self.assertRaisesRegex(
+                        ValueError, "linked Lean proof refused"
+                    ):
+                        transfer.check(
+                            OffsetOverride(image, offset, new), Path(LEAN), Path(root)
+                        )
+        bad = OffsetOverride(image, 0, image.word(image.symbols[transfer.HELPER]))
+        bad.read = lambda addr, length: bytes(length)
+        with self.assertRaisesRegex(ValueError, "linked status string drift"):
+            transfer.document(bad)
 
     def test_truncated_block_refused(self):
         image = macho.parse(Path(IMAGE).read_bytes())

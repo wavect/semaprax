@@ -53,7 +53,7 @@ class Process(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.cli = self.root / "compiler"
 
-    def fake(self, action):
+    def fake(self, action, *, defer_ready=False):
         program = (
             """import hashlib, json, pathlib, sys, time
 print("ready",flush=True)
@@ -73,7 +73,56 @@ for line in sys.stdin.buffer:
         )
         self.cli.chmod(0o700)
         self.binary = regression.file_digest(self.cli)
-        return worker.start(self.cli, self.binary, self.root, {})
+        return worker.start(
+            self.cli, self.binary, self.root, {}, defer_ready=defer_ready
+        )
+
+    def test_deferred_startup_expiry_before_first_send(self):
+        with (
+            self.assertRaisesRegex(ValueError, "worker deadline"),
+            self.fake("pass", defer_ready=True) as client,
+        ):
+            with patch.object(
+                worker, "monotonic", return_value=client.startup_deadline + 1
+            ):
+                client.graph(self.cli, self.binary, b"sample")
+        self.assertEqual(client.seq, 0)
+        self.assertIsNotNone(client.process.poll())
+        self.assertFalse(client.directory.exists())
+
+    def test_deferred_startup_rechecks_binary(self):
+        with (
+            self.assertRaisesRegex(ValueError, "worker startup drift"),
+            self.fake("pass", defer_ready=True) as client,
+        ):
+            with patch.object(regression, "file_digest", return_value="changed"):
+                client.graph(self.cli, self.binary, b"sample")
+        self.assertEqual(client.seq, 0)
+        self.assertIsNotNone(client.process.poll())
+
+    def test_inventory_failure_aborts_pending_handshake(self):
+        before = self.root / "base.spx"
+        before.write_bytes(b"source")
+        observed = []
+
+        def fail_inventory(profile):
+            client = review._preview_worker.get()
+            self.assertIsNotNone(client.startup_deadline)
+            observed.append(client)
+            raise ValueError("inventory failed")
+
+        self.fake("pass")
+        with (
+            patch.object(preview_edit, "tools", side_effect=fail_inventory),
+            self.assertRaisesRegex(ValueError, "inventory failed"),
+            ps.Session.open_resident(self.cli, before, self.root),
+        ):
+            self.fail("inventory required")
+        self.assertEqual(len(observed), 1)
+        self.assertIsNotNone(observed[0].process.poll())
+        self.assertFalse(observed[0].directory.exists())
+        self.assertIsNone(review._preview_worker.get())
+        self.assertIsNone(review._tool_reads.get())
 
     def test_exit_extra_reply_overflow_and_timeout(self):
         for action in (

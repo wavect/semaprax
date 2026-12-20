@@ -97,5 +97,14 @@ theorem transfer (s : State) (helper : Nat)
   have hstack : s.sp + 24 < 18446744073709551616 := stackBound
   simp [pc, harg, hp, Nat.mod_eq_of_lt hstack]
 
+/-- The first three actual words reach the zero guard with an admitted frame. -/
+theorem zeroPrefix (s : State) (helper : Nat)
+    (pc : s.pc = helper + 0xb4) (x : s.x1 = 0) (depthBound : s.w8 < 256) :
+    ∃ t, execute (words.take 3) s = some t ∧ t.pc = helper + 0xc0 ∧
+      t.x1 = 0 ∧ t.depth = s.w8 + 1 ∧ t.w8 = s.w8 + 1 := by
+  have hw : s.w8 + 1 < 2^32 := by omega
+  simp [words, execute, d0, d1, d2, step, advance, pc, x, Nat.mod_eq_of_lt hw]
+
+#print axioms zeroPrefix
 #print axioms transfer
 end Transfer

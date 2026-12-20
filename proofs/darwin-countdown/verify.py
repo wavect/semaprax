@@ -27,9 +27,11 @@ SOURCE = ROOT / "benchmarks/cross-language-v1/vera/recursion/good.spx"
 TEMPLATE = "sha256:e55953acea3bb05e0cf707b2107d0debeed1be5b34f165a243643e584df28119"
 THEORY = "sha256:45024536142dc9c57e92591facea1193fa50930d3ee9b089dcd39b7f0358689d"
 LINKED_THEORIES = {
-    "Transfer.lean": "sha256:64ea9af9953fd3163d271aafba944b44eecfee91db6c5633faed749aa6674997",
+    "Transfer.lean": "sha256:8c84166f5814e437baf813c5f063a30bb5ae1643fdd4f51def9a208a561eb815",
     "Return.lean": "sha256:738f5b12e9a6b0b7b84a030dd5fc8a5edd70d4983ee5f8571e83cc891ebffce4",
-    "transfer.py": "sha256:c061ae39a53f0a2d091cb87af77a99dcdd279164b2b454f182f2bdddc4d0ace9",
+    "Exhaustion.lean": "sha256:68da8caa61f2245414c9c248fb599e4799ce43048c1716456e1efcba9e81bf4d",
+    "Frame.lean": "sha256:e2022a1d0087181a5c9020f9998d986bc7eda5d1c086a49c466df15f5073af55",
+    "transfer.py": "sha256:3b2a42aa07337bfc0d5a5c74fb7179d7c59562a0018757f7509544080c100614",
 }
 STUDY = (1, 3, 17, 254, 255, 300)
 
@@ -56,6 +58,8 @@ def tools(args):
             HERE / "Countdown.lean",
             HERE / "Transfer.lean",
             HERE / "Return.lean",
+            HERE / "Frame.lean",
+            HERE / "Exhaustion.lean",
             HERE / "transfer.py",
             Path(check.__file__),
             *(
@@ -223,9 +227,9 @@ def generate(args):
         tools(args) == ids and review.read(source, 4096) == data, "source or tool drift"
     )
     return dict(
-        schema="semaprax.darwin-countdown.v2",
+        schema="semaprax.darwin-countdown.v3",
         authority="none",
-        profile="linked-arm64-countdown.v2",
+        profile="linked-arm64-countdown.v3",
         assumptions=[
             "trusted-source-and-tools",
             "modeled-A64-subset",

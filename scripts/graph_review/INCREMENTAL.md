@@ -98,3 +98,10 @@ check still verifies the baseline and analysis tools. Explicit receipt replay
 and independent proof generation retain their cold checks. A failed request
 never commits pending proof rows. These checks detect persistent tool drift but
 do not authenticate the toolchain or eliminate transient filesystem races.
+
+Incremental sessions hash their tool inventory before analysis and again after
+comparison, covering graph generation, proof, replay, and contract comparison.
+The nested body operation uses the session's checked identity. Independent
+proofs and explicit receipt replay retain their own cold checks. Pending cache
+transactions copy their LRU containers and counters while sharing immutable
+serialized rows. Failed requests discard those pending changes.

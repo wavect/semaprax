@@ -122,6 +122,15 @@ class _ProofCache:
         self._rows = OrderedDict()
         self.bytes = self.graphs = self.proofs = self.hits = self.evictions = 0
 
+    def clone(self):
+        """Isolate LRU and counters while sharing immutable serialized rows."""
+        clone = _ProofCache()
+        clone.contracts = self.contracts.clone()
+        clone._rows = self._rows.copy()
+        clone.bytes, clone.graphs, clone.proofs = self.bytes, self.graphs, self.proofs
+        clone.hits, clone.evictions = self.hits, self.evictions
+        return clone
+
     def stats(self):
         return dict(
             contract_hits=self.contracts.hits,
@@ -188,13 +197,21 @@ def generate(compiler, source, baseline):
     return report
 
 
-def _generate(compiler, source, baseline, cache=None, *, session_compiler=None):
+def _generate(
+    compiler, source, baseline, cache=None, *, session_compiler=None, session_tools=None
+):
     """Keep the original graph and its checked inventory for edit alignment."""
     require(
-        session_compiler is None or (type(cache) is _ProofCache and baseline is None),
+        (session_compiler is None and session_tools is None)
+        or (
+            session_compiler is not None
+            and session_tools is not None
+            and type(cache) is _ProofCache
+            and baseline is None
+        ),
         "invalid session compiler",
     )
-    tools = tool_ids()
+    tools = tool_ids() if session_tools is None else session_tools
     import body_proof
 
     data = review.read(source, review.MAX_SOURCE)
@@ -246,7 +263,7 @@ def _generate(compiler, source, baseline, cache=None, *, session_compiler=None):
             session_compiler is not None
             or regression.file_digest(compiler) == info["compiler"]
         )
-        and tool_ids() == tools,
+        and (session_tools is not None or tool_ids() == tools),
         "tool drift",
     )
     require(

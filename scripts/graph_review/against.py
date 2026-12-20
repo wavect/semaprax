@@ -198,6 +198,13 @@ class _RowCache:
         self.rows = OrderedDict()
         self.bytes = self.hits = 0
 
+    def clone(self):
+        """Copy transaction state; keys and serialized rows are immutable bytes."""
+        clone = _RowCache()
+        clone.rows = self.rows.copy()
+        clone.bytes, clone.hits = self.bytes, self.hits
+        return clone
+
     def evaluate(self, identity, old, new, unique, budget):
         if old is None or new is None:
             return row(identity, old, new, unique, budget)

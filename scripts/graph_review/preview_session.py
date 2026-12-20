@@ -136,8 +136,8 @@ class Session:
                     )
                 else:
                     # Failed requests must not seed future hits or evict proofs.
-                    pending = copy.deepcopy(self._cache)
-                    baseline = self.cached
+                    pending = self._cache.clone() if self._cache is not None else None
+                    baseline = self._cached
                     if baseline is None:
                         baseline = self._snapshot(self.before, self.source, pending)
                     edit = self._snapshot(path, candidate, pending)

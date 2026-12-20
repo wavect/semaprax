@@ -174,6 +174,10 @@ program, or performs project discovery.
 | `--verdict-json` | Array of sources | `[0]` per item | Exact request digest |
 | `--brief-json` | One raw UTF-8 source | `[0]` | Caller associates the source and reply |
 
+For the separate [read-only filesystem policy](FILESYSTEM-IO-V1.md#standalone-read-only-policy-check),
+`--fs-readonly-json` checks raw UTF-8 input and returns a source-bound
+declaration inventory. Exit 1 distinguishes denial from invalidity via `status`.
+
 Use `--verdict-json` when a caller wants complete diagnostics but has no
 use for a canonical revision. The LF-terminated `semaprax.check-verdict.v1`
 object contains `request`, the lowercase `sha256:` digest of all stdin bytes,

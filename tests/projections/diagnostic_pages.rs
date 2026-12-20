@@ -1053,3 +1053,52 @@ fn check_edits_multi_refuses_invalid_sets_before_reply() {
         assert!(cli(&args, 2).stdout.is_empty(), "{args:?}");
     }
 }
+
+#[test]
+fn fs_readonly_policy_is_bounded_and_checks_the_whole_module() {
+    let pure = "module sample;\n@id(\"main\") fn main() -> i64 { 0 }\n";
+    let unused = "module sample;\npermit { fs.write }\n@id(\"main\") fn main() -> i64 { 0 }\n";
+    let writer = "module sample;\npermit { fs.write }\n@id(\"sample.writer\") fn writer() -> bool uses { fs.write } { true }\n@id(\"main\") fn main() -> i64 { 0 }\n";
+    let read = "module sample;\npermit { fs.read }\n@id(\"main\") fn main() -> i64 { 0 }\n";
+    for (source, status, exit) in [
+        (pure, "allowed", 0),
+        (read, "allowed", 0),
+        (unused, "denied", 1),
+        (writer, "denied", 1),
+    ] {
+        let first = check_input(&["--fs-readonly-json"], source.as_bytes());
+        assert_eq!(first.status.code(), Some(exit), "{first:?}");
+        assert_eq!(
+            first.stdout,
+            check_input(&["--fs-readonly-json"], source.as_bytes()).stdout
+        );
+        let report: Value = serde_json::from_slice(&first.stdout).unwrap();
+        assert_eq!(report["status"], status);
+        if source == writer {
+            assert_eq!(report["writers"], serde_json::json!(["sample.writer"]));
+        }
+    }
+    for source in [
+        "module ;",
+        "module sample;\n@id(\"main\") fn main() -> i64 uses { fs.write } { 0 }\n",
+    ] {
+        let out = check_input(&["--fs-readonly-json"], source.as_bytes());
+        assert_eq!(out.status.code(), Some(1));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["status"], "invalid");
+        let batch = batch_check(serde_json::to_string(&[source]).unwrap().as_bytes());
+        let other: Value = serde_json::from_slice(&batch.stdout).unwrap();
+        assert_eq!(report["diagnostics"], other["items"][0]["rows"]);
+    }
+    for bytes in [vec![0xff], vec![b'a'; 262145]] {
+        let out = check_input(&["--fs-readonly-json"], &bytes);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    assert_eq!(
+        cli(&["check", "--fs-readonly-json", "--json"], 2)
+            .status
+            .code(),
+        Some(2)
+    );
+}

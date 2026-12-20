@@ -1,0 +1,314 @@
+{
+  "ailang_version": "sha256:92c41364403177d8f7c3df66405cd8c6d4c7fb4d95ee04190cd7f32844d0510a",
+  "cases": [
+    {
+      "ailang": {
+        "error_count": 0,
+        "errors": [],
+        "file": "probe.ail",
+        "passed": true
+      },
+      "ailang_reply": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+      "ailang_source": "sha256:62bd584b6aa47ed0c2cd7174876b78066ff2a56882c9ee51d93db99bbe2d5028",
+      "batch": {
+        "items": [
+          {
+            "exit": 0,
+            "index": 0,
+            "rows": [
+              {
+                "path": "probe.spx",
+                "revision": "sha256:2e8db53b7e9c2ac4b491a86d1f6eff3b86722163eb30044461c6fb3e019babcd",
+                "status": "verified"
+              }
+            ],
+            "source": "sha256:e2873756fef02c4f6dbf2bb1d1f44395035a2a7022d4febb548804f062ae79cb"
+          }
+        ],
+        "schema": "semaprax.check-batch.v1"
+      },
+      "batch_reply": "sha256:922c24f5a29d59d41347c8cdc974e20e2fbc66977ada36684595c27620c008db",
+      "batch_request": "sha256:00c564d3ddd50137e0c0655426e32623cab51447da6a7dda92bfd977d0e8f58f",
+      "case": "pure",
+      "policy": {
+        "diagnostics": [],
+        "permits": [],
+        "schema": "semaprax.check-fs-readonly.v1",
+        "source": "sha256:e2873756fef02c4f6dbf2bb1d1f44395035a2a7022d4febb548804f062ae79cb",
+        "status": "allowed",
+        "writers": []
+      },
+      "policy_reply": "sha256:0054d2847911f588e911db59b8056738bcc59215f7c83a647acda56879b5a110",
+      "semaprax_source": "sha256:e2873756fef02c4f6dbf2bb1d1f44395035a2a7022d4febb548804f062ae79cb"
+    },
+    {
+      "ailang": {
+        "error_count": 0,
+        "errors": [],
+        "file": "probe.ail",
+        "passed": true
+      },
+      "ailang_reply": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+      "ailang_source": "sha256:8a960de5f1437c827f36a0366f8e9f340d3ef4508db4a39da0e1de27e1032c77",
+      "batch": {
+        "items": [
+          {
+            "exit": 0,
+            "index": 0,
+            "rows": [
+              {
+                "path": "probe.spx",
+                "revision": "sha256:0259e63e725cbd3df67cba4cad6ec4561fee8cb4cb90fc08e81a7a774f046dab",
+                "status": "verified"
+              }
+            ],
+            "source": "sha256:0efd78b5cd61a0ca305765564ae40c5a1d3788773b3567994424b3df971ea49d"
+          }
+        ],
+        "schema": "semaprax.check-batch.v1"
+      },
+      "batch_reply": "sha256:86df27bf9de323eb57aa9b2c3a7d5d99f84d51eb99158cef4f427197652f593b",
+      "batch_request": "sha256:74997bc65a6976c9c46b7c77c0f4ef924137df5922476a3dbb534f6abc6d0f20",
+      "case": "read",
+      "policy": {
+        "diagnostics": [],
+        "permits": [
+          "fs.read"
+        ],
+        "schema": "semaprax.check-fs-readonly.v1",
+        "source": "sha256:0efd78b5cd61a0ca305765564ae40c5a1d3788773b3567994424b3df971ea49d",
+        "status": "allowed",
+        "writers": []
+      },
+      "policy_reply": "sha256:16d5df59d12cdbda19a7104a0a6469a91c390e1cb7fb7202e59ff25f8dfe3266",
+      "semaprax_source": "sha256:0efd78b5cd61a0ca305765564ae40c5a1d3788773b3567994424b3df971ea49d"
+    },
+    {
+      "ailang": {
+        "error_count": 0,
+        "errors": [],
+        "file": "probe.ail",
+        "passed": true
+      },
+      "ailang_reply": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+      "ailang_source": "sha256:02fcb904c30cd5d5a74e9e4c2c05365a1c6e49998a573c2ca5055beca8c6696f",
+      "batch": {
+        "items": [
+          {
+            "exit": 0,
+            "index": 0,
+            "rows": [
+              {
+                "path": "probe.spx",
+                "revision": "sha256:a59125b0c57c57dcba589f7951c2c30fa4f5b790b6d57c26bc5108bc86042355",
+                "status": "verified"
+              }
+            ],
+            "source": "sha256:6de4c4b458dd2b8ad84f6dbd2cf4c339abf39916c292388be7a55058f60639d7"
+          }
+        ],
+        "schema": "semaprax.check-batch.v1"
+      },
+      "batch_reply": "sha256:16cb482c5731d3ecd61a3aaa4f55bca2f967b6207982129a7b39aa3f61652aaf",
+      "batch_request": "sha256:4c940955b0daded26a756ce2b601760e47eaf4ba1c33332fe6624956c0460401",
+      "case": "write",
+      "policy": {
+        "diagnostics": [],
+        "permits": [
+          "fs.write"
+        ],
+        "schema": "semaprax.check-fs-readonly.v1",
+        "source": "sha256:6de4c4b458dd2b8ad84f6dbd2cf4c339abf39916c292388be7a55058f60639d7",
+        "status": "denied",
+        "writers": [
+          "app.main",
+          "probe.writer"
+        ]
+      },
+      "policy_reply": "sha256:486e2fb2ed984ab16e71f24526617d6b7b8f4c7470eb0ff1d35d02e3f4fd370a",
+      "semaprax_source": "sha256:6de4c4b458dd2b8ad84f6dbd2cf4c339abf39916c292388be7a55058f60639d7"
+    },
+    {
+      "ailang": {
+        "error_count": 0,
+        "errors": [],
+        "file": "probe.ail",
+        "passed": true
+      },
+      "ailang_reply": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+      "ailang_source": "sha256:05e1c3fbd62053e64565826ed0a74e380483572c649359e93f64df2a5939fdab",
+      "batch": {
+        "items": [
+          {
+            "exit": 0,
+            "index": 0,
+            "rows": [
+              {
+                "path": "probe.spx",
+                "revision": "sha256:3aa5274611d61e23c6978af93ab2dabeaeefd3b6c76d9ad1b76663d1afd4b1ea",
+                "status": "verified"
+              }
+            ],
+            "source": "sha256:a7e3439fbc49f16db2e8d3638c660f5858783c63254931b402a6b91ed481bed8"
+          }
+        ],
+        "schema": "semaprax.check-batch.v1"
+      },
+      "batch_reply": "sha256:c78c3f603e02c26069b6eef1e53071a99fbc0e47d79911501c39baa813acf240",
+      "batch_request": "sha256:1046d3b7e451486ba942709ee6bc250376d032d42687ae3d51a3171324ecdae9",
+      "case": "unused",
+      "policy": {
+        "diagnostics": [],
+        "permits": [
+          "fs.write"
+        ],
+        "schema": "semaprax.check-fs-readonly.v1",
+        "source": "sha256:a7e3439fbc49f16db2e8d3638c660f5858783c63254931b402a6b91ed481bed8",
+        "status": "denied",
+        "writers": []
+      },
+      "policy_reply": "sha256:0cb4df1cac91a110aa564ed76b923c494fa2bd92344a551776da562354643ada",
+      "semaprax_source": "sha256:a7e3439fbc49f16db2e8d3638c660f5858783c63254931b402a6b91ed481bed8"
+    },
+    {
+      "ailang": {
+        "error_count": 0,
+        "errors": [],
+        "file": "probe.ail",
+        "passed": true
+      },
+      "ailang_reply": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+      "ailang_source": "sha256:22b81045f0c4649700e741bbdf1e406456aeb11612e2f1f5e9ffc543ed4b4427",
+      "batch": {
+        "items": [
+          {
+            "exit": 0,
+            "index": 0,
+            "rows": [
+              {
+                "path": "probe.spx",
+                "revision": "sha256:b280fb958b39a6d94a0e315847ac32dd4f3ffc1480dde4eeecfa9df798aae3c2",
+                "status": "verified"
+              }
+            ],
+            "source": "sha256:d7c0f5848889ac175940db512621ac63c684cc13df56c59bf8f71d7ef03ff270"
+          }
+        ],
+        "schema": "semaprax.check-batch.v1"
+      },
+      "batch_reply": "sha256:07527220366cb6938434128e796b0722b76b6cef40b02b802723e5b9b88ab361",
+      "batch_request": "sha256:cfdc485b1f1d31b5b663f956ca8669745f9fbe7a5fcc1d606301b57c4807b880",
+      "case": "disconnected",
+      "policy": {
+        "diagnostics": [],
+        "permits": [
+          "fs.write"
+        ],
+        "schema": "semaprax.check-fs-readonly.v1",
+        "source": "sha256:d7c0f5848889ac175940db512621ac63c684cc13df56c59bf8f71d7ef03ff270",
+        "status": "denied",
+        "writers": [
+          "probe.writer"
+        ]
+      },
+      "policy_reply": "sha256:37804e7eab7cc89f135a87192b03292924d9e21a453e1198a0099fe1aa6db37e",
+      "semaprax_source": "sha256:d7c0f5848889ac175940db512621ac63c684cc13df56c59bf8f71d7ef03ff270"
+    },
+    {
+      "ailang": {
+        "error_count": 1,
+        "errors": [
+          {
+            "code": "ERROR",
+            "edits": [
+              {
+                "end_col": 30,
+                "end_line": 3,
+                "file": "probe.ail",
+                "new_text": " ! {FS}",
+                "start_col": 30,
+                "start_line": 3,
+                "title": "Add '! {FS}' and remove 'pure' on 'main'"
+              },
+              {
+                "end_col": 13,
+                "end_line": 3,
+                "file": "probe.ail",
+                "new_text": "",
+                "start_col": 8,
+                "start_line": 3,
+                "title": "Remove 'pure' from 'main'"
+              }
+            ],
+            "file": "probe.ail",
+            "message": "effect checking failed in probe: Effect checking failed for function 'main'\n  Function uses effects not declared in signature\n\n  Missing effects: FS\n\n  Current signature: func main(...) -> T\n  Suggested fix:     func main(...) -> T ! {FS}\n"
+          }
+        ],
+        "file": "probe.ail",
+        "passed": false
+      },
+      "ailang_reply": "sha256:b04f7f9fa9397b00045e204ab3476856ea8d0918250cea151e4c411a23120e93",
+      "ailang_source": "sha256:68128dcf26ef9433eaa96e3e1f515c1f6d7250bf3980c015199d363b821afd6b",
+      "batch": {
+        "items": [
+          {
+            "exit": 1,
+            "index": 0,
+            "rows": [
+              {
+                "code": "SPX-E102",
+                "help": "add `uses { fs.write }` on its own line between the signature and `{`",
+                "location": {
+                  "column": 41,
+                  "end": 200,
+                  "line": 3,
+                  "start": 74
+                },
+                "message": "call to `file_write_new` requires effect `fs.write`; add it to `writer`",
+                "path": "probe.spx",
+                "severity": "error"
+              }
+            ],
+            "source": "sha256:355bdd0e8b193baecc2b0e26775adffda7ac471037ef74c97976e9e3a42bdc49"
+          }
+        ],
+        "schema": "semaprax.check-batch.v1"
+      },
+      "batch_reply": "sha256:68bb475d895e03c0bad6c9549050be32d864793e86443b6e75993057fac91a2f",
+      "batch_request": "sha256:3960e14692310023308ca84a58ac33bc4d26099eb9ac55730171d3dcc2e63a3a",
+      "case": "hidden",
+      "policy": {
+        "diagnostics": [
+          {
+            "code": "SPX-E102",
+            "help": "add `uses { fs.write }` on its own line between the signature and `{`",
+            "location": {
+              "column": 41,
+              "end": 200,
+              "line": 3,
+              "start": 74
+            },
+            "message": "call to `file_write_new` requires effect `fs.write`; add it to `writer`",
+            "path": "probe.spx",
+            "severity": "error"
+          }
+        ],
+        "permits": [],
+        "schema": "semaprax.check-fs-readonly.v1",
+        "source": "sha256:355bdd0e8b193baecc2b0e26775adffda7ac471037ef74c97976e9e3a42bdc49",
+        "status": "invalid",
+        "writers": []
+      },
+      "policy_reply": "sha256:90f12c69524381a094f8c79f15b36492726b01bd7a016ce90329187115caff1f",
+      "semaprax_source": "sha256:355bdd0e8b193baecc2b0e26775adffda7ac471037ef74c97976e9e3a42bdc49"
+    }
+  ],
+  "schema": "semaprax.ailang-fs-policy.v1",
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:127464d9d7f3347843945f33af1ea2e9b1a490d0534f27e677f42de956ff3b45",
+    "declarations": "sha256:fe319439697039fe306e27b9f9b56d25619fd0d5bf2e0bb6123202d7505e49c0",
+    "driver": "sha256:19d14ea9beb88abd059b39c5891f05a43e82e5d3c532bb62120f8f5a11d43169",
+    "validator": "sha256:ffc7d3cc14e02039c97940074779be080b8973662065388b639456d2e24899cd"
+  }
+}

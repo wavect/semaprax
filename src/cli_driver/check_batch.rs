@@ -69,6 +69,94 @@ fn brief() -> Result<(), u8> {
     }
 }
 
+// This route inspects the exact verified standalone module, never a project.
+fn fs_readonly() -> Result<(), u8> {
+    let mut source = String::new();
+    io::stdin()
+        .lock()
+        .take(SOURCE as u64 + 1)
+        .read_to_string(&mut source)
+        .map_err(|_| reject("expected a bounded UTF-8 source"))?;
+    if source.len() > SOURCE {
+        return Err(reject("source exceeds 262144 bytes"));
+    }
+    let hash = semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()));
+    let (program, diagnostics) = match parse(&source, "probe.spx") {
+        Ok(program) => {
+            let analysis = hir::analyze(&program);
+            (analysis.resolved.map(|_| program), analysis.diagnostics)
+        }
+        Err(error) => (None, vec![error]),
+    };
+    let mut writers = Vec::new();
+    let mut permits = Vec::new();
+    if let Some(program) = &program {
+        permits.extend(program.permits.iter().map(String::as_str));
+        let mut collect = |function: &semaprax::ast::Function| {
+            if function.effects.iter().any(|effect| effect == "fs.write") {
+                writers.push(function.stable_id.clone());
+            }
+        };
+        for function in &program.functions {
+            collect(function);
+        }
+        for ty in &program.types {
+            if let semaprax::ast::TypeDeclarationKind::Class { methods, .. } = &ty.kind {
+                for method in methods {
+                    collect(method);
+                }
+            }
+        }
+    }
+    permits.sort_unstable();
+    writers.sort_unstable();
+    let status = if program.is_none() {
+        "invalid"
+    } else if permits.contains(&"fs.write") {
+        "denied"
+    } else {
+        "allowed"
+    };
+    let mut out = Response::default();
+    let rendered = (|| -> Result<(), fmt::Error> {
+        write!(
+            out,
+            r#"{{"schema":"semaprax.check-fs-readonly.v1","source":"sha256:{hash:x}","status":"{status}","permits":["#
+        )?;
+        for (i, permit) in permits.iter().enumerate() {
+            if i != 0 {
+                out.write_char(',')?;
+            }
+            out.write_str(&semaprax::diagnostic::quote_json(permit))?;
+        }
+        out.write_str(r#"],"writers":["#)?;
+        for (i, id) in writers.iter().enumerate() {
+            if i != 0 {
+                out.write_char(',')?;
+            }
+            out.write_str(&semaprax::diagnostic::quote_json(id))?;
+        }
+        out.write_str(r#"],"diagnostics":["#)?;
+        for (i, diagnostic) in diagnostics.iter().enumerate() {
+            if i != 0 {
+                out.write_char(',')?;
+            }
+            diagnostic.write_json(&mut out)?;
+        }
+        out.write_str("]}\n")
+    })();
+    rendered.map_err(|_| reject("response exceeds 4194304 bytes"))?;
+    io::stdout()
+        .lock()
+        .write_all(out.0.as_bytes())
+        .map_err(|_| reject("could not write response"))?;
+    if status == "allowed" {
+        Ok(())
+    } else {
+        Err(1)
+    }
+}
+
 fn render_brief(source: &str) -> Result<(Response, bool), fmt::Error> {
     let (program, diagnostics) = analyze(source);
     let failed = program.is_none() || diagnostics.iter().any(|d| d.severity.is_error());
@@ -267,7 +355,12 @@ pub(super) fn selected(args: &[String]) -> bool {
     matches!(
         args.first().map(String::as_str),
         Some(
-            "--batch-json" | "--session-json" | "--verdict-json" | "--brief-json" | "--edits-json"
+            "--batch-json"
+                | "--session-json"
+                | "--verdict-json"
+                | "--brief-json"
+                | "--edits-json"
+                | "--fs-readonly-json"
         )
     )
 }
@@ -280,6 +373,7 @@ fn reject(message: &str) -> u8 {
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let (session, verdict) = match args {
         [flag] if flag == "--brief-json" => return brief(),
+        [flag] if flag == "--fs-readonly-json" => return fs_readonly(),
         [flag, options @ ..] if flag == "--edits-json" => {
             return match options {
                 [] => edits(false, false),

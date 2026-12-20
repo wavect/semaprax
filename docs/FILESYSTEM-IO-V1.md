@@ -37,6 +37,37 @@ normalized status selects language failure before result initialization;
 ordinary sticky failure and canonical cleanup follow. Both `true` and `false`
 count as semantic success.
 
+## Standalone read-only policy check
+
+`semaprax check --fs-readonly-json` reads one raw UTF-8 source from standard
+input, at most 262,144 bytes, without opening a project or source file. It
+performs the ordinary standalone parse and HIR analysis first. A valid module
+is denied when its module permit contains `fs.write`, including an unused
+permit or a disconnected writer. The policy covers declarations. Inspect
+[capability paths](../scripts/graph_review/CAPABILITY-PATHS.md) for statically
+reachable operations or [flows](../scripts/graph_review/FS-FLOW.md) for
+dependencies. A runtime host still supplies the provider and enforces its own
+path and operation limits. Other permissions are outside this policy.
+
+The `semaprax.check-fs-readonly.v1` JSON object contains the SHA-256 digest of
+the exact source bytes (`source`), `status` (`allowed`, `denied`, or
+`invalid`), sorted `permits`, sorted stable IDs of functions declaring
+`fs.write` (`writers`), and ordinary `diagnostics`. Invalid programs have
+empty declaration arrays. Exit status is 0 for allowed, 1 for denied or invalid,
+and 2 for protocol refusal (including unsupported flags, invalid UTF-8, and
+the input or response size limit). A refusal emits no JSON report.
+
+For example, the first module is allowed. Changing only the permit to
+`fs.write` denies the second module even though both entry points return zero.
+
+```sh
+printf '%s\n' 'module sample;' 'permit { fs.read }' '@id("main") fn main() -> i64 { 0 }' | semaprax check --fs-readonly-json
+printf '%s\n' 'module sample;' 'permit { fs.write }' '@id("main") fn main() -> i64 { 0 }' | semaprax check --fs-readonly-json
+```
+
+An undeclared effect fails [ordinary checking](DIAGNOSTIC-WRITER-V1.md#choose-a-check-reply)
+before any permission decision. The standalone policy accepts no other flags.
+
 ## Path and payload bounds
 
 The first slice is carrier storage and `path_length` is its logical extent.

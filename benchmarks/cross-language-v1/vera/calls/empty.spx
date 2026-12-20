@@ -1,0 +1,18 @@
+module probe;
+
+@id("lib.empty")
+fn empty(x: i64) -> i64
+    requires x >= 0
+    requires x < 0
+    requires x < 10
+    ensures result == x
+{
+    x
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 0
+{
+    0
+}

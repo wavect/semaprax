@@ -113,7 +113,11 @@ checks the inventory and answers read-only requests. `module_context.py`
 selects a direct neighborhood for a stable identity. `module_tokens.py`
 computes group-bound semantic tokens and structural ranges. `module_rename.py`
 rechecks candidate text and compares the shifted inventory before offering
-versioned edits. The opt-in `moduleReview` compiler frame also carries
+versioned edits. `module_signatures.py` reads explicit scalar declarations
+and balanced argument lists only after validating the checked inventory.
+`module_completion.py` rechecks individual alternatives against the same
+profile. `call_context.py` shares a direct inventory across byte queries.
+The opt-in `moduleReview` compiler frame also carries
 function-value edges and mapped failures. A direct-only client requests
 the original `modules` inventory at both ends of a rename.
 Only the client may apply edits. No project provider, workspace index or

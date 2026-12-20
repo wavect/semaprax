@@ -97,6 +97,18 @@ class Group:
     ):
         live = {u: docs[u] for u in self.members if u in docs and not docs[u].blocked}
         if self.projection is not None and len(live) == len(self.members):
+            if method == "textDocument/completion":
+                import module_completion
+
+                return module_completion.answer(
+                    live, self.projection, encoding, uri, method, params, worker
+                )
+            if method in ("textDocument/signatureHelp", "textDocument/inlayHint"):
+                import module_signatures
+
+                return module_signatures.answer(
+                    live, self.projection, encoding, uri, method, params
+                )
             if method in ("textDocument/prepareRename", "textDocument/rename"):
                 import module_rename
 

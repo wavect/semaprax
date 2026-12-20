@@ -203,6 +203,31 @@ accepts the source texts as a JSON `modules` array and returns a request- and
 source-bound neighborhood with direct edges, document indexes and aliases.
 It does not open source files or apply edits.
 
+### Call assistance
+
+With [explicit module groups](#explicit-module-groups) enabled, place the
+cursor inside a verified call for signature help, request inlay hints over
+a range to label arguments, or invoke completion on the existing function
+name. For example, if `compute` imports `core.score`, signature help uses
+`compute` in its label and `core.score` as documentation. The completion
+list contains alternative bindings that pass a fresh group check. Read the
+suggested function's contract before accepting a replacement.
+
+This works on complete, checked buffers with explicit scalar signatures.
+Incomplete code can yield no suggestions. A rejected or missing peer also
+clears assistance. The [wire contract](../../docs/EDITOR-CALL-SITES-V1.md#call-assistance-in-explicit-groups)
+defines limits, positions and refusal behavior.
+
+For an agent, supply the same module texts with a `queries` array. Each
+pair identifies one buffer and an original byte offset inside the call.
+This [example request](../../benchmarks/cross-language-v1/ailang/assistance/README.md#query-two-arguments)
+uses two positions and one compiler submission.
+
+```sh
+python3 -I -S -B scripts/editor_lsp/call_context.py --compiler "$SPX" \
+  --scratch "$SSD_TMP" --max-bytes 4096 < queries.json
+```
+
 ## State and limits
 
 - Send `initialize` and `initialized`, then `didOpen` with complete UTF-8

@@ -254,3 +254,65 @@ exact original set. For each slot, replace `[offset, offset + width)`
 at the ascending absolute byte offsets, working from right to left.
 Verify `after` over the complete reconstructed set before using any candidate.
 Edits exclude unrelated documents. The digests bind them too.
+
+## Call assistance in explicit groups
+
+The [stdio adapter](../scripts/editor_lsp/README.md#call-assistance) advertises
+three methods when `semapraxModules` is configured. The effective profile
+is fixed at initialization. A missing, rejected, changed or blocked member
+invalidates the projection. Unavailable help returns `null` and unavailable
+lists return `[]`. A standalone session does not advertise these methods.
+
+The compiler supplies the direct call, declaration, owner, import alias,
+stable target and original byte ranges. The adapter reads explicit parameter
+names and scalar spellings in the checked declaration. This display layer
+accepts `i64`, `i32`, `u8`, `usize`, `char`, `bool`, `f32` and `f64` with
+parameter names through 128 bytes and an explicit result. It never uses a
+name match to infer the target. For argument lists it treats quoted literals
+and line comments as opaque, pairs parentheses, brackets and braces (depth
+through 1,024), and counts only the current level's commas. It omits
+angle-bracket ambiguity, trailing argument commas and arity mismatches.
+A recognized nested list with an unsupported signature masks its parent.
+Only direct calls have assistance, including in the optional review profile.
+
+- `textDocument/signatureHelp` selects the innermost matching list, including
+  its parentheses. The label uses the visible name, documentation carries the
+  stable provider ID, and the zero-based active slot advances at a separating
+  comma. An empty list omits `activeParameter`.
+- `textDocument/inlayHint` returns parameter labels with kind 2 at argument
+  starts in the half-open requested range, in position order. More than
+  4,096 matching hints refuses the list. Neither commands nor edits are sent.
+- `textDocument/completion` accepts a position on the checked direct name or
+  immediately after it. The adapter considers at most 4,096 local declarations
+  and explicit import aliases, sorts by visible name, excludes the current
+  target and requires identical ordered parameter types and result. It tries
+  at most the first 16 matches. Each candidate replaces one complete token,
+  passes the same compiler profile, and must reproduce the expected shifted
+  inventory including the new target. This checks binding and type acceptance.
+  The two functions may compute different results or have different contracts.
+  The editor decides whether to apply the single `textEdit`.
+
+### Batched argument context
+
+`scripts/editor_lsp/call_context.py` consumes one UTF-8 JSON object with
+exactly `modules` and `queries` on stdin (through 2 MiB). The direct module
+inventory bounds above apply. Each of 1–128 queries is `[doc,offset]` in
+original UTF-8 bytes at a valid position within a supported argument list.
+All queries share one direct inventory. The output is compact JSON and
+one LF, counted together against `--max-bytes` (1–4,194,304). Any failed
+query, rejected group or budget overflow refuses the entire response,
+with nonzero exit and empty stdout.
+
+```text
+["semaprax.call-context.v1", binding, providers, calls, answers]
+provider = [id, doc, name_start, name_end, [[parameter, type], ...], result_type]
+call     = [doc, start, end, visible_name, open, close, argument_starts, provider_index]
+answer   = [call_index, active_parameter_or_null]
+```
+
+`binding` is full SHA-256 in unpadded base64url over the exact stdin bytes,
+including any terminal newline. Providers and calls are interned in order of
+first query. Answers preserve request order and duplicates. Indices and offsets
+are zero-based. Name spans are half-open. `open` and `close` point directly
+at the delimiters. Empty calls have a null active parameter. Consumers must
+match the request digest before using spans. No digest authorizes an edit.

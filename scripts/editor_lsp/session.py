@@ -38,8 +38,11 @@ TOKENS = {
     "textDocument/semanticTokens/full/delta",
     "textDocument/semanticTokens/range",
 }
+GROUP_LIST = {"textDocument/completion", "textDocument/inlayHint"}
+GROUP_ASSISTANCE = GROUP_LIST | {"textDocument/signatureHelp"}
 LIST_METHODS = (
-    OUTLINE_METHODS
+    GROUP_LIST
+    | OUTLINE_METHODS
     | RELATIONS
     | {
         "textDocument/references",
@@ -129,6 +132,13 @@ class Server:
             require(profile in ("direct", "review"))
             self.group = Group(options["semapraxModules"], uri_of, self.encoding)
             self.worker.direct_only = profile == "direct"
+        assistance = {}
+        if self.group:
+            assistance = dict(
+                signatureHelpProvider=dict(triggerCharacters=["(", ","]),
+                inlayHintProvider=True,
+                completionProvider=dict(resolveProvider=False),
+            )
         self.phase = "starting"
         return dict(
             capabilities=dict(
@@ -151,6 +161,7 @@ class Server:
                 hoverProvider=True,
                 documentFormattingProvider=True,
                 referencesProvider=True,
+                **assistance,
             ),
             serverInfo=dict(name="semaprax-standalone"),
         )
@@ -263,6 +274,8 @@ class Server:
                     return failure(
                         ident, -32601, "Versioned document edits unavailable"
                     )
+            if method in GROUP_ASSISTANCE and self.group is None:
+                return failure(ident, -32601, "Module group unavailable")
             if method == "workspace/symbol":
                 import relations
 
@@ -287,7 +300,8 @@ class Server:
                 frame(response)
                 return response
             if (
-                method in LIST_METHODS
+                method in GROUP_ASSISTANCE
+                or method in LIST_METHODS
                 or method in TOKENS
                 or method in READ_METHODS
                 or method in RENAME_METHODS
@@ -323,6 +337,8 @@ class Server:
                     response = reply(ident, result)
                     frame(response)
                     return response
+                if method in GROUP_ASSISTANCE:
+                    return reply(ident, [] if method in GROUP_LIST else None)
                 sites_needed = (
                     method in READ_METHODS
                     or method in RELATIONS

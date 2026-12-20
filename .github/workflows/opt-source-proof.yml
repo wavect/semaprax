@@ -1,0 +1,106 @@
+name: OPT source compiler proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/rattle-opt]
+    paths: [.github/workflows/opt-source-proof.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/postfix
+            proofs/shifted-wasm
+            benchmarks/cross-language-v1/repair_context
+            scripts
+            proofs/rattle-list
+      - name: Provision verified SEMAPRAX release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: x86-model
+      - name: Verify Lean for the upstream x86 model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v4.33.1 -R leanprover/lean4 -p lean-4.33.1-linux.tar.zst
+          echo '890afd185370f85666025b883914ab4f4b339136f8c96167b69cfb62aecaf235  lean-4.33.1-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.33.1-linux.tar.zst
+          echo "$RUNNER_TEMP/lean-4.33.1-linux/bin" >> "$GITHUB_PATH"
+      - name: Recover the exact prior proof closure for development replay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50552410901 -n upstream-lean-closure -D "$RUNNER_TEMP"
+          echo '738fff89ab5dc8e660dd244733e0c8b3b1f6eed340b5d7947973054746bc2cb4  '"$RUNNER_TEMP/closure.tar.zst" | sha256sum -c -
+          tar --zstd -C upstream/x86-model -xf "$RUNNER_TEMP/closure.tar.zst"
+      - name: Check encoder and stack bound
+        run: |
+          set -euo pipefail
+          cd proofs/postfix
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=4000M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            /bin/bash -ec 'lean -j1 -o Portable.olean Portable.lean && lean -j1 -o Independent.olean Independent.lean' | tee "$RUNNER_TEMP/direct.txt"
+      - name: Check shortened runtime
+        run: |
+          set -euo pipefail
+          cd proofs/postfix
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=4000M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            /bin/bash -ec 'lean -j1 -o Folded.olean Folded.lean' | tee "$RUNNER_TEMP/folded.txt"
+          cd "$GITHUB_WORKSPACE/benchmarks/cross-language-v1/repair_context"
+          python3 -B - "$RUNNER_TEMP" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          from process_proof import audit
+          root = Path(sys.argv[1])
+          audit((root / "direct.txt").read_text(), [
+              "Portable.plan_executable", "Portable.certified", "X86.Demo.compilerCorrect",
+              "Independent.code_eq", "Independent.image_eq", "Independent.fits_bound",
+              "Independent.certified"])
+          audit((root / "folded.txt").read_text(), [
+              "Folded.Ends.pushChars", "Folded.Ends.foldedPrintStack", "Folded.certified"])
+          PYTHON
+      - name: Prove source compilation and run the verified definition
+        run: |
+          set -euo pipefail
+          cd proofs/postfix
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=3200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=96 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            /bin/bash -ec 'lean -j1 -o SourceCompiler.olean SourceCompiler.lean && lean -j1 --run SourceDriver.lean' | tee "$RUNNER_TEMP/source.txt"
+          cd "$GITHUB_WORKSPACE/benchmarks/cross-language-v1/repair_context"
+          python3 -B - "$RUNNER_TEMP/source.txt" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          from process_proof import audit
+          names = ["step_mass", "scan_mass", "parsed_bound", "rejected", "accepted", "correct", "artifact"]
+          audit(Path(sys.argv[1]).read_text(), ["SourceCompiler." + name for name in names])
+          PYTHON

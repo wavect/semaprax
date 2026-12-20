@@ -186,3 +186,111 @@ class Live(unittest.TestCase):
             self.compare(old, source(pre="x == x || x + 1 > 0"))
         with self.assertRaisesRegex(ValueError, "changed positional types"):
             self.compare(old, source("x: bool", "x == true"))
+
+
+class ConstantArithmetic(unittest.TestCase):
+    @staticmethod
+    def literal(value):
+        return {
+            "kind": "int",
+            "type_id": "i64",
+            "ownership_mode": "value",
+            "value": str(value),
+        }
+
+    @classmethod
+    def op(cls, op, left, right):
+        return {
+            "kind": "binary",
+            "type_id": "i64",
+            "ownership_mode": "value",
+            "op": op,
+            "left": left,
+            "right": right,
+        }
+
+    def model(self):
+        obj = order.Contract.__new__(order.Contract)
+        obj.size = 0
+        obj.folded = False
+        obj.constants = set()
+        obj.slots = {}
+        return obj
+
+    def test_checked_constant_operations(self):
+        c = self.model()
+        for op, left, right, expected in [
+            ("+", 1, 2, 3),
+            ("-", 1, 2, -1),
+            ("*", 3, -2, -6),
+            ("/", -7, 3, -2),
+            ("%", -7, 3, -1),
+        ]:
+            value = c.parse(
+                self.op(op, self.literal(left), self.literal(right)), "i64"
+            )(())
+            self.assertEqual(value, expected)
+        self.assertTrue(c.folded)
+        self.assertIn(-1, c.constants)
+
+    def test_fail_closed_overflow_zero_and_variable(self):
+        for expr in (
+            self.op("+", self.literal(order.HI), self.literal(1)),
+            self.op("/", self.literal(1), self.literal(0)),
+            self.op("%", self.literal(order.LO), self.literal(-1)),
+            self.op(
+                "+",
+                {
+                    "kind": "place",
+                    "type_id": "i64",
+                    "ownership_mode": "value",
+                    "place": {"root": "x", "projections": []},
+                },
+                self.literal(1),
+            ),
+        ):
+            with self.assertRaises((ValueError, KeyError)):
+                self.model().parse(expr, "i64")
+
+
+@unittest.skipUnless(os.getenv("SPX"), "set SPX for checked constant arithmetic")
+class LiveConstantArithmetic(unittest.TestCase):
+    compare = Live.compare
+
+    def test_equivalent_and_changed_bounds(self):
+        old = source(pre="x < 3")
+        same = self.compare(old, source(pre="x < 1 + 2"))
+        self.assertEqual(same["status"], "compatible")
+        self.assertEqual(same["profile"], "semaprax.integer-order-constant.v1")
+        changed = self.compare(old, source(pre="x < 1 + 1"))
+        self.assertEqual(changed["witnesses"]["removed_input"]["args"], [2])
+        with self.assertRaises(ValueError):
+            self.compare(old, source(pre="x == x || x + 1 > 0"))
+
+    def test_removed_input_matches_checked_interpreter(self):
+        import regression
+
+        compiler = Path(os.environ["SPX"])
+        before, after = source(pre="x < 1 + 2"), source(pre="x < 1 + 1")
+        witness = self.compare(before, after)["witnesses"]["removed_input"]
+        self.assertEqual(witness["args"], [2])
+        for raw, expected in [(before, "returned"), (after, "failed")]:
+            graph, binary = order.review.compile_snapshot(compiler, raw)
+            snapshot, nodes, _ = order.impact.checked(graph, raw, binary)
+            with tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                (root / "probe.spx").write_bytes(raw)
+                outcome = regression.evaluate(
+                    compiler,
+                    root,
+                    raw,
+                    {"revision": snapshot["revision"]},
+                    nodes["rates.rate"],
+                    [str(value) for value in witness["args"]],
+                )["outcome"]
+                self.assertEqual(outcome["kind"], expected)
+                if expected == "failed":
+                    self.assertEqual(
+                        outcome["status"]["domain_id"], "semaprax.contract.v1"
+                    )
+                    self.assertEqual(outcome["status"]["code"], 1)

@@ -95,3 +95,15 @@ candidate bound, times one plus the combined contract node count.
 A refusal gives no compatibility verdict. The [live comparison](../../benchmarks/cross-language-v1/ailang/contracts/README.md)
 and finite-domain cross-checks exercise this argument. There is no
 machine-checked proof of the analyzer.
+
+## Constant-only arithmetic
+
+The additive `semaprax.integer-order-constant.v1` profile admits literal-only
+checked i64 `+`, `-`, `*`, `/` and `%` inside compared contract expressions.
+Every operand must itself be a literal-only checked expression. Variable
+arithmetic, calls and other shapes still refuse, including in dead branches.
+Each intermediate is checked in the signed i64 range. Division truncates
+toward zero. Division by zero and MIN / -1 (also for remainder) refuse.
+Folded values are included in the integer partition anchors. This does not
+establish general arithmetic equivalence or change the older profile on
+contracts without these arithmetic operations.

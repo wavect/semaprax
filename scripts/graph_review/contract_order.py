@@ -52,6 +52,7 @@ class Contract:
         )
         self.constants = {LO, HI}
         self.size = 0
+        self.folded = False
         self.slots = {p["id"]: (i, p["type_id"]) for i, p in enumerate(params)}
         require(
             len(self.slots) == len(params)
@@ -67,6 +68,51 @@ class Contract:
         require(type(trees) is list and len(trees) <= 32, "contract count")
         predicates = [self.parse(t, "bool") for t in trees]
         return lambda env: all(test(env) for test in predicates)
+
+    def constant(self, e, charge=True):
+        """Evaluate only checked i64 literal arithmetic, never variables or calls."""
+        if charge:
+            self.size += 1
+        require(
+            self.size <= 256
+            and e.get("type_id") == "i64"
+            and e.get("ownership_mode") == "value",
+            "constant node budget or type",
+        )
+        kind = e.get("kind")
+        if kind == "int":
+            value = e.get("value")
+            require(type(value) is str and len(value) <= 20, "signed literal")
+            n = int(value)
+            require(str(n) == value and LO <= n <= HI, "signed literal")
+            self.constants.add(n)
+            return n
+        if kind == "unary" and e.get("op") == "-":
+            n = -self.constant(e["value"])
+        else:
+            require(
+                kind == "binary" and e.get("op") in ("+", "-", "*", "/", "%"),
+                "outside comparison fragment",
+            )
+            left = self.constant(e["left"])
+            right = self.constant(e["right"])
+            op = e["op"]
+            if op == "+":
+                n = left + right
+            elif op == "-":
+                n = left - right
+            elif op == "*":
+                n = left * right
+            else:
+                require(
+                    right != 0 and not (left == LO and right == -1),
+                    "constant division failure",
+                )
+                q = (abs(left) // abs(right)) * (-1 if (left < 0) != (right < 0) else 1)
+                n = q if op == "/" else left - q * right
+        require(LO <= n <= HI, "constant overflow")
+        self.constants.add(n)
+        return n
 
     def parse(self, e, t):
         self.size += 1
@@ -95,14 +141,22 @@ class Contract:
             self.constants.add(v)
             return lambda env: v
         if kind == "unary":
-            if e["op"] == "-" and t == "i64" and e["value"]["kind"] == "int":
-                v = -self.parse(e["value"], "i64")(())
+            if e["op"] == "-" and t == "i64":
+                if e["value"]["kind"] == "int":
+                    v = -self.parse(e["value"], "i64")(())
+                else:
+                    self.folded = True
+                    v = -self.constant(e["value"])
                 require(LO <= v <= HI, "negation overflow")
                 self.constants.add(v)
                 return lambda env: v
             require(e["op"] == "!" and t == "bool", "unsupported unary")
             inner = self.parse(e["value"], "bool")
             return lambda env: not inner(env)
+        if kind == "binary" and t == "i64" and e.get("op") in ("+", "-", "*", "/", "%"):
+            self.folded = True
+            value = self.constant(e, charge=False)
+            return lambda env: value
         require(
             kind == "binary" and t == "bool" and e["op"] in OPS,
             "outside comparison fragment",
@@ -262,7 +316,9 @@ def generate(compiler, before, after, target):
     )
     return dict(
         schema="semaprax.contract-order.v1",
-        profile=PROFILE,
+        profile="semaprax.integer-order-constant.v1"
+        if any(model.folded for model in models)
+        else PROFILE,
         authority="none",
         scope="declared_positional_contracts_only",
         target=target,

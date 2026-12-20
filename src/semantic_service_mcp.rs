@@ -23,6 +23,11 @@ pub const MAX_SEMANTIC_SERVICE_MCP_REQUEST_BYTES: usize = MAX_SEMANTIC_SERVICE_R
 pub const MAX_SEMANTIC_SERVICE_MCP_RESPONSE_BYTES: usize =
     6 * MAX_SEMANTIC_SERVICE_RESPONSE_BYTES + 4096;
 
+const EDIT_TOOLS_CAPABILITY: &str = "semaprax.edit-tools.v1";
+const EDIT_STATUS: &str = "workspace__status_brief";
+const EDIT_APPLY: &str = "workspace__refresh_edits_brief";
+const EDIT_RECEIPT: &str = "workspace__refresh_receipt";
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Lifecycle {
     New,
@@ -35,6 +40,7 @@ enum Lifecycle {
 pub struct SemanticWorkspaceMcpSession {
     inner: SemanticWorkspaceStdioSession,
     lifecycle: Lifecycle,
+    edits_only: bool,
 }
 
 impl SemanticWorkspaceMcpSession {
@@ -60,6 +66,7 @@ impl SemanticWorkspaceMcpSession {
         Ok(Self {
             inner,
             lifecycle: Lifecycle::New,
+            edits_only: false,
         })
     }
 
@@ -101,7 +108,7 @@ impl SemanticWorkspaceMcpSession {
                 -32000,
                 "SPX-G548: semantic service MCP initialization is not complete".into(),
             )),
-            "tools/list" => list_tools(&params),
+            "tools/list" => list_tools(&params, self.edits_only),
             "tools/call" => return Some(self.call(&id, &params)),
             _ => Err((-32601, "method not found".into())),
         };
@@ -130,10 +137,26 @@ impl SemanticWorkspaceMcpSession {
                     .into(),
             ));
         }
+        // An unrelated capability must never narrow the ordinary catalogue.
+        // Confirm this specific request before advancing the lifecycle.
+        let mut capabilities = json!({"tools": {"listChanged": false}});
+        if let Some(selection) = params["capabilities"]
+            .get("experimental")
+            .and_then(|extensions| extensions.get(EDIT_TOOLS_CAPABILITY))
+        {
+            if selection != &json!({"only": true}) {
+                return Err((
+                    -32602,
+                    "semaprax.edit-tools.v1 requires exactly {only: true}".into(),
+                ));
+            }
+            capabilities["experimental"] = json!({ (EDIT_TOOLS_CAPABILITY): selection });
+            self.edits_only = true;
+        }
         self.lifecycle = Lifecycle::AwaitingInitialized;
         Ok(json!({
             "protocolVersion": SEMANTIC_SERVICE_MCP_PROTOCOL_VERSION,
-            "capabilities": {"tools": {"listChanged": false}},
+            "capabilities": capabilities,
             "serverInfo": {"name": "semaprax-semantic-service", "version": env!("CARGO_PKG_VERSION")},
             "instructions": format!("Protocol schema: {SEMANTIC_SERVICE_MCP_SCHEMA}. Authority-free single-client semantic service. Startup reads exactly one Project; tools have no filesystem, process, network, commit, publication, or path-selection authority.")
         }))
@@ -146,7 +169,7 @@ impl SemanticWorkspaceMcpSession {
         let method = match params
             .get("name")
             .and_then(Value::as_str)
-            .and_then(tool_method)
+            .and_then(|name| tool_method(name, self.edits_only))
         {
             Some(method) => method,
             None => return rpc_error(id, -32602, "unknown semantic service tool name"),
@@ -236,7 +259,7 @@ fn decode(frame: &[u8]) -> Result<Request, (i64, String)> {
     Request::from_members(object, "id must be a bounded string or integer")
 }
 
-fn list_tools(params: &Map<String, Value>) -> RpcResult {
+fn list_tools(params: &Map<String, Value>, edits_only: bool) -> RpcResult {
     checked_parameters(params, &["cursor"])?;
     if params.contains_key("cursor") {
         return Err((
@@ -244,11 +267,12 @@ fn list_tools(params: &Map<String, Value>) -> RpcResult {
             "semantic service tool catalogue has one page".into(),
         ));
     }
-    Ok(json!({"tools": tools()}))
+    let listed = if edits_only { edit_tools() } else { tools() };
+    Ok(json!({"tools": listed}))
 }
 
 fn tools() -> Vec<Value> {
-    vec![
+    let mut all = vec![
         tool(
             "service__protocol",
             "Report the closed semantic service protocol, limits, and nonclaims.",
@@ -375,7 +399,50 @@ fn tools() -> Vec<Value> {
                 "additionalProperties":false
             }),
         ),
+        tool(
+            "workspace__refresh_edits",
+            "Refresh retained sources using original-byte UTF-8 edits bound to the active workspace revision.",
+            refresh_edits_schema(),
+        ),
+    ];
+    all.extend(edit_tools());
+    all
+}
+
+fn edit_tools() -> Vec<Value> {
+    vec![
+        tool(
+            EDIT_STATUS,
+            "Read the active revision and latest refresh receipt digest without returning a full snapshot.",
+            json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
+        ),
+        tool(
+            EDIT_APPLY,
+            "Apply retained-source edits and return the new revision, reuse flag and receipt digest.",
+            refresh_edits_schema(),
+        ),
+        tool(
+            EDIT_RECEIPT,
+            "Recover the full latest refresh result by its exact revision and receipt digest.",
+            json!({"type":"object","properties":{"expected_workspace_revision":{"type":"string"},"receipt_digest":{"type":"string"}},"required":["expected_workspace_revision","receipt_digest"],"additionalProperties":false}),
+        ),
     ]
+}
+
+fn refresh_edits_schema() -> Value {
+    json!({
+        "type":"object",
+        "properties":{
+            "expected_workspace_revision":{"type":"string"},
+            "edits":{"type":"array","minItems":1,"maxItems":crate::semantic_service_transport::MAX_EDITS,"items":{
+                "type":"object",
+                "properties":{"path":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"end":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"text":{"type":"string"}},
+                "required":["path","start","end","text"],"additionalProperties":false
+            }}
+        },
+        "required":["expected_workspace_revision","edits"],
+        "additionalProperties":false
+    })
 }
 
 fn tool(name: &str, description: &str, input_schema: Value) -> Value {
@@ -396,8 +463,12 @@ fn receipt_schema(required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
 }
 
-fn tool_method(name: &str) -> Option<&'static str> {
+fn tool_method(name: &str, edits_only: bool) -> Option<&'static str> {
     match name {
+        EDIT_STATUS => Some("workspace/status-brief"),
+        EDIT_APPLY => Some("workspace/refresh-edits-brief"),
+        EDIT_RECEIPT => Some("workspace/refresh-receipt"),
+        _ if edits_only => None,
         "service__protocol" => Some("service/protocol"),
         "workspace__status" => Some("workspace/status"),
         "workspace__query" => Some("workspace/query"),
@@ -420,6 +491,7 @@ fn tool_method(name: &str) -> Option<&'static str> {
         "workspace__compare_patch_receipt_set" => Some("workspace/compare-patch-receipt-set"),
         "workspace__compact_projection" => Some("workspace/compact-projection"),
         "workspace__refresh" => Some("workspace/refresh"),
+        "workspace__refresh_edits" => Some("workspace/refresh-edits"),
         _ => None,
     }
 }

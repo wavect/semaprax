@@ -1,0 +1,2023 @@
+{
+  "examples": [
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 2984,
+            "cl100k_base": 1108,
+            "o200k_base": 1127,
+            "sha256": "sha256:dc2b86b1bfc04e77c473b8c85edd2a00137305923682bbf8d1591dabeac0dae7"
+          },
+          "packet": {
+            "bytes": 4077,
+            "cl100k_base": 1228,
+            "o200k_base": 1233,
+            "sha256": "sha256:55ef9141cf86590fcfd580cb10ce984d2d2ae3dc5f857ce25ff23d8d35a6cc2f"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 2984,
+            "cl100k_base": 1108,
+            "o200k_base": 1127,
+            "sha256": "sha256:dc2b86b1bfc04e77c473b8c85edd2a00137305923682bbf8d1591dabeac0dae7"
+          },
+          "packet": {
+            "bytes": 4077,
+            "cl100k_base": 1228,
+            "o200k_base": 1233,
+            "sha256": "sha256:55ef9141cf86590fcfd580cb10ce984d2d2ae3dc5f857ce25ff23d8d35a6cc2f"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/banking_ledger.spx",
+      "raw": {
+        "bytes": 3823,
+        "cl100k_base": 1051,
+        "o200k_base": 1056,
+        "sha256": "sha256:d328b8a763161c6ff3107b1d0d6ee874009080c96e89f2454934fb97227c12d6"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 780,
+            "cl100k_base": 319,
+            "o200k_base": 324,
+            "sha256": "sha256:ee3eef2d57194fb3bb95bd961e8083d60fa94dffbe6bceffa0ada1646a446afe"
+          },
+          "packet": {
+            "bytes": 917,
+            "cl100k_base": 369,
+            "o200k_base": 369,
+            "sha256": "sha256:16455e31604cc5b6fa2758177fe14d72d46d058ffe72c502c5be4511dc089069"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 780,
+            "cl100k_base": 319,
+            "o200k_base": 324,
+            "sha256": "sha256:ee3eef2d57194fb3bb95bd961e8083d60fa94dffbe6bceffa0ada1646a446afe"
+          },
+          "packet": {
+            "bytes": 917,
+            "cl100k_base": 369,
+            "o200k_base": 369,
+            "sha256": "sha256:16455e31604cc5b6fa2758177fe14d72d46d058ffe72c502c5be4511dc089069"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/bytes_u8.spx",
+      "raw": {
+        "bytes": 765,
+        "cl100k_base": 281,
+        "o200k_base": 281,
+        "sha256": "sha256:d415518d7ae1fb50bfbdbeede4567040901c366b881daf4daddce9bfa380c8f9"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 552,
+            "cl100k_base": 213,
+            "o200k_base": 217,
+            "sha256": "sha256:181d8df07e051585b77abd6a049c799487e7c46b213ee3fdef6c7432a37bf4cb"
+          },
+          "packet": {
+            "bytes": 765,
+            "cl100k_base": 284,
+            "o200k_base": 284,
+            "sha256": "sha256:cf407b01cf679d4b7d05aaf93c36ecd573d812d1f2ea96b0d074daa08bfe35e2"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 552,
+            "cl100k_base": 213,
+            "o200k_base": 217,
+            "sha256": "sha256:181d8df07e051585b77abd6a049c799487e7c46b213ee3fdef6c7432a37bf4cb"
+          },
+          "packet": {
+            "bytes": 765,
+            "cl100k_base": 284,
+            "o200k_base": 284,
+            "sha256": "sha256:cf407b01cf679d4b7d05aaf93c36ecd573d812d1f2ea96b0d074daa08bfe35e2"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/calculator.spx",
+      "raw": {
+        "bytes": 606,
+        "cl100k_base": 198,
+        "o200k_base": 198,
+        "sha256": "sha256:765ab644f7a0896147fec60d3b3dbc4548b39ed8999a104e7b1845c947237a39"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 707,
+            "cl100k_base": 261,
+            "o200k_base": 265,
+            "sha256": "sha256:bd8ddd99a46a6fbf7fb0d82ddee5932f8735f422e22e52c69b94dc15f3db62ed"
+          },
+          "packet": {
+            "bytes": 833,
+            "cl100k_base": 306,
+            "o200k_base": 307,
+            "sha256": "sha256:2825385b51aec6f7a9a8199f961da61a0a967412688ff525086054768ab9ef9e"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 707,
+            "cl100k_base": 261,
+            "o200k_base": 265,
+            "sha256": "sha256:bd8ddd99a46a6fbf7fb0d82ddee5932f8735f422e22e52c69b94dc15f3db62ed"
+          },
+          "packet": {
+            "bytes": 833,
+            "cl100k_base": 306,
+            "o200k_base": 307,
+            "sha256": "sha256:2825385b51aec6f7a9a8199f961da61a0a967412688ff525086054768ab9ef9e"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/chars.spx",
+      "raw": {
+        "bytes": 680,
+        "cl100k_base": 216,
+        "o200k_base": 217,
+        "sha256": "sha256:a3d98cc2aba57843b54798ccf9adeeba88bfc1ca619426e928fad7b9143cbfe6"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 552,
+            "cl100k_base": 194,
+            "o200k_base": 196,
+            "sha256": "sha256:1b40fab872e1d80bbc5a3258e5e23c2ad3161d6327e3dfa5a83ff616d4f4f03f"
+          },
+          "packet": {
+            "bytes": 669,
+            "cl100k_base": 230,
+            "o200k_base": 230,
+            "sha256": "sha256:5eb553f750e6b907c286fc07022cd121a8d346c7a82e347196bb2041d293b704"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 552,
+            "cl100k_base": 194,
+            "o200k_base": 196,
+            "sha256": "sha256:1b40fab872e1d80bbc5a3258e5e23c2ad3161d6327e3dfa5a83ff616d4f4f03f"
+          },
+          "packet": {
+            "bytes": 669,
+            "cl100k_base": 230,
+            "o200k_base": 230,
+            "sha256": "sha256:5eb553f750e6b907c286fc07022cd121a8d346c7a82e347196bb2041d293b704"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/classes.spx",
+      "raw": {
+        "bytes": 531,
+        "cl100k_base": 152,
+        "o200k_base": 152,
+        "sha256": "sha256:c507d47d868f76266f41340f2d1f77b98df12ede2841cb3904de8739bcfb428d"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 354,
+            "cl100k_base": 130,
+            "o200k_base": 130,
+            "sha256": "sha256:cac14557a57483935ff8cbe4a2906a10932f77a8e20c6f2687ba2cc595cd8b46"
+          },
+          "packet": {
+            "bytes": 382,
+            "cl100k_base": 149,
+            "o200k_base": 149,
+            "sha256": "sha256:16b00874556b4c4f632bcad3e33fc0ddd3dca1051df7cf53bf0a1943afec35e1"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 354,
+            "cl100k_base": 130,
+            "o200k_base": 130,
+            "sha256": "sha256:cac14557a57483935ff8cbe4a2906a10932f77a8e20c6f2687ba2cc595cd8b46"
+          },
+          "packet": {
+            "bytes": 382,
+            "cl100k_base": 149,
+            "o200k_base": 149,
+            "sha256": "sha256:16b00874556b4c4f632bcad3e33fc0ddd3dca1051df7cf53bf0a1943afec35e1"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/control_flow.spx",
+      "raw": {
+        "bytes": 262,
+        "cl100k_base": 84,
+        "o200k_base": 84,
+        "sha256": "sha256:9b52dc9cd13fffe257a44313fea0b6f414fb94c5260fd30a9f96100f21c0b391"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 329,
+            "cl100k_base": 123,
+            "o200k_base": 124,
+            "sha256": "sha256:6d6fa68479ffa83193cc4300e9a2ab2bc1e5c455dbc6700074fddfe1c1d0d99d"
+          },
+          "packet": {
+            "bytes": 390,
+            "cl100k_base": 143,
+            "o200k_base": 143,
+            "sha256": "sha256:099a7bd56c78bc64f9b2d6f054f55267413f6ff148611695b8b1be0b7db3e7b9"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 329,
+            "cl100k_base": 123,
+            "o200k_base": 124,
+            "sha256": "sha256:6d6fa68479ffa83193cc4300e9a2ab2bc1e5c455dbc6700074fddfe1c1d0d99d"
+          },
+          "packet": {
+            "bytes": 390,
+            "cl100k_base": 143,
+            "o200k_base": 143,
+            "sha256": "sha256:099a7bd56c78bc64f9b2d6f054f55267413f6ff148611695b8b1be0b7db3e7b9"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/effects.spx",
+      "raw": {
+        "bytes": 267,
+        "cl100k_base": 78,
+        "o200k_base": 78,
+        "sha256": "sha256:3d259c76a03ddabc8d201ef8792d1279b9888e32d733904e542379b6716d7889"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 645,
+            "cl100k_base": 274,
+            "o200k_base": 276,
+            "sha256": "sha256:52d728cfa700f3b6a93100701c516155c1709d8f900d43b12ba04447a4446575"
+          },
+          "packet": {
+            "bytes": 799,
+            "cl100k_base": 288,
+            "o200k_base": 287,
+            "sha256": "sha256:37da8bf092928d939819d78638f9c42d5bcb458ec70a86ef4bc6baafb14c1fff"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 645,
+            "cl100k_base": 274,
+            "o200k_base": 276,
+            "sha256": "sha256:52d728cfa700f3b6a93100701c516155c1709d8f900d43b12ba04447a4446575"
+          },
+          "packet": {
+            "bytes": 799,
+            "cl100k_base": 288,
+            "o200k_base": 287,
+            "sha256": "sha256:37da8bf092928d939819d78638f9c42d5bcb458ec70a86ef4bc6baafb14c1fff"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/explicit_mutation.spx",
+      "raw": {
+        "bytes": 660,
+        "cl100k_base": 203,
+        "o200k_base": 203,
+        "sha256": "sha256:6443544d2e17faba4f1171b33045ee1ea6242e9763b818c3cf1a3634fde6ae45"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 2560,
+            "cl100k_base": 1005,
+            "o200k_base": 1011,
+            "sha256": "sha256:619d5b8a06fd6cc6a023e6a66fc22afd50316668d782e4121cfbfb8b99dbd5be"
+          },
+          "packet": {
+            "bytes": 3342,
+            "cl100k_base": 1142,
+            "o200k_base": 1140,
+            "sha256": "sha256:d76fe930920bf7da1782f13797b8cd32b06e9e80a9d59814b921504093dae7a7"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 2560,
+            "cl100k_base": 1005,
+            "o200k_base": 1011,
+            "sha256": "sha256:619d5b8a06fd6cc6a023e6a66fc22afd50316668d782e4121cfbfb8b99dbd5be"
+          },
+          "packet": {
+            "bytes": 3342,
+            "cl100k_base": 1142,
+            "o200k_base": 1140,
+            "sha256": "sha256:d76fe930920bf7da1782f13797b8cd32b06e9e80a9d59814b921504093dae7a7"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/expression_evaluator.spx",
+      "raw": {
+        "bytes": 3096,
+        "cl100k_base": 972,
+        "o200k_base": 970,
+        "sha256": "sha256:f00c22ed4123c997e315a57380bcb777565b06eb9ab25575226af3ea4f501a6b"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 1090,
+            "cl100k_base": 431,
+            "o200k_base": 438,
+            "sha256": "sha256:e576254e969c1e7c3f3312a5f291ebea5d1ca192aa80b2d542a1c55c62daba71"
+          },
+          "packet": {
+            "bytes": 1315,
+            "cl100k_base": 459,
+            "o200k_base": 459,
+            "sha256": "sha256:4ad794b8a70d0a0e28c03fb0035126af865d1deb189cd6a13080c8afd38efbd0"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 1090,
+            "cl100k_base": 431,
+            "o200k_base": 438,
+            "sha256": "sha256:e576254e969c1e7c3f3312a5f291ebea5d1ca192aa80b2d542a1c55c62daba71"
+          },
+          "packet": {
+            "bytes": 1315,
+            "cl100k_base": 459,
+            "o200k_base": 459,
+            "sha256": "sha256:4ad794b8a70d0a0e28c03fb0035126af865d1deb189cd6a13080c8afd38efbd0"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/field_mutation.spx",
+      "raw": {
+        "bytes": 1143,
+        "cl100k_base": 350,
+        "o200k_base": 350,
+        "sha256": "sha256:3cbc14d2db97ace9b70d364c95ecbbacf62c40541db84d9ec60a8339986bbe4c"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 784,
+            "cl100k_base": 310,
+            "o200k_base": 316,
+            "sha256": "sha256:61c1f3c634f99e624fc725b4ff9a7000679c9dfc14585ab1472f5eaa2d14f74b"
+          },
+          "packet": {
+            "bytes": 1011,
+            "cl100k_base": 348,
+            "o200k_base": 349,
+            "sha256": "sha256:79dbf41804d6ea987c2fb38fea50209998c9aa379742b00ab9b911e8f31de613"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 784,
+            "cl100k_base": 310,
+            "o200k_base": 316,
+            "sha256": "sha256:61c1f3c634f99e624fc725b4ff9a7000679c9dfc14585ab1472f5eaa2d14f74b"
+          },
+          "packet": {
+            "bytes": 1011,
+            "cl100k_base": 348,
+            "o200k_base": 349,
+            "sha256": "sha256:79dbf41804d6ea987c2fb38fea50209998c9aa379742b00ab9b911e8f31de613"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/floats.spx",
+      "raw": {
+        "bytes": 856,
+        "cl100k_base": 261,
+        "o200k_base": 262,
+        "sha256": "sha256:7602ff59012d1c54dd5cbc43e78972638731dae57a78516976fc4d57642ea79e"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 14732,
+            "cl100k_base": 5229,
+            "o200k_base": 5231,
+            "sha256": "sha256:3024cc86149bf47eb8feb94e5dfa404d49f67bb63f854a2b4a1ad433139ad245"
+          },
+          "packet": {
+            "bytes": 19945,
+            "cl100k_base": 7657,
+            "o200k_base": 7665,
+            "sha256": "sha256:ca23d6999761dd8d1d407f2cf26b2e8a5b20fcfebbdc0b256ebdf77f6baa987c"
+          },
+          "selected": "dictionary"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 14732,
+            "cl100k_base": 5229,
+            "o200k_base": 5231,
+            "sha256": "sha256:3024cc86149bf47eb8feb94e5dfa404d49f67bb63f854a2b4a1ad433139ad245"
+          },
+          "packet": {
+            "bytes": 19945,
+            "cl100k_base": 7657,
+            "o200k_base": 7665,
+            "sha256": "sha256:ca23d6999761dd8d1d407f2cf26b2e8a5b20fcfebbdc0b256ebdf77f6baa987c"
+          },
+          "selected": "dictionary"
+        }
+      },
+      "file": "examples/http_app_routing.spx",
+      "raw": {
+        "bytes": 19396,
+        "cl100k_base": 7235,
+        "o200k_base": 7230,
+        "sha256": "sha256:f22c8275a455fa8b0a232aa923c5f8ccbd4ee6ed4317173d8979f213b3aa575c"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 1001,
+            "cl100k_base": 424,
+            "o200k_base": 430,
+            "sha256": "sha256:e62c5321c189baaa82ed9d213e1a549c876a1476f65973a9231df99480b54e5f"
+          },
+          "packet": {
+            "bytes": 1355,
+            "cl100k_base": 496,
+            "o200k_base": 499,
+            "sha256": "sha256:536107a04e6061615d8a3bc264935f96f454624805e23cab7b4435ed1746c5b4"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 1001,
+            "cl100k_base": 424,
+            "o200k_base": 430,
+            "sha256": "sha256:e62c5321c189baaa82ed9d213e1a549c876a1476f65973a9231df99480b54e5f"
+          },
+          "packet": {
+            "bytes": 1355,
+            "cl100k_base": 496,
+            "o200k_base": 499,
+            "sha256": "sha256:536107a04e6061615d8a3bc264935f96f454624805e23cab7b4435ed1746c5b4"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/inheritance.spx",
+      "raw": {
+        "bytes": 1161,
+        "cl100k_base": 377,
+        "o200k_base": 380,
+        "sha256": "sha256:e906bc9912c52e3e17b10587725b01e3b8a835a22e9f1850acac01f795d46f05"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 849,
+            "cl100k_base": 353,
+            "o200k_base": 361,
+            "sha256": "sha256:178e9c1c86045619bc9c2d05a428ebf873f0b4d5d7785dc472c8613a37b9e852"
+          },
+          "packet": {
+            "bytes": 995,
+            "cl100k_base": 383,
+            "o200k_base": 386,
+            "sha256": "sha256:fb5b0d9b34500a9daab61381db5f3306b755cdaf86f7df47020c341040b3f628"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 849,
+            "cl100k_base": 353,
+            "o200k_base": 361,
+            "sha256": "sha256:178e9c1c86045619bc9c2d05a428ebf873f0b4d5d7785dc472c8613a37b9e852"
+          },
+          "packet": {
+            "bytes": 995,
+            "cl100k_base": 383,
+            "o200k_base": 386,
+            "sha256": "sha256:fb5b0d9b34500a9daab61381db5f3306b755cdaf86f7df47020c341040b3f628"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/integers_i32.spx",
+      "raw": {
+        "bytes": 850,
+        "cl100k_base": 297,
+        "o200k_base": 300,
+        "sha256": "sha256:b9e67803db49037e826b84278927e5fc77bde11dd8e36a4545d2abc2967da6f1"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 1355,
+            "cl100k_base": 564,
+            "o200k_base": 574,
+            "sha256": "sha256:9511b86cdb38449a5a687a31c2a2857e2cdff39131eb11064a108744a43358b3"
+          },
+          "packet": {
+            "bytes": 1707,
+            "cl100k_base": 570,
+            "o200k_base": 571,
+            "sha256": "sha256:047171a818da29a589cc6618b1fe77ad38d32a2477b2c75ac0726288158fcfec"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 1355,
+            "cl100k_base": 564,
+            "o200k_base": 574,
+            "sha256": "sha256:9511b86cdb38449a5a687a31c2a2857e2cdff39131eb11064a108744a43358b3"
+          },
+          "packet": {
+            "bytes": 1707,
+            "cl100k_base": 570,
+            "o200k_base": 571,
+            "sha256": "sha256:047171a818da29a589cc6618b1fe77ad38d32a2477b2c75ac0726288158fcfec"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/iterator-operations.spx",
+      "raw": {
+        "bytes": 1546,
+        "cl100k_base": 461,
+        "o200k_base": 462,
+        "sha256": "sha256:f36d5b83eeb25ed23af0e5249f6fcb4e7235a8186ffed5e49019e9ae1e4f5c93"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 2108,
+            "cl100k_base": 810,
+            "o200k_base": 818,
+            "sha256": "sha256:61b7610f7eb35d218e14bbda142dfb3c498a788d529f717bbbbf78206bf06c30"
+          },
+          "packet": {
+            "bytes": 2801,
+            "cl100k_base": 948,
+            "o200k_base": 948,
+            "sha256": "sha256:664486df39886bb2f48e3eea44c79a5d0cb6d60055079c1d1cf510d914ca8c95"
+          },
+          "selected": "dictionary"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 2108,
+            "cl100k_base": 810,
+            "o200k_base": 818,
+            "sha256": "sha256:61b7610f7eb35d218e14bbda142dfb3c498a788d529f717bbbbf78206bf06c30"
+          },
+          "packet": {
+            "bytes": 2801,
+            "cl100k_base": 948,
+            "o200k_base": 948,
+            "sha256": "sha256:664486df39886bb2f48e3eea44c79a5d0cb6d60055079c1d1cf510d914ca8c95"
+          },
+          "selected": "dictionary"
+        }
+      },
+      "file": "examples/lazy-iterator-adapters.spx",
+      "raw": {
+        "bytes": 2623,
+        "cl100k_base": 831,
+        "o200k_base": 830,
+        "sha256": "sha256:6179798af80e78ba241102c63dfde0afc65a8deca59af8e1d7fd03625b8349a2"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 482,
+            "cl100k_base": 161,
+            "o200k_base": 163,
+            "sha256": "sha256:5584237032b28b41b4715afec4104922b428095be0b7b5e7deda8076025336a3"
+          },
+          "packet": {
+            "bytes": 600,
+            "cl100k_base": 183,
+            "o200k_base": 182,
+            "sha256": "sha256:0e0f143b8171a11ac7238d7ea419f37906eed1da55003499fce9b29cc4e24b67"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 482,
+            "cl100k_base": 161,
+            "o200k_base": 163,
+            "sha256": "sha256:5584237032b28b41b4715afec4104922b428095be0b7b5e7deda8076025336a3"
+          },
+          "packet": {
+            "bytes": 600,
+            "cl100k_base": 183,
+            "o200k_base": 182,
+            "sha256": "sha256:0e0f143b8171a11ac7238d7ea419f37906eed1da55003499fce9b29cc4e24b67"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/lifecycle.spx",
+      "raw": {
+        "bytes": 463,
+        "cl100k_base": 109,
+        "o200k_base": 109,
+        "sha256": "sha256:8a7dab03d5740b6048beacdb7cc2be5558bdd5037ef04a93f16314305987d993"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 1788,
+            "cl100k_base": 813,
+            "o200k_base": 826,
+            "sha256": "sha256:75cca6fb71df920909fff80da40df143bbee02e1c4ee6a557a775d7722d5ebde"
+          },
+          "packet": {
+            "bytes": 2417,
+            "cl100k_base": 831,
+            "o200k_base": 832,
+            "sha256": "sha256:b2b747a7e096e8e8b9f3c6fc1e2cb365ac4437b843be288fe514458cfd3e6f72"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 1788,
+            "cl100k_base": 813,
+            "o200k_base": 826,
+            "sha256": "sha256:75cca6fb71df920909fff80da40df143bbee02e1c4ee6a557a775d7722d5ebde"
+          },
+          "packet": {
+            "bytes": 2417,
+            "cl100k_base": 831,
+            "o200k_base": 832,
+            "sha256": "sha256:b2b747a7e096e8e8b9f3c6fc1e2cb365ac4437b843be288fe514458cfd3e6f72"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/math_algorithms.spx",
+      "raw": {
+        "bytes": 2221,
+        "cl100k_base": 714,
+        "o200k_base": 715,
+        "sha256": "sha256:c6ae054597449ab88c7526cbf1a9ae39e182c8a24663e459163e0340f3f86e58"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 344,
+            "cl100k_base": 138,
+            "o200k_base": 139,
+            "sha256": "sha256:4293735f9f5db4f2ad2825ce94f88252ec2cd3e68e5f9f8e4d6bbbb826a6861d"
+          },
+          "packet": {
+            "bytes": 383,
+            "cl100k_base": 148,
+            "o200k_base": 149,
+            "sha256": "sha256:e635130b75c6d442c611bb32aac31b8242897c681e54ca7f78a33d0665431833"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 344,
+            "cl100k_base": 138,
+            "o200k_base": 139,
+            "sha256": "sha256:4293735f9f5db4f2ad2825ce94f88252ec2cd3e68e5f9f8e4d6bbbb826a6861d"
+          },
+          "packet": {
+            "bytes": 383,
+            "cl100k_base": 148,
+            "o200k_base": 149,
+            "sha256": "sha256:e635130b75c6d442c611bb32aac31b8242897c681e54ca7f78a33d0665431833"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/meaning.spx",
+      "raw": {
+        "bytes": 261,
+        "cl100k_base": 86,
+        "o200k_base": 86,
+        "sha256": "sha256:1fb88e08199754dcfbe3c0f795bd19168130c542ab47e9d62e6fb6bb68ca94b7"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 322,
+            "cl100k_base": 117,
+            "o200k_base": 117,
+            "sha256": "sha256:8d67ae483fa38d475765f724e17fd34eaa3cde04da3db4c00c4374603976b1c5"
+          },
+          "packet": {
+            "bytes": 377,
+            "cl100k_base": 142,
+            "o200k_base": 142,
+            "sha256": "sha256:a5299ea5833cd29091beaf52f9ad0b8b18a0ea82c31a25b6e9c9852bea4c25cd"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 322,
+            "cl100k_base": 117,
+            "o200k_base": 117,
+            "sha256": "sha256:8d67ae483fa38d475765f724e17fd34eaa3cde04da3db4c00c4374603976b1c5"
+          },
+          "packet": {
+            "bytes": 377,
+            "cl100k_base": 142,
+            "o200k_base": 142,
+            "sha256": "sha256:a5299ea5833cd29091beaf52f9ad0b8b18a0ea82c31a25b6e9c9852bea4c25cd"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/native_callable.spx",
+      "raw": {
+        "bytes": 249,
+        "cl100k_base": 68,
+        "o200k_base": 68,
+        "sha256": "sha256:f0ef2939a8eae68efe507a9bc4da44b2c10a5e11ca6e2a5ebef68c78f8279925"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 1128,
+            "cl100k_base": 515,
+            "o200k_base": 518,
+            "sha256": "sha256:a964ff1d7fc11e4629d984358e36cec2725b029eb9e1aec7fba43511ffcd6d86"
+          },
+          "packet": {
+            "bytes": 1443,
+            "cl100k_base": 604,
+            "o200k_base": 605,
+            "sha256": "sha256:b2c64b9a09d422ce0b1fb6b1c831a32ea6ae13c383888d93d0248bab568b831d"
+          },
+          "selected": "dictionary"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 1128,
+            "cl100k_base": 515,
+            "o200k_base": 518,
+            "sha256": "sha256:a964ff1d7fc11e4629d984358e36cec2725b029eb9e1aec7fba43511ffcd6d86"
+          },
+          "packet": {
+            "bytes": 1443,
+            "cl100k_base": 604,
+            "o200k_base": 605,
+            "sha256": "sha256:b2c64b9a09d422ce0b1fb6b1c831a32ea6ae13c383888d93d0248bab568b831d"
+          },
+          "selected": "dictionary"
+        }
+      },
+      "file": "examples/net_http_get.spx",
+      "raw": {
+        "bytes": 1307,
+        "cl100k_base": 520,
+        "o200k_base": 520,
+        "sha256": "sha256:37f5070e2f3eec71ee19bd3b4f32b12a9eca509a1660f367133034cafe4bc780"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 3157,
+            "cl100k_base": 1181,
+            "o200k_base": 1198,
+            "sha256": "sha256:2e86944a8151027e80622e0eb62e166b7f8bc3f90cd0cdd304d0ddb6a72eeeb3"
+          },
+          "packet": {
+            "bytes": 4463,
+            "cl100k_base": 1341,
+            "o200k_base": 1335,
+            "sha256": "sha256:3afa7eed7ad75a2555491e4063a139a232fd88999938856094b8b0fcfd3a1ce2"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 3157,
+            "cl100k_base": 1181,
+            "o200k_base": 1198,
+            "sha256": "sha256:2e86944a8151027e80622e0eb62e166b7f8bc3f90cd0cdd304d0ddb6a72eeeb3"
+          },
+          "packet": {
+            "bytes": 4463,
+            "cl100k_base": 1341,
+            "o200k_base": 1335,
+            "sha256": "sha256:3afa7eed7ad75a2555491e4063a139a232fd88999938856094b8b0fcfd3a1ce2"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/order_lifecycle.spx",
+      "raw": {
+        "bytes": 4157,
+        "cl100k_base": 1120,
+        "o200k_base": 1114,
+        "sha256": "sha256:84f7cc3f7e62be18e95f0e32ece0e2d10e4079946c76928667a594c20129e1ba"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 471,
+            "cl100k_base": 166,
+            "o200k_base": 168,
+            "sha256": "sha256:b48bd6c61206d6887da9371ab7b34e6f3b02febd84c92139e80b3025228f1d21"
+          },
+          "packet": {
+            "bytes": 591,
+            "cl100k_base": 208,
+            "o200k_base": 208,
+            "sha256": "sha256:f5aa97eadbf5a55fb521359080dbbaea8f6feb6a3cfd0cf8b3f0b1719f95bf1b"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 471,
+            "cl100k_base": 166,
+            "o200k_base": 168,
+            "sha256": "sha256:b48bd6c61206d6887da9371ab7b34e6f3b02febd84c92139e80b3025228f1d21"
+          },
+          "packet": {
+            "bytes": 591,
+            "cl100k_base": 208,
+            "o200k_base": 208,
+            "sha256": "sha256:f5aa97eadbf5a55fb521359080dbbaea8f6feb6a3cfd0cf8b3f0b1719f95bf1b"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/ownership.spx",
+      "raw": {
+        "bytes": 446,
+        "cl100k_base": 126,
+        "o200k_base": 126,
+        "sha256": "sha256:fb088ed2761a7ddbd868e63cf425a3bf9ac634c6f5e51b853de79d053115e2c1"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 1280,
+            "cl100k_base": 462,
+            "o200k_base": 461,
+            "sha256": "sha256:aa7a4240522fbdd4c76d4f717b105c15e086d7f5559a0806c1e71422bcd308ea"
+          },
+          "packet": {
+            "bytes": 1494,
+            "cl100k_base": 502,
+            "o200k_base": 503,
+            "sha256": "sha256:b1b432c887c7748eeea9950ab889443bb95fd0956da73f39b2512cc359938a66"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 1280,
+            "cl100k_base": 462,
+            "o200k_base": 461,
+            "sha256": "sha256:aa7a4240522fbdd4c76d4f717b105c15e086d7f5559a0806c1e71422bcd308ea"
+          },
+          "packet": {
+            "bytes": 1494,
+            "cl100k_base": 502,
+            "o200k_base": 503,
+            "sha256": "sha256:b1b432c887c7748eeea9950ab889443bb95fd0956da73f39b2512cc359938a66"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/record_rules.spx",
+      "raw": {
+        "bytes": 1323,
+        "cl100k_base": 388,
+        "o200k_base": 385,
+        "sha256": "sha256:53b45d9f4c9d2dcfae0cae8d652e0e3287bacdf6f4fbfc4e4222e70c3cb8a7fb"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 737,
+            "cl100k_base": 279,
+            "o200k_base": 281,
+            "sha256": "sha256:15b2417dfbb7998bfc58524c906e1d8dd7985707322e6d8c33abd9878127bf71"
+          },
+          "packet": {
+            "bytes": 913,
+            "cl100k_base": 315,
+            "o200k_base": 315,
+            "sha256": "sha256:cc7f424d3f0547c55e9f729b893a800de6f4edbdce5cc5edce14944621144f88"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 737,
+            "cl100k_base": 279,
+            "o200k_base": 281,
+            "sha256": "sha256:15b2417dfbb7998bfc58524c906e1d8dd7985707322e6d8c33abd9878127bf71"
+          },
+          "packet": {
+            "bytes": 913,
+            "cl100k_base": 315,
+            "o200k_base": 315,
+            "sha256": "sha256:cc7f424d3f0547c55e9f729b893a800de6f4edbdce5cc5edce14944621144f88"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/records.spx",
+      "raw": {
+        "bytes": 760,
+        "cl100k_base": 225,
+        "o200k_base": 225,
+        "sha256": "sha256:212904079c657948deeb65551593312d8e6b4c427a35827674db051765e3e1b4"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 532,
+            "cl100k_base": 249,
+            "o200k_base": 252,
+            "sha256": "sha256:48499620803b6a5c92daab2aad3251bf470fa0d67abf37735b76a6a777b4155a"
+          },
+          "packet": {
+            "bytes": 641,
+            "cl100k_base": 291,
+            "o200k_base": 292,
+            "sha256": "sha256:91bb9e7c4ab275a3df56dfc14e9e54112c00807d236591fb7f6f1b33dd623622"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 532,
+            "cl100k_base": 249,
+            "o200k_base": 252,
+            "sha256": "sha256:48499620803b6a5c92daab2aad3251bf470fa0d67abf37735b76a6a777b4155a"
+          },
+          "packet": {
+            "bytes": 641,
+            "cl100k_base": 291,
+            "o200k_base": 292,
+            "sha256": "sha256:91bb9e7c4ab275a3df56dfc14e9e54112c00807d236591fb7f6f1b33dd623622"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/refutable_match.spx",
+      "raw": {
+        "bytes": 507,
+        "cl100k_base": 211,
+        "o200k_base": 211,
+        "sha256": "sha256:3b1c1d5cf9b1309beab8f93491194337e8a931fdc94738f29d5b1c3d227e0464"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 1005,
+            "cl100k_base": 328,
+            "o200k_base": 334,
+            "sha256": "sha256:778d193226a5e55b885ed8c35d8c24b67c2fad2478fcad5bc2af9b014cce1680"
+          },
+          "packet": {
+            "bytes": 1266,
+            "cl100k_base": 375,
+            "o200k_base": 375,
+            "sha256": "sha256:8107aaa13fd089b6364577f56360a9ca8ff67aaa02f582ae953dbb78ddac58d9"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 1005,
+            "cl100k_base": 328,
+            "o200k_base": 334,
+            "sha256": "sha256:778d193226a5e55b885ed8c35d8c24b67c2fad2478fcad5bc2af9b014cce1680"
+          },
+          "packet": {
+            "bytes": 1266,
+            "cl100k_base": 375,
+            "o200k_base": 375,
+            "sha256": "sha256:8107aaa13fd089b6364577f56360a9ca8ff67aaa02f582ae953dbb78ddac58d9"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/session-endpoint.spx",
+      "raw": {
+        "bytes": 1093,
+        "cl100k_base": 280,
+        "o200k_base": 280,
+        "sha256": "sha256:a6373c4be1d451226af2f508928b9cade327c014cf5ef598444cdaca8baabc11"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 648,
+            "cl100k_base": 215,
+            "o200k_base": 219,
+            "sha256": "sha256:cfe7b40e21f65553a807454212f2d476a28e5055d18eae67d28c1146332de052"
+          },
+          "packet": {
+            "bytes": 765,
+            "cl100k_base": 247,
+            "o200k_base": 247,
+            "sha256": "sha256:1c5a889c12c2168ee5e8d80e46774960edae788960a3c216b4e0738526da6fa8"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 648,
+            "cl100k_base": 215,
+            "o200k_base": 219,
+            "sha256": "sha256:cfe7b40e21f65553a807454212f2d476a28e5055d18eae67d28c1146332de052"
+          },
+          "packet": {
+            "bytes": 765,
+            "cl100k_base": 247,
+            "o200k_base": 247,
+            "sha256": "sha256:1c5a889c12c2168ee5e8d80e46774960edae788960a3c216b4e0738526da6fa8"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/session_protocol.spx",
+      "raw": {
+        "bytes": 619,
+        "cl100k_base": 164,
+        "o200k_base": 164,
+        "sha256": "sha256:e2cf7fbc35eb36e121a6eec332a6faa5a7e735b5647c4af18ac118ac85b091b3"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 529,
+            "cl100k_base": 186,
+            "o200k_base": 189,
+            "sha256": "sha256:5f05dc3610795ffed8b82a64d3af6c3da665c9535c7af0085a6d5895f537f9b7"
+          },
+          "packet": {
+            "bytes": 601,
+            "cl100k_base": 210,
+            "o200k_base": 211,
+            "sha256": "sha256:530eed69e2b789bc2be695c32e5268d8648ea3564afe7792d984e4394eda30a8"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 529,
+            "cl100k_base": 186,
+            "o200k_base": 189,
+            "sha256": "sha256:5f05dc3610795ffed8b82a64d3af6c3da665c9535c7af0085a6d5895f537f9b7"
+          },
+          "packet": {
+            "bytes": 601,
+            "cl100k_base": 210,
+            "o200k_base": 211,
+            "sha256": "sha256:530eed69e2b789bc2be695c32e5268d8648ea3564afe7792d984e4394eda30a8"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/string_ops.spx",
+      "raw": {
+        "bytes": 463,
+        "cl100k_base": 131,
+        "o200k_base": 131,
+        "sha256": "sha256:6bbb560a294323ca999a419bbd9d7d55c1e913e7088a9a7e3b7132e25a1eea1b"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 975,
+            "cl100k_base": 411,
+            "o200k_base": 415,
+            "sha256": "sha256:cbe88727024cbfc7d280c12a791f569dd1d1cbb7da5e213a9515cb472cdac7a6"
+          },
+          "packet": {
+            "bytes": 1288,
+            "cl100k_base": 432,
+            "o200k_base": 434,
+            "sha256": "sha256:815969c6f52430208009cb0a51c62a24d9d091e5419c5b592c26a18fc17b093d"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 975,
+            "cl100k_base": 411,
+            "o200k_base": 415,
+            "sha256": "sha256:cbe88727024cbfc7d280c12a791f569dd1d1cbb7da5e213a9515cb472cdac7a6"
+          },
+          "packet": {
+            "bytes": 1288,
+            "cl100k_base": 432,
+            "o200k_base": 434,
+            "sha256": "sha256:815969c6f52430208009cb0a51c62a24d9d091e5419c5b592c26a18fc17b093d"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/string_ops_v2.spx",
+      "raw": {
+        "bytes": 1124,
+        "cl100k_base": 343,
+        "o200k_base": 345,
+        "sha256": "sha256:0ed663b5740769f5c1ad28db5f1a98fa0e948f8fd65b78ede1b9c8da016f790c"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 245,
+            "cl100k_base": 102,
+            "o200k_base": 104,
+            "sha256": "sha256:cf253d8e61a767cd67c22d76cafe0764baf19e6140b1905e9721c8d6fd47cce5"
+          },
+          "packet": {
+            "bytes": 273,
+            "cl100k_base": 116,
+            "o200k_base": 118,
+            "sha256": "sha256:d14715e0ded27a9224fc6a58fc2ca42682a2b4c39147467bf4cc28f7c232b148"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 245,
+            "cl100k_base": 102,
+            "o200k_base": 104,
+            "sha256": "sha256:cf253d8e61a767cd67c22d76cafe0764baf19e6140b1905e9721c8d6fd47cce5"
+          },
+          "packet": {
+            "bytes": 273,
+            "cl100k_base": 116,
+            "o200k_base": 118,
+            "sha256": "sha256:d14715e0ded27a9224fc6a58fc2ca42682a2b4c39147467bf4cc28f7c232b148"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/strings.spx",
+      "raw": {
+        "bytes": 154,
+        "cl100k_base": 54,
+        "o200k_base": 55,
+        "sha256": "sha256:abb12393c21cb48635d666587adf777a87aa4405d6c95b8c2b28c934e01b48bd"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 2807,
+            "cl100k_base": 979,
+            "o200k_base": 991,
+            "sha256": "sha256:e1fcede60652739044f3c0f0258d06e9605d541582ad2e1b2d4bca51e34cbea3"
+          },
+          "packet": {
+            "bytes": 3868,
+            "cl100k_base": 1155,
+            "o200k_base": 1160,
+            "sha256": "sha256:af385cd9a30d5af103aa12b2f6190e96f5c761752a83218cb55cc2e152570837"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 2807,
+            "cl100k_base": 979,
+            "o200k_base": 991,
+            "sha256": "sha256:e1fcede60652739044f3c0f0258d06e9605d541582ad2e1b2d4bca51e34cbea3"
+          },
+          "packet": {
+            "bytes": 3868,
+            "cl100k_base": 1155,
+            "o200k_base": 1160,
+            "sha256": "sha256:af385cd9a30d5af103aa12b2f6190e96f5c761752a83218cb55cc2e152570837"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/text_analytics.spx",
+      "raw": {
+        "bytes": 3621,
+        "cl100k_base": 979,
+        "o200k_base": 984,
+        "sha256": "sha256:16f463435ae2e98891b328f8d8d5aa2385bb280c4558a477c9a54788df2cafa8"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 402,
+            "cl100k_base": 157,
+            "o200k_base": 158,
+            "sha256": "sha256:e0008ffb1f8722214d1e96f8eeb424cee29399a45a08f704323ab9c83161ecd6"
+          },
+          "packet": {
+            "bytes": 442,
+            "cl100k_base": 170,
+            "o200k_base": 170,
+            "sha256": "sha256:e959d1ae9bea9081fdf4d2b42fc0f5213dc2897f6e6f5f8ab679623babb1f24c"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 402,
+            "cl100k_base": 157,
+            "o200k_base": 158,
+            "sha256": "sha256:e0008ffb1f8722214d1e96f8eeb424cee29399a45a08f704323ab9c83161ecd6"
+          },
+          "packet": {
+            "bytes": 442,
+            "cl100k_base": 170,
+            "o200k_base": 170,
+            "sha256": "sha256:e959d1ae9bea9081fdf4d2b42fc0f5213dc2897f6e6f5f8ab679623babb1f24c"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/useful_data_usize_v1.spx",
+      "raw": {
+        "bytes": 321,
+        "cl100k_base": 103,
+        "o200k_base": 103,
+        "sha256": "sha256:27ee73de33d4faba43f3c13c3e80e2e76abc44027ceca7906d629f65eb03a6ce"
+      }
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 630,
+            "cl100k_base": 274,
+            "o200k_base": 279,
+            "sha256": "sha256:fe47ac394348cfcd79032753fab427b0752b75c3aa4996624b83cfd210f5de11"
+          },
+          "packet": {
+            "bytes": 811,
+            "cl100k_base": 274,
+            "o200k_base": 275,
+            "sha256": "sha256:3d18fb7193c40ba9911c67e876adf2be1b5e2391447b0c86b1dfd18860ce11d1"
+          },
+          "selected": "raw"
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 630,
+            "cl100k_base": 274,
+            "o200k_base": 279,
+            "sha256": "sha256:fe47ac394348cfcd79032753fab427b0752b75c3aa4996624b83cfd210f5de11"
+          },
+          "packet": {
+            "bytes": 811,
+            "cl100k_base": 274,
+            "o200k_base": 275,
+            "sha256": "sha256:3d18fb7193c40ba9911c67e876adf2be1b5e2391447b0c86b1dfd18860ce11d1"
+          },
+          "selected": "raw"
+        }
+      },
+      "file": "examples/while_loops.spx",
+      "raw": {
+        "bytes": 669,
+        "cl100k_base": 197,
+        "o200k_base": 197,
+        "sha256": "sha256:e236705bd446fdc29270a124a506776990e11ed18219d5ef466aa4dbd01ba1d5"
+      }
+    }
+  ],
+  "rows": [
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "packet": {
+            "bytes": 376,
+            "cl100k_base": 161,
+            "o200k_base": 161,
+            "sha256": "sha256:b90a858c27de8dc8900a462f71ccc33fcdd35c97374490de724a41cd40c2536f"
+          },
+          "previous": 301,
+          "raw": {
+            "bytes": 272,
+            "cl100k_base": 111,
+            "o200k_base": 111,
+            "sha256": "sha256:fba425f6f350a2dc5c89f41575a17b5b399f6b5806ad2482d7d8fcb072837ee4"
+          },
+          "reply_tokens": 191,
+          "selected": "raw",
+          "total": 302
+        },
+        "o200k_base": {
+          "packet": {
+            "bytes": 376,
+            "cl100k_base": 161,
+            "o200k_base": 161,
+            "sha256": "sha256:b90a858c27de8dc8900a462f71ccc33fcdd35c97374490de724a41cd40c2536f"
+          },
+          "previous": 301,
+          "raw": {
+            "bytes": 272,
+            "cl100k_base": 111,
+            "o200k_base": 111,
+            "sha256": "sha256:fba425f6f350a2dc5c89f41575a17b5b399f6b5806ad2482d7d8fcb072837ee4"
+          },
+          "reply_tokens": 191,
+          "selected": "raw",
+          "total": 302
+        }
+      },
+      "extra_declarations": 0,
+      "language": "ailang",
+      "raw": [
+        {
+          "bytes": 105,
+          "cl100k_base": 33,
+          "o200k_base": 33,
+          "sha256": "sha256:1a329fa74030e4e8878ac60568ba707f97817c50213cc76a2074b501f97f377a"
+        },
+        {
+          "bytes": 114,
+          "cl100k_base": 33,
+          "o200k_base": 33,
+          "sha256": "sha256:966807fa0adadedf69fe6d0966ebdf6efd9ef605d9d4a39ad6717e0f19b05987"
+        },
+        {
+          "bytes": 117,
+          "cl100k_base": 32,
+          "o200k_base": 32,
+          "sha256": "sha256:6218a37c2f90ea639265ffc191f4b20907ea83679777ccd95287b82f188a1781"
+        },
+        {
+          "bytes": 114,
+          "cl100k_base": 33,
+          "o200k_base": 33,
+          "sha256": "sha256:966807fa0adadedf69fe6d0966ebdf6efd9ef605d9d4a39ad6717e0f19b05987"
+        }
+      ],
+      "replies": [
+        {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        {
+          "bytes": 349,
+          "cl100k_base": 101,
+          "o200k_base": 101,
+          "sha256": "sha256:5eddb2e954e43b24145756fcaec94b1f4d42ef84b689ea759a248095680b8f3c"
+        },
+        {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        }
+      ],
+      "resident": [
+        {
+          "bytes": 166,
+          "cl100k_base": 77,
+          "o200k_base": 77,
+          "sha256": "sha256:4e7a24839ee5cc4eb87df98153e7218f8de1ed6885e22c95873d0c93fdb10fd0"
+        }
+      ],
+      "simultaneous": [
+        {
+          "bytes": 113,
+          "cl100k_base": 37,
+          "o200k_base": 37,
+          "sha256": "sha256:87a42c97a631137a8c9a7a937348c1b5557423a7b3e0de92e6b264bf04619907"
+        },
+        {
+          "bytes": 135,
+          "cl100k_base": 61,
+          "o200k_base": 61,
+          "sha256": "sha256:d81e9c06cedf8cba28f63dbfa036d92c451f45e55b59110ecde61b248e9cec26"
+        },
+        {
+          "bytes": 93,
+          "cl100k_base": 49,
+          "o200k_base": 49,
+          "sha256": "sha256:7788776df6b7d27170cc64a8c83ba1bc78bc9adb1ed9a1dc448e8a16c6bb4849"
+        },
+        {
+          "bytes": 90,
+          "cl100k_base": 45,
+          "o200k_base": 45,
+          "sha256": "sha256:2964b39c11d6159bb9c9afbe9c8b83680747999fcfa5ecfe73b8ec334638c921"
+        }
+      ]
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "packet": {
+            "bytes": 402,
+            "cl100k_base": 180,
+            "o200k_base": 182,
+            "sha256": "sha256:3a58313f0aaf64f05abbd6afe4e8bbac739e011dd680ebe034c4e69c4bd4edce"
+          },
+          "previous": 164,
+          "raw": {
+            "bytes": 294,
+            "cl100k_base": 126,
+            "o200k_base": 127,
+            "sha256": "sha256:57d25ce551232dd691256c5503d987e702d333a444f6a30808230566d765d73c"
+          },
+          "reply_tokens": 39,
+          "selected": "raw",
+          "total": 165
+        },
+        "o200k_base": {
+          "packet": {
+            "bytes": 402,
+            "cl100k_base": 180,
+            "o200k_base": 182,
+            "sha256": "sha256:3a58313f0aaf64f05abbd6afe4e8bbac739e011dd680ebe034c4e69c4bd4edce"
+          },
+          "previous": 166,
+          "raw": {
+            "bytes": 294,
+            "cl100k_base": 126,
+            "o200k_base": 127,
+            "sha256": "sha256:57d25ce551232dd691256c5503d987e702d333a444f6a30808230566d765d73c"
+          },
+          "reply_tokens": 40,
+          "selected": "raw",
+          "total": 167
+        }
+      },
+      "extra_declarations": 0,
+      "full_replies": [
+        {
+          "bytes": 286,
+          "cl100k_base": 124,
+          "o200k_base": 128,
+          "sha256": "sha256:3f33a4c17f91dad0688739cd530c1849207d60a2bc3b0a64576bf9f52e0ec1d4"
+        },
+        {
+          "bytes": 286,
+          "cl100k_base": 112,
+          "o200k_base": 115,
+          "sha256": "sha256:26b86249c294d6543b5cfecba00adcdd9aee710ebfbac81601e39804f8a048c1"
+        },
+        {
+          "bytes": 352,
+          "cl100k_base": 123,
+          "o200k_base": 126,
+          "sha256": "sha256:f22bb21d1d628ca2de6189ebcfdeaa139f89773eaf56576d0129da5d0e425ed3"
+        },
+        {
+          "bytes": 286,
+          "cl100k_base": 112,
+          "o200k_base": 115,
+          "sha256": "sha256:26b86249c294d6543b5cfecba00adcdd9aee710ebfbac81601e39804f8a048c1"
+        }
+      ],
+      "language": "semaprax",
+      "raw": [
+        {
+          "bytes": 120,
+          "cl100k_base": 45,
+          "o200k_base": 45,
+          "sha256": "sha256:6cc10c61bffdd13f1e77fc3fa5b29357b482d6315cb165db16f26a64d7ae60de"
+        },
+        {
+          "bytes": 129,
+          "cl100k_base": 45,
+          "o200k_base": 45,
+          "sha256": "sha256:845113102fd89a9fb4294437276ba6a1e8467d1ec7aaff54bff495ca4e7afa63"
+        },
+        {
+          "bytes": 132,
+          "cl100k_base": 44,
+          "o200k_base": 44,
+          "sha256": "sha256:1f5d359519f439dc6a6ee58056393e53203ba08fbf3d60d03dec6dbe08983b64"
+        },
+        {
+          "bytes": 129,
+          "cl100k_base": 45,
+          "o200k_base": 45,
+          "sha256": "sha256:845113102fd89a9fb4294437276ba6a1e8467d1ec7aaff54bff495ca4e7afa63"
+        }
+      ],
+      "replies": [
+        {
+          "bytes": 4,
+          "cl100k_base": 3,
+          "o200k_base": 3,
+          "sha256": "sha256:c14196f132c1e9be0508ae80ab52fcb3e1d3fc05880415f3dc980971df207c9e"
+        },
+        {
+          "bytes": 4,
+          "cl100k_base": 3,
+          "o200k_base": 3,
+          "sha256": "sha256:c14196f132c1e9be0508ae80ab52fcb3e1d3fc05880415f3dc980971df207c9e"
+        },
+        {
+          "bytes": 91,
+          "cl100k_base": 30,
+          "o200k_base": 31,
+          "sha256": "sha256:2863bee07d28fce84774880dc047027e58c6ebf699f5b23b74035504ce42d7a2"
+        },
+        {
+          "bytes": 4,
+          "cl100k_base": 3,
+          "o200k_base": 3,
+          "sha256": "sha256:c14196f132c1e9be0508ae80ab52fcb3e1d3fc05880415f3dc980971df207c9e"
+        }
+      ],
+      "resident": [
+        {
+          "bytes": 173,
+          "cl100k_base": 80,
+          "o200k_base": 81,
+          "sha256": "sha256:5bb8148d733141e9866029b1930187b0ca854eaef7dc38815a98db4c29540f04"
+        }
+      ],
+      "simultaneous": [
+        {
+          "bytes": 132,
+          "cl100k_base": 50,
+          "o200k_base": 50,
+          "sha256": "sha256:0f5c3a895568b833a60a0b4c4e4eb041c6b14eee2cd6d7f4d4490315cd789cb0"
+        },
+        {
+          "bytes": 138,
+          "cl100k_base": 64,
+          "o200k_base": 65,
+          "sha256": "sha256:64400e3b5ebac726cc99661703db7dd0b3a387eac54a3217262478bb672b9df7"
+        },
+        {
+          "bytes": 95,
+          "cl100k_base": 47,
+          "o200k_base": 48,
+          "sha256": "sha256:ee848df78a3deadcdcc278f2705a2355a1c74c88bd76de117757792c0e466b1d"
+        },
+        {
+          "bytes": 92,
+          "cl100k_base": 48,
+          "o200k_base": 49,
+          "sha256": "sha256:32ba0c9869e966c1be627c631264eb2bcb2dfa1893efe007a8cf43f384216043"
+        }
+      ]
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 686,
+            "cl100k_base": 345,
+            "o200k_base": 349,
+            "sha256": "sha256:215802b514304880c98244e0d5699e1af49f07cce999023bc959b99a81e7a5e9"
+          },
+          "packet": {
+            "bytes": 455,
+            "cl100k_base": 200,
+            "o200k_base": 205,
+            "sha256": "sha256:0f6592e9afff1d8f65aba49611de0e4aa8d4e844ec7ba670b9eac1333cb8eb90"
+          },
+          "previous": 663,
+          "raw": {
+            "bytes": 1292,
+            "cl100k_base": 473,
+            "o200k_base": 475,
+            "sha256": "sha256:4ad5d310efe453ba77890883c14e54c563a79f5706c4919bc6080c21933a870f"
+          },
+          "reply_tokens": 191,
+          "selected": "packet",
+          "total": 391
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 686,
+            "cl100k_base": 345,
+            "o200k_base": 349,
+            "sha256": "sha256:215802b514304880c98244e0d5699e1af49f07cce999023bc959b99a81e7a5e9"
+          },
+          "packet": {
+            "bytes": 455,
+            "cl100k_base": 200,
+            "o200k_base": 205,
+            "sha256": "sha256:0f6592e9afff1d8f65aba49611de0e4aa8d4e844ec7ba670b9eac1333cb8eb90"
+          },
+          "previous": 665,
+          "raw": {
+            "bytes": 1292,
+            "cl100k_base": 473,
+            "o200k_base": 475,
+            "sha256": "sha256:4ad5d310efe453ba77890883c14e54c563a79f5706c4919bc6080c21933a870f"
+          },
+          "reply_tokens": 191,
+          "selected": "packet",
+          "total": 396
+        }
+      },
+      "extra_declarations": 32,
+      "language": "ailang",
+      "raw": [
+        {
+          "bytes": 1109,
+          "cl100k_base": 385,
+          "o200k_base": 385,
+          "sha256": "sha256:c8b477435d63e0191f1e4f7926f2a58fbe9f9a084abc6df749fef20705ed0537"
+        },
+        {
+          "bytes": 1118,
+          "cl100k_base": 385,
+          "o200k_base": 385,
+          "sha256": "sha256:85c7b8601170fd39a5dbcf151212bee6fade8036234c5c3fd32d006303e4b7c7"
+        },
+        {
+          "bytes": 1121,
+          "cl100k_base": 384,
+          "o200k_base": 384,
+          "sha256": "sha256:fa65f2d6baeef4b19c5e61d7ffce04b12599734a66261b6a1000aed72783ba52"
+        },
+        {
+          "bytes": 1118,
+          "cl100k_base": 385,
+          "o200k_base": 385,
+          "sha256": "sha256:85c7b8601170fd39a5dbcf151212bee6fade8036234c5c3fd32d006303e4b7c7"
+        }
+      ],
+      "replies": [
+        {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        {
+          "bytes": 351,
+          "cl100k_base": 101,
+          "o200k_base": 101,
+          "sha256": "sha256:58607e8d5dc28ce3d0f774c167054d0588267cd4a29a17eafe4aaa4baaf4340e"
+        },
+        {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        }
+      ],
+      "resident": [
+        {
+          "bytes": 182,
+          "cl100k_base": 87,
+          "o200k_base": 89,
+          "sha256": "sha256:d2fc9738e861cba8fd38ec7777863abd8efc2a4702f4d01b188d89adb7e4c469"
+        }
+      ],
+      "simultaneous": [
+        {
+          "bytes": 1149,
+          "cl100k_base": 421,
+          "o200k_base": 421,
+          "sha256": "sha256:fcb67a43782ba72c5025f2bd07796871f602fc14757c96c9678fe9e35e1c8d62"
+        },
+        {
+          "bytes": 143,
+          "cl100k_base": 67,
+          "o200k_base": 69,
+          "sha256": "sha256:1fcbd96c35726129b265cb0407ecd2eab8eeb793543254944d0b6a006b6ee337"
+        },
+        {
+          "bytes": 97,
+          "cl100k_base": 51,
+          "o200k_base": 51,
+          "sha256": "sha256:fc48b8643b926b5460d0f0f55534fa13ecac7c738c643a1e5b7a2ec17f400b58"
+        },
+        {
+          "bytes": 94,
+          "cl100k_base": 53,
+          "o200k_base": 52,
+          "sha256": "sha256:2e31b6ca023fe6e20287e25ae143dfd7ffb2c1af9d02148171541ad1fae194f6"
+        }
+      ]
+    },
+    {
+      "alternatives": {
+        "cl100k_base": {
+          "dictionary": {
+            "bytes": 947,
+            "cl100k_base": 462,
+            "o200k_base": 464,
+            "sha256": "sha256:871d00682f0e0e13671ec190c22409e23683f5248b9970bcfc4bce5abc586a4f"
+          },
+          "packet": {
+            "bytes": 484,
+            "cl100k_base": 225,
+            "o200k_base": 228,
+            "sha256": "sha256:a0ccc4fa6b1a966ead48ae6c5333e11194dcb1086d07610442e42d3db06eaa64"
+          },
+          "previous": 753,
+          "raw": {
+            "bytes": 1521,
+            "cl100k_base": 713,
+            "o200k_base": 714,
+            "sha256": "sha256:7b020e89c695b5a8f8230090d260dd0f184969ac2acc9d8ef4872cd6ba7d451a"
+          },
+          "reply_tokens": 41,
+          "selected": "packet",
+          "total": 266
+        },
+        "o200k_base": {
+          "dictionary": {
+            "bytes": 947,
+            "cl100k_base": 462,
+            "o200k_base": 464,
+            "sha256": "sha256:871d00682f0e0e13671ec190c22409e23683f5248b9970bcfc4bce5abc586a4f"
+          },
+          "packet": {
+            "bytes": 484,
+            "cl100k_base": 225,
+            "o200k_base": 228,
+            "sha256": "sha256:a0ccc4fa6b1a966ead48ae6c5333e11194dcb1086d07610442e42d3db06eaa64"
+          },
+          "previous": 755,
+          "raw": {
+            "bytes": 1521,
+            "cl100k_base": 713,
+            "o200k_base": 714,
+            "sha256": "sha256:7b020e89c695b5a8f8230090d260dd0f184969ac2acc9d8ef4872cd6ba7d451a"
+          },
+          "reply_tokens": 42,
+          "selected": "packet",
+          "total": 270
+        }
+      },
+      "extra_declarations": 32,
+      "full_replies": [
+        {
+          "bytes": 286,
+          "cl100k_base": 118,
+          "o200k_base": 121,
+          "sha256": "sha256:4a712b33ee2b88e8bd40d8fec32f992b73adfbc46e3c80ec2101556a1444fa1a"
+        },
+        {
+          "bytes": 286,
+          "cl100k_base": 121,
+          "o200k_base": 123,
+          "sha256": "sha256:ba66f6aec44c61764c27ec4909aa634f6cfdab9307a799641df6f24e218566da"
+        },
+        {
+          "bytes": 355,
+          "cl100k_base": 129,
+          "o200k_base": 131,
+          "sha256": "sha256:b9ebb5062dcc3a74a72cea35ba6d2fb07fb8c4c19b62fd7619ec8299ea500be0"
+        },
+        {
+          "bytes": 286,
+          "cl100k_base": 121,
+          "o200k_base": 123,
+          "sha256": "sha256:ba66f6aec44c61764c27ec4909aa634f6cfdab9307a799641df6f24e218566da"
+        }
+      ],
+      "language": "semaprax",
+      "raw": [
+        {
+          "bytes": 1338,
+          "cl100k_base": 621,
+          "o200k_base": 621,
+          "sha256": "sha256:3ed2d5c1f58aa5d79ff30e587a095ce7bffb6f25c050f85b558b64a5b4329140"
+        },
+        {
+          "bytes": 1347,
+          "cl100k_base": 621,
+          "o200k_base": 621,
+          "sha256": "sha256:eb0c9628c08ac3368981d24de3ff6d9432dd55fad8c38c58e2ded4a6fb90e253"
+        },
+        {
+          "bytes": 1350,
+          "cl100k_base": 620,
+          "o200k_base": 620,
+          "sha256": "sha256:ea8ac85eb09e190633a9167854a5c10c905548f3a9e3f7f39cdca8d8473f7553"
+        },
+        {
+          "bytes": 1347,
+          "cl100k_base": 621,
+          "o200k_base": 621,
+          "sha256": "sha256:eb0c9628c08ac3368981d24de3ff6d9432dd55fad8c38c58e2ded4a6fb90e253"
+        }
+      ],
+      "replies": [
+        {
+          "bytes": 4,
+          "cl100k_base": 3,
+          "o200k_base": 3,
+          "sha256": "sha256:c14196f132c1e9be0508ae80ab52fcb3e1d3fc05880415f3dc980971df207c9e"
+        },
+        {
+          "bytes": 4,
+          "cl100k_base": 3,
+          "o200k_base": 3,
+          "sha256": "sha256:c14196f132c1e9be0508ae80ab52fcb3e1d3fc05880415f3dc980971df207c9e"
+        },
+        {
+          "bytes": 93,
+          "cl100k_base": 32,
+          "o200k_base": 33,
+          "sha256": "sha256:a60bf6a55ff6cbdff9d2eb33caded37e44fae5ef7df3518933b2e01ded6a49f6"
+        },
+        {
+          "bytes": 4,
+          "cl100k_base": 3,
+          "o200k_base": 3,
+          "sha256": "sha256:c14196f132c1e9be0508ae80ab52fcb3e1d3fc05880415f3dc980971df207c9e"
+        }
+      ],
+      "resident": [
+        {
+          "bytes": 182,
+          "cl100k_base": 91,
+          "o200k_base": 92,
+          "sha256": "sha256:ba562542e5a76d0d87d80ee187d29ed548ac244069973fcf2fc2ce96d3344fe8"
+        }
+      ],
+      "simultaneous": [
+        {
+          "bytes": 1446,
+          "cl100k_base": 658,
+          "o200k_base": 658,
+          "sha256": "sha256:25f73131170a6a7c638afc1f76580697aa4065d8a39a1b4eb93bba562a5f7bdd"
+        },
+        {
+          "bytes": 143,
+          "cl100k_base": 71,
+          "o200k_base": 72,
+          "sha256": "sha256:f811038fb86cf39b8d821f090e0fb65dc3351646c5b52349791471e757743239"
+        },
+        {
+          "bytes": 97,
+          "cl100k_base": 53,
+          "o200k_base": 53,
+          "sha256": "sha256:1d96df15523f6e14a21f612180309309c74395a964475f224480eb8824e300ad"
+        },
+        {
+          "bytes": 94,
+          "cl100k_base": 54,
+          "o200k_base": 54,
+          "sha256": "sha256:34fc01045aec48412238bf7437663c8c11756aec5b2f23d791a11a7c6fd004c7"
+        }
+      ]
+    }
+  ],
+  "schema": "semaprax.source-transfer.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "client": "sha256:3fb4b55834fb4362b7bef8b04f5483e020232419dfdd3e58eb2a2d5dbd69e528",
+    "compiler": "sha256:127464d9d7f3347843945f33af1ea2e9b1a490d0534f27e677f42de956ff3b45",
+    "counter": "sha256:b9d29c8227be5cbeb829f30e68569f771730229c1bbc0f8f0e752e55515a9b59",
+    "dictionary": "sha256:d1de18966ed5b777d6086636d741b34e26f1d88bb13bb9059dea6a1d81922e56",
+    "driver": "sha256:ce3f90af48d972b348e4f54b0f7ae10e8b7fcb602a2f94035d50f568691a377a",
+    "edits": "sha256:de735f17afc998fb97693909f23b38d1c27aa3f8e61452a067b9a566b1fb69db",
+    "examples": "sha256:0465eff5f305015ca2341550ae0e5642b24e7c8cce1b93b71da718dc030c0588",
+    "ladder": "sha256:ffc7d3cc14e02039c97940074779be080b8973662065388b639456d2e24899cd",
+    "packet": "sha256:193e9eb18f55a628d6fd5315fe8254790a21025911ebe3c89f0047be0ce7b4ec",
+    "prior": "sha256:b652816543e9d6f2280bbf695521dd6ec4e563095c690443b77ab107f48adb91",
+    "rename": "sha256:991babacdb3fdebce1992115f545b32d7d4ffebf583166b0bcf4a0b15a9b4888",
+    "resident": "sha256:982b4f920171170d7807c8f611fdcf6d7b4f7b3a9758e82a98becdef5215ab72",
+    "sender": "sha256:251470aa87f52b98e5676905f2f35afd889a6600d0e47b662596017b1fc9fc22",
+    "session": "sha256:c865bdc6be7e22d350d6ac276b694489af06dea0cb024d2ae6c6070806a02853",
+    "single": "sha256:0521c91c7f95aba34a39c3e4ac365034dff0e577da3752b75f45c5182d0a91c0",
+    "tokenizer": "sha256:c7e6c410ef4e5f15e5def7074e6367dde84f1bf7b04045f704d4a231c041016e",
+    "tokens": "sha256:845f2cbb822cf2a2adad58f7863072e2f046b116bb68108aa29ad9c0e02a8ead"
+  }
+}

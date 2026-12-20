@@ -1,0 +1,484 @@
+{
+  "ailang_version": "sha256:92c41364403177d8f7c3df66405cd8c6d4c7fb4d95ee04190cd7f32844d0510a",
+  "cases": [
+    {
+      "ailang": {
+        "errors": [],
+        "locations": [],
+        "response": {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        "source": "sha256:4f4a84ab969463d1fa5f0ceea7e06b8dd0b0ceeab73d586adcb328e091778c5d"
+      },
+      "case": "argument",
+      "invalid": false,
+      "semaprax": {
+        "check": {
+          "bytes": 126,
+          "cl100k_base": 54,
+          "o200k_base": 54,
+          "sha256": "sha256:fad8233eb6a9e3140ef61ab351f92399097d2d648a667515c2928881e91adec3"
+        },
+        "contexts": [],
+        "diagnostics": [],
+        "editor_check": {
+          "bytes": 198,
+          "cl100k_base": 68,
+          "o200k_base": 69,
+          "sha256": "sha256:e0fe6f23fcac1d319e46d1a147a4d26c4530d0d6f155dc7b6d0d88d08916b8aa"
+        },
+        "explain": {
+          "bytes": 257,
+          "cl100k_base": 88,
+          "o200k_base": 89,
+          "sha256": "sha256:bf045b330f545c0bb79d88ae31bdb4cedd42dfc9ce5edbe48f7f2b4f7786bc7a"
+        },
+        "explain_rows": [],
+        "source": "sha256:af6c42d297cd5e86312aedbe50bd4e4bca0ffe52592f20b2bc61bd604167bfd0"
+      }
+    },
+    {
+      "ailang": {
+        "errors": [
+          {
+            "code": "ERROR",
+            "file": "probe.ail",
+            "message": "type error in probe (decl 1): type unification failed at [function application of add at probe.ail:3:37]: failed to unify parameter 1: cannot unify type constructors: int vs string"
+          }
+        ],
+        "locations": [
+          {
+            "available": false,
+            "column": null,
+            "line": null
+          }
+        ],
+        "response": {
+          "bytes": 346,
+          "cl100k_base": 101,
+          "o200k_base": 101,
+          "sha256": "sha256:05f88a8359363f63776e1abb8ec4c7a6a43b1b97c57dd16a373cbf8706ead093"
+        },
+        "source": "sha256:cc88f90f42f1a5019ae8eca161609ab8904e043cec499b14e8a57d5c6ca0e23e"
+      },
+      "case": "argument",
+      "invalid": true,
+      "semaprax": {
+        "check": {
+          "bytes": 189,
+          "cl100k_base": 57,
+          "o200k_base": 57,
+          "sha256": "sha256:e488f7b7705d8d3351bf8f92abcbba83d76757cb3932d723fbe81ef72025f4e2"
+        },
+        "contexts": [
+          {
+            "field_count": 7,
+            "kind": "argument",
+            "location": [
+              113,
+              118
+            ],
+            "row": 0,
+            "value": {
+              "call": [
+                106,
+                119
+              ],
+              "callee": [
+                106,
+                109
+              ],
+              "function_id": "probe.add",
+              "kind": "argument",
+              "ordinal": 2,
+              "parameter": [
+                46,
+                47
+              ],
+              "parameter_name": "b"
+            }
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "SPX-T205",
+            "end": 118,
+            "message": "argument `b` to `add` expects i64, received string",
+            "severity": "error",
+            "start": 113
+          }
+        ],
+        "editor_check": {
+          "bytes": 324,
+          "cl100k_base": 108,
+          "o200k_base": 111,
+          "sha256": "sha256:1a7cdbe5ece08580460c3496ad19d7d8fd6a4df38f2d8e62c1f5817d007a6bbe"
+        },
+        "explain": {
+          "bytes": 672,
+          "cl100k_base": 221,
+          "o200k_base": 226,
+          "sha256": "sha256:c40f7f48c553dcc89d85806a5292c3534cb897642c60486bb4e02b83a6c8a4d1"
+        },
+        "explain_rows": [
+          {
+            "code": "SPX-T205",
+            "end": 118,
+            "excerpt": {
+              "end": 122,
+              "start": 65,
+              "text": "+ b }\n@id(\"app.main\") fn main() -> i64 { add(1, \"two\") }\n"
+            },
+            "from": [
+              2,
+              42
+            ],
+            "help": null,
+            "message": "argument `b` to `add` expects i64, received string",
+            "severity": "error",
+            "start": 113,
+            "to": [
+              2,
+              47
+            ]
+          }
+        ],
+        "source": "sha256:2f1aa7fb8f21a038aacb6bda43704da4520c0436ad4db5b2147f00d978a7883f"
+      }
+    },
+    {
+      "ailang": {
+        "errors": [],
+        "locations": [],
+        "response": {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        "source": "sha256:4f4a84ab969463d1fa5f0ceea7e06b8dd0b0ceeab73d586adcb328e091778c5d"
+      },
+      "case": "arity",
+      "invalid": false,
+      "semaprax": {
+        "check": {
+          "bytes": 126,
+          "cl100k_base": 54,
+          "o200k_base": 54,
+          "sha256": "sha256:fad8233eb6a9e3140ef61ab351f92399097d2d648a667515c2928881e91adec3"
+        },
+        "contexts": [],
+        "diagnostics": [],
+        "editor_check": {
+          "bytes": 198,
+          "cl100k_base": 68,
+          "o200k_base": 69,
+          "sha256": "sha256:e0fe6f23fcac1d319e46d1a147a4d26c4530d0d6f155dc7b6d0d88d08916b8aa"
+        },
+        "explain": {
+          "bytes": 257,
+          "cl100k_base": 88,
+          "o200k_base": 89,
+          "sha256": "sha256:bf045b330f545c0bb79d88ae31bdb4cedd42dfc9ce5edbe48f7f2b4f7786bc7a"
+        },
+        "explain_rows": [],
+        "source": "sha256:af6c42d297cd5e86312aedbe50bd4e4bca0ffe52592f20b2bc61bd604167bfd0"
+      }
+    },
+    {
+      "ailang": {
+        "errors": [
+          {
+            "code": "ERROR",
+            "file": "probe.ail",
+            "message": "type error in probe (decl 1): type unification failed at [function application of add at probe.ail:3:37]: TC_ARITY_001: function expects 2 argument(s), but 3 provided\n  Suggestion: Remove the extra 1 argument(s); this function takes 2."
+          }
+        ],
+        "locations": [
+          {
+            "available": false,
+            "column": null,
+            "line": null
+          }
+        ],
+        "response": {
+          "bytes": 402,
+          "cl100k_base": 121,
+          "o200k_base": 121,
+          "sha256": "sha256:66d5b98cefc1347786e4e4ce85af554601fd11be3bb05f3c9f27f787781270ba"
+        },
+        "source": "sha256:051e7b5f4f3eec5c2119f0915f9e10539120b470b8e6140842673e8443ff9a63"
+      },
+      "case": "arity",
+      "invalid": true,
+      "semaprax": {
+        "check": {
+          "bytes": 176,
+          "cl100k_base": 54,
+          "o200k_base": 54,
+          "sha256": "sha256:bde98d0c6e4fe6718b0d2c6099e157f39265389a431ae651073026b028c17484"
+        },
+        "contexts": [
+          {
+            "field_count": 7,
+            "kind": "arity",
+            "location": [
+              106,
+              118
+            ],
+            "row": 0,
+            "value": {
+              "call": [
+                106,
+                118
+              ],
+              "callee": [
+                106,
+                109
+              ],
+              "extra_arguments": [
+                [
+                  116,
+                  117
+                ]
+              ],
+              "function_id": "probe.add",
+              "kind": "arity",
+              "missing_ordinals": [],
+              "parameters": [
+                {
+                  "name": "a",
+                  "span": [
+                    38,
+                    39
+                  ]
+                },
+                {
+                  "name": "b",
+                  "span": [
+                    46,
+                    47
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "SPX-T204",
+            "end": 118,
+            "message": "`add` expects 2 arguments, received 3",
+            "severity": "error",
+            "start": 106
+          }
+        ],
+        "editor_check": {
+          "bytes": 311,
+          "cl100k_base": 96,
+          "o200k_base": 100,
+          "sha256": "sha256:ab299125ec023b48a64cdcc8ea91282ac281dc7d0e1a2870a2cc6b15f56923dc"
+        },
+        "explain": {
+          "bytes": 730,
+          "cl100k_base": 240,
+          "o200k_base": 246,
+          "sha256": "sha256:efeb8ad048bbf078780d1897cc06ed09e4bdeefb2563261e87c96bd3d4034f55"
+        },
+        "explain_rows": [
+          {
+            "code": "SPX-T204",
+            "end": 118,
+            "excerpt": {
+              "end": 121,
+              "start": 58,
+              "text": "64 { a + b }\n@id(\"app.main\") fn main() -> i64 { add(1, 2, 3) }\n"
+            },
+            "from": [
+              2,
+              35
+            ],
+            "help": null,
+            "message": "`add` expects 2 arguments, received 3",
+            "severity": "error",
+            "start": 106,
+            "to": [
+              2,
+              47
+            ]
+          }
+        ],
+        "source": "sha256:0e68abcd231ac0f846170ecc8838a701796a8ec90711844adfbc56badc23f150"
+      }
+    },
+    {
+      "ailang": {
+        "errors": [],
+        "locations": [],
+        "response": {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        "source": "sha256:097e08eb4625e0590388015a1622ff0ee46efcbf61c7741970ecbf422967c140"
+      },
+      "case": "field",
+      "invalid": false,
+      "semaprax": {
+        "check": {
+          "bytes": 126,
+          "cl100k_base": 54,
+          "o200k_base": 54,
+          "sha256": "sha256:d00adb67b6ea96ea0410eae04118c6f6a4db60b5f7ee2056d4945de662eb851b"
+        },
+        "contexts": [],
+        "diagnostics": [],
+        "editor_check": {
+          "bytes": 198,
+          "cl100k_base": 69,
+          "o200k_base": 72,
+          "sha256": "sha256:19ca9eb817364dc19001b9e05facd2492a02a86276035550528e392c05eb560d"
+        },
+        "explain": {
+          "bytes": 257,
+          "cl100k_base": 89,
+          "o200k_base": 92,
+          "sha256": "sha256:394acec0496567ea4a418077f45ef8fe60c59cbad0754af967a8e9f09e81e8e1"
+        },
+        "explain_rows": [],
+        "source": "sha256:8b9bccaf825a6a620aa9ca1fefdeb9540aa1e1d8663a051679e0d4eec6aba513"
+      }
+    },
+    {
+      "ailang": {
+        "errors": [
+          {
+            "code": "ERROR",
+            "file": "probe.ail",
+            "message": "type error in probe (decl 1): at literal at probe.ail:3:52: No instance for Num[bool] in scope. Arithmetic operators (+, -, *, /) need a Num type; bool is not numeric. Convert it (e.g. stringToInt, intToFloat); to join strings use \"${a}${b}\" interpolation."
+          }
+        ],
+        "locations": [
+          {
+            "available": false,
+            "column": null,
+            "line": null
+          }
+        ],
+        "response": {
+          "bytes": 424,
+          "cl100k_base": 130,
+          "o200k_base": 131,
+          "sha256": "sha256:a5b0dcce3d3f1dc5f0844417cccb63bf6573e9a4114268bc1455dc985771363e"
+        },
+        "source": "sha256:abb78de62c9b0261954a1525a30e4a2e8ac80b4898bc26b09f9a4f54a8f71f51"
+      },
+      "case": "field",
+      "invalid": true,
+      "semaprax": {
+        "check": {
+          "bytes": 183,
+          "cl100k_base": 54,
+          "o200k_base": 54,
+          "sha256": "sha256:bc674089e77989b655a2b16664b4fcb909d54a5f669995ee490da2817ddb811c"
+        },
+        "contexts": [
+          {
+            "field_count": 7,
+            "kind": "field",
+            "location": [
+              142,
+              143
+            ],
+            "row": 0,
+            "value": {
+              "declaration": [
+                69,
+                80
+              ],
+              "field_id": "probe.item.flag",
+              "field_name": "flag",
+              "initializer": [
+                136,
+                143
+              ],
+              "kind": "field",
+              "record_id": "probe.item",
+              "record_name": "Item"
+            }
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "SPX-T215",
+            "end": 143,
+            "message": "field `Item.flag` expects bool, received i64",
+            "severity": "error",
+            "start": 142
+          }
+        ],
+        "editor_check": {
+          "bytes": 318,
+          "cl100k_base": 102,
+          "o200k_base": 105,
+          "sha256": "sha256:56d557ab23b5bffee31069900f73044cdffc4e8e11c5cc9bd1da09ae260a4406"
+        },
+        "explain": {
+          "bytes": 741,
+          "cl100k_base": 234,
+          "o200k_base": 240,
+          "sha256": "sha256:af7d7c432012bf748999a0a3cde83ea37086c2028034df6b3616e26f958f66ae"
+        },
+        "explain_rows": [
+          {
+            "code": "SPX-T215",
+            "end": 143,
+            "excerpt": {
+              "end": 207,
+              "start": 94,
+              "text": "in\") fn main() -> i64 { let item = Item { flag: 1 }; if match item { Item { flag } => flag, } { 1 } else { 0 } }\n"
+            },
+            "from": [
+              2,
+              59
+            ],
+            "help": null,
+            "message": "field `Item.flag` expects bool, received i64",
+            "severity": "error",
+            "start": 142,
+            "to": [
+              2,
+              60
+            ]
+          }
+        ],
+        "source": "sha256:f76824596b0e6b9d49d95e4dd4f0ad013b527c4e372ac1281807de5478178016"
+      }
+    }
+  ],
+  "schema": "semaprax.ailang-declarations.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:67935e32c5318bd808bf247d78e27810bccedd676f5c00f007d2c6263b2800e4",
+    "driver": "sha256:fe319439697039fe306e27b9f9b56d25619fd0d5bf2e0bb6123202d7505e49c0",
+    "validator": "sha256:03a4500884254ecad68d8ac23ea9968fa8ac81722c7cd233a6f3b96d99f8f22a"
+  }
+}

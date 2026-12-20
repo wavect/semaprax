@@ -4,6 +4,8 @@
 
 # Getting started
 
+- [Follow one edit through the compiler](getting-started/source-tour.md)
+
 - [Install](getting-started/install.md)
 - [See Semaprax in action](getting-started/see-it-in-action.md)
 - [First program](getting-started/first-program.md)

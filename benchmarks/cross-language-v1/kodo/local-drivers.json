@@ -1,0 +1,248 @@
+{
+  "before": "a1ee6fd9634097d0e059d68fa70eae22deb1c263",
+  "files": [
+    {
+      "kodo": {
+        "bytes": 735,
+        "cl100k_base": 211,
+        "o200k_base": 211,
+        "sha256": "sha256:5ebe7ace2f5d0c178872c53dafe486f189484d5bb7e41b0b1223a0ac9bb3fae1"
+      },
+      "previous": {
+        "bytes": 763,
+        "cl100k_base": 227,
+        "o200k_base": 239,
+        "sha256": "sha256:470186c543679870e00c8fb27042e4474824753b5c8b79a4a1459f26698b158f"
+      },
+      "task": "v011",
+      "typed": {
+        "bytes": 427,
+        "cl100k_base": 153,
+        "o200k_base": 153,
+        "sha256": "sha256:4696a1647914cd0e52d668f3ecfdb76826626b3b008702c6ace4b866434ed28f"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 882,
+        "cl100k_base": 255,
+        "o200k_base": 255,
+        "sha256": "sha256:feccf1dce3eb22087ec91d84dafed7f01447d10cc679bef8f53d2b4373e304e6"
+      },
+      "previous": {
+        "bytes": 832,
+        "cl100k_base": 245,
+        "o200k_base": 257,
+        "sha256": "sha256:69560471df6e2947c722dd05a0cadd9a34e597182e945c3f053ae1b7fae43736"
+      },
+      "task": "v012",
+      "typed": {
+        "bytes": 496,
+        "cl100k_base": 171,
+        "o200k_base": 171,
+        "sha256": "sha256:39d1063998c34c123402d181860414c076091c3ef147fc4845f6748edbc66a70"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 882,
+        "cl100k_base": 255,
+        "o200k_base": 255,
+        "sha256": "sha256:aeea1f78b24bbf6dcd20ea0a0dcceeab40ec91b130b8e30cb974c15755298427"
+      },
+      "previous": {
+        "bytes": 838,
+        "cl100k_base": 245,
+        "o200k_base": 257,
+        "sha256": "sha256:69ce707144297b8d086e9b3cfe4c018c852cbb743d3d606b958dde6ec7fa3e31"
+      },
+      "task": "v013",
+      "typed": {
+        "bytes": 502,
+        "cl100k_base": 171,
+        "o200k_base": 171,
+        "sha256": "sha256:b02d513d3987e1fc0865b48045229b40cecc8bd69d22f714eaece81f4140265f"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 841,
+        "cl100k_base": 245,
+        "o200k_base": 244,
+        "sha256": "sha256:32c274d62f4fdfd2322405901a965f0942bb6af63823b1e2004dc039bcea9087"
+      },
+      "previous": {
+        "bytes": 814,
+        "cl100k_base": 243,
+        "o200k_base": 255,
+        "sha256": "sha256:8316773b26394fa68957ce540c3c120fd995c5967d7c9528c54129a8a628998b"
+      },
+      "task": "v014",
+      "typed": {
+        "bytes": 478,
+        "cl100k_base": 169,
+        "o200k_base": 169,
+        "sha256": "sha256:7f26d3b9e8ad2d18f19dfdaa2d8ecf88d3521f0e42be884d24c6ca0b0b0cd16f"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 821,
+        "cl100k_base": 234,
+        "o200k_base": 233,
+        "sha256": "sha256:3a38a48b554f22ac64874c845c15171aebee27271b53953dd6e4f0db38707034"
+      },
+      "previous": {
+        "bytes": 783,
+        "cl100k_base": 229,
+        "o200k_base": 241,
+        "sha256": "sha256:cd07f0b08e6f60c8d6f51d7667ec1fc8b6f16f3758c20879fd9718f5022c7f67"
+      },
+      "task": "v015",
+      "typed": {
+        "bytes": 447,
+        "cl100k_base": 156,
+        "o200k_base": 156,
+        "sha256": "sha256:8c31753ab939b3c7afd61f78f30972f07b2501c59f938301b1f8b8599931bdb0"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 502,
+        "cl100k_base": 133,
+        "o200k_base": 132,
+        "sha256": "sha256:2c6263d6e3c1fb4525000dfc7b8a27ddd064c74e2b5e70172bd7a7444cb3d285"
+      },
+      "previous": {
+        "bytes": 238,
+        "cl100k_base": 78,
+        "o200k_base": 78,
+        "sha256": "sha256:e80a0f00ae8370bcfb8da870af4984ac89d81c492d00433540ea3750a2f92a88"
+      },
+      "task": "v016",
+      "typed": {
+        "bytes": 238,
+        "cl100k_base": 78,
+        "o200k_base": 78,
+        "sha256": "sha256:e80a0f00ae8370bcfb8da870af4984ac89d81c492d00433540ea3750a2f92a88"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 569,
+        "cl100k_base": 163,
+        "o200k_base": 163,
+        "sha256": "sha256:0648a494fb015f1c2d52137d3e56555aa5f7baa127137030ff38f5c85166722f"
+      },
+      "previous": {
+        "bytes": 571,
+        "cl100k_base": 161,
+        "o200k_base": 171,
+        "sha256": "sha256:606c6f8984489c80d70650a1196ec62c2ef9bdebcbea98bc7570553869709a37"
+      },
+      "task": "v017",
+      "typed": {
+        "bytes": 289,
+        "cl100k_base": 99,
+        "o200k_base": 99,
+        "sha256": "sha256:365ee66446b6400373ffd45ef7e987ffbf842976ba8cb0f14bf3c653bacd050b"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 978,
+        "cl100k_base": 265,
+        "o200k_base": 264,
+        "sha256": "sha256:e04f5a4e21f8bee0770227fcde2925f43d5c2c502c1b1938f76317ef393cea43"
+      },
+      "previous": {
+        "bytes": 945,
+        "cl100k_base": 278,
+        "o200k_base": 290,
+        "sha256": "sha256:941e0bf041879740b29e3bc29abd65d901d0497865a42abc112ad1a5248e4a50"
+      },
+      "task": "v018",
+      "typed": {
+        "bytes": 609,
+        "cl100k_base": 204,
+        "o200k_base": 204,
+        "sha256": "sha256:215937961cbab0458e5b8ae6ecbeae1a197807b91e5cd63619b4eabb3bc002c9"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 1267,
+        "cl100k_base": 347,
+        "o200k_base": 346,
+        "sha256": "sha256:9f9d58a04363875efb661742f1d990c35ccafda9d4f53772d6d8bfe9a2c8d6ee"
+      },
+      "previous": {
+        "bytes": 1195,
+        "cl100k_base": 348,
+        "o200k_base": 360,
+        "sha256": "sha256:3181da5bdbb34b296714e4daca65b34c2a46d1be6a8807d2413a165d9ec0db66"
+      },
+      "task": "v019",
+      "typed": {
+        "bytes": 859,
+        "cl100k_base": 274,
+        "o200k_base": 274,
+        "sha256": "sha256:cccaf6fee0787e4d955083d46d2cb27809b8e0a51a4f116c5a4011188d289d98"
+      }
+    },
+    {
+      "kodo": {
+        "bytes": 1326,
+        "cl100k_base": 368,
+        "o200k_base": 368,
+        "sha256": "sha256:739d869269f9c75f77ac1dd9453ef29feebcbeaee49774da6af6282cf3ac6087"
+      },
+      "previous": {
+        "bytes": 1530,
+        "cl100k_base": 464,
+        "o200k_base": 480,
+        "sha256": "sha256:ad9e019afb90dc5b3d760f144718348c729e03d30d1e127c67d69f8d940705ef"
+      },
+      "task": "v020",
+      "typed": {
+        "bytes": 1082,
+        "cl100k_base": 364,
+        "o200k_base": 364,
+        "sha256": "sha256:b20f5a42b6cf1b0e1af2362dd0a767d09c635607509af563a442a6638491b6ac"
+      }
+    }
+  ],
+  "schema": "semaprax.kodo-driver-cost.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "totals": {
+    "kodo": {
+      "bytes": 8803,
+      "cl100k_base": 2476,
+      "o200k_base": 2471
+    },
+    "previous": {
+      "bytes": 8509,
+      "cl100k_base": 2518,
+      "o200k_base": 2628
+    },
+    "typed": {
+      "bytes": 5427,
+      "cl100k_base": 1839,
+      "o200k_base": 1839
+    }
+  },
+  "upstream": "a39961b478b0b7999ef19307e6844f2fc1f9c81a"
+}

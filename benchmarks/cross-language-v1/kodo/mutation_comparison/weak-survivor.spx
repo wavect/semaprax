@@ -1,0 +1,20 @@
+module mutation_demo;
+
+@id("demo.choose")
+fn choose(x: i64) -> i64
+{
+    if x == 0 { 10 } else { 21 }
+}
+
+@id("test.zero")
+fn zero() -> i64
+    ensures result == 10
+{
+    choose(0)
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

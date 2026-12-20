@@ -1,0 +1,444 @@
+"""Single-connection editor state. All URIs are opaque client identifiers."""
+
+from positions import changes, MAX_SOURCE, TOKEN_LEGEND
+from projection import publish
+from wire import frame, read, require
+
+
+class Document:
+    def __init__(self, source, version, publication, epoch=0, previous_tokens=None):
+        self.epoch = epoch
+        self.previous_tokens = previous_tokens
+        self.tokens = None
+        self.sites = None
+        self.source = source
+        self.version = version
+        self.publication = publication
+        self.blocked = False
+        # A document is replaced (never edited in place) on acceptance.
+        self.outline = None
+
+    def block(self):
+        self.blocked = True
+        self.outline = self.sites = self.tokens = self.previous_tokens = None
+
+
+OUTLINE_METHODS = {
+    "textDocument/selectionRange",
+    "textDocument/foldingRange",
+    "textDocument/documentSymbol",
+}
+HIERARCHY = {"callHierarchy/incomingCalls", "callHierarchy/outgoingCalls"}
+RELATIONS = HIERARCHY | {
+    "textDocument/prepareCallHierarchy",
+    "textDocument/documentHighlight",
+}
+TOKENS = {
+    "textDocument/semanticTokens/full",
+    "textDocument/semanticTokens/full/delta",
+    "textDocument/semanticTokens/range",
+}
+GROUP_LIST = {"textDocument/completion", "textDocument/inlayHint"}
+GROUP_ASSISTANCE = GROUP_LIST | {"textDocument/signatureHelp"}
+LIST_METHODS = (
+    GROUP_LIST
+    | OUTLINE_METHODS
+    | RELATIONS
+    | {
+        "textDocument/references",
+        "textDocument/formatting",
+        "textDocument/codeAction",
+    }
+)
+READ_METHODS = {"textDocument/definition", "textDocument/hover"}
+RENAME_METHODS = {"textDocument/prepareRename", "textDocument/rename"}
+
+
+def reply(ident, result):
+    return dict(jsonrpc="2.0", id=ident, result=result)
+
+
+def failure(ident, code, message):
+    return dict(jsonrpc="2.0", id=ident, error=dict(code=code, message=message))
+
+
+def obj(value):
+    require(type(value) is dict)
+    return value
+
+
+def uri_of(doc):
+    value = doc.get("uri")
+    require(
+        type(value) is str
+        and 0 < len(value.encode()) <= 4096
+        and ":" in value
+        and not any(ord(c) < 32 for c in value)
+    )
+    return value
+
+
+def version_of(doc):
+    version = doc.get("version")
+    require(type(version) is int and -(1 << 31) <= version < (1 << 31))
+    return version
+
+
+def warning():
+    return dict(
+        jsonrpc="2.0",
+        method="window/logMessage",
+        params=dict(
+            type=2,
+            message="SEMAPRAX rejected a buffer notification. Resend the full document at a newer version or reopen it.",
+        ),
+    )
+
+
+class Server:
+    def __init__(self, worker):
+        self.worker = worker
+        self.docs = {}
+        self.epoch = 0
+        self.phase = "start"
+        self.encoding = "utf-16"
+        self.fixes = False
+        self.group = None
+
+    def initialize(self, params):
+        capabilities = obj(obj(params).get("capabilities", {}))
+        encodings = obj(capabilities.get("general", {})).get("positionEncodings", [])
+        require(type(encodings) is list and all(type(e) is str for e in encodings))
+        edit = obj(obj(capabilities.get("workspace", {})).get("workspaceEdit", {}))
+        text = obj(capabilities.get("textDocument", {}))
+        rename = obj(text.get("rename", {}))
+        symbols = obj(text.get("documentSymbol", {}))
+        self.hierarchical = symbols.get("hierarchicalDocumentSymbolSupport") is True
+        limit = obj(text.get("foldingRange", {})).get("rangeLimit", 4096)
+        require(type(limit) is int and limit >= 0)
+        self.fold_limit = min(limit, 4096)
+        self.fixes = edit.get("documentChanges") is True
+        rename_cap = self.fixes
+        if self.fixes and rename.get("prepareSupport") is True:
+            rename_cap = dict(prepareProvider=True)
+        self.encoding = next(
+            (e for e in encodings if e in ("utf-16", "utf-8")), "utf-16"
+        )
+        options = params.get("initializationOptions")
+        if type(options) is dict and "semapraxModules" in options:
+            from group import Group
+
+            profile = options.get("semapraxModuleProfile", "direct")
+            require(profile in ("direct", "review"))
+            self.group = Group(options["semapraxModules"], uri_of, self.encoding)
+            self.worker.direct_only = profile == "direct"
+        assistance = {}
+        if self.group:
+            assistance = dict(
+                signatureHelpProvider=dict(triggerCharacters=["(", ","]),
+                inlayHintProvider=True,
+                completionProvider=dict(resolveProvider=False),
+            )
+        self.phase = "starting"
+        return dict(
+            capabilities=dict(
+                positionEncoding=self.encoding,
+                textDocumentSync=dict(
+                    openClose=True, change=2, save=dict(includeText=False)
+                ),
+                codeActionProvider=self.fixes,
+                renameProvider=rename_cap,
+                documentSymbolProvider=True,
+                selectionRangeProvider=True,
+                documentHighlightProvider=True,
+                callHierarchyProvider=True,
+                workspaceSymbolProvider=True,
+                semanticTokensProvider=dict(
+                    legend=TOKEN_LEGEND, range=True, full=dict(delta=True)
+                ),
+                foldingRangeProvider=True,
+                definitionProvider=True,
+                hoverProvider=True,
+                documentFormattingProvider=True,
+                referencesProvider=True,
+                **assistance,
+            ),
+            serverInfo=dict(name="semaprax-standalone"),
+        )
+
+    def sync(self, method, params):
+        identifier = obj(obj(params).get("textDocument"))
+        uri = uri_of(identifier)
+        doc = self.docs.get(uri)
+        member = self.group is not None and uri in self.group.members
+        previous_tokens = None
+        if method == "textDocument/didClose":
+            require(doc is not None)
+            del self.docs[uri]
+            clear = dict(
+                jsonrpc="2.0",
+                method="textDocument/publishDiagnostics",
+                params=dict(uri=uri, diagnostics=[]),
+            )
+            return (
+                [clear, *self.group.refresh(self.docs, self.worker)]
+                if member
+                else clear
+            )
+        if method == "textDocument/didSave":
+            require(doc is not None and not doc.blocked)
+            if "text" in params and params["text"] != doc.source.decode():
+                doc.block()
+                return (
+                    [warning(), *self.group.refresh(self.docs, self.worker)]
+                    if member
+                    else warning()
+                )
+            return None
+        if method == "textDocument/didOpen":
+            require(doc is None and len(self.docs) < 16)
+            version = version_of(identifier)
+            text = identifier.get("text")
+            require(type(text) is str)
+            candidate = text.encode()
+        else:
+            require(doc is not None)
+            try:
+                version = version_of(identifier)
+            except ValueError:
+                doc.block()
+                raise
+            if version <= doc.version:
+                return None
+            # A dropped update invalidates subsequent relative positions. Only
+            # a newer complete snapshot or close/open can restore the chain.
+            edits = params.get("contentChanges")
+            resync = doc.blocked
+            previous_tokens = doc.tokens
+            doc.block()
+            doc.version = version
+            require(type(edits) is list and edits)
+            if resync:
+                require(type(edits[0]) is dict and set(edits[0]) == {"text"})
+            candidate = changes(doc.source, edits, self.encoding)
+        require(len(candidate) <= MAX_SOURCE)
+        if member:
+            self.epoch += 1
+            self.docs[uri] = Document(
+                candidate, version, None, self.epoch, previous_tokens
+            )
+            return self.group.refresh(self.docs, self.worker)
+        rows = self.worker.check(candidate)
+        publication = publish(uri, version, candidate, rows, self.encoding)
+        frame(publication)  # Check the serialized limit before committing.
+        self.epoch += 1
+        self.docs[uri] = Document(
+            candidate, version, publication, self.epoch, previous_tokens
+        )
+        return publication
+
+    def outline_answer(self, doc, uri, method, params):
+        import outline
+
+        if doc.outline is None:
+            return [] if method in LIST_METHODS else None
+        return outline.answer(
+            doc.outline,
+            doc.source,
+            self.encoding,
+            uri,
+            method,
+            params,
+            hierarchical=self.hierarchical,
+            fold_limit=self.fold_limit,
+        )
+
+    def dispatch(self, message):
+        method = message["method"]
+        request = "id" in message
+        ident = message.get("id")
+        params = message.get("params")
+        if request:
+            if method == "initialize" and self.phase == "start":
+                return reply(ident, self.initialize(params))
+            if self.phase == "start":
+                return failure(ident, -32002, "Server not initialized")
+            if method == "shutdown" and self.phase in ("starting", "ready"):
+                self.worker.close()
+                self.phase = "shutdown"
+                return reply(ident, None)
+            if self.phase != "ready" or method == "initialize":
+                return failure(ident, -32600, "Invalid lifecycle state")
+            if method in RENAME_METHODS or method == "textDocument/codeAction":
+                if not self.fixes:
+                    return failure(
+                        ident, -32601, "Versioned document edits unavailable"
+                    )
+            if method in GROUP_ASSISTANCE and self.group is None:
+                return failure(ident, -32601, "Module group unavailable")
+            if method == "workspace/symbol":
+                import relations
+
+                query = obj(params).get("query")
+                require(type(query) is str and len(query.encode()) <= 4096)
+                docs = {
+                    key: doc
+                    for key, doc in self.docs.items()
+                    if not doc.blocked
+                    and (self.group is None or key not in self.group.members)
+                }
+                for doc in docs.values():
+                    if doc.outline is None:
+                        doc.outline = self.worker.outline(doc.source)
+                found = (
+                    self.group.answer(self.docs, self.encoding, None, method, params)
+                    if self.group
+                    else []
+                )
+                found.extend(relations.search(docs, self.encoding, params))
+                response = reply(ident, found[: relations.MAX_RESULTS])
+                frame(response)
+                return response
+            if (
+                method in GROUP_ASSISTANCE
+                or method in LIST_METHODS
+                or method in TOKENS
+                or method in READ_METHODS
+                or method in RENAME_METHODS
+            ):
+                if method in HIERARCHY:
+                    identifier = obj(obj(params).get("item"))
+                else:
+                    identifier = obj(obj(params).get("textDocument"))
+                uri = uri_of(identifier)
+                doc = self.docs.get(uri)
+                if (
+                    doc is None
+                    or doc.blocked
+                    or (
+                        "version" in identifier
+                        and version_of(identifier) != doc.version
+                    )
+                ):
+                    return reply(ident, [] if method in LIST_METHODS else None)
+                if self.group and uri in self.group.members:
+                    result = self.group.answer(
+                        self.docs,
+                        self.encoding,
+                        uri,
+                        method,
+                        params,
+                        self.hierarchical,
+                        worker=self.worker,
+                        fold_limit=self.fold_limit,
+                    )
+                    if result is None and method in LIST_METHODS:
+                        result = []
+                    response = reply(ident, result)
+                    frame(response)
+                    return response
+                if method in GROUP_ASSISTANCE:
+                    return reply(ident, [] if method in GROUP_LIST else None)
+                sites_needed = (
+                    method in READ_METHODS
+                    or method in RELATIONS
+                    or method in TOKENS
+                    or method == "textDocument/references"
+                )
+                if (sites_needed or method in OUTLINE_METHODS) and doc.outline is None:
+                    doc.outline = self.worker.outline(doc.source)
+                if (
+                    sites_needed
+                    and doc.sites is None
+                    and doc.outline is not None
+                    and all(node["kind"] == "function" for node in doc.outline)
+                ):
+                    doc.sites = self.worker.symbols(doc.source, doc.outline)
+                one_shot = method in RENAME_METHODS or method in (
+                    "textDocument/codeAction",
+                    "textDocument/formatting",
+                )
+                common = (
+                    self.worker.compiler if one_shot else None,
+                    self.worker.scratch if one_shot else None,
+                    doc.source,
+                    self.encoding,
+                )
+                if method in RELATIONS:
+                    import relations
+
+                    result = relations.answer(doc, uri, self.encoding, method, params)
+                elif method in TOKENS:
+                    import highlighting
+
+                    result = highlighting.answer(
+                        doc, uri, self.encoding, method, params
+                    )
+                elif method == "textDocument/codeAction":
+                    import actions
+
+                    result = actions.offer(*common, doc.publication, params)
+                elif method == "textDocument/formatting":
+                    import formatting
+
+                    result = formatting.answer(*common)
+                elif method in OUTLINE_METHODS or (
+                    method in READ_METHODS and doc.sites is None
+                ):
+                    result = self.outline_answer(doc, uri, method, params)
+                elif method == "textDocument/references" and doc.sites is None:
+                    result = []
+                else:
+                    import navigation
+
+                    result = navigation.answer(
+                        *common,
+                        uri,
+                        doc.version,
+                        method,
+                        params,
+                        cached=doc.sites if sites_needed else None,
+                    )
+                response = reply(ident, result)
+                frame(response)
+                return response
+            return failure(ident, -32601, "Method not found")
+        if method == "initialized" and self.phase == "starting":
+            self.phase = "ready"
+        elif self.phase == "ready" and method in (
+            "textDocument/didOpen",
+            "textDocument/didChange",
+            "textDocument/didSave",
+            "textDocument/didClose",
+        ):
+            return self.sync(method, params)
+        return None
+
+
+def serve(worker, reader, writer):
+    server = Server(worker)
+    try:
+        while True:
+            message = read(reader)
+            if message is None:
+                return 1
+            if message["method"] == "exit" and "id" not in message:
+                return 0 if server.phase == "shutdown" else 1
+            try:
+                response = server.dispatch(message)
+            except ValueError:
+                if worker.closed:
+                    raise
+                response = (
+                    failure(message["id"], -32602, "Invalid params")
+                    if "id" in message
+                    else warning()
+                )
+                if "id" not in message and server.group:
+                    response = [response, *server.group.refresh(server.docs, worker)]
+            if response is not None:
+                for packet in response if type(response) is list else [response]:
+                    writer.write(frame(packet))
+                writer.flush()
+    finally:
+        worker.abort()

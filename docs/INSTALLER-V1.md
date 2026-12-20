@@ -14,7 +14,7 @@ Audience: users installing SEMAPRAX, release engineers, and security reviewers.
 
 ```sh
 curl -fsSL https://github.com/wavect/semaprax/releases/latest/download/install.sh | sh
-curl -fsSL https://github.com/wavect/semaprax/releases/latest/download/install.sh | sh -s -- --version v0.9.0
+curl -fsSL https://github.com/wavect/semaprax/releases/latest/download/install.sh | sh -s -- --version v0.10.1
 ```
 
 To read before running, download `install.sh`, inspect it, then run
@@ -26,7 +26,7 @@ from standard input.
 
 | Option | Meaning |
 |--------|---------|
-| `--version <tag>` | Install exactly this release (`v0.9.0`; `0.9.0` is accepted). Without it, the latest published release is resolved once. |
+| `--version <tag>` | Install exactly this release (`v0.10.1` or `0.10.1`). Without it, the latest published release is resolved once. |
 | `--prefix <dir>` | Install under `<dir>` instead of `$HOME/.semaprax`. Spaces are fine. The prefix may not contain a newline, `"`, `$`, backtick or backslash. |
 | `--no-modify-path` | Do not edit any shell profile. |
 | `--yes` | Accepted for noninteractive use; behavior is unchanged. |

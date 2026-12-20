@@ -1,0 +1,711 @@
+{
+  "branches": {
+    "depth": {
+      "axioms": {
+        "call0": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call1": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call2": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call3": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call4": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "fallthrough": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:a92389608d9dc4d8469a5a3d3d997e08e6cb508df84b8863727949b8f97a210a"
+    },
+    "multiplication": {
+      "axioms": {
+        "call0": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call1": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call10": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call11": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call12": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call2": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call3": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call4": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call5": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call6": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call7": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call8": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call9": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "fallthrough": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:21738869f7f45b38683ba01404dd0c4b27c0dea1b26365ad99996efe667b6def"
+    },
+    "token_limit": {
+      "axioms": {
+        "call0": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call1": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call10": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call11": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call12": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call13": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call14": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call15": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call16": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call17": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call18": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call19": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call2": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call20": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call21": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call22": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call23": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call24": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call25": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call26": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call27": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call3": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call4": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call5": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call6": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call7": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call8": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "call9": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "fallthrough": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:c50c500828f5ff9623d3f2397039d7d6a42c34ef75652190bdf3aae180e6fd9b"
+    }
+  },
+  "comparison": {
+    "binding": "sha256:fc3983e396778c6073c99a5163e362915ece90610456bcb574493e81fcd922a6",
+    "cases": [
+      {
+        "generated": "sha256:d0aee38b876fda2bf05a6e6000213f1deec3c344817a05a93b4069aba8143d2a",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:e70e1b19355a8582b28540f210149140a290dfa0301dee96031540f5f9199d98"
+        },
+        "name": "sample",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 371,
+          "image": "sha256:6cc743c82933254a96221a7e023f0a2f9a82575e0ba08dbf7eb68b5d04c84777"
+        },
+        "release": {
+          "bytes": 16008,
+          "image": "sha256:5ef41c73f5604270262fd6228f4c72e6cbeb3e33904a77c87c7409cc2bcecc7d"
+        },
+        "source": "sha256:7c28614451bd1f13437af0b796e2d9ea7c2304106f27131a009c2ffcfdc71d40",
+        "stdout": "sha256:4bd40a0bfacf18dd856a7ee16f91c3c5fe411865993242a55eb39cf73c0d330f",
+        "value": -21
+      },
+      {
+        "generated": "sha256:1a97bfa2dacadb2b81a01ce32dc64b4d91b7dcb4346c0a09802e3e43d7c14a83",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:9f8e959426827976030da4cd99a132046535b7191bf4b6f6e1c6e5243f867944"
+        },
+        "name": "subtract",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 355,
+          "image": "sha256:e8308eea978dcc71484344800b16c39ae3f4ea0be3c6675ce23b0f0e7e059890"
+        },
+        "release": {
+          "bytes": 16008,
+          "image": "sha256:a78c42b13d8ed2ab8d0bf40f28e3fba6bb58033a5ca34880d94daea970c79ced"
+        },
+        "source": "sha256:f3ee29d4a24172db400811073260bcae6c1ca23fcc5d145a7a1068f75b50b0d0",
+        "stdout": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+        "value": 5
+      },
+      {
+        "generated": "sha256:f39433f59592638a53fc4cbfea939862fbeadf157d674dcd520299714ce96049",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:fc0f79320a50a88ff2e9681fb5d0d690376c8fbeb04e77436613d6bd85c35f84"
+        },
+        "name": "negative",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 355,
+          "image": "sha256:33944f3d1b2b56cd9166a12ea518069620e4cdc45a598c53704fb5adf0f156be"
+        },
+        "release": {
+          "bytes": 16008,
+          "image": "sha256:0ee89f6f1b16862293bc6d54772a60cd07ca1e6d70023f2351f460fa080837b2"
+        },
+        "source": "sha256:297436df7c80cee38d6427ebd9d3cda36ad254c91d3f3ea60dfb0454b5394e60",
+        "stdout": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800",
+        "value": -5
+      },
+      {
+        "generated": "sha256:d86515c1f7f0f45f95b9080635fe5a84c062f409f72401ec0887a6f835497ec3",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:cfe08c969999d6edcbf049706545f0fdd2571533e6b78ce91668d557c6599e49"
+        },
+        "name": "balanced",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 380,
+          "image": "sha256:5b3ab815f6056ab766a68738c811e5583048712a929fb1ca4544a2e0e6e0e1fe"
+        },
+        "release": {
+          "bytes": 16008,
+          "image": "sha256:ce109234bd646dd4232caef502707fd746c6c2d8f17191c294cf66bab514a3f5"
+        },
+        "source": "sha256:24026c60284c5cf01213ae49d9bbc1f442179f85048def3da3b189ddf451918f",
+        "stdout": "sha256:71f24bf62be4ee171b9cf3b871966bb02bab0739dc01597afab02242a8378c03",
+        "value": -7
+      },
+      {
+        "generated": "sha256:7e538b923cde2a71fee8856eff5894c5959b4159c27a411db371dadf86cc4626",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:eec369bfa6973da5d356b1a5eb90b18b67d7bc551eca0c9ba225c17cc8bf3eac"
+        },
+        "name": "zero",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 343,
+          "image": "sha256:539a2c9bd4fecb874031eed9fb1e66a92488dfca2af50f82325be3517ca0fc4b"
+        },
+        "release": {
+          "bytes": 16008,
+          "image": "sha256:cbeb71e1b873fcae67e49ab1c99ab1ac51f8b7aed30aa1b97d838192e4e9c19d"
+        },
+        "source": "sha256:5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+        "stdout": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "value": 0
+      },
+      {
+        "generated": "sha256:6b6af896c87e21ccb2ef12004c45bf8b10b6c0d5cf0c23f59a1270fe22cf3050",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:ecf53571ffcfd583523834678e2dd6e179c775a6c91d5edb35ee312fdb9e011f"
+        },
+        "name": "depth",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 427,
+          "image": "sha256:a4f5daf11e46b8576bcfd217ad6becf3210c21bb218ecd3db200822df7252cd2"
+        },
+        "release": {
+          "bytes": 16376,
+          "image": "sha256:d15d0cdbce77da35b0a472d62bb07f516c01fd0eec3c47255c91f863bde275b2"
+        },
+        "source": "sha256:1a2712eb37b0e8090bb6230af39e987877c5a1b2fe7eafd02a938f6aef166f20",
+        "stdout": "sha256:b1ce0aa6fdf3cf349d773243dab9fbbe09d30619f38b0c1e8977e28c4f0bc495",
+        "value": 44
+      },
+      {
+        "generated": "sha256:3e2c35f136a876ae36256aeee24f4f554f9ece5d8351527d6ca8782b15a2b863",
+        "module": {
+          "bytes": 292,
+          "image": "sha256:a8c5c4739c463d8a59e293cbf0b2e96c15bc9718340af2266feb2ebc25a34225"
+        },
+        "name": "multiplication",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 538,
+          "image": "sha256:c8fda091602dfa5919253d9b8be37f11e196783232ff10a7c111e4ec7933c7b0"
+        },
+        "release": {
+          "bytes": 16376,
+          "image": "sha256:0415190e29fbfbf98cb99c57e0b0df09f8205011927655065216851da2bc4235"
+        },
+        "source": "sha256:78b2a41b028523651f3fc5c86abe5106dc368a4b9bbad8d616736e39badd8200",
+        "stdout": "sha256:946e4b465bc2bc7bf412f9d9c93d6699f53a2abe6a16ff48b52fa3b3e1750163",
+        "value": 1853020188851841
+      },
+      {
+        "generated": "sha256:f42ecb395fa4885610b56cf3c8f1def49ab58cf98f7b1a3211bfdb3585eb83a1",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:4b1a64d01e5ee8a8b03a10512b6fb4b5ba30f52a28db88ab3446943ed31771ff"
+        },
+        "name": "token_limit",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 433,
+          "image": "sha256:42f3c03f3a178abe783d84a071c0f37a2de1e09519f06450ea1e93022988b41f"
+        },
+        "release": {
+          "bytes": 16376,
+          "image": "sha256:9e4495210430fb1c2b98c121bd69efbdde5ad596f4cd390415265dd99198e632"
+        },
+        "source": "sha256:2c124e92010db8ceaa8ec97b214316a6f9a4738d5a72e69df854faa93e92771a",
+        "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "value": 1
+      },
+      {
+        "generated": "sha256:d4b547fc868f889c6aab89e9de81476d2816373e3f80c1efb7d721ed9addd9cd",
+        "module": {
+          "bytes": 270,
+          "image": "sha256:4b1a64d01e5ee8a8b03a10512b6fb4b5ba30f52a28db88ab3446943ed31771ff"
+        },
+        "name": "whitespace",
+        "packed_match": true,
+        "rattle": {
+          "bytes": 343,
+          "image": "sha256:23d7aecc40d9da22380f980b367c951cdbffb8b3869f979471d167cff9127461"
+        },
+        "release": {
+          "bytes": 16008,
+          "image": "sha256:d34354f54b1883f0dd187173478611315ac9947657fb09cd62b7f356c50dec19"
+        },
+        "source": "sha256:126d46c9b760bf66da91e9246a6a3f503481a4fa3478174e402349e2b7484dde",
+        "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "value": 1
+      }
+    ],
+    "exprc": "sha256:624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d",
+    "references": {
+      "exprc": "sha256:f9fe40120d0598bdfcdf33dbe7d568b9e85c1d8d811dacd6af7ede1bc028a852",
+      "native-isa": "sha256:18532ec3f49e3b65cef8d0bf01e8ac6400adc75be8c128dd1e4cbe1ede529e54",
+      "packed": "sha256:b508966baf025f1862c0ea9ec4c2cb7514a11d002d6bfe9b35f26e86e852f980",
+      "production": "sha256:a35897d85a9dfdf799d5ff0ad243c6dadbfe0057348e5d7f006dfeec3724aa66"
+    },
+    "schema": "semaprax.module-pair.v1",
+    "sizes_against_rattle": {
+      "baseline": 3545,
+      "losses": 0,
+      "module": 2452,
+      "ties": 0,
+      "wins": 9
+    },
+    "sizes_against_release": {
+      "baseline": 145176,
+      "losses": 0,
+      "module": 2452,
+      "ties": 0,
+      "wins": 9
+    },
+    "spx": "sha256:ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59"
+  },
+  "inputs": {
+    "input": {
+      "bytes": 234,
+      "cl100k_base": 64,
+      "o200k_base": 64
+    },
+    "module": {
+      "bytes": 2594,
+      "cl100k_base": 1162,
+      "o200k_base": 1162
+    },
+    "rattle_notation": {
+      "bytes": 316,
+      "cl100k_base": 136,
+      "o200k_base": 136
+    }
+  },
+  "modules": {
+    "balanced": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:8fa676265355eb4f5ae25510fd2b504ff11973dffe35106140a32e76818ae777"
+    },
+    "depth": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:91befe12e58d48cdb1a6b6a40746748b409f7cf4a3f8fc806474e96bb6436623"
+    },
+    "multiplication": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:5c96af00a152adf648b531c6aa0f4677255771c8a7af804d63e260b8856d8783"
+    },
+    "negative": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:42a692f4dc82fd27fb8274a8cb37bfbe9be74ba84530b0481666e526cee14c84"
+    },
+    "sample": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:6f01c308101203594aff6ece139d86a4d7378aef21c952b6029f52e41a052cf4"
+    },
+    "shared": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:ef495074d56e3e9b9b2325543558f7a7856946ac753d824571e743bebc35555b"
+    },
+    "subtract": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:8180a81b8ccd0c1b2ab49dac95c4177840300919e06b53af8dd87592ca2e3a93"
+    },
+    "token_limit": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:298c6dc7abd1cb78bcc2a1b05001ab323467f60c9faf1483c2792ebc8cf27af2"
+    },
+    "whitespace": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:38549b45b90c267677ab0ff01bb9f8a8aec76f6ddc005304bcfadf81a6e793b0"
+    },
+    "zero": {
+      "axioms": {
+        "changed": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "printsModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "produced": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "proof": "sha256:4c0270ac93d17720f979af34cb0385366e3e5ef4fa9775aba4d017e8057bb105"
+    }
+  },
+  "rejections": [
+    "empty",
+    "forward",
+    "digit",
+    "length",
+    "drift",
+    "overflow",
+    "bad_utf8",
+    "oversize"
+  ],
+  "schema": "semaprax.module-replay.v1",
+  "sources": {
+    "HelperBranch.lean": "sha256:c62028e8f7b8a1d0316a9b351615af029a3bcba9b9e8ba3e292f1aba8d2af2ab",
+    "ModuleDriver.lean": "sha256:e22cd4c36f864ab1e5e0ab4fd2f04f3d0f3c0f58e1baff3735ad8df0e953efbc",
+    "ModuleTarget.lean": "sha256:19243047602fe2a61c7b47eda84bb788c874449f2c0a34b985279928fd7723eb",
+    "NativeISA.lean": "sha256:18c51424d441603f3cc82ccbdeed24874ee774e66d7ef0abb61932141a10ad1f",
+    "Packed.lean": "sha256:a7e1470ce1fb4f3f2e4e44baaca8ac0a259c6a2855d784a9665b18e5aaabb87a",
+    "ProductionWasm.lean": "sha256:b93f89e655be362c00f15edbdadf48f0875520d453fda3a380ae9372692ebc4a",
+    "WasmRefinement.lean": "sha256:4bd3b1aefe2dbb979c0e198e15ccdac6458b644f042447407b1ed11b59130af3"
+  }
+}

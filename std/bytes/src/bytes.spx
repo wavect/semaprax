@@ -143,6 +143,62 @@ fn read_u32_be(view: borrow Slice<u8>, offset: usize) -> i64
     read_u16_be(view, offset) * 65536 + read_u16_be(view, offset + 2usize)
 }
 
+// Reconstruct signed two's-complement values without an overflowing unsigned
+// intermediate. The two 32-bit halves are already representable as i64.
+@id("std.bytes.read_i64_le")
+fn read_i64_le(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset <= byte_len(view) && 8usize <= byte_len(view) - offset
+{
+    let low = read_u32_le(view, offset);
+    let high = read_u32_le(view, offset + 4usize);
+    if high < 2147483648 { high * 4294967296 + low } else { (high - 4294967296) * 4294967296 + low }
+}
+
+@id("std.bytes.read_i64_be")
+fn read_i64_be(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset <= byte_len(view) && 8usize <= byte_len(view) - offset
+{
+    let high = read_u32_be(view, offset);
+    let low = read_u32_be(view, offset + 4usize);
+    if high < 2147483648 { high * 4294967296 + low } else { (high - 4294967296) * 4294967296 + low }
+}
+
+// A count of zero selects no elements but still requires an in-range origin.
+// Division bounds the final offset without multiplying untrusted inputs.
+@id("std.bytes.strided_layout")
+fn strided_layout(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, width: usize) -> bool
+{
+    stride > 0usize && width > 0usize && offset <= byte_len(view) && (count == 0usize || width <= byte_len(view) - offset && count - 1usize <= (byte_len(view) - offset - width) / stride)
+}
+
+@id("std.bytes.read_strided_u32_le")
+fn read_strided_u32_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 4usize) && index < count
+{
+    read_u32_le(view, offset + index * stride)
+}
+
+@id("std.bytes.read_strided_u32_be")
+fn read_strided_u32_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 4usize) && index < count
+{
+    read_u32_be(view, offset + index * stride)
+}
+
+@id("std.bytes.read_strided_i64_le")
+fn read_strided_i64_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 8usize) && index < count
+{
+    read_i64_le(view, offset + index * stride)
+}
+
+@id("std.bytes.read_strided_i64_be")
+fn read_strided_i64_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 8usize) && index < count
+{
+    read_i64_be(view, offset + index * stride)
+}
+
 // ASCII whitespace: space, horizontal tab, carriage return, line feed.  No
 // Unicode class is implied.
 @id("std.bytes.is_space")

@@ -1,0 +1,23 @@
+[
+  {
+    "project": "clients1",
+    "expected": 42,
+    "ready_us": 84864,
+    "checked_us": 470002,
+    "sha256": "c10771f641156e585968a0aec6cb431f3fa9aa8d9288f4130c1415f5924791c2"
+  },
+  {
+    "project": "calculator",
+    "expected": 42,
+    "ready_us": 123300,
+    "checked_us": 314326,
+    "sha256": "c10771f641156e585968a0aec6cb431f3fa9aa8d9288f4130c1415f5924791c2"
+  },
+  {
+    "project": "clients100",
+    "expected": 4200,
+    "ready_us": 724917,
+    "checked_us": 1037880,
+    "sha256": "a1c96315999f371f340f1c665e695e061f41b19f4c1d974bbc795bec059f58c9"
+  }
+]

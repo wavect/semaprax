@@ -1,0 +1,152 @@
+# Incremental scalar body previews
+
+Use the [local session](SESSION.md) with `--profile body --incremental` to
+reuse individually proved scalar functions across edits. The wire protocol,
+version rules, byte budgets and exit codes stay the same. The option is off
+by default. Other profiles continue to use their existing session behavior.
+
+In a trusted Python process with the [body solver](BODY_PROOF.md) installed,
+use absolute `Path` objects for the compiler, saved source and private scratch
+directory. Import from this directory.
+
+```python
+import edit_packet
+from preview_session import Session
+
+session = Session(compiler, before, "body", scratch, incremental=True)
+packet = edit_packet.pack(before.read_bytes(), candidate_bytes)
+code, full = session.preview(packet, 1)
+print(dict(session.stats))
+code, compact = session.preview(packet, 2, compact=True, max_bytes=4096)
+code, verified = session.preview(packet, 3, prior=full)
+```
+
+## What runs for each edit
+
+The compiler receives the restored candidate bytes on every request.
+The proof engine and obligation comparison share one freshly checked graph.
+The engine validates the complete function and obligation inventories and
+binds the source, compiler, graph, revision and proof tools. The session
+checks the baseline and tool identities before and after each request and
+rechecks the candidate bytes. A refutation must still reproduce through the
+interpreter and a fresh trace caller, including a separate graph check.
+Each edit recomputes the module verdict and proof delta. A separate cache
+holds up to 128 compatible contract rows and 1 MiB of serialized keys and
+values. It hashes both checked nodes excluding only their bodies, the
+persistent identity, uniqueness mode, work limits and incoming valuation
+budget position. A hit restores the exact ending budget position. A caller
+cannot free budget by reusing the first rows. Module metadata drift bypasses
+this cache. Breaking, inconclusive, added and removed rows are recomputed.
+Both caches live inside the same tool-pinned session and commit together.
+A contract hit never decides whether a changed body proves.
+
+Only a persistent, pure, call-free function with a proved row and every
+obligation proved can enter the cache. Its key hashes the stable ID and
+complete canonical checked node, including expression identities, contracts,
+bindings and body. It also binds the compiler digest, body engine tool digests
+(including Python and Z3) and checked module context. The latter covers
+graph metadata other than the revision and the full set of non-function
+declarations. An unrelated function edit can preserve a hit. Changes to
+the module context invalidate reuse even for an unchanged function.
+Missing guarantees, solver uncertainty, unsupported bodies and refutations
+are checked again. A whole baseline snapshot is retained only when proved.
+
+The function proof cache holds at most 128 entries and 1 MiB of serialized keys and rows,
+excluding Python container overhead. It evicts the least recently used entry
+first and skips oversized rows. It retains no solver state. Failed requests
+discard pending updates. Closing the session discards the cache. There is no
+import or persistence mechanism.
+
+`session.stats` returns a read-only snapshot of local counters. These values
+stay out of receipts. Counts include initialization and successful incremental
+requests, including responses with a review or refutation decision.
+
+| Field | Meaning |
+| --- | --- |
+| `contract_hits`, `contract_bytes` | Compatible comparisons reused and retained serialized size |
+| `graphs` | Fresh body snapshots, excluding extra trace caller graphs |
+| `proofs` | Calls to the scalar function prover, including unsupported functions |
+| `hits` | Function proofs reused from this session |
+| `evictions` | Rows dropped to meet either cache bound |
+| `entries`, `bytes` | Current retained row count and serialized key plus row bytes |
+
+A non-null `prior` always runs the ordinary cold preview on both sides,
+including the independent second graph checks. It compares every byte of the
+full report and leaves these counters and cache untouched. Keep the same
+trusted toolchain and stable filesystem throughout the session. Solver
+resource limits can still cause inconclusive results on independent runs.
+Local preview evidence grants no edit or publication authority.
+
+## Focused regression
+
+From this directory, set `SPX` to an absolute compiler path and `TMPDIR` to
+private SSD scratch. Use the Python environment described in the body guide.
+
+```sh
+"$PYTHON" -B -m unittest test_incremental
+```
+
+The live cases compare full and compact bytes and decisions against cold
+previews. They count actual graph, function proof and replay calls separately
+from the session counters. Missing compiler or solver prerequisites cause
+skips.
+
+For an ordinary incremental request, the candidate graph invocation hashes the
+compiler and checks it against the session identity before execution. The final
+session check hashes it again after proof and replay work. The initial session
+check still verifies the baseline and analysis tools. Explicit receipt replay
+and independent proof generation retain their cold checks. A failed request
+never commits pending proof rows. These checks detect persistent tool drift but
+do not authenticate the toolchain or eliminate transient filesystem races.
+
+Incremental sessions hash their tool inventory before analysis and again after
+comparison, covering graph generation, proof, replay, and contract comparison.
+The nested body operation uses the session's checked identity. Independent
+proofs and explicit receipt replay retain their own cold checks. Pending cache
+transactions copy their LRU containers and counters while sharing immutable
+serialized rows. Failed requests discard those pending changes.
+
+## Batch previews
+
+An in-process caller can submit several independent alternatives together.
+Use a body session with incremental checks enabled and a proved baseline.
+Each packet must be relative to that original baseline. The batch has no
+intermediate response. Use ordinary previews for a sequence in which the next
+edit depends on the previous answer.
+
+```python
+alternatives = [old, candidate_a, candidate_b, candidate_a]
+edits = [(edit_packet.pack(old, source), version)
+         for version, source in enumerate(alternatives, session.version + 1)]
+results = session.preview_batch(edits, compact=True, max_bytes=16384)
+for (_, version), (code, wire) in zip(edits, results, strict=True):
+    print(version, code, len(wire))
+```
+
+Supply a list or tuple of 1–16 pairs. Versions strictly increase across all
+batch and ordinary calls. A batch that fits the count limits consumes one
+request per item even if it later fails. The combined packet bytes and the
+combined restored source bytes have separate 8 MiB limits. Each packet and
+restored source also obeys its ordinary limit. The `max_bytes` budget applies
+to the **sum** of returned report lengths, counting repeated answers, and
+defaults to 4 MiB. Full reports must each fit 4 MiB even in compact mode.
+
+One batch is one local request. It checks baseline, compiler and analysis
+tools at both ends. The trusted toolchain and filesystem must remain stable
+throughout the batch, since a change restored between checks can escape
+detection. An alternative byte-identical to the saved source can reuse the
+retained proved graph and proof. Each other new candidate runs its own
+compiler graph check and verifies the compiler digest before execution.
+The session rechecks staged candidate bytes before releasing any results.
+Only exact repeats of a clear candidate can reuse its encoded answer in this
+batch. Review and refutation decisions run again, including required witness
+replays. No whole candidate reply survives for reuse in a later request.
+
+The session publishes the last version and staged function and contract
+cache state only after the entire batch succeeds. Invalid packets, a late
+compiler failure, drift or a combined response overflow yield no results or
+cache changes. A well-formed response requesting review or showing a
+refutation counts as a successful computation. Receipt verification remains
+a separate ordinary `preview(..., prior=full)` call that recomputes both
+sides. Run `"$PYTHON" -B -m unittest test_preview_batch` in the focused test
+environment above.

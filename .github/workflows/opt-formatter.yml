@@ -1,0 +1,71 @@
+name: OPT formatter and diagnostic replay
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  formatter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: never
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.97.1
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked --target x86_64-unknown-linux-gnu
+
+      - name: Verify the independent reconstruction controls
+        working-directory: benchmarks/cross-language-v1/repair_context
+        run: python3 -m unittest test_edits_cost test_batch_replay test_diagnostic_cost test_target_cost
+      - name: Exercise missing, duplicate and incomplete test reports
+        run: python3 scripts/test_verify_opt_checks.py
+      - name: Check ISA declarations on synthetic ELF files
+        run: python3 scripts/test_inspect_elf_isa.py
+      - name: Run formatter, diagnostics, targets and usage checks only
+        run: |
+          set -eo pipefail
+          cargo test --color never --no-fail-fast --offline --locked -p semaprax --bin semaprax --test projections --test offline_package --test cli_help_surface_v1 -- \
+            cli::fmt:: fmt_comments:: fmt_check_is_read_only fmt_and_context_failures \
+            markdown_is_the_pinned_deterministic_projection json_is_one_line_of_the_same_facts \
+            project_query_finds_library_declarations cli_prints_the_library_text_and_json \
+            sg24_project_documentation unknown_kinds_and_identities_fail_closed \
+            legacy_diagnostic_text_and_json_bytes_are_unchanged \
+            help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot \
+            diagnostic_pages:: project_build_status_keeps_the_output_in_one_field \
+            build_matrix:: catalog_respects_toolchain_visibility json_and_capability_selected_target_catalogs_are_explicit \
+            --test-threads=1 --format pretty 2>&1 | tee "$RUNNER_TEMP/opt.log"
+      - name: Require every selected Rust test and complete harness results
+        run: python3 scripts/verify_opt_checks.py "$RUNNER_TEMP/opt.log"
+      - name: Replay six formatter responses without tokenizer downloads
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/formatter_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes
+      - name: Reconstruct six deterministic edit lists against their checked canonical files
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/edits_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --capture
+      - name: Replay diagnostic pages and selections against check JSON
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/diagnostic_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes
+      - name: Compare matrix inventory with focused Project decisions
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/target_cost.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes
+      - name: Inspect a native build and Linux linker controls without executing artifacts
+        run: python3 scripts/check_elf_isa_linux.py --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax"
+      - name: Replay eight diagnostic run fixtures against archived bytes
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/diagnostic_runs.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes \
+            --compare benchmarks/cross-language-v1/repair_context/diagnostic-run-cost.json

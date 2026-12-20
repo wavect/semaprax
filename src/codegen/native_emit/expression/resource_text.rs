@@ -154,6 +154,7 @@ impl<O: COutput> CEmitter<'_, O> {
         value: &str,
         result: &str,
     ) -> Result<(), Diagnostic> {
+        self.emit_line_charge(2)?;
         if self.output_profile.is_source_resource() {
             let helper = if self.is_resource_text_slice(expression) {
                 "spx_host_command_stdout_write_resource_str_checked_v1"
@@ -181,6 +182,7 @@ impl<O: COutput> CEmitter<'_, O> {
         value: &str,
         result: &str,
     ) -> Result<(), Diagnostic> {
+        self.emit_line_charge(3)?;
         if self.output_profile.is_source_resource() {
             let helper = if self.is_resource_text_slice(expression) {
                 "spx_host_command_stderr_write_resource_str_checked_v1"

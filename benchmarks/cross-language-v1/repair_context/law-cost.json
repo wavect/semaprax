@@ -1,0 +1,182 @@
+{
+  "authority": "none",
+  "comparisons": [
+    {
+      "after": "delta",
+      "before": "ordinary",
+      "comparisons": 48,
+      "decision": "inspect",
+      "regressions": [
+        {
+          "after": 1099,
+          "before": 791,
+          "density": 100,
+          "encoding": "cl100k_base",
+          "metric": "sent"
+        },
+        {
+          "after": 52007,
+          "before": 32929,
+          "density": 100,
+          "encoding": "cl100k_base",
+          "metric": "received"
+        },
+        {
+          "after": 53106,
+          "before": 33720,
+          "density": 100,
+          "encoding": "cl100k_base",
+          "metric": "total"
+        },
+        {
+          "after": 1107,
+          "before": 801,
+          "density": 100,
+          "encoding": "o200k_base",
+          "metric": "sent"
+        },
+        {
+          "after": 51677,
+          "before": 31976,
+          "density": 100,
+          "encoding": "o200k_base",
+          "metric": "received"
+        },
+        {
+          "after": 52784,
+          "before": 32777,
+          "density": 100,
+          "encoding": "o200k_base",
+          "metric": "total"
+        }
+      ],
+      "totals": {
+        "cl100k_base": {
+          "delta": {
+            "calls": 52,
+            "received": 106321,
+            "sent": 4602,
+            "total": 110923
+          },
+          "ordinary": {
+            "calls": 78,
+            "received": 191380,
+            "sent": 4746,
+            "total": 196126
+          }
+        },
+        "o200k_base": {
+          "delta": {
+            "calls": 52,
+            "received": 105734,
+            "sent": 4626,
+            "total": 110360
+          },
+          "ordinary": {
+            "calls": 78,
+            "received": 185674,
+            "sent": 4806,
+            "total": 190480
+          }
+        }
+      }
+    },
+    {
+      "after": "update",
+      "before": "ordinary",
+      "comparisons": 48,
+      "decision": "within_thresholds",
+      "regressions": [],
+      "totals": {
+        "cl100k_base": {
+          "ordinary": {
+            "calls": 78,
+            "received": 191380,
+            "sent": 4746,
+            "total": 196126
+          },
+          "update": {
+            "calls": 48,
+            "received": 48714,
+            "sent": 3952,
+            "total": 52666
+          }
+        },
+        "o200k_base": {
+          "ordinary": {
+            "calls": 78,
+            "received": 185674,
+            "sent": 4806,
+            "total": 190480
+          },
+          "update": {
+            "calls": 48,
+            "received": 48048,
+            "sent": 3972,
+            "total": 52020
+          }
+        }
+      }
+    },
+    {
+      "after": "update",
+      "before": "delta",
+      "comparisons": 48,
+      "decision": "within_thresholds",
+      "regressions": [],
+      "totals": {
+        "cl100k_base": {
+          "delta": {
+            "calls": 52,
+            "received": 106321,
+            "sent": 4602,
+            "total": 110923
+          },
+          "update": {
+            "calls": 48,
+            "received": 48714,
+            "sent": 3952,
+            "total": 52666
+          }
+        },
+        "o200k_base": {
+          "delta": {
+            "calls": 52,
+            "received": 105734,
+            "sent": 4626,
+            "total": 110360
+          },
+          "update": {
+            "calls": 48,
+            "received": 48048,
+            "sent": 3972,
+            "total": 52020
+          }
+        }
+      }
+    }
+  ],
+  "measurements": "sha256:d4d5077076d50a45e34ff849119154b4888cc7487404334ac27ab666efe92634",
+  "schema": "semaprax.law-cost.v1",
+  "thresholds": {
+    "inclusive_basis_points": 1000,
+    "min_calls": 1,
+    "min_tokens": 100
+  },
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "trace": "sha256:12fb7758d99ddd28481fc0cae2dda8947b40acdfe70d48a546ecb7d93fa4f02b",
+  "updates": "sha256:3dc0ca4840174fd44725dbc0d60d6c9a50191644d4a9a9684bf59b328c44c173"
+}

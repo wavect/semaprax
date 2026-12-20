@@ -136,8 +136,39 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
     ];
     let mut stdout = String::from_utf8(output.stdout).unwrap();
-    // Authenticate the COMPLETE current catalog before entering the unchanged
-    // historical47-line inverse and every original whole-output pin below.
+    // Authenticate the new usage lines and invert just that extension
+    // before comparing every byte with the previous full catalog.
+    for (current, previous) in [
+        ("semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]\n", ""),
+        (
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check [--json|--edits]]\n",
+            "semaprax fmt <file>|<dir>|semaprax.toml [--check]\n",
+        ),
+        (
+            "semaprax fmt --manifest <semaprax.toml> [--check [--json|--edits]]\n",
+            "semaprax fmt --manifest <semaprax.toml> [--check]\n",
+        ),
+        ("semaprax fmt <dir>|semaprax.toml --check --batch\n", ""),
+        ("semaprax check --batch-json\n", ""),
+        ("semaprax check --verdict-json\n", ""),
+        ("semaprax check --brief-json\n", ""),
+        ("semaprax check --fs-readonly-json\n", ""),
+        ("semaprax check --edits-json [--multi] [--full]\n", ""),
+        ("semaprax check --session-json [--verdict-json|--editor-json]\n", ""),
+        ("semaprax editor-buffer query|format-edits|check|triage <max-bytes>|suggest <max-bytes>|preview <source-sha256> <candidate-sha256>|explain <offset> <max-bytes>|symbols|outline|at <byte>|rename <stable-id> <new-name>|compact-source <max-bytes>|compact-source-text <max-bytes>|compact-source-reversible <max-bytes>|compact-source-replay <source-sha256> <candidate-sha256>\n", ""),
+        ("semaprax check <project> --targets [--target <name>]\n", ""),
+        (
+            "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",
+            "",
+        ),
+        (
+            "semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]\n",
+            "",
+        ),
+    ] {
+        assert_eq!(stdout.matches(current).count(), 1);
+        stdout = stdout.replacen(current, previous, 1);
+    }
     assert_eq!(
         stdout,
         include_str!("../../docs/evidence/sourceguard-input-domains-7a87/current-help-all.txt")

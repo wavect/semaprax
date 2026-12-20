@@ -1,0 +1,12 @@
+{
+  "commit": "ceb6cca72c5d97aba39e23eefda677fb75a1c684",
+  "hashes": {
+    "previous_actions": "sha256:9a110af839309f4aa854d60e643c5e8bd5421c63aad0ebe51daf6a9312d1794e",
+    "previous_positions": "sha256:74df6c64cd09672b20b56f4c0f478965901a94ac32783f4347adbb7436124e41",
+    "previous_projection": "sha256:b037f8795d329982ef8f5ac644569ecd43487e18b67af49ab48de943236f59f9",
+    "previous_resident": "sha256:982b4f920171170d7807c8f611fdcf6d7b4f7b3a9758e82a98becdef5215ab72",
+    "previous_server": "sha256:471b55d004965ec57ebc474ecc20698fc0a47173daea7f034f8811beb33ab719",
+    "previous_wire": "sha256:8bf062f7793a4e09ce3cfea3327cb15cc31be18e64f3ae09e0be7cd1bc70a653",
+    "previous_worker": "sha256:9509349adb49fdbcdfd69274f29be756729925bf2a328819b8d2387db7076726"
+  }
+}

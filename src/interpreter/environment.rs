@@ -209,6 +209,7 @@ pub(crate) fn evaluate_profile(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        hosted_budget: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

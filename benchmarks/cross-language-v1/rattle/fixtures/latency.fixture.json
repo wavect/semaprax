@@ -1,0 +1,76 @@
+{
+  "schema": "semaprax.rattle-latency-samples.v1",
+  "evidence_class": "fixture",
+  "note": "FIXTURE: synthetic timings exercising the summary rules. No route was timed.",
+  "host_id": "fixture-host",
+  "environment": {"timer": "time.monotonic_ns", "host": "FIXTURE: none"},
+  "cells": [
+    {"route": "retained_service", "project": "tiny-scalar", "edit": "comment_only", "warmth": "warm", "status": "measured",
+     "solver_starts": 0, "cache_outcomes": {"hit": 30, "miss": 0},
+     "samples": [
+      {"milestones_us": {"first_useful_diagnostic": 40000, "selected_goal_disposition": 55000, "complete_policy_decision": 115000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 41000, "selected_goal_disposition": 56000, "complete_policy_decision": 116000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 42000, "selected_goal_disposition": 57000, "complete_policy_decision": 117000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 43000, "selected_goal_disposition": 58000, "complete_policy_decision": 118000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 44000, "selected_goal_disposition": 59000, "complete_policy_decision": 119000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 45000, "selected_goal_disposition": 60000, "complete_policy_decision": 120000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 46000, "selected_goal_disposition": 61000, "complete_policy_decision": 121000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 47000, "selected_goal_disposition": 62000, "complete_policy_decision": 122000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 48000, "selected_goal_disposition": 63000, "complete_policy_decision": 123000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 49000, "selected_goal_disposition": 64000, "complete_policy_decision": 124000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 50000, "selected_goal_disposition": 65000, "complete_policy_decision": 125000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 51000, "selected_goal_disposition": 66000, "complete_policy_decision": 126000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 52000, "selected_goal_disposition": 67000, "complete_policy_decision": 127000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 53000, "selected_goal_disposition": 68000, "complete_policy_decision": 128000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 54000, "selected_goal_disposition": 69000, "complete_policy_decision": 129000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 55000, "selected_goal_disposition": 70000, "complete_policy_decision": 130000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 56000, "selected_goal_disposition": 71000, "complete_policy_decision": 131000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 57000, "selected_goal_disposition": 72000, "complete_policy_decision": 132000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 58000, "selected_goal_disposition": 73000, "complete_policy_decision": 133000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 59000, "selected_goal_disposition": 74000, "complete_policy_decision": 134000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 60000, "selected_goal_disposition": 75000, "complete_policy_decision": 135000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 61000, "selected_goal_disposition": 76000, "complete_policy_decision": 136000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 62000, "selected_goal_disposition": 77000, "complete_policy_decision": 137000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 63000, "selected_goal_disposition": 78000, "complete_policy_decision": 138000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 64000, "selected_goal_disposition": 79000, "complete_policy_decision": 139000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 65000, "selected_goal_disposition": 80000, "complete_policy_decision": 140000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 66000, "selected_goal_disposition": 81000, "complete_policy_decision": 141000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 67000, "selected_goal_disposition": 82000, "complete_policy_decision": 142000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 68000, "selected_goal_disposition": 83000, "complete_policy_decision": 143000}, "peak_rss_kib": 81000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 69000, "selected_goal_disposition": 84000, "complete_policy_decision": 144000}, "peak_rss_kib": 81000, "timed_out": false}
+     ]},
+    {"route": "cold_cli", "project": "tiny-scalar", "edit": "comment_only", "warmth": "cold", "status": "measured",
+     "solver_starts": 3, "cache_outcomes": {"hit": 0, "miss": 3},
+     "samples": [
+      {"milestones_us": {"initialization": 300000, "first_useful_diagnostic": 900000, "complete_policy_decision": 2100000, "executable_available": 4000000}, "peak_rss_kib": 400000, "timed_out": false},
+      {"milestones_us": {"initialization": 310000, "first_useful_diagnostic": 920000, "complete_policy_decision": 2150000, "executable_available": 4100000}, "peak_rss_kib": 401000, "timed_out": false},
+      {"milestones_us": {"initialization": 305000, "first_useful_diagnostic": null, "complete_policy_decision": null, "executable_available": null}, "peak_rss_kib": 399000, "timed_out": true}
+     ]},
+    {"route": "selected_law_daemon", "project": "many-caller", "edit": "contract", "warmth": "warm", "status": "measured",
+     "samples": [
+      {"milestones_us": {"first_useful_diagnostic": 30000, "selected_goal_disposition": 90000}, "peak_rss_kib": 150000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 31000, "selected_goal_disposition": 91000}, "peak_rss_kib": 150000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 32000, "selected_goal_disposition": 95000}, "peak_rss_kib": 150000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 29000, "selected_goal_disposition": 99000}, "peak_rss_kib": 150000, "timed_out": false},
+      {"milestones_us": {"first_useful_diagnostic": 33000, "selected_goal_disposition": 101000}, "peak_rss_kib": null, "timed_out": false}
+     ]},
+    {"route": "selected_law_daemon", "project": "multi-file-app", "edit": "malformed", "warmth": "warm", "status": "unsupported",
+     "reason": "FIXTURE: route does not admit this operation"}
+  ],
+  "sequences": [
+    {"id": "rapid-second-edit",
+     "events": [
+      {"t_us": 0, "kind": "edit", "generation": 1},
+      {"t_us": 5000, "kind": "edit", "generation": 2},
+      {"t_us": 20000, "kind": "result", "generation": 1, "status": "pass", "check_scope": "complete", "laws": {"law-a": "pass"}, "required_laws": ["law-a"], "output_sha256": "stale", "diagnostics_sha256": "stale"},
+      {"t_us": 40000, "kind": "result", "generation": 2, "status": "pass", "check_scope": "complete", "laws": {"law-a": "pass"}, "required_laws": ["law-a"], "output_sha256": "gen2-out", "diagnostics_sha256": "gen2-diag"}
+     ],
+     "fresh_process": {"status": "pass", "output_sha256": "gen2-out", "diagnostics_sha256": "gen2-diag"}},
+    {"id": "selected-pass-required-fail",
+     "events": [
+      {"t_us": 0, "kind": "edit", "generation": 1},
+      {"t_us": 30000, "kind": "result", "generation": 1, "status": "pass", "check_scope": "selected", "laws": {"selected-law": "pass", "other-required-law": "fail"}, "required_laws": ["selected-law", "other-required-law"], "output_sha256": "sel-out", "diagnostics_sha256": "sel-diag"}
+     ],
+     "fresh_process": {"status": "pass", "output_sha256": "sel-out", "diagnostics_sha256": "sel-diag"}}
+  ]
+}

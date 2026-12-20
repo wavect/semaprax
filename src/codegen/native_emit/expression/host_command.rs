@@ -15,6 +15,19 @@ use super::super::{backend_error, CEmitter, COutput, CValue, NativeOutputProfile
 // `format!` resolves to the bounded codegen macro declared before
 // `mod native_emit`; it must never fall back to `std::format!` here.
 impl<'a, O: COutput> CEmitter<'a, O> {
+    pub(super) fn emit_line_charge(&mut self, index: u8) -> Result<(), Diagnostic> {
+        if matches!(
+            self.output_profile,
+            NativeOutputProfile::BudgetedLine(_) | NativeOutputProfile::PolicyLine(..)
+        ) {
+            self.line(&format!(
+                "spx_status = spx_line_charge_v1(spx_ctx, UINT32_C({index}));"
+            ));
+            self.emit_operation_failure_check()?;
+        }
+        Ok(())
+    }
+
     pub(super) fn emit_host_command_expr(
         &mut self,
         expr: &ResolvedExpr,
@@ -123,6 +136,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             return Err(backend_error("args_len arity disagrees with HIR"));
                         }
                         let temporary = self.temporary(&ResolvedType::Usize)?;
+                        self.emit_line_charge(0)?;
                         self.line(&format!(
                             "spx_status = spx_host_args_len_v1(spx_ctx, &{temporary});"
                         ));
@@ -139,6 +153,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         let argument = self.emit_expr(argument)?;
                         self.require_type(&argument.ty, &ResolvedType::Usize, "arg_utf8 index")?;
                         let temporary = self.temporary(&ResolvedType::Str)?;
+                        self.emit_line_charge(0)?;
                         self.line(&format!(
                             "spx_status = spx_host_arg_utf8_v1(spx_ctx, {}, &{temporary});",
                             argument.code
@@ -159,6 +174,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         let temporary = plan
                             .value(&crate::cleanup_plan::StorageId::Temporary(expr.id.clone()))?
                             .to_owned();
+                        self.emit_line_charge(1)?;
                         self.line(&format!(
                             "spx_status = spx_host_stdin_read_v1(spx_ctx, &{temporary});"
                         ));
@@ -219,6 +235,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             (Operation::StderrAppend, false) => "spx_host_command_stderr_append_v1",
                             _ => unreachable!("append operation was matched above"),
                         };
+                        self.emit_line_charge(if call.operation == Operation::StdoutAppend {
+                            2
+                        } else {
+                            3
+                        })?;
                         self.line(&format!(
                             "spx_status = {helper}(spx_ctx, {}, &{temporary});",
                             value.code

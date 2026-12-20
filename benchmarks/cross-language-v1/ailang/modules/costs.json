@@ -1,0 +1,84 @@
+{
+  "cases": [
+    {
+      "call_count": 2,
+      "compiler": {
+        "bytes": 606,
+        "cl100k_base": 199,
+        "o200k_base": 203,
+        "sha256": "sha256:0f93eb08315b9daf7d41e92277544987d214ab0408cc80ba7738402c90060669"
+      },
+      "function_count": 2,
+      "import_count": 1,
+      "input": {
+        "bytes": 222,
+        "cl100k_base": 71,
+        "o200k_base": 71,
+        "sha256": "sha256:17d35392e1e452df08d6327c4a22d8a10801bc5c13c8e125a09db543ea360353"
+      },
+      "neighborhood": {
+        "bytes": 336,
+        "cl100k_base": 176,
+        "o200k_base": 169,
+        "sha256": "sha256:9c8bec7b7696fa90727502f403815d583956a0c10cabe384f135d64a52eee3ed"
+      },
+      "padding": 0
+    },
+    {
+      "call_count": 2,
+      "compiler": {
+        "bytes": 3691,
+        "cl100k_base": 1294,
+        "o200k_base": 1298,
+        "sha256": "sha256:f4f6680e1ef5069362eba2a018fa0cec01c2bfbc8e934a6e605202fee948b0a8"
+      },
+      "function_count": 34,
+      "import_count": 1,
+      "input": {
+        "bytes": 1632,
+        "cl100k_base": 679,
+        "o200k_base": 679,
+        "sha256": "sha256:40ea8542fd879981dcf60dff431c35b2b52ac51c6f223967ccf74ba14fdde491"
+      },
+      "neighborhood": {
+        "bytes": 336,
+        "cl100k_base": 175,
+        "o200k_base": 171,
+        "sha256": "sha256:5960218aa0ec16e7e18b38e8a5f2d60ab578b99d3655e50364935c51e9eb760d"
+      },
+      "padding": 32
+    }
+  ],
+  "schema": "semaprax.module-neighborhood-cost.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "actions": "sha256:9a110af839309f4aa854d60e643c5e8bd5421c63aad0ebe51daf6a9312d1794e",
+    "compiler": "sha256:e6334673960c7cf957db8ae4218c86dfcc585c558b8303cdb35dfe3e14d425ff",
+    "counter": "sha256:b9d29c8227be5cbeb829f30e68569f771730229c1bbc0f8f0e752e55515a9b59",
+    "driver": "sha256:6ba9be289fa00feda363f8af5e7665a67853bbeccc358b8f0573f1f9d5fab772",
+    "editor": "sha256:6dc9f54044984855ee6ba646ee540057960de644dbc68ede7455e4e7d4fc126c",
+    "ladder": "sha256:ffc7d3cc14e02039c97940074779be080b8973662065388b639456d2e24899cd",
+    "module_context": "sha256:7727bdbe92512dc832935b601348a1b2fd72d912c72df788833539a63102f321",
+    "modules": "sha256:8f82f5a186f74989fbfa930ebd7018be3079d7886677ae48c257edfee2d4b7a2",
+    "outline": "sha256:474fa0fa1d2e4113b8a37b91112f25c4bf134b79dd28e357f11c8c70defd36cb",
+    "positions": "sha256:d3f280d656a3795e196c085c2a382856f8f529aef4a8591c55cd47093ff3d869",
+    "projection": "sha256:b037f8795d329982ef8f5ac644569ecd43487e18b67af49ab48de943236f59f9",
+    "resident": "sha256:982b4f920171170d7807c8f611fdcf6d7b4f7b3a9758e82a98becdef5215ab72",
+    "session": "sha256:c865bdc6be7e22d350d6ac276b694489af06dea0cb024d2ae6c6070806a02853",
+    "token_reference": "sha256:c6f9f805a8b1c8dc72b0560dcd481b14ba8c6138cbbfa988baa03f9904f038aa",
+    "wire": "sha256:8bf062f7793a4e09ce3cfea3327cb15cc31be18e64f3ae09e0be7cd1bc70a653"
+  }
+}

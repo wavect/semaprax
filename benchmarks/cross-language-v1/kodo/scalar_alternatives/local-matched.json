@@ -1,0 +1,1718 @@
+{
+  "bindings": {
+    "compiler": "sha256:9b83fe2e4763162231a3ce8f8e9183824f17c2e962b20f3433f9f0df58378575",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "z3_library": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  },
+  "rows": [
+    {
+      "call": "abs_val(-5)",
+      "expected": 5,
+      "fixture": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+      "kodo": {
+        "bytes": 365,
+        "cl100k_base": 110,
+        "o200k_base": 109,
+        "sha256": "sha256:32dd75eb5d4146e13ddf877732eaf7a58ecc86bc7a9770620611e907d9c390c0"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:a351a90671450974b0fda3ae10250e2f39b8abf57ac685f1df3027fcdd84a185",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:32dd75eb5d4146e13ddf877732eaf7a58ecc86bc7a9770620611e907d9c390c0",
+        "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "kodo_value": 5,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 223,
+        "cl100k_base": 88,
+        "o200k_base": 88,
+        "sha256": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:ffaf3cf64243456c0f7ac0a5d8d7745b75a0b992efc3c8d4a0505f2a0d96d1b5",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+        "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "semaprax_value": 5,
+      "task": "v001",
+      "upstream_source": {
+        "case": "v001",
+        "solution_sha256": "sha256:cab14d559fcb5b0667a0de09e99f54bf5db513813c7030124ee3918da2dcd3ff",
+        "task_sha256": "sha256:f736ef9e1ae8503b8b12b581250b10ad378d0169567f9d727259ac32d90a4567"
+      }
+    },
+    {
+      "call": "abs_val(7)",
+      "expected": 7,
+      "fixture": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+      "kodo": {
+        "bytes": 361,
+        "cl100k_base": 107,
+        "o200k_base": 106,
+        "sha256": "sha256:222bdfc884d4b249e07e2fc4d9cc9a0d05d0adfa395da6eaf22c4d661e235b8f"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:b8aff011e534edea4dfaa2ff5cb761f5e93dab0da3e269c5b7bc52b70b2bc19e",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:222bdfc884d4b249e07e2fc4d9cc9a0d05d0adfa395da6eaf22c4d661e235b8f",
+        "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+      },
+      "kodo_value": 7,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 222,
+        "cl100k_base": 88,
+        "o200k_base": 88,
+        "sha256": "sha256:408166548f2c2ab85cc0b6350383636812350df0a6068aa85274b7530c57fbf7"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:eaa1952c9382ee6d5e3eb54ef37b6a7a73fae9a65f798b5e5a1f5a0fe4f05c74",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:408166548f2c2ab85cc0b6350383636812350df0a6068aa85274b7530c57fbf7",
+        "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+      },
+      "semaprax_value": 7,
+      "task": "v001",
+      "upstream_source": {
+        "case": "v001",
+        "solution_sha256": "sha256:cab14d559fcb5b0667a0de09e99f54bf5db513813c7030124ee3918da2dcd3ff",
+        "task_sha256": "sha256:f736ef9e1ae8503b8b12b581250b10ad378d0169567f9d727259ac32d90a4567"
+      }
+    },
+    {
+      "call": "abs_val(0)",
+      "expected": 0,
+      "fixture": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "kodo": {
+        "bytes": 361,
+        "cl100k_base": 107,
+        "o200k_base": 106,
+        "sha256": "sha256:8800fc899dd7e13d9c85fb0dcb639640857c6c62a9b436033b582bda9cf9a427"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:88ac90b58df630b2f744ad84a1feca6cdd0add7bc07c766478dcf9b9ec72d478",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:8800fc899dd7e13d9c85fb0dcb639640857c6c62a9b436033b582bda9cf9a427",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "kodo_value": 0,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 222,
+        "cl100k_base": 88,
+        "o200k_base": 88,
+        "sha256": "sha256:357074a38aae45e958998b27efac0d112c99efc44ca7095bd10504790a098489"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:357074a38aae45e958998b27efac0d112c99efc44ca7095bd10504790a098489",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax_value": 0,
+      "task": "v001",
+      "upstream_source": {
+        "case": "v001",
+        "solution_sha256": "sha256:cab14d559fcb5b0667a0de09e99f54bf5db513813c7030124ee3918da2dcd3ff",
+        "task_sha256": "sha256:f736ef9e1ae8503b8b12b581250b10ad378d0169567f9d727259ac32d90a4567"
+      }
+    },
+    {
+      "call": "abs_val(-9223372036854775807)",
+      "expected": 9223372036854775807,
+      "fixture": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:26d928ca7798882c482edb82cf892a2036308dff7482080e65ac947719112ef2",
+      "kodo": {
+        "bytes": 383,
+        "cl100k_base": 116,
+        "o200k_base": 115,
+        "sha256": "sha256:60dd179bfec05e4aecea769e6caf2c9b95b01f26f2b719a948dd8b9064b7d76a"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:c36230c9d67d6adeed4562943aa47b78bda2a0f2abfa95c8be0b5e3c5db49a18",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:60dd179bfec05e4aecea769e6caf2c9b95b01f26f2b719a948dd8b9064b7d76a",
+        "stdout_sha256": "sha256:26d928ca7798882c482edb82cf892a2036308dff7482080e65ac947719112ef2"
+      },
+      "kodo_value": 9223372036854775807,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 241,
+        "cl100k_base": 94,
+        "o200k_base": 94,
+        "sha256": "sha256:97f6c3ba4933ce51f1c4f4adc7048b8192d146c3f735bcc0980bc14c5decdbff"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:6354d19ff60160383852999126985cede7d8fa7b0facce6392734a7ea8a50525",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:97f6c3ba4933ce51f1c4f4adc7048b8192d146c3f735bcc0980bc14c5decdbff",
+        "stdout_sha256": "sha256:26d928ca7798882c482edb82cf892a2036308dff7482080e65ac947719112ef2"
+      },
+      "semaprax_value": 9223372036854775807,
+      "task": "v001",
+      "upstream_source": {
+        "case": "v001",
+        "solution_sha256": "sha256:cab14d559fcb5b0667a0de09e99f54bf5db513813c7030124ee3918da2dcd3ff",
+        "task_sha256": "sha256:f736ef9e1ae8503b8b12b581250b10ad378d0169567f9d727259ac32d90a4567"
+      }
+    },
+    {
+      "call": "clamp(3, 1, 10)",
+      "expected": 3,
+      "fixture": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+      "kodo": {
+        "bytes": 482,
+        "cl100k_base": 136,
+        "o200k_base": 135,
+        "sha256": "sha256:8da1099066033640b3fd92c06ffac2ddf3636e157fa720e2745d7b9bf1f525d3"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:4d34d47ac6b6152144fa797a571ac67ed91839225aa5f26f692e3a12932cfce3",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:8da1099066033640b3fd92c06ffac2ddf3636e157fa720e2745d7b9bf1f525d3",
+        "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+      },
+      "kodo_value": 3,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 270,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:c70d1304c2e07f61ad772098c2962fea30e409e541504eaab327cec7c02632ad",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+        "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+      },
+      "semaprax_value": 3,
+      "task": "v002",
+      "upstream_source": {
+        "case": "v002",
+        "solution_sha256": "sha256:f81077202fce5c8f0928c8d4bc10cee429e1493b13eba0ce6e31ec79be5840e3",
+        "task_sha256": "sha256:b75f3b62660c8c03fb03bd45c452f183b0b8dd519faa7fea0ec66beacbc804d2"
+      }
+    },
+    {
+      "call": "clamp(-5, 0, 100)",
+      "expected": 0,
+      "fixture": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "kodo": {
+        "bytes": 487,
+        "cl100k_base": 139,
+        "o200k_base": 138,
+        "sha256": "sha256:e6617f670779b06344a705525c36181663761e187e3af969fb276606cc9be1bb"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:9965ffba796acecd5fbd2aa06ab016972be1b2ad606e47c0701007ba568ea958",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:e6617f670779b06344a705525c36181663761e187e3af969fb276606cc9be1bb",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "kodo_value": 0,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 272,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:7235c9af7976c277c72ebe18ba79233914a758af525de857da210498043271c8"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:7235c9af7976c277c72ebe18ba79233914a758af525de857da210498043271c8",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax_value": 0,
+      "task": "v002",
+      "upstream_source": {
+        "case": "v002",
+        "solution_sha256": "sha256:f81077202fce5c8f0928c8d4bc10cee429e1493b13eba0ce6e31ec79be5840e3",
+        "task_sha256": "sha256:b75f3b62660c8c03fb03bd45c452f183b0b8dd519faa7fea0ec66beacbc804d2"
+      }
+    },
+    {
+      "call": "clamp(200, 0, 100)",
+      "expected": 100,
+      "fixture": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012",
+      "kodo": {
+        "bytes": 485,
+        "cl100k_base": 136,
+        "o200k_base": 135,
+        "sha256": "sha256:bd6e1ea0c4e0969464dee0659202e46c27c1dee26d66e8997412e990bdf6cdce"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:cdb550c8e7fb612ac01eea74fe0aeda07f4661b2f9070c5771add58970982a85",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:bd6e1ea0c4e0969464dee0659202e46c27c1dee26d66e8997412e990bdf6cdce",
+        "stdout_sha256": "sha256:eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012"
+      },
+      "kodo_value": 100,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 273,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:32123d42842465c7f0df305990313b545de828d2c4f3719eafa0d4f89a1a828f"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:01b97e3f90be3d4a3120b68ab4a93bdb9f139e352bd2c22fb7e58f90f31d4388",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:32123d42842465c7f0df305990313b545de828d2c4f3719eafa0d4f89a1a828f",
+        "stdout_sha256": "sha256:eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012"
+      },
+      "semaprax_value": 100,
+      "task": "v002",
+      "upstream_source": {
+        "case": "v002",
+        "solution_sha256": "sha256:f81077202fce5c8f0928c8d4bc10cee429e1493b13eba0ce6e31ec79be5840e3",
+        "task_sha256": "sha256:b75f3b62660c8c03fb03bd45c452f183b0b8dd519faa7fea0ec66beacbc804d2"
+      }
+    },
+    {
+      "call": "clamp(5, 5, 5)",
+      "expected": 5,
+      "fixture": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+      "kodo": {
+        "bytes": 481,
+        "cl100k_base": 136,
+        "o200k_base": 135,
+        "sha256": "sha256:7632415af434723509b6bb25e10faf2bb8765cb787d0d9fe4c3103c5a1684832"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:d651d453f112f1bb2acd45668f510cc4b44303c082c28b04e5bc9838df318615",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:7632415af434723509b6bb25e10faf2bb8765cb787d0d9fe4c3103c5a1684832",
+        "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "kodo_value": 5,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 269,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:e8f49591720aedeeeea5d47b36a1c0c098061aef3a0bd9ed48482d4b4211cf63"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:ffaf3cf64243456c0f7ac0a5d8d7745b75a0b992efc3c8d4a0505f2a0d96d1b5",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:e8f49591720aedeeeea5d47b36a1c0c098061aef3a0bd9ed48482d4b4211cf63",
+        "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "semaprax_value": 5,
+      "task": "v002",
+      "upstream_source": {
+        "case": "v002",
+        "solution_sha256": "sha256:f81077202fce5c8f0928c8d4bc10cee429e1493b13eba0ce6e31ec79be5840e3",
+        "task_sha256": "sha256:b75f3b62660c8c03fb03bd45c452f183b0b8dd519faa7fea0ec66beacbc804d2"
+      }
+    },
+    {
+      "call": "max_two(3, 7)",
+      "expected": 7,
+      "fixture": "sha256:5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+      "kodo": {
+        "bytes": 386,
+        "cl100k_base": 111,
+        "o200k_base": 110,
+        "sha256": "sha256:2e63ce3e884e88971a6c5075346b988f8eb2e1a785cfad5840462641bea83f19"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:c4b15e9ed1b10da38f588e6278d1a4add08f1048cbe6169b2c3898463ea516d1",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:2e63ce3e884e88971a6c5075346b988f8eb2e1a785cfad5840462641bea83f19",
+        "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+      },
+      "kodo_value": 7,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 203,
+        "cl100k_base": 79,
+        "o200k_base": 79,
+        "sha256": "sha256:5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:eaa1952c9382ee6d5e3eb54ef37b6a7a73fae9a65f798b5e5a1f5a0fe4f05c74",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6",
+        "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+      },
+      "semaprax_value": 7,
+      "task": "v003",
+      "upstream_source": {
+        "case": "v003",
+        "solution_sha256": "sha256:9e51288780263c6820982ca3b8bad11a31b475a5d157370d7114e908d7cba2ff",
+        "task_sha256": "sha256:35de31a8f4bd0e26c4277a1d1873e5f5d49845096e19d4c8502613bc5d89f166"
+      }
+    },
+    {
+      "call": "max_two(10, 4)",
+      "expected": 10,
+      "fixture": "sha256:5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469",
+      "kodo": {
+        "bytes": 387,
+        "cl100k_base": 111,
+        "o200k_base": 110,
+        "sha256": "sha256:13bfe21e47af03da99ff8d0c45bc54cc99521cd61eedca62a5b54d2326074a8a"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:c3f0293cf27ef3130ff49ec59d3d87dec1ae8a428741988a5a7e45b5615faeb5",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:13bfe21e47af03da99ff8d0c45bc54cc99521cd61eedca62a5b54d2326074a8a",
+        "stdout_sha256": "sha256:917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469"
+      },
+      "kodo_value": 10,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 204,
+        "cl100k_base": 79,
+        "o200k_base": 79,
+        "sha256": "sha256:2bada10ad6a1a43ced8f8dd6d95fd9856ffcd2469059dfdcf115624a30d5e10d"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:a882e017556e1dc21cdd96f505ada399fcd3fcb471ff17a6db6feda1b5bde9a8",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:2bada10ad6a1a43ced8f8dd6d95fd9856ffcd2469059dfdcf115624a30d5e10d",
+        "stdout_sha256": "sha256:917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469"
+      },
+      "semaprax_value": 10,
+      "task": "v003",
+      "upstream_source": {
+        "case": "v003",
+        "solution_sha256": "sha256:9e51288780263c6820982ca3b8bad11a31b475a5d157370d7114e908d7cba2ff",
+        "task_sha256": "sha256:35de31a8f4bd0e26c4277a1d1873e5f5d49845096e19d4c8502613bc5d89f166"
+      }
+    },
+    {
+      "call": "max_two(-5, -5)",
+      "expected": -5,
+      "fixture": "sha256:5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800",
+      "kodo": {
+        "bytes": 394,
+        "cl100k_base": 117,
+        "o200k_base": 116,
+        "sha256": "sha256:8f66520cfc4ac35d5c15394008aebca085e09ba3d4bdb55b0d16b4be8f63e280"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:9bd992c9dc564230ab069f430764b6077e89127346d6cacecd9e4291932258e8",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:8f66520cfc4ac35d5c15394008aebca085e09ba3d4bdb55b0d16b4be8f63e280",
+        "stdout_sha256": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+      },
+      "kodo_value": -5,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 205,
+        "cl100k_base": 79,
+        "o200k_base": 79,
+        "sha256": "sha256:ac94de9fce8641b90ed9532a31bf78a9dfe662bcd82d77ac509f8543f149e360"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:eeb500971715c2323720e6cdca1600cb222de6e526b500e23ffb320ab826a3f6",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:ac94de9fce8641b90ed9532a31bf78a9dfe662bcd82d77ac509f8543f149e360",
+        "stdout_sha256": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+      },
+      "semaprax_value": -5,
+      "task": "v003",
+      "upstream_source": {
+        "case": "v003",
+        "solution_sha256": "sha256:9e51288780263c6820982ca3b8bad11a31b475a5d157370d7114e908d7cba2ff",
+        "task_sha256": "sha256:35de31a8f4bd0e26c4277a1d1873e5f5d49845096e19d4c8502613bc5d89f166"
+      }
+    },
+    {
+      "call": "max_two(-8, -3)",
+      "expected": -3,
+      "fixture": "sha256:5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:0f90e0b3538d04df294950dcec75952d7e07f1bb044e73e795c410d677b3c268",
+      "kodo": {
+        "bytes": 394,
+        "cl100k_base": 117,
+        "o200k_base": 116,
+        "sha256": "sha256:72806c4af6892cecd62e3abbd46fe7e5dce826477d8a6c7a9a07b2d98d994773"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:c7e73af3ad8627228c4e1ef97059802e117ebc0c3638e256082c793839d0aaf3",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:72806c4af6892cecd62e3abbd46fe7e5dce826477d8a6c7a9a07b2d98d994773",
+        "stdout_sha256": "sha256:0f90e0b3538d04df294950dcec75952d7e07f1bb044e73e795c410d677b3c268"
+      },
+      "kodo_value": -3,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 205,
+        "cl100k_base": 79,
+        "o200k_base": 79,
+        "sha256": "sha256:2b4c453a2947b71399fbcba664775d1443566794a29d0009299998138d7b8dc9"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:e42ed5f11195501480a92e87ef75d6e2cb71ad403a1dc670891dbbc591dae893",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:2b4c453a2947b71399fbcba664775d1443566794a29d0009299998138d7b8dc9",
+        "stdout_sha256": "sha256:0f90e0b3538d04df294950dcec75952d7e07f1bb044e73e795c410d677b3c268"
+      },
+      "semaprax_value": -3,
+      "task": "v003",
+      "upstream_source": {
+        "case": "v003",
+        "solution_sha256": "sha256:9e51288780263c6820982ca3b8bad11a31b475a5d157370d7114e908d7cba2ff",
+        "task_sha256": "sha256:35de31a8f4bd0e26c4277a1d1873e5f5d49845096e19d4c8502613bc5d89f166"
+      }
+    },
+    {
+      "call": "bounded_add(3, 4)",
+      "expected": 7,
+      "fixture": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+      "kodo": {
+        "bytes": 393,
+        "cl100k_base": 119,
+        "o200k_base": 118,
+        "sha256": "sha256:106f81f1267d04fedbcc6c7c8bde486231f2fa6720d653127bf8f4e9088258c8"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:8a43c6492f52810063285bea5bff1346b5e20ee2d07ecdddffe50c3596a7a07c",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:106f81f1267d04fedbcc6c7c8bde486231f2fa6720d653127bf8f4e9088258c8",
+        "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+      },
+      "kodo_value": 7,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 260,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:eaa1952c9382ee6d5e3eb54ef37b6a7a73fae9a65f798b5e5a1f5a0fe4f05c74",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+        "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+      },
+      "semaprax_value": 7,
+      "task": "v004",
+      "upstream_source": {
+        "case": "v004",
+        "solution_sha256": "sha256:8dd698c759d953d1c3ac7ee68234cb4cc4ffd8c7aa08d206d5f0abd6960c0563",
+        "task_sha256": "sha256:81ec4b7360d6bcdd0794ac74223e4e4600c6024da48b185266d443d57e205d1c"
+      }
+    },
+    {
+      "call": "bounded_add(0, 99)",
+      "expected": 99,
+      "fixture": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:7e332bcee418f7d700927c946d36341f0651d6d90997b58d3d5441dec96b2e74",
+      "kodo": {
+        "bytes": 394,
+        "cl100k_base": 119,
+        "o200k_base": 118,
+        "sha256": "sha256:ea6dc93b9e6d95601198650ea6cabf76f1d5801ffe076d8aa2d3b1347f3e73c6"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:f55ffa0868ba235c15c8e86e9a0e34d5f9362e06220c6bfdfb5418f8ec7d7a53",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:ea6dc93b9e6d95601198650ea6cabf76f1d5801ffe076d8aa2d3b1347f3e73c6",
+        "stdout_sha256": "sha256:7e332bcee418f7d700927c946d36341f0651d6d90997b58d3d5441dec96b2e74"
+      },
+      "kodo_value": 99,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 261,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:37d6d682f2e0a25ad01044bf7e534e074f50e13cc7593007f3b4a336ded42043"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:9f92fba5a2918a92ed01ad9835d3bef96c81c56c8bbeb585b2451b49503a971b",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:37d6d682f2e0a25ad01044bf7e534e074f50e13cc7593007f3b4a336ded42043",
+        "stdout_sha256": "sha256:7e332bcee418f7d700927c946d36341f0651d6d90997b58d3d5441dec96b2e74"
+      },
+      "semaprax_value": 99,
+      "task": "v004",
+      "upstream_source": {
+        "case": "v004",
+        "solution_sha256": "sha256:8dd698c759d953d1c3ac7ee68234cb4cc4ffd8c7aa08d206d5f0abd6960c0563",
+        "task_sha256": "sha256:81ec4b7360d6bcdd0794ac74223e4e4600c6024da48b185266d443d57e205d1c"
+      }
+    },
+    {
+      "call": "bounded_add(0, 0)",
+      "expected": 0,
+      "fixture": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "kodo": {
+        "bytes": 393,
+        "cl100k_base": 119,
+        "o200k_base": 118,
+        "sha256": "sha256:306392d8132d505935b96bcb5e006cc0bf91c4ea0bafebc2b05052df9d57ba74"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:ad8018513e5758dab905a270aae25fecbac94eea42a0ed273a4613e00e3f5353",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:306392d8132d505935b96bcb5e006cc0bf91c4ea0bafebc2b05052df9d57ba74",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "kodo_value": 0,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 260,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:34dc4a1d8443d3102a6ee3896f29d4c8e7a1d98d65fd6c974eae248ecca9a904"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:34dc4a1d8443d3102a6ee3896f29d4c8e7a1d98d65fd6c974eae248ecca9a904",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax_value": 0,
+      "task": "v004",
+      "upstream_source": {
+        "case": "v004",
+        "solution_sha256": "sha256:8dd698c759d953d1c3ac7ee68234cb4cc4ffd8c7aa08d206d5f0abd6960c0563",
+        "task_sha256": "sha256:81ec4b7360d6bcdd0794ac74223e4e4600c6024da48b185266d443d57e205d1c"
+      }
+    },
+    {
+      "call": "bounded_add(9223372036854775807, 0)",
+      "expected": 9223372036854775807,
+      "fixture": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:26d928ca7798882c482edb82cf892a2036308dff7482080e65ac947719112ef2",
+      "kodo": {
+        "bytes": 411,
+        "cl100k_base": 125,
+        "o200k_base": 124,
+        "sha256": "sha256:38e5aa7639ef163ffe78667bf449fbc73aa848724bbd8d577fd5d6e5c49ac3d9"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:e6c9b0a3bd8731a796fc66993fc1cdf48ea77842b10fc591bb2fc9aa4cd23ad5",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:38e5aa7639ef163ffe78667bf449fbc73aa848724bbd8d577fd5d6e5c49ac3d9",
+        "stdout_sha256": "sha256:26d928ca7798882c482edb82cf892a2036308dff7482080e65ac947719112ef2"
+      },
+      "kodo_value": 9223372036854775807,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 278,
+        "cl100k_base": 107,
+        "o200k_base": 107,
+        "sha256": "sha256:1e06436441cd594e169d748efa0285df1a00c6d16648b4432ced52d6cda037d0"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:6354d19ff60160383852999126985cede7d8fa7b0facce6392734a7ea8a50525",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:1e06436441cd594e169d748efa0285df1a00c6d16648b4432ced52d6cda037d0",
+        "stdout_sha256": "sha256:26d928ca7798882c482edb82cf892a2036308dff7482080e65ac947719112ef2"
+      },
+      "semaprax_value": 9223372036854775807,
+      "task": "v004",
+      "upstream_source": {
+        "case": "v004",
+        "solution_sha256": "sha256:8dd698c759d953d1c3ac7ee68234cb4cc4ffd8c7aa08d206d5f0abd6960c0563",
+        "task_sha256": "sha256:81ec4b7360d6bcdd0794ac74223e4e4600c6024da48b185266d443d57e205d1c"
+      }
+    },
+    {
+      "call": "safe_div(20, 4)",
+      "expected": 5,
+      "fixture": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+      "kodo": {
+        "bytes": 347,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:79c28a8738d8398e2e78ecf4156015392cfe209e7bda7526a97f4462e52aed2b"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:9ae1daa42b6abccb3cc1a9b32f98d4dc5d6729e598543c8ceab3e947b46b5e44",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:79c28a8738d8398e2e78ecf4156015392cfe209e7bda7526a97f4462e52aed2b",
+        "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "kodo_value": 5,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 242,
+        "cl100k_base": 97,
+        "o200k_base": 97,
+        "sha256": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:ffaf3cf64243456c0f7ac0a5d8d7745b75a0b992efc3c8d4a0505f2a0d96d1b5",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+        "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "semaprax_value": 5,
+      "task": "v005",
+      "upstream_source": {
+        "case": "v005",
+        "solution_sha256": "sha256:616f3853a314d732fba810afff340902b2602a688d139979a660717f11bff93e",
+        "task_sha256": "sha256:d423f3d8ecbe3650e5c6a60fb51bf6d6970a8c995d734c4008038f78661b1fae"
+      }
+    },
+    {
+      "call": "safe_div(7, 2)",
+      "expected": 3,
+      "fixture": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+      "kodo": {
+        "bytes": 346,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:ece037b3c479bf25064a8468fadb9ee85b56b967709f769ba450edf5d9d7e606"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:cce88f600015e5feab4934f303fc540e338464241c4711c06ac5038fe80d706c",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:ece037b3c479bf25064a8468fadb9ee85b56b967709f769ba450edf5d9d7e606",
+        "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+      },
+      "kodo_value": 3,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 241,
+        "cl100k_base": 97,
+        "o200k_base": 97,
+        "sha256": "sha256:bfc1dbc0c796992a3db437b739fc4474136bf1030bfb12aeac5468941a282dee"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:c70d1304c2e07f61ad772098c2962fea30e409e541504eaab327cec7c02632ad",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:bfc1dbc0c796992a3db437b739fc4474136bf1030bfb12aeac5468941a282dee",
+        "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+      },
+      "semaprax_value": 3,
+      "task": "v005",
+      "upstream_source": {
+        "case": "v005",
+        "solution_sha256": "sha256:616f3853a314d732fba810afff340902b2602a688d139979a660717f11bff93e",
+        "task_sha256": "sha256:d423f3d8ecbe3650e5c6a60fb51bf6d6970a8c995d734c4008038f78661b1fae"
+      }
+    },
+    {
+      "call": "safe_div(-7, 2)",
+      "expected": -3,
+      "fixture": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:0f90e0b3538d04df294950dcec75952d7e07f1bb044e73e795c410d677b3c268",
+      "kodo": {
+        "bytes": 350,
+        "cl100k_base": 104,
+        "o200k_base": 104,
+        "sha256": "sha256:688acf8d5d2f4742112526ee8b71542ac750068c26134ce51d9ae5116a0893bb"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:082373e1d24f0e19e2af236967b50520979370daa1148e31aceddcdf5aebadb0",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:688acf8d5d2f4742112526ee8b71542ac750068c26134ce51d9ae5116a0893bb",
+        "stdout_sha256": "sha256:0f90e0b3538d04df294950dcec75952d7e07f1bb044e73e795c410d677b3c268"
+      },
+      "kodo_value": -3,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 242,
+        "cl100k_base": 97,
+        "o200k_base": 97,
+        "sha256": "sha256:c4748fb2755c9059b3ea854c05ddf0acf1e9e3af47017da166db88c63eb12ba3"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:e42ed5f11195501480a92e87ef75d6e2cb71ad403a1dc670891dbbc591dae893",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:c4748fb2755c9059b3ea854c05ddf0acf1e9e3af47017da166db88c63eb12ba3",
+        "stdout_sha256": "sha256:0f90e0b3538d04df294950dcec75952d7e07f1bb044e73e795c410d677b3c268"
+      },
+      "semaprax_value": -3,
+      "task": "v005",
+      "upstream_source": {
+        "case": "v005",
+        "solution_sha256": "sha256:616f3853a314d732fba810afff340902b2602a688d139979a660717f11bff93e",
+        "task_sha256": "sha256:d423f3d8ecbe3650e5c6a60fb51bf6d6970a8c995d734c4008038f78661b1fae"
+      }
+    },
+    {
+      "call": "safe_div(0, -1)",
+      "expected": 0,
+      "fixture": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "kodo": {
+        "bytes": 350,
+        "cl100k_base": 104,
+        "o200k_base": 104,
+        "sha256": "sha256:1b5b5e4aa0b57ef84fbe86dd9618ae95ff6d31eec7fc3abf1133dbd247385b4b"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:aefd9cfc09cc72064e9eddc0ea921685be97820fdf4ebdc18158fc0b4d603387",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:1b5b5e4aa0b57ef84fbe86dd9618ae95ff6d31eec7fc3abf1133dbd247385b4b",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "kodo_value": 0,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 242,
+        "cl100k_base": 97,
+        "o200k_base": 97,
+        "sha256": "sha256:60df74bef8b432cdb6d1dbef1d1d841496c72630006c9adcdf9643be2ca3634f"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:60df74bef8b432cdb6d1dbef1d1d841496c72630006c9adcdf9643be2ca3634f",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax_value": 0,
+      "task": "v005",
+      "upstream_source": {
+        "case": "v005",
+        "solution_sha256": "sha256:616f3853a314d732fba810afff340902b2602a688d139979a660717f11bff93e",
+        "task_sha256": "sha256:d423f3d8ecbe3650e5c6a60fb51bf6d6970a8c995d734c4008038f78661b1fae"
+      }
+    },
+    {
+      "call": "factorial(0)",
+      "expected": 1,
+      "fixture": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "kodo": {
+        "bytes": 432,
+        "cl100k_base": 124,
+        "o200k_base": 123,
+        "sha256": "sha256:62fc199f37fa23570715c3415b09d0780803710732947cfb7ade667d090b3b4b"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:96adc754eeda9d010d495914a1445fbbfe0ab6b3acfc71cf51e8afe767fd4771",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:62fc199f37fa23570715c3415b09d0780803710732947cfb7ade667d090b3b4b",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "kodo_value": 1,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 316,
+        "cl100k_base": 112,
+        "o200k_base": 112,
+        "sha256": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:35e78f8ada71696ed09ae9b0bea948a1e0f7950e1bb3e94cceff87114c419100",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax_value": 1,
+      "task": "v006",
+      "upstream_source": {
+        "case": "v006",
+        "solution_sha256": "sha256:39c95039b49544e766dc15a58cf0e9ded4a7a1bcc75251769e47eb2ab91cff77",
+        "task_sha256": "sha256:506d364e350dcaa8dd3c43ac496e5493e5afc57f3ad4da64562e410af0ab6f4c"
+      }
+    },
+    {
+      "call": "factorial(5)",
+      "expected": 120,
+      "fixture": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:97b912eb4a61df5f806ca6239dde3e1a4f51ad20aced1642cbb83dc510a5fa6b",
+      "kodo": {
+        "bytes": 432,
+        "cl100k_base": 124,
+        "o200k_base": 123,
+        "sha256": "sha256:69c864ea0c2081354b6dc2a70c30fec6960b223a026cb3b558a6307f14d51a4f"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:ee84acdac6bcb9341fee809f391e711bdae5a050400abf26700171015d82cd11",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:69c864ea0c2081354b6dc2a70c30fec6960b223a026cb3b558a6307f14d51a4f",
+        "stdout_sha256": "sha256:97b912eb4a61df5f806ca6239dde3e1a4f51ad20aced1642cbb83dc510a5fa6b"
+      },
+      "kodo_value": 120,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 316,
+        "cl100k_base": 112,
+        "o200k_base": 112,
+        "sha256": "sha256:909a80b96fff755bbb4f9fff99b1e132610cfc91915f40b151b5052dca8e8554"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:64ddbd9134c2e5bbe24658bdab0030ff34cbf7618fb9992eddc725ce6e0a5952",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:909a80b96fff755bbb4f9fff99b1e132610cfc91915f40b151b5052dca8e8554",
+        "stdout_sha256": "sha256:97b912eb4a61df5f806ca6239dde3e1a4f51ad20aced1642cbb83dc510a5fa6b"
+      },
+      "semaprax_value": 120,
+      "task": "v006",
+      "upstream_source": {
+        "case": "v006",
+        "solution_sha256": "sha256:39c95039b49544e766dc15a58cf0e9ded4a7a1bcc75251769e47eb2ab91cff77",
+        "task_sha256": "sha256:506d364e350dcaa8dd3c43ac496e5493e5afc57f3ad4da64562e410af0ab6f4c"
+      }
+    },
+    {
+      "call": "factorial(10)",
+      "expected": 3628800,
+      "fixture": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:b983c444e57992b7de8b05f37514c746b9c0ac63deb6fcc043b5bf89c2949e81",
+      "kodo": {
+        "bytes": 433,
+        "cl100k_base": 124,
+        "o200k_base": 123,
+        "sha256": "sha256:6e42ab6d6f4527db43cb4d9c9deea184915a6d2149dba395c4cba12ad5a61295"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:a0332317dffd6b152d61d5994bebfc969e2f6fe8806f53aa2400628fea002cf9",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:6e42ab6d6f4527db43cb4d9c9deea184915a6d2149dba395c4cba12ad5a61295",
+        "stdout_sha256": "sha256:b983c444e57992b7de8b05f37514c746b9c0ac63deb6fcc043b5bf89c2949e81"
+      },
+      "kodo_value": 3628800,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 317,
+        "cl100k_base": 112,
+        "o200k_base": 112,
+        "sha256": "sha256:39d15ff9866d1fab4d29bc8e22f2cdbb43b9e4ae060f22bcf5ea655610a06156"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:2ff2549944b679a65479947e03deeab1716957e485180d6175612bf67d203253",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:39d15ff9866d1fab4d29bc8e22f2cdbb43b9e4ae060f22bcf5ea655610a06156",
+        "stdout_sha256": "sha256:b983c444e57992b7de8b05f37514c746b9c0ac63deb6fcc043b5bf89c2949e81"
+      },
+      "semaprax_value": 3628800,
+      "task": "v006",
+      "upstream_source": {
+        "case": "v006",
+        "solution_sha256": "sha256:39c95039b49544e766dc15a58cf0e9ded4a7a1bcc75251769e47eb2ab91cff77",
+        "task_sha256": "sha256:506d364e350dcaa8dd3c43ac496e5493e5afc57f3ad4da64562e410af0ab6f4c"
+      }
+    },
+    {
+      "call": "factorial(12)",
+      "expected": 479001600,
+      "fixture": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:065a007e07f1573ff183853fec347bc1d6c0e9fd618c40dd0989dc22b04dceee",
+      "kodo": {
+        "bytes": 433,
+        "cl100k_base": 124,
+        "o200k_base": 123,
+        "sha256": "sha256:b3b316b071a30fda04534cc6fd0e253e3c33767f8eed3338b323e1bd13a4c293"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:cd48ef08c5b4ff487bee2bb173e11661b1b750c586be61111b6a803d7d886f1a",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:b3b316b071a30fda04534cc6fd0e253e3c33767f8eed3338b323e1bd13a4c293",
+        "stdout_sha256": "sha256:065a007e07f1573ff183853fec347bc1d6c0e9fd618c40dd0989dc22b04dceee"
+      },
+      "kodo_value": 479001600,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 317,
+        "cl100k_base": 112,
+        "o200k_base": 112,
+        "sha256": "sha256:207130dd59ca12a7ca674692811f051c0f0574f9d59415f904bcbfe7280dcedd"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:3a1e8df3ede1a947ea67b991e11dc2654c623b02f572d1a94faaa0c4bb1ee8c8",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:207130dd59ca12a7ca674692811f051c0f0574f9d59415f904bcbfe7280dcedd",
+        "stdout_sha256": "sha256:065a007e07f1573ff183853fec347bc1d6c0e9fd618c40dd0989dc22b04dceee"
+      },
+      "semaprax_value": 479001600,
+      "task": "v006",
+      "upstream_source": {
+        "case": "v006",
+        "solution_sha256": "sha256:39c95039b49544e766dc15a58cf0e9ded4a7a1bcc75251769e47eb2ab91cff77",
+        "task_sha256": "sha256:506d364e350dcaa8dd3c43ac496e5493e5afc57f3ad4da64562e410af0ab6f4c"
+      }
+    },
+    {
+      "call": "fib(0)",
+      "expected": 0,
+      "fixture": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "kodo": {
+        "bytes": 467,
+        "cl100k_base": 140,
+        "o200k_base": 137,
+        "sha256": "sha256:6bfc8ad005104b07c027326793aa4cf63c05b58fed22de8fc56e4f24bccec1f3"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:fa19c95ad09443d8b913cc3bdce8acd7eb70204ac5dcca8037aa4d16cd4734b3",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:6bfc8ad005104b07c027326793aa4cf63c05b58fed22de8fc56e4f24bccec1f3",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "kodo_value": 0,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 305,
+        "cl100k_base": 131,
+        "o200k_base": 131,
+        "sha256": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax_value": 0,
+      "task": "v007",
+      "upstream_source": {
+        "case": "v007",
+        "solution_sha256": "sha256:f31afa2efd85e943081ceecc4d0226c7b938630107af6f4ce73bc007fb2d2214",
+        "task_sha256": "sha256:169b052ccf1c42d6f06ace2ea62664c3fada24760a504bd1710391d8309eefaa"
+      }
+    },
+    {
+      "call": "fib(1)",
+      "expected": 1,
+      "fixture": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "kodo": {
+        "bytes": 467,
+        "cl100k_base": 140,
+        "o200k_base": 137,
+        "sha256": "sha256:3caf4c1ac3c6d39d5b5a093d16c656b399146907f3b89fd7f3113c81fcaa7dd6"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:aa04d52016dac02de2b6b6ad435f75d01e667b219e144d772bf9d13d0d78ae14",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:3caf4c1ac3c6d39d5b5a093d16c656b399146907f3b89fd7f3113c81fcaa7dd6",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "kodo_value": 1,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 305,
+        "cl100k_base": 131,
+        "o200k_base": 131,
+        "sha256": "sha256:714188bdf0d7f30cf3584dd4f5a066f25da53d5d15df90c397f1b93594061efd"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:35e78f8ada71696ed09ae9b0bea948a1e0f7950e1bb3e94cceff87114c419100",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:714188bdf0d7f30cf3584dd4f5a066f25da53d5d15df90c397f1b93594061efd",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax_value": 1,
+      "task": "v007",
+      "upstream_source": {
+        "case": "v007",
+        "solution_sha256": "sha256:f31afa2efd85e943081ceecc4d0226c7b938630107af6f4ce73bc007fb2d2214",
+        "task_sha256": "sha256:169b052ccf1c42d6f06ace2ea62664c3fada24760a504bd1710391d8309eefaa"
+      }
+    },
+    {
+      "call": "fib(10)",
+      "expected": 55,
+      "fixture": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:4c82a221b575ce7fe118b2e8cdf0764bf4ef570a3017e80b6d3438af9095f376",
+      "kodo": {
+        "bytes": 468,
+        "cl100k_base": 140,
+        "o200k_base": 137,
+        "sha256": "sha256:3a1ffeb5a20878c3271725a04fc5f3a9691d630780bbbaceea5814d1632caebf"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:fc0d0d6b0d70aed4458f80000362fe95106628e022c0fb7aaabc0b6ee3403c43",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:3a1ffeb5a20878c3271725a04fc5f3a9691d630780bbbaceea5814d1632caebf",
+        "stdout_sha256": "sha256:4c82a221b575ce7fe118b2e8cdf0764bf4ef570a3017e80b6d3438af9095f376"
+      },
+      "kodo_value": 55,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 306,
+        "cl100k_base": 131,
+        "o200k_base": 131,
+        "sha256": "sha256:a47c16c14e893ae586f2f24836167b60b02aec1552b60d46206092946d536573"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:c2425646adec27b2075ae223f8d98b13b5886689f8ea51c02fd1771ae295d6d1",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:a47c16c14e893ae586f2f24836167b60b02aec1552b60d46206092946d536573",
+        "stdout_sha256": "sha256:4c82a221b575ce7fe118b2e8cdf0764bf4ef570a3017e80b6d3438af9095f376"
+      },
+      "semaprax_value": 55,
+      "task": "v007",
+      "upstream_source": {
+        "case": "v007",
+        "solution_sha256": "sha256:f31afa2efd85e943081ceecc4d0226c7b938630107af6f4ce73bc007fb2d2214",
+        "task_sha256": "sha256:169b052ccf1c42d6f06ace2ea62664c3fada24760a504bd1710391d8309eefaa"
+      }
+    },
+    {
+      "call": "fib(2)",
+      "expected": 1,
+      "fixture": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "kodo": {
+        "bytes": 467,
+        "cl100k_base": 140,
+        "o200k_base": 137,
+        "sha256": "sha256:4fb88875569f6163cde5fb348c9ba8408a087cb928b2825ef5b209e85b4fa8cc"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:4aef16ad66e5b17777601c80dd0aae84d267078ce2ed811d10615bd00adf0a98",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:4fb88875569f6163cde5fb348c9ba8408a087cb928b2825ef5b209e85b4fa8cc",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "kodo_value": 1,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 305,
+        "cl100k_base": 131,
+        "o200k_base": 131,
+        "sha256": "sha256:a60a9e5cd2c4cccfb7c684d1a837bdbb3f494cd2905a3d65295f02e534e3a86b"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:35e78f8ada71696ed09ae9b0bea948a1e0f7950e1bb3e94cceff87114c419100",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:a60a9e5cd2c4cccfb7c684d1a837bdbb3f494cd2905a3d65295f02e534e3a86b",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax_value": 1,
+      "task": "v007",
+      "upstream_source": {
+        "case": "v007",
+        "solution_sha256": "sha256:f31afa2efd85e943081ceecc4d0226c7b938630107af6f4ce73bc007fb2d2214",
+        "task_sha256": "sha256:169b052ccf1c42d6f06ace2ea62664c3fada24760a504bd1710391d8309eefaa"
+      }
+    },
+    {
+      "call": "gcd(12, 8)",
+      "expected": 4,
+      "fixture": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+      "kodo": {
+        "bytes": 515,
+        "cl100k_base": 164,
+        "o200k_base": 163,
+        "sha256": "sha256:58f256ba165d8c7ce954ca5447e1ba4b8eeed6bff42e41b003a15c03daa3225c"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:2f09e5b6976960efa5ad98aaf923d781756ad0a006621f4a6c5243b7b95f89fc",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:58f256ba165d8c7ce954ca5447e1ba4b8eeed6bff42e41b003a15c03daa3225c",
+        "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+      },
+      "kodo_value": 4,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 342,
+        "cl100k_base": 122,
+        "o200k_base": 122,
+        "sha256": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:46e8fdba9a12dcd8c6981b419e01225f50e6095c68318f91b02b4633879f9000",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+        "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+      },
+      "semaprax_value": 4,
+      "task": "v008",
+      "upstream_source": {
+        "case": "v008",
+        "solution_sha256": "sha256:e159c3b6b5ce6cfd02f3666cd6e4f5bdc160f7485e41659e21923176d61e9db9",
+        "task_sha256": "sha256:413158f3accf4252a14762391dc0c41ae6daac2a547076d25e1908867d50030b"
+      }
+    },
+    {
+      "call": "gcd(100, 75)",
+      "expected": 25,
+      "fixture": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:64aeb9975f234becd55bb4635e6e2f2da7a6b7bf0a896f0c07763bdfbfb31420",
+      "kodo": {
+        "bytes": 517,
+        "cl100k_base": 164,
+        "o200k_base": 163,
+        "sha256": "sha256:8a1f3834fd701442b71e54df33ca992acbea0128f945e6b5ca652e4eacb5d9d1"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:7a7a21aa1ee5f0e56488b89061d8582da814f71b3e54f22b1be4413130844fdb",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:8a1f3834fd701442b71e54df33ca992acbea0128f945e6b5ca652e4eacb5d9d1",
+        "stdout_sha256": "sha256:64aeb9975f234becd55bb4635e6e2f2da7a6b7bf0a896f0c07763bdfbfb31420"
+      },
+      "kodo_value": 25,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 344,
+        "cl100k_base": 122,
+        "o200k_base": 122,
+        "sha256": "sha256:c0d64e33a61f8278fe28da7fb44d6bdbadf4af86a2bacd7bbf0f099ebbf62a9c"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:a40fe275f53a286d150e4a3224b691e69665e9783b3961c1ce16d5c57480e9a8",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:c0d64e33a61f8278fe28da7fb44d6bdbadf4af86a2bacd7bbf0f099ebbf62a9c",
+        "stdout_sha256": "sha256:64aeb9975f234becd55bb4635e6e2f2da7a6b7bf0a896f0c07763bdfbfb31420"
+      },
+      "semaprax_value": 25,
+      "task": "v008",
+      "upstream_source": {
+        "case": "v008",
+        "solution_sha256": "sha256:e159c3b6b5ce6cfd02f3666cd6e4f5bdc160f7485e41659e21923176d61e9db9",
+        "task_sha256": "sha256:413158f3accf4252a14762391dc0c41ae6daac2a547076d25e1908867d50030b"
+      }
+    },
+    {
+      "call": "gcd(1, 1)",
+      "expected": 1,
+      "fixture": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "kodo": {
+        "bytes": 514,
+        "cl100k_base": 164,
+        "o200k_base": 163,
+        "sha256": "sha256:9da29f87fa52669dd385481cc9315a1f3428e51069412625bf53c348cc6a5461"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:3cdfc0c6ec9cede92d4fd08939f56635983899cb8725f79462c1eef529b5a18c",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:9da29f87fa52669dd385481cc9315a1f3428e51069412625bf53c348cc6a5461",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "kodo_value": 1,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 341,
+        "cl100k_base": 122,
+        "o200k_base": 122,
+        "sha256": "sha256:4b50d8ed7445de80a02002a586cd2315ca49e304122c1b305da3e5825490be1c"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:35e78f8ada71696ed09ae9b0bea948a1e0f7950e1bb3e94cceff87114c419100",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:4b50d8ed7445de80a02002a586cd2315ca49e304122c1b305da3e5825490be1c",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax_value": 1,
+      "task": "v008",
+      "upstream_source": {
+        "case": "v008",
+        "solution_sha256": "sha256:e159c3b6b5ce6cfd02f3666cd6e4f5bdc160f7485e41659e21923176d61e9db9",
+        "task_sha256": "sha256:413158f3accf4252a14762391dc0c41ae6daac2a547076d25e1908867d50030b"
+      }
+    },
+    {
+      "call": "gcd(17, 13)",
+      "expected": 1,
+      "fixture": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "kodo": {
+        "bytes": 516,
+        "cl100k_base": 164,
+        "o200k_base": 163,
+        "sha256": "sha256:e53e482dd83359571d5156d6c6cd9a1111bb3b7cdf51adf1a1f41c2817b2ab93"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:1c3eb894125c81af2b4ebf381edf8e7bdbcff777eb9390981fe2d378dfe76d4a",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:e53e482dd83359571d5156d6c6cd9a1111bb3b7cdf51adf1a1f41c2817b2ab93",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "kodo_value": 1,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 343,
+        "cl100k_base": 122,
+        "o200k_base": 122,
+        "sha256": "sha256:039c177974875f422ac7119eb95736da44217880fe735b84fb48496b0f15a339"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:8ae0cf8a2a9d8db33e23602e1876bd0f382c702f93cca0ff10002e3dfc6632cc",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:039c177974875f422ac7119eb95736da44217880fe735b84fb48496b0f15a339",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax_value": 1,
+      "task": "v008",
+      "upstream_source": {
+        "case": "v008",
+        "solution_sha256": "sha256:e159c3b6b5ce6cfd02f3666cd6e4f5bdc160f7485e41659e21923176d61e9db9",
+        "task_sha256": "sha256:413158f3accf4252a14762391dc0c41ae6daac2a547076d25e1908867d50030b"
+      }
+    },
+    {
+      "call": "power(2, 10)",
+      "expected": 1024,
+      "fixture": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:4f71bb761ace37c88826cd8cc1c948e1cf5b5d0cd153dc651a6efdb3dfb9f2b1",
+      "kodo": {
+        "bytes": 453,
+        "cl100k_base": 132,
+        "o200k_base": 130,
+        "sha256": "sha256:92b57d21edb718e28f8c4516d9bfd001080c1239f862344794d58a1cd35b3754"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:96b7a2c91e302276812510f51a35c0c1ed04101c3e6494c81cf211b9a24b1816",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:92b57d21edb718e28f8c4516d9bfd001080c1239f862344794d58a1cd35b3754",
+        "stdout_sha256": "sha256:4f71bb761ace37c88826cd8cc1c948e1cf5b5d0cd153dc651a6efdb3dfb9f2b1"
+      },
+      "kodo_value": 1024,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 356,
+        "cl100k_base": 129,
+        "o200k_base": 129,
+        "sha256": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:c7c4c176efff6f586334944472fdba2a5989e2edbc05965f0ec53f5e418a6080",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+        "stdout_sha256": "sha256:4f71bb761ace37c88826cd8cc1c948e1cf5b5d0cd153dc651a6efdb3dfb9f2b1"
+      },
+      "semaprax_value": 1024,
+      "task": "v009",
+      "upstream_source": {
+        "case": "v009",
+        "solution_sha256": "sha256:1e94d57039474fca49e8225a4bdccf1f53eb89d13e438a17fcbcead2ab9a465f",
+        "task_sha256": "sha256:4a1eaa71c58c11b492bd9b73f8f44d9d91a89dcff90df5c2b4c3a096d1d31112"
+      }
+    },
+    {
+      "call": "power(3, 4)",
+      "expected": 81,
+      "fixture": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:ce516e29a2ccfe4bab40e4e6adab7661cd695680482c00b1faa738fc0df62698",
+      "kodo": {
+        "bytes": 452,
+        "cl100k_base": 132,
+        "o200k_base": 130,
+        "sha256": "sha256:d6a4b71a481098fc9691edcdb46cb0d2c55da244605e03ada8792c5a954f7e5d"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:a5c169d31b112469a7477633d9f4c4c05dc4f01989605a2d0989c2883fdcf878",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:d6a4b71a481098fc9691edcdb46cb0d2c55da244605e03ada8792c5a954f7e5d",
+        "stdout_sha256": "sha256:ce516e29a2ccfe4bab40e4e6adab7661cd695680482c00b1faa738fc0df62698"
+      },
+      "kodo_value": 81,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 355,
+        "cl100k_base": 129,
+        "o200k_base": 129,
+        "sha256": "sha256:5df96bdf78edace92e68371a34fc482db707a47680042fe23c76d4e33790d717"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:907bf7df831a5b0835e0339bd74ac1623f3cd1dbc05387f307872b758fa2f52e",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:5df96bdf78edace92e68371a34fc482db707a47680042fe23c76d4e33790d717",
+        "stdout_sha256": "sha256:ce516e29a2ccfe4bab40e4e6adab7661cd695680482c00b1faa738fc0df62698"
+      },
+      "semaprax_value": 81,
+      "task": "v009",
+      "upstream_source": {
+        "case": "v009",
+        "solution_sha256": "sha256:1e94d57039474fca49e8225a4bdccf1f53eb89d13e438a17fcbcead2ab9a465f",
+        "task_sha256": "sha256:4a1eaa71c58c11b492bd9b73f8f44d9d91a89dcff90df5c2b4c3a096d1d31112"
+      }
+    },
+    {
+      "call": "power(0, 0)",
+      "expected": 1,
+      "fixture": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "kodo": {
+        "bytes": 452,
+        "cl100k_base": 132,
+        "o200k_base": 130,
+        "sha256": "sha256:db5cfb6adc6bf5e04208bf890e8a2d4378ede84ebf17c18a0f19b90afb16a181"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:6d9b3d8f15bd0e7729e1505f8ebdf35d22ee1b5a44fc88ef9c50179a35127901",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:db5cfb6adc6bf5e04208bf890e8a2d4378ede84ebf17c18a0f19b90afb16a181",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "kodo_value": 1,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 355,
+        "cl100k_base": 129,
+        "o200k_base": 129,
+        "sha256": "sha256:2a45403ae9897518205e628777edf95db2ef591e71397f9f8afce5e193539942"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:35e78f8ada71696ed09ae9b0bea948a1e0f7950e1bb3e94cceff87114c419100",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:2a45403ae9897518205e628777edf95db2ef591e71397f9f8afce5e193539942",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax_value": 1,
+      "task": "v009",
+      "upstream_source": {
+        "case": "v009",
+        "solution_sha256": "sha256:1e94d57039474fca49e8225a4bdccf1f53eb89d13e438a17fcbcead2ab9a465f",
+        "task_sha256": "sha256:4a1eaa71c58c11b492bd9b73f8f44d9d91a89dcff90df5c2b4c3a096d1d31112"
+      }
+    },
+    {
+      "call": "power(10, 18)",
+      "expected": 1000000000000000000,
+      "fixture": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:b8650fe462b5b738b2bb69af1d3c3f16974db285c79025cf1b98652763ff509a",
+      "kodo": {
+        "bytes": 454,
+        "cl100k_base": 132,
+        "o200k_base": 130,
+        "sha256": "sha256:05c3c0edfcb05672d7292a215c414813848cd3646e24861e8e1fe6e0507aaebe"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:1f3ba59e4a78b01795cb3347436abbcbcbb41da94345e290be3188be278e47da",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:05c3c0edfcb05672d7292a215c414813848cd3646e24861e8e1fe6e0507aaebe",
+        "stdout_sha256": "sha256:b8650fe462b5b738b2bb69af1d3c3f16974db285c79025cf1b98652763ff509a"
+      },
+      "kodo_value": 1000000000000000000,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 357,
+        "cl100k_base": 129,
+        "o200k_base": 129,
+        "sha256": "sha256:1663910b0d6699d2deb9b2614cbb55c5075af376672e8d7d35d5f4ef0ff3e597"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:a59bbb3b23deb86f8fc8e00aa7e4dd1e13ca1747cd4ae9bcbd2c919f11785a20",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:1663910b0d6699d2deb9b2614cbb55c5075af376672e8d7d35d5f4ef0ff3e597",
+        "stdout_sha256": "sha256:b8650fe462b5b738b2bb69af1d3c3f16974db285c79025cf1b98652763ff509a"
+      },
+      "semaprax_value": 1000000000000000000,
+      "task": "v009",
+      "upstream_source": {
+        "case": "v009",
+        "solution_sha256": "sha256:1e94d57039474fca49e8225a4bdccf1f53eb89d13e438a17fcbcead2ab9a465f",
+        "task_sha256": "sha256:4a1eaa71c58c11b492bd9b73f8f44d9d91a89dcff90df5c2b4c3a096d1d31112"
+      }
+    },
+    {
+      "call": "isqrt(0)",
+      "expected": 0,
+      "fixture": "sha256:1afee4223c5ae78149f2b67a41ff0e6ac1ed57e9a99985fc55c3578896a5fff7",
+      "index": 0,
+      "interpreter_stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "kodo": {
+        "bytes": 615,
+        "cl100k_base": 181,
+        "o200k_base": 180,
+        "sha256": "sha256:2e81273b1436dcee44456047ee291ab58e794dfa3b2e2bd39d42c533f804a6bc"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:1709e6e0e00d1efff74e4535a79913cf5472df649df5adcbd4671acb8c124fa4",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:2e81273b1436dcee44456047ee291ab58e794dfa3b2e2bd39d42c533f804a6bc",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "kodo_value": 0,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 383,
+        "cl100k_base": 147,
+        "o200k_base": 147,
+        "sha256": "sha256:1afee4223c5ae78149f2b67a41ff0e6ac1ed57e9a99985fc55c3578896a5fff7"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:1afee4223c5ae78149f2b67a41ff0e6ac1ed57e9a99985fc55c3578896a5fff7",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax_value": 0,
+      "task": "v010",
+      "upstream_source": {
+        "case": "v010",
+        "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+        "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+      }
+    },
+    {
+      "call": "isqrt(9)",
+      "expected": 3,
+      "fixture": "sha256:1afee4223c5ae78149f2b67a41ff0e6ac1ed57e9a99985fc55c3578896a5fff7",
+      "index": 1,
+      "interpreter_stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+      "kodo": {
+        "bytes": 615,
+        "cl100k_base": 181,
+        "o200k_base": 180,
+        "sha256": "sha256:22e21cb55743854ea4bfac559c225456282c8c47fba2870be6570703be23da23"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:282eb1bcf0badc7a6f4266ac067322adb5c9b485d311f14cb40d33b1c0f7f867",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:22e21cb55743854ea4bfac559c225456282c8c47fba2870be6570703be23da23",
+        "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+      },
+      "kodo_value": 3,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 383,
+        "cl100k_base": 147,
+        "o200k_base": 147,
+        "sha256": "sha256:4169a1d582512b6d2486d180b6d79d606e71d5dbb03365042b3e206b70149049"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:22a1cacc3335086123a0ab32d23122cba83f05db93588022db9949140686c11f",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:4169a1d582512b6d2486d180b6d79d606e71d5dbb03365042b3e206b70149049",
+        "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+      },
+      "semaprax_value": 3,
+      "task": "v010",
+      "upstream_source": {
+        "case": "v010",
+        "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+        "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+      }
+    },
+    {
+      "call": "isqrt(144)",
+      "expected": 12,
+      "fixture": "sha256:1afee4223c5ae78149f2b67a41ff0e6ac1ed57e9a99985fc55c3578896a5fff7",
+      "index": 2,
+      "interpreter_stdout_sha256": "sha256:a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+      "kodo": {
+        "bytes": 617,
+        "cl100k_base": 181,
+        "o200k_base": 180,
+        "sha256": "sha256:3a039e53772701400518e6d42d01bdc18283c7b5db62d6ae88c6e1aaaf7cf979"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:2bd5019542d4f3eed0caef29eeecaf2b2ef3cd7ada1b0111053281e09a6c1f48",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:3a039e53772701400518e6d42d01bdc18283c7b5db62d6ae88c6e1aaaf7cf979",
+        "stdout_sha256": "sha256:a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164"
+      },
+      "kodo_value": 12,
+      "outcome": "equal",
+      "semaprax": {
+        "bytes": 385,
+        "cl100k_base": 147,
+        "o200k_base": 147,
+        "sha256": "sha256:60b5f0bf8af51c1d6653620b44010fdcc529ed9d7675809e3bbc4ded3e58ef58"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:19371990870669f89925317aa2681747f82c00b3d6bd9d760d3d85c9a8ac3110",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:60b5f0bf8af51c1d6653620b44010fdcc529ed9d7675809e3bbc4ded3e58ef58",
+        "stdout_sha256": "sha256:a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164"
+      },
+      "semaprax_value": 12,
+      "task": "v010",
+      "upstream_source": {
+        "case": "v010",
+        "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+        "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+      }
+    },
+    {
+      "call": "isqrt(1000000)",
+      "expected": 1000,
+      "fixture": "sha256:1afee4223c5ae78149f2b67a41ff0e6ac1ed57e9a99985fc55c3578896a5fff7",
+      "index": 3,
+      "interpreter_stdout_sha256": "sha256:83c02ac2d48c863dab2ccf6870455aadfc2cec073b8db269b517c879d76aa6d9",
+      "kodo": {
+        "bytes": 621,
+        "cl100k_base": 183,
+        "o200k_base": 182,
+        "sha256": "sha256:cc54325e5f5f49f00ed653d9d5c3199b578cd98927f7c5eded3c5ad23a2fc9e4"
+      },
+      "kodo_native": {
+        "binary_sha256": "sha256:ecfa88d70841d290f0a9b4ff2ae8d84544d7bbde93e6016596d507e9fe9db851",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:cc54325e5f5f49f00ed653d9d5c3199b578cd98927f7c5eded3c5ad23a2fc9e4",
+        "stdout_sha256": "sha256:7d4b0e75f6ff1e0cd9a32ed4f27ad85b22e4718ad62a3d7c4600b185c752fe06"
+      },
+      "kodo_value": 1033,
+      "outcome": "kodo_floor_mismatch",
+      "semaprax": {
+        "bytes": 389,
+        "cl100k_base": 149,
+        "o200k_base": 149,
+        "sha256": "sha256:24fc9cb4582fa63f3d52af7de1abe9dbcad79f50d19995b5c76d814d97ad4404"
+      },
+      "semaprax_native": {
+        "binary_sha256": "sha256:ff58c6af0669ad22eaec78bdfab0e052cf723332da3b2b57ce6c3b2f5b712c99",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:24fc9cb4582fa63f3d52af7de1abe9dbcad79f50d19995b5c76d814d97ad4404",
+        "stdout_sha256": "sha256:83c02ac2d48c863dab2ccf6870455aadfc2cec073b8db269b517c879d76aa6d9"
+      },
+      "semaprax_value": 1000,
+      "task": "v010",
+      "upstream_source": {
+        "case": "v010",
+        "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+        "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+      }
+    }
+  ],
+  "schema": "semaprax.kodo-scalar-rematch.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "totals": {
+    "kodo": {
+      "bytes": 17890,
+      "cl100k_base": 5301,
+      "o200k_base": 5253
+    },
+    "semaprax": {
+      "bytes": 11655,
+      "cl100k_base": 4442,
+      "o200k_base": 4442
+    }
+  },
+  "upstream": "a39961b478b0b7999ef19307e6844f2fc1f9c81a"
+}

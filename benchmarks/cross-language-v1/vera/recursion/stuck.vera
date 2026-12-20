@@ -1,0 +1,16 @@
+public fn down(@Int -> @Int)
+  requires(@Int.0 >= 0)
+  ensures(@Int.result == 0)
+  decreases(@Int.0)
+  effects(pure)
+{
+  if @Int.0 == 0 then { 0 } else { down(@Int.0) }
+}
+
+public fn score(-> @Int)
+  requires(true)
+  ensures(@Int.result == 0)
+  effects(pure)
+{
+  down(3)
+}

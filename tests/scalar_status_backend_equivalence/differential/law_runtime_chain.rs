@@ -146,3 +146,57 @@ fn law_runtime_scalar_reference_interpreter_and_emitted_wasm_agree() {
     );
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+#[ignore = "explicit clang and Node for guarded calls"]
+fn guarded_call_first_failure_across_backends() {
+    let src = r#"module paths.runtime;
+@id("paths.main") fn main() -> i64 { 0 }
+@id("paths.base") fn base(n: i64) -> i64 requires n > 0 requires n <= 100 ensures result == n + 1 { n + 1 }
+@id("paths.skip") fn skip() -> i64 { if true || base(0) > 0 { 7 } else { 1 } }
+@id("paths.reach") fn reach() -> i64 { if false || base(0) > 0 { 7 } else { 1 } }
+@id("paths.negate") fn negate() -> i64 { if !(1 > 0) && base(0) > 0 { 1 } else { 7 } }
+@id("paths.same") fn same() -> i64 { if 1 > 0 { base(6) } else { base(6) } }
+@id("paths.overflow") fn overflow() -> i64 { if true { base(9223372036854775807 + 1) } else { 0 } }
+@id("paths.skipped") fn skipped() -> i64 { if false { base(9223372036854775807 + 1) } else { 7 } }
+@id("paths.first") fn first() -> i64 { if 9223372036854775807 + 1 > 0 { base(0) } else { base(0) } }
+"#;
+    let root = temporary_root("guarded-cross");
+    let path = root.join("guarded.spx");
+    std::fs::write(&path, src).unwrap();
+    let program = parse(src, &path).unwrap();
+    let mut values = BTreeMap::new();
+    for suffix in [
+        "skip", "negate", "same", "skipped", "reach", "overflow", "first",
+    ] {
+        let v = match suffix {
+            "reach" => Observation::Failed {
+                domain: "semaprax.contract.v1".into(),
+                code: 1,
+            },
+            "first" | "overflow" => Observation::Failed {
+                domain: "semaprax.arithmetic.v1".into(),
+                code: 1,
+            },
+            _ => Observation::Returned {
+                scalar: "i64",
+                value: "7".into(),
+            },
+        };
+        values.insert(format!("paths.{suffix}"), v);
+    }
+    let cases: Vec<Case> = values
+        .keys()
+        .map(|k| (k.clone(), super::grammar::Type::I64))
+        .collect();
+    let (interpreter, _) = observe::observe_interpreter(&cases, &path, super::MAX_STEPS);
+    for lane in [
+        interpreter,
+        backends::observe_native(&cases, &program, &root, "-O0"),
+        backends::observe_native(&cases, &program, &root, "-O2"),
+        backends::observe_core_wasm(&cases, &program, &root),
+    ] {
+        assert_eq!(lane.observations(), Some(&values), "{lane:?}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

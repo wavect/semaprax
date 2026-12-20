@@ -1,0 +1,362 @@
+{
+  "cases": [
+    {
+      "execution": {
+        "elf_bytes": 371,
+        "elf_sha256": "sha256:6cc743c82933254a96221a7e023f0a2f9a82575e0ba08dbf7eb68b5d04c84777",
+        "stdout_sha256": "sha256:4bd40a0bfacf18dd856a7ee16f91c3c5fe411865993242a55eb39cf73c0d330f"
+      },
+      "name": "sample",
+      "rattle_compact": {
+        "bytes": 17,
+        "cl100k_base": 8,
+        "o200k_base": 8,
+        "sha256": "sha256:47c2001e538112e3945f2f607e109ee7943f6803437b26a8c92cdda1c425da35"
+      },
+      "rattle_input": {
+        "bytes": 18,
+        "cl100k_base": 9,
+        "o200k_base": 9,
+        "sha256": "sha256:8cd071ac8d82934f9e024a13f204fc4d128308915b0649d086e8fd8d69ae471c"
+      },
+      "semaprax_compact": {
+        "bytes": 6,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:2844fcc7e0f2c13fea1a8f568cd7c9bcbda6eef1df0231791ff3a0a5fad7bf2b"
+      },
+      "semaprax_input": {
+        "bytes": 12,
+        "cl100k_base": 9,
+        "o200k_base": 9,
+        "sha256": "sha256:7c28614451bd1f13437af0b796e2d9ea7c2304106f27131a009c2ffcfdc71d40"
+      },
+      "semaprax_spaced": {
+        "bytes": 12,
+        "cl100k_base": 9,
+        "o200k_base": 9,
+        "sha256": "sha256:7c28614451bd1f13437af0b796e2d9ea7c2304106f27131a009c2ffcfdc71d40"
+      },
+      "value": -21
+    },
+    {
+      "execution": {
+        "elf_bytes": 355,
+        "elf_sha256": "sha256:e8308eea978dcc71484344800b16c39ae3f4ea0be3c6675ce23b0f0e7e059890",
+        "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+      },
+      "name": "subtract",
+      "rattle_compact": {
+        "bytes": 7,
+        "cl100k_base": 4,
+        "o200k_base": 4,
+        "sha256": "sha256:abc76b381479705d31868d522af31912fd53cecbaa362899f24141dcbd3aff60"
+      },
+      "rattle_input": {
+        "bytes": 8,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:c2088bde9e315e28f7fc3c0f5cfcbdb2173a53561214b82cf2ddf48411a26536"
+      },
+      "semaprax_compact": {
+        "bytes": 3,
+        "cl100k_base": 2,
+        "o200k_base": 2,
+        "sha256": "sha256:f3ee29d4a24172db400811073260bcae6c1ca23fcc5d145a7a1068f75b50b0d0"
+      },
+      "semaprax_input": {
+        "bytes": 3,
+        "cl100k_base": 2,
+        "o200k_base": 2,
+        "sha256": "sha256:f3ee29d4a24172db400811073260bcae6c1ca23fcc5d145a7a1068f75b50b0d0"
+      },
+      "semaprax_spaced": {
+        "bytes": 6,
+        "cl100k_base": 4,
+        "o200k_base": 4,
+        "sha256": "sha256:5fd8d3e6f7c9d064cbd8c0fa2cae707dc7ef56e761ba47ac5c01bd608f2c40cb"
+      },
+      "value": 5
+    },
+    {
+      "execution": {
+        "elf_bytes": 355,
+        "elf_sha256": "sha256:33944f3d1b2b56cd9166a12ea518069620e4cdc45a598c53704fb5adf0f156be",
+        "stdout_sha256": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+      },
+      "name": "negative",
+      "rattle_compact": {
+        "bytes": 7,
+        "cl100k_base": 4,
+        "o200k_base": 4,
+        "sha256": "sha256:d0783d9bd920339af2db6550f427385fb2e524d1119f199faee8396bccdcd28d"
+      },
+      "rattle_input": {
+        "bytes": 8,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:8f51ce0df6b247cb695a7df9a4c08deadfd153cf8fb07a21e3acd2125492073c"
+      },
+      "semaprax_compact": {
+        "bytes": 3,
+        "cl100k_base": 2,
+        "o200k_base": 2,
+        "sha256": "sha256:52f2462fd6afbd31a9590b3615badd36fdd86f8b5658c6da09ef9877501f62b4"
+      },
+      "semaprax_input": {
+        "bytes": 6,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:297436df7c80cee38d6427ebd9d3cda36ad254c91d3f3ea60dfb0454b5394e60"
+      },
+      "semaprax_spaced": {
+        "bytes": 6,
+        "cl100k_base": 4,
+        "o200k_base": 4,
+        "sha256": "sha256:2d0cb7c9b2e54db55072c58a892ad23d7b813f5d421420aa32bdb70d6426983d"
+      },
+      "value": -5
+    },
+    {
+      "execution": {
+        "elf_bytes": 380,
+        "elf_sha256": "sha256:5b3ab815f6056ab766a68738c811e5583048712a929fb1ca4544a2e0e6e0e1fe",
+        "stdout_sha256": "sha256:71f24bf62be4ee171b9cf3b871966bb02bab0739dc01597afab02242a8378c03"
+      },
+      "name": "balanced",
+      "rattle_compact": {
+        "bytes": 19,
+        "cl100k_base": 10,
+        "o200k_base": 10,
+        "sha256": "sha256:fc6e0878dbc1723291cd3436bc81039ba8a468970b2b31890abe38e7e181acdc"
+      },
+      "rattle_input": {
+        "bytes": 20,
+        "cl100k_base": 11,
+        "o200k_base": 11,
+        "sha256": "sha256:e5b646daee3587b9e34f01f7bf38d81dc0fc8941b4a32ef865a296ee1a852e46"
+      },
+      "semaprax_compact": {
+        "bytes": 7,
+        "cl100k_base": 4,
+        "o200k_base": 4,
+        "sha256": "sha256:24026c60284c5cf01213ae49d9bbc1f442179f85048def3da3b189ddf451918f"
+      },
+      "semaprax_input": {
+        "bytes": 7,
+        "cl100k_base": 4,
+        "o200k_base": 4,
+        "sha256": "sha256:24026c60284c5cf01213ae49d9bbc1f442179f85048def3da3b189ddf451918f"
+      },
+      "semaprax_spaced": {
+        "bytes": 14,
+        "cl100k_base": 10,
+        "o200k_base": 10,
+        "sha256": "sha256:0332d0c975b73f859d8f8cdf81a4dc18f2d36ff848fa4e37c8db5fe296716704"
+      },
+      "value": -7
+    },
+    {
+      "execution": {
+        "elf_bytes": 343,
+        "elf_sha256": "sha256:539a2c9bd4fecb874031eed9fb1e66a92488dfca2af50f82325be3517ca0fc4b",
+        "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "name": "zero",
+      "rattle_compact": {
+        "bytes": 1,
+        "cl100k_base": 1,
+        "o200k_base": 1,
+        "sha256": "sha256:5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+      },
+      "rattle_input": {
+        "bytes": 2,
+        "cl100k_base": 2,
+        "o200k_base": 2,
+        "sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "semaprax_compact": {
+        "bytes": 1,
+        "cl100k_base": 1,
+        "o200k_base": 1,
+        "sha256": "sha256:5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+      },
+      "semaprax_input": {
+        "bytes": 1,
+        "cl100k_base": 1,
+        "o200k_base": 1,
+        "sha256": "sha256:5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+      },
+      "semaprax_spaced": {
+        "bytes": 2,
+        "cl100k_base": 2,
+        "o200k_base": 2,
+        "sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+      },
+      "value": 0
+    },
+    {
+      "execution": {
+        "elf_bytes": 427,
+        "elf_sha256": "sha256:a4f5daf11e46b8576bcfd217ad6becf3210c21bb218ecd3db200822df7252cd2",
+        "stdout_sha256": "sha256:b1ce0aa6fdf3cf349d773243dab9fbbe09d30619f38b0c1e8977e28c4f0bc495"
+      },
+      "name": "depth",
+      "rattle_compact": {
+        "bytes": 43,
+        "cl100k_base": 22,
+        "o200k_base": 22,
+        "sha256": "sha256:fe877e94e1b4fd7db6f75a7b9e32032aab3984baeef496df2437b80d8b5564fe"
+      },
+      "rattle_input": {
+        "bytes": 44,
+        "cl100k_base": 23,
+        "o200k_base": 23,
+        "sha256": "sha256:4f4c8ac9fea8d47205f58149d832ed89b504cc665ba62d0b239fc91b064d98cf"
+      },
+      "semaprax_compact": {
+        "bytes": 15,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:1a2712eb37b0e8090bb6230af39e987877c5a1b2fe7eafd02a938f6aef166f20"
+      },
+      "semaprax_input": {
+        "bytes": 15,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:1a2712eb37b0e8090bb6230af39e987877c5a1b2fe7eafd02a938f6aef166f20"
+      },
+      "semaprax_spaced": {
+        "bytes": 30,
+        "cl100k_base": 22,
+        "o200k_base": 22,
+        "sha256": "sha256:c0173eab1ecff2c5e56b92c29156de3bf71e9c8b5a0ad0aa5a692a7d53bfceef"
+      },
+      "value": 44
+    },
+    {
+      "execution": {
+        "elf_bytes": 538,
+        "elf_sha256": "sha256:c8fda091602dfa5919253d9b8be37f11e196783232ff10a7c111e4ec7933c7b0",
+        "stdout_sha256": "sha256:946e4b465bc2bc7bf412f9d9c93d6699f53a2abe6a16ff48b52fa3b3e1750163"
+      },
+      "name": "multiplication",
+      "rattle_compact": {
+        "bytes": 91,
+        "cl100k_base": 46,
+        "o200k_base": 46,
+        "sha256": "sha256:19b820c173a526d523951def4471a3d23a6afda2401d73a6b8832ad79f713097"
+      },
+      "rattle_input": {
+        "bytes": 92,
+        "cl100k_base": 47,
+        "o200k_base": 47,
+        "sha256": "sha256:d60212700a500666e3d24f107c77c4677dea83bdac2470e07e790daecb931ae2"
+      },
+      "semaprax_compact": {
+        "bytes": 31,
+        "cl100k_base": 30,
+        "o200k_base": 30,
+        "sha256": "sha256:78b2a41b028523651f3fc5c86abe5106dc368a4b9bbad8d616736e39badd8200"
+      },
+      "semaprax_input": {
+        "bytes": 31,
+        "cl100k_base": 30,
+        "o200k_base": 30,
+        "sha256": "sha256:78b2a41b028523651f3fc5c86abe5106dc368a4b9bbad8d616736e39badd8200"
+      },
+      "semaprax_spaced": {
+        "bytes": 62,
+        "cl100k_base": 46,
+        "o200k_base": 46,
+        "sha256": "sha256:b8c99b855cdf3313a681dc7cb8ecb3b32ef91cb98f5f70f0c31c0dc5ed2d60c9"
+      },
+      "value": 1853020188851841
+    },
+    {
+      "execution": {
+        "elf_bytes": 433,
+        "elf_sha256": "sha256:42f3c03f3a178abe783d84a071c0f37a2de1e09519f06450ea1e93022988b41f",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "name": "token_limit",
+      "rattle_compact": {
+        "bytes": 121,
+        "cl100k_base": 31,
+        "o200k_base": 31,
+        "sha256": "sha256:9c7f297c850204c3d7cc7cd0def474614a14a23515f2fba332c839669be74e87"
+      },
+      "rattle_input": {
+        "bytes": 122,
+        "cl100k_base": 32,
+        "o200k_base": 32,
+        "sha256": "sha256:0a5a775f63e223f3a289ec7e5f6423918be15755436e698f1598dbcdd711e9a6"
+      },
+      "semaprax_compact": {
+        "bytes": 31,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:2c124e92010db8ceaa8ec97b214316a6f9a4738d5a72e69df854faa93e92771a"
+      },
+      "semaprax_input": {
+        "bytes": 31,
+        "cl100k_base": 5,
+        "o200k_base": 5,
+        "sha256": "sha256:2c124e92010db8ceaa8ec97b214316a6f9a4738d5a72e69df854faa93e92771a"
+      },
+      "semaprax_spaced": {
+        "bytes": 62,
+        "cl100k_base": 32,
+        "o200k_base": 32,
+        "sha256": "sha256:4ccfcaf5b999af201e996a08dd16023cffae7c83345ad2338ef86e705a6f0f32"
+      },
+      "value": 1
+    },
+    {
+      "execution": {
+        "elf_bytes": 343,
+        "elf_sha256": "sha256:23d7aecc40d9da22380f980b367c951cdbffb8b3869f979471d167cff9127461",
+        "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "name": "whitespace",
+      "rattle_compact": {
+        "bytes": 1,
+        "cl100k_base": 1,
+        "o200k_base": 1,
+        "sha256": "sha256:6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+      },
+      "rattle_input": {
+        "bytes": 2,
+        "cl100k_base": 2,
+        "o200k_base": 2,
+        "sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "semaprax_compact": {
+        "bytes": 1,
+        "cl100k_base": 1,
+        "o200k_base": 1,
+        "sha256": "sha256:6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+      },
+      "semaprax_input": {
+        "bytes": 128,
+        "cl100k_base": 3,
+        "o200k_base": 3,
+        "sha256": "sha256:126d46c9b760bf66da91e9246a6a3f503481a4fa3478174e402349e2b7484dde"
+      },
+      "semaprax_spaced": {
+        "bytes": 2,
+        "cl100k_base": 2,
+        "o200k_base": 2,
+        "sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "value": 1
+    }
+  ],
+  "exprc": "sha256:624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d",
+  "schema": "semaprax.exprc-pair.v1",
+  "syntax_refusals": 4,
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+}

@@ -66,16 +66,16 @@ pub fn render(
         ));
     }
     let mut output = format!(
-        "# Project `{}`\n\n- Project revision: `{}`\n- Graph digest: `{}`\n\n## Modules\n\n",
-        revision.manifest().name(),
+        "# Project {}\n\n- Project revision: `{}`\n- Graph digest: `{}`\n\n## Modules\n\n",
+        super::code(revision.manifest().name()),
         revision.project_revision(),
         revision.semantic_graph_digest(),
     );
     for (index, (source, document, _)) in modules.iter().enumerate() {
         output.push_str(&format!(
-            "- <a id=\"module-{index}\"></a>{} — `{}`\n",
+            "- <a id=\"module-{index}\"></a>{} — {}\n",
             document.module,
-            source.path()
+            super::code(source.path())
         ));
     }
     for (source, document, _) in &modules {
@@ -83,8 +83,8 @@ pub fn render(
             continue;
         }
         output.push_str(&format!(
-            "\n- Source: `{}`\n- Source digest: `{}`\n\n",
-            source.path(),
+            "\n- Source: {}\n- Source digest: `{}`\n\n",
+            super::code(source.path()),
             source.source_digest()
         ));
         output.push_str(&super::render_markdown(document));
@@ -97,8 +97,10 @@ pub fn render(
                     .find(|(_, (_, candidate, _))| candidate.module == item.module)
                 {
                     output.push_str(&format!(
-                        "- `{}` as `{}` from [{}](#module-{target})\n",
-                        item.id, item.alias, item.module
+                        "- {} as {} from [{}](#module-{target})\n",
+                        super::identity(&item.id),
+                        super::code(&item.alias),
+                        item.module
                     ));
                 }
             }

@@ -54,7 +54,13 @@ async function revealCurrentSource(vscode, manifestRoot, raw, live = () => true,
   if (typeof doc.getText !== 'function' || !Buffer.from(doc.getText(), 'utf8').equals(selected.bytes)) throw new Error('Explorer editor buffer does not match the retained source');
   const bytes = fileSystem.readFileSync(selected.file);
   if (!Buffer.isBuffer(bytes) || !bytes.equals(selected.bytes) || sourceDigest(bytes) !== raw.source_digest) throw new Error('Explorer source changed while opening');
+  const version = doc.version;
   const editor = await vscode.window.showTextDocument(doc);
+  const shown = openDocument(vscode, selected.file);
+  if (!live() || editor.document !== doc || shown !== doc || doc.isDirty || doc.version !== version ||
+      typeof doc.getText !== 'function' || !Buffer.from(doc.getText(), 'utf8').equals(selected.bytes)) throw new Error('Explorer source changed while showing');
+  const current = fileSystem.readFileSync(selected.file);
+  if (!Buffer.isBuffer(current) || !current.equals(selected.bytes) || sourceDigest(current) !== raw.source_digest) throw new Error('Explorer source changed while showing');
   const target = new vscode.Range(selected.range.startLine, selected.range.startColumn, selected.range.endLine, selected.range.endColumn);
   editor.selection = new vscode.Selection(target.start, target.end);
   editor.revealRange(target, vscode.TextEditorRevealType.InCenter);

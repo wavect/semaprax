@@ -1,8 +1,110 @@
 //! Single-file source checking, build, execution, and diagnostic publication.
 
 use super::*;
+
+pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
+    let path = required_path(args, 1)?;
+    if args[0] == "interpret" {
+        if let Some(filtered) = contract_trace_options(args)? {
+            return run_contract_trace(&filtered, &path);
+        }
+    }
+    let (function, arguments, options) = interpret_options(args)?;
+    let interpret = if args[0] == "interpret-strings" {
+        interpreter::internal_strings::interpret
+    } else {
+        interpreter::interpret
+    };
+    let interpretation = interpret(&path, &function, &arguments, &options)
+        .map_err(|errors| report(&errors, false))?;
+    println!("{}", interpretation.envelope);
+    if interpretation.returned {
+        Ok(())
+    } else {
+        Err(1)
+    }
+}
+
+fn contract_trace_options(args: &[String]) -> Result<Option<Vec<String>>, u8> {
+    let mut filtered = args[..2].to_vec();
+    let mut found = false;
+    let mut index = 2;
+    while index < args.len() {
+        if args[index] == "--contract-trace" {
+            if found {
+                eprintln!("duplicate interpret option `--contract-trace`");
+                return Err(2);
+            }
+            found = true;
+            index += 1;
+        } else {
+            filtered.push(args[index].clone());
+            index += 1;
+            if index < args.len() {
+                filtered.push(args[index].clone());
+                index += 1;
+            }
+        }
+    }
+    Ok(found.then_some(filtered))
+}
+
+#[cfg(test)]
+mod contract_trace_option_tests {
+    use super::contract_trace_options;
+
+    fn args(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn contract_trace_flag_never_consumes_an_argument_value() {
+        let value = args(&[
+            "interpret",
+            "x.spx",
+            "--function",
+            "app.main",
+            "--arg",
+            "--contract-trace",
+        ]);
+        assert_eq!(contract_trace_options(&value).unwrap(), None);
+        let selected = args(&[
+            "interpret",
+            "x.spx",
+            "--function",
+            "app.main",
+            "--contract-trace",
+        ]);
+        assert_eq!(
+            contract_trace_options(&selected).unwrap(),
+            Some(selected[..4].to_vec())
+        );
+        let duplicate = args(&["interpret", "x.spx", "--contract-trace", "--contract-trace"]);
+        assert!(contract_trace_options(&duplicate).is_err());
+    }
+}
+
+pub(super) fn run_contract_trace(args: &[String], path: &Path) -> Result<(), u8> {
+    let (function, arguments, options) = interpret_options(args)?;
+    if !arguments.is_empty() {
+        eprintln!("contract trace requires a zero-argument function");
+        return Err(2);
+    }
+    let (envelope, returned) = interpreter::contract_trace::run(path, &function, &options)
+        .map_err(|errors| report(&errors, false))?;
+    println!("{envelope}");
+    if returned {
+        Ok(())
+    } else {
+        Err(1)
+    }
+}
+#[path = "source_execution/diagnostic_pages.rs"]
+pub(super) mod diagnostic_pages;
 #[path = "source_execution/fused_profile.rs"]
 mod fused_profile;
+#[path = "source_execution/matrix.rs"]
+pub(super) mod matrix;
 
 pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
     checked_for_output(path, false)
@@ -121,7 +223,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             } else {
                 println!(
                     "built native-callable bundle {} (manifest sha256:{})",
-                    bundle.output_directory().display(),
+                    terminal_field(&bundle.output_directory().to_string_lossy()),
                     bundle.manifest_sha256()
                 );
             }
@@ -182,7 +284,10 @@ pub(super) fn report_source_build_success(
         }
         println!("{value}");
     } else {
-        println!("built {product} {}", output.display());
+        println!(
+            "built {product} {}",
+            terminal_field(&output.to_string_lossy())
+        );
     }
 }
 

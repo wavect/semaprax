@@ -1,0 +1,101 @@
+name: OPT decimal process proof
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/postfix
+            proofs/shifted-wasm
+            benchmarks/cross-language-v1/repair_context
+            scripts
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: x86-model
+      - name: Verify Lean for the upstream x86 model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v4.33.1 -R leanprover/lean4 -p lean-4.33.1-linux.tar.zst
+          echo '890afd185370f85666025b883914ab4f4b339136f8c96167b69cfb62aecaf235  lean-4.33.1-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.33.1-linux.tar.zst
+          echo "$RUNNER_TEMP/lean-4.33.1-linux/bin" >> "$GITHUB_PATH"
+      - name: Rebuild the upstream expression proof
+        run: |
+          test "$(git -C upstream rev-parse HEAD)" = 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          cd upstream/x86-model/x86-demo
+          set -euo pipefail
+          bounded() {
+            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              -p MemoryMax=4608M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=256 \
+              -p CPUQuota=200% --setenv=PATH="$PATH" --setenv=LEAN_NUM_THREADS=2 \
+              --working-directory="$PWD" "$(which lake)" "$@"
+          }
+          bounded build X86Demo.Proofs.Correct:olean
+          printf 'import X86Demo.Proofs.Correct\n#check X86.Demo.compilerCorrect\n#print axioms X86.Demo.compilerCorrect\n' > Probe.lean
+          bounded env lean -j1 Probe.lean | tee "$RUNNER_TEMP/probe.txt"
+          grep -Fx "'X86.Demo.compilerCorrect' depends on axioms: [propext, Classical.choice, Quot.sound]" "$RUNNER_TEMP/probe.txt"
+      - name: Provision verified SEMAPRAX release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Check plan, complete image and decimal process theorem
+        run: |
+          export PATH="/usr/bin:/bin:$PATH"
+          cd benchmarks/cross-language-v1/repair_context
+          python3 -B -m unittest test_portable_grammar test_process_proof test_decimal_pair test_process_evidence
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          mkdir "$RUNNER_TEMP/results"
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=4608M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
+            -p ReadWritePaths="$RUNNER_TEMP/results" \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            --setenv=LEAN_PATH="$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            /usr/bin/python3 -B process_proof.py --semaprax "$RUNNER_TEMP/verified/semaprax" \
+            --lean "$RUNNER_TEMP/lean-4.33.1-linux/bin/lean" --images "$RUNNER_TEMP/results/images.json" > "$RUNNER_TEMP/proof.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/proof.json" | sed 's/^/PROOF_TRACE /'
+      - name: Build the unchanged upstream expression CLI in isolation
+        run: |
+          bash proofs/postfix/build-exprc.sh "$RUNNER_TEMP/rattle"
+          echo "624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d  $RUNNER_TEMP/rattle/out/exprc" | sha256sum -c -
+      - name: Verify the pinned community build of the x86 user model
+        run: |
+          cd "$RUNNER_TEMP"
+          pkg=x86-run-3237c14-linux-x86_64
+          curl -fsSL --retry 3 "https://github.com/mikamika06/rattleup/releases/download/x86-run-3237c14/$pkg.tar.gz" -o runner.tar.gz
+          echo '1d419a92a1f742a33b39fe442ee5ff79b6cacd874c6ba266f2ca203ef5053112  runner.tar.gz' | sha256sum -c -
+          tar xzf runner.tar.gz "$pkg/bin/x86-run"
+          echo "c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b  $pkg/bin/x86-run" | sha256sum -c -
+      - name: Compare decimal programs on Linux and the upstream model
+        run: |
+          cd benchmarks/cross-language-v1/repair_context
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            /usr/bin/python3 -B decimal_pair.py --images "$RUNNER_TEMP/results/images.json" --exprc "$RUNNER_TEMP/rattle/out/exprc" \
+            --runner "$RUNNER_TEMP/x86-run-3237c14-linux-x86_64/bin/x86-run" > "$RUNNER_TEMP/decimal.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/decimal.json" | sed 's/^/DECIMAL_TRACE /'
+      - name: Require the published images, theorem inventory and execution receipts
+        run: |
+          cd benchmarks/cross-language-v1/repair_context
+          python3 -B process_evidence.py "$RUNNER_TEMP/proof.json" \
+            "$RUNNER_TEMP/decimal.json" "$RUNNER_TEMP/results/images.json"

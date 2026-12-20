@@ -1,0 +1,115 @@
+{
+  "candidate": {
+    "exit": 0,
+    "report": {
+      "arguments": [
+        "101"
+      ],
+      "authority": "none",
+      "candidate": {
+        "graph": "sha256:d5b2056c6b0e47a88d47feb0360da1eefe51d6bbdb0fb7354fb775e6c379da7e",
+        "interface": "sha256:60b5ce1d55b28b81acfdd91ffabbfd14ff55f9ad5b2934e859f77b78c385b63e",
+        "interpreter": "sha256:71bdc0a08f10baf7db0a2ee7ad7b253860cb90dbc55bf937173a085b21455e0e",
+        "outcome": {
+          "kind": "returned",
+          "type": "i64",
+          "value": "101"
+        },
+        "revision": "sha256:d1e1afaf889f9993325397162a2292dc09d47766ae3bf37668f14f68369a8cee",
+        "source": "sha256:636178704e8803ab97a42b1009918a6cbfc3711927459fd4a3880634126b92e1"
+      },
+      "ensures_index": 0,
+      "original": {
+        "graph": "sha256:8822eadb3d6d0ecdc8e6469aee78e8eb7a16a954d6fc69adf3780eb3cdf74852",
+        "interface": "sha256:60b5ce1d55b28b81acfdd91ffabbfd14ff55f9ad5b2934e859f77b78c385b63e",
+        "interpreter": "sha256:efce561a327ea1cb46e8bfb4bd47f2d585a52162e515e35484859fa753442cb3",
+        "outcome": {
+          "kind": "failed",
+          "status": {
+            "class": "contract",
+            "code": 2,
+            "domain_id": "semaprax.contract.v1",
+            "retryable": false,
+            "schema": "semaprax.status.v1"
+          }
+        },
+        "revision": "sha256:68f3e4819698514e8361bc33979c33d72c01cc81cd7f51b450251cc93d223dbf",
+        "source": "sha256:f6eddfef2c61722d4582c6b708b9c0d11497331ca9aebd63d947600dd76209be"
+      },
+      "root": "probe.identity",
+      "schema": "semaprax.property-regression.v1",
+      "status": "returned_on_case",
+      "tools": {
+        "compiler": "sha256:19999e9a23b2088a77b7aaeadf0fd6d174baed198910b6e87f66cfca8eb75a6f",
+        "witness": "sha256:53042f2bc29d5de4dcc85409172e57e59899b3a7cf91d826f5080ef7761d0f4e"
+      },
+      "witness": "sha256:9f827dd2e2794f4bc38a84c061201af88a4b35b4bbae66f82d3513aa74178d66"
+    },
+    "stdout": {
+      "bytes": 1499,
+      "cl100k_base": 656,
+      "o200k_base": 665,
+      "sha256": "sha256:4fb58479a55a9143cd9df1b969a37b893bc75ed2fab0b70fbaf6263c897845d4"
+    }
+  },
+  "reproduced": {
+    "exit": 3,
+    "stdout": {
+      "bytes": 998,
+      "cl100k_base": 429,
+      "o200k_base": 434,
+      "sha256": "sha256:de87610c8ff2746de62e15bca29e78a5ca714ee5607843d7ca11ab09356f3630"
+    }
+  },
+  "scaffold": {
+    "assertions": 0,
+    "exit": 0,
+    "identity_calls": 0,
+    "stdout": {
+      "bytes": 297,
+      "cl100k_base": 66,
+      "o200k_base": 66,
+      "sha256": "sha256:127d639592dd67045a1fcc964c7966e37acc30d9fe62ef2906237c1a086abf51"
+    },
+    "test_blocks": 2,
+    "todos": 2
+  },
+  "schema": "semaprax.kodo-regression-comparison.v1",
+  "sources": {
+    "broken.spx": "sha256:f6eddfef2c61722d4582c6b708b9c0d11497331ca9aebd63d947600dd76209be",
+    "probe.ko": "sha256:48ccd5287cb2befd46d57e5635b7a0f4e5277a183c8eed1a29cb93975c853562",
+    "valid.spx": "sha256:636178704e8803ab97a42b1009918a6cbfc3711927459fd4a3880634126b92e1"
+  },
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "compiler": "sha256:19999e9a23b2088a77b7aaeadf0fd6d174baed198910b6e87f66cfca8eb75a6f",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "regression": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+    "review": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+    "witness": "sha256:53042f2bc29d5de4dcc85409172e57e59899b3a7cf91d826f5080ef7761d0f4e",
+    "z3_library": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  },
+  "upstream": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
+  "witness": {
+    "exit": 3,
+    "stdout": {
+      "bytes": 719,
+      "cl100k_base": 234,
+      "o200k_base": 243,
+      "sha256": "sha256:9f827dd2e2794f4bc38a84c061201af88a4b35b4bbae66f82d3513aa74178d66"
+    }
+  }
+}

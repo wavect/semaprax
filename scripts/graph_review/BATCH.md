@@ -1,0 +1,52 @@
+# Compare alternative edits to one baseline
+
+For a single correction use an [edit preview](PREVIEW.md). When several
+proposals are already available, `batch.py` can check them together. Every
+file is compared to the same saved input. Alternatives never build on one
+another. This command writes no source and grants no publication authority.
+
+Use absolute paths to a trusted compiler, the Python environment described
+in [body proofs](BODY_PROOF.md), private scratch and standalone UTF-8 files.
+The baseline must pass the pure scalar body proof. Supply between one and
+sixteen candidate files in decision order.
+
+```sh
+check_alternatives() {
+  "$PYTHON" -I -B scripts/graph_review/batch.py \
+    --compiler "$SPX" --scratch "$SCRATCH" --before "$BASE" \
+    --after "$FIRST" --after "$SECOND" "$@"
+}
+check_alternatives > "$SCRATCH/alternatives.json"
+check_alternatives --verify "$SCRATCH/alternatives.json" --compact --max-bytes 512
+```
+
+Read the decision for each candidate, even when the process exits nonzero.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All alternatives clear within this profile. |
+| 2 | Refusal, including malformed inputs, compiler rejection, stale evidence or a limit. No partial output. |
+| 3 | At least one alternative is refuted. |
+| 4 | At least one alternative needs review and none is refuted. |
+
+`semaprax.batch-preview.v1` contains the baseline source digest, tool and
+compiler digests, `rows` and `reports`. A row is
+`[version, source_digest, decision, report_index]`. Versions and indices
+are zero-based. The first occurrence of each distinct full response defines
+its index. Storage deduplication can also cover repeated failures. Only clear
+results qualify for [in-batch reuse](INCREMENTAL.md#batch-previews).
+A clear decision does not guarantee behavior outside the checked contract.
+
+`--compact` emits `semaprax.batch-decisions.v1` with every decision in order
+and a digest of the full receipt. Keep the full form for `--verify`, which
+regenerates each pair independently including repeats. Replay compares the
+entire regenerated document to the supplied bytes. Paths do not identify
+revisions. Identical bytes at another location represent the same input.
+
+Inputs have a 1 MiB per-file limit. Candidate bytes and edit packet bytes
+each have an 8 MiB aggregate limit. All individual responses together,
+counting duplicates, must fit in 4 MiB. The deduplicated full document with
+its envelope must also fit in 4 MiB. `--max-bytes` limits the selected
+output. If the decisions cannot fit, no decision is emitted. All tools assume
+trusted executables and steady local files. Endpoint checks can miss a change
+that is reverted between reads. No editor or workspace protocol is changed.

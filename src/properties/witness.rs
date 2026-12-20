@@ -1,0 +1,276 @@
+//! Replay and reduce a single checked postcondition failure. No target execution.
+use super::*;
+mod targeted;
+use serde_json::{json, Value as Json};
+pub use targeted::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
+
+pub const MAX_PROBES: usize = 4096;
+const MAX_INPUTS: usize = 64;
+
+pub(super) enum Case {
+    Passed,
+    Filtered,
+    Failed(usize, Value),
+    Runtime(RuntimeReason),
+    Unsupported(&'static str),
+    Exhausted,
+}
+
+impl<'a> Analyzer<'a> {
+    pub(super) fn finish_callee(
+        &mut self,
+        callee: &'a Function,
+        frame: &mut Environment,
+        depth: usize,
+    ) -> Outcome {
+        let result = self.evaluate(&callee.body, frame, depth);
+        if !self.strict_nested {
+            return result;
+        }
+        let Outcome::Value(value) = result else {
+            return result;
+        };
+        frame.push(("result".to_owned(), value));
+        for (index, clause) in callee.ensures.iter().enumerate() {
+            match self.evaluate(clause, frame, depth) {
+                Outcome::Value(Value::Bool(true)) => {}
+                Outcome::Value(Value::Bool(false)) => {
+                    if self.nested_failure.is_none() {
+                        self.nested_failure = Some((&callee.stable_id, index));
+                    }
+                    return Outcome::Runtime(RuntimeReason::CalleeEnsuresViolated);
+                }
+                Outcome::Value(_) => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
+                other => return other,
+            }
+        }
+        Outcome::Value(value)
+    }
+
+    /// The generator and reducer must agree even when an earlier predicate
+    /// traps, a guard filters the input, or another clause fails first.
+    pub(super) fn classify(&mut self, f: &Function, mut env: Environment) -> Case {
+        let evaluate = |this: &mut Self, expr: &Expr, env: &mut Environment| match this
+            .evaluate(expr, env, 0)
+        {
+            Outcome::Value(v) => Ok(v),
+            Outcome::Runtime(r) => Err(Case::Runtime(r)),
+            Outcome::Unsupported(reason) => Err(Case::Unsupported(reason)),
+            Outcome::Exhausted => Err(Case::Exhausted),
+        };
+        for clause in &f.requires {
+            match evaluate(self, clause, &mut env) {
+                Ok(Value::Bool(true)) => {}
+                Ok(Value::Bool(false)) => return Case::Filtered,
+                Ok(_) => return Case::Unsupported(REASON_ILL_TYPED_EXPRESSION),
+                Err(case) => return case,
+            }
+        }
+        let result = match evaluate(self, &f.body, &mut env) {
+            Ok(value) => value,
+            Err(case) => return case,
+        };
+        env.push(("result".to_owned(), result));
+        for (index, clause) in f.ensures.iter().enumerate() {
+            match evaluate(self, clause, &mut env) {
+                Ok(Value::Bool(true)) => {}
+                Ok(Value::Bool(false)) => return Case::Failed(index, result),
+                Ok(_) => return Case::Unsupported(REASON_ILL_TYPED_EXPRESSION),
+                Err(case) => return case,
+            }
+        }
+        Case::Passed
+    }
+}
+
+fn tuple(env: &Environment, result: Value) -> Json {
+    let arguments = env
+        .iter()
+        .map(|(name, v)| json!({"name":name,"value":v.render()}))
+        .collect::<Vec<_>>();
+    json!({"arguments":arguments,"result":result.render()})
+}
+
+// Subtract powers of two from the magnitude without negating the signed
+// minimum. Signed values approach zero from their original side.
+fn smaller(value: Value, shift: u32) -> Option<Value> {
+    let amount = 1_i128 << shift;
+    let reduce = |n: i128| {
+        let magnitude = n.abs();
+        (amount <= magnitude).then(|| (magnitude - amount) * n.signum())
+    };
+    Some(match value {
+        Value::Int(n) => Value::Int(reduce(i128::from(n))? as i64),
+        Value::Int32(n) => Value::Int32(reduce(i128::from(n))? as i32),
+        Value::Uint8(n) => Value::Uint8(reduce(i128::from(n))? as u8),
+        Value::Bool(true) if shift == 0 => Value::Bool(false),
+        _ => return None,
+    })
+}
+
+struct Failure {
+    original: Json,
+    arguments: Environment,
+    result: Value,
+    ordinal: usize,
+    probes: usize,
+    accepted: usize,
+}
+
+impl Failure {
+    fn reduce(&mut self, a: &mut Analyzer<'_>, f: &Function, cap: usize) -> &'static str {
+        for position in 0..self.arguments.len() {
+            for bit in (0..64).rev() {
+                let Some(next) = smaller(self.arguments[position].1, bit) else {
+                    continue;
+                };
+                if self.probes == cap {
+                    return "probe_budget";
+                }
+                let mut candidate = self.arguments.clone();
+                candidate[position].1 = next;
+                self.probes += 1;
+                match a.classify(f, candidate.clone()) {
+                    Case::Failed(index, value) if index == self.ordinal => {
+                        self.arguments = candidate;
+                        self.result = value;
+                        self.accepted += 1;
+                    }
+                    Case::Exhausted => return "step_budget",
+                    Case::Unsupported(_) => return "unsupported",
+                    _ => {}
+                }
+            }
+        }
+        "pass_complete"
+    }
+}
+
+fn search<'a>(
+    a: &mut Analyzer<'a>,
+    index: usize,
+    f: &'a Function,
+    options: &PropertyTestOptions,
+    cap: usize,
+) -> Json {
+    if let Some(reason) = Analyzer::admission(f).or_else(|| a.scan_function_contracts_and_body(f)) {
+        return json!({"outcome":"deferred","reason":reason});
+    }
+    let mut streams: Vec<_> = (0..f.params.len())
+        .map(|p| parameter_stream_seed(options.seed, index, p))
+        .collect();
+    let (mut passed, mut filtered, mut runtime) = (0usize, 0usize, 0usize);
+    let mut first_nested: Option<Json> = None;
+    for i in 0..options.max_cases {
+        let env: Environment = f
+            .params
+            .iter()
+            .zip(&mut streams)
+            .map(|(p, stream)| {
+                (
+                    p.name.clone(),
+                    scalar_value(ScalarKind::of(&p.ty), stream, i),
+                )
+            })
+            .collect();
+        a.nested_failure = None;
+        let case = a.classify(f, env.clone());
+        if first_nested.is_none() {
+            if let Some((id, clause)) = a.nested_failure {
+                first_nested = Some(json!({"callee_id":id,"ensures_index":clause,"case_index":i}));
+            }
+        }
+        match case {
+            Case::Failed(ordinal, result) => {
+                let mut failure = Failure {
+                    original: tuple(&env, result),
+                    arguments: env,
+                    result,
+                    ordinal,
+                    probes: 0,
+                    accepted: 0,
+                };
+                let stop = failure.reduce(a, f, cap);
+                return with_nested(
+                    json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
+                    "original":failure.original,"reduced":tuple(&failure.arguments,failure.result),
+                    "probes":failure.probes,"accepted":failure.accepted,"stop":stop}),
+                    &first_nested,
+                );
+            }
+            Case::Exhausted => {
+                return with_nested(
+                    json!({"outcome":"deferred","reason":"step_budget"}),
+                    &first_nested,
+                )
+            }
+            Case::Unsupported(reason) => {
+                return with_nested(json!({"outcome":"deferred","reason":reason}), &first_nested)
+            }
+            Case::Passed => passed += 1,
+            Case::Filtered => filtered += 1,
+            Case::Runtime(_) => runtime += 1,
+        }
+    }
+    with_nested(
+        json!({"outcome":"no_counterexample_observed","cases":options.max_cases,
+        "passed":passed,"filtered":filtered,"runtime":runtime,"ensures":f.ensures.len()}),
+        &first_nested,
+    )
+}
+
+fn with_nested(mut observation: Json, detail: &Option<Json>) -> Json {
+    if let Some(detail) = detail {
+        observation["first_callee_failure"] = detail.clone();
+    }
+    observation
+}
+
+/// Select by explicit ID in the live checked module. Sampling uses v1's
+/// authored index and seed. The function limit of the bulk v1 generator
+/// does not participate in this single-function interface.
+pub fn reduce_counterexample(
+    path: &Path,
+    stable_id: &str,
+    seed: u64,
+    max_cases: usize,
+    max_probes: usize,
+) -> Result<String, Vec<Diagnostic>> {
+    let options =
+        PropertyTestOptions::new(max_cases, 1, DEFAULT_MAX_BYTES, seed).map_err(|d| vec![d])?;
+    if max_probes > MAX_PROBES {
+        return Err(vec![option_error(format!(
+            "max probes must be at most {MAX_PROBES}"
+        ))]);
+    }
+    let canonical = patch::canonical_source_path(path)?;
+    let snapshot = patch::read_source_snapshot(&canonical)?;
+    let program = crate::check(snapshot.source(), path)?;
+    let (index, f) = program
+        .functions
+        .iter()
+        .enumerate()
+        .find(|(_, f)| f.explicit_id && f.stable_id == stable_id)
+        .ok_or_else(|| vec![option_error("expected an explicit function ID".to_owned())])?;
+    if f.params.len() > MAX_INPUTS {
+        return Err(vec![option_error(
+            "property witness exceeds 64 parameters".to_owned(),
+        )]);
+    }
+    let revision = graph::revision(&program);
+    let mut analyzer = Analyzer::new(&program);
+    analyzer.strict_nested = true;
+    let observation = search(&mut analyzer, index, f, &options, max_probes);
+    let report = json!({"schema":"semaprax.property-witness.v1","authority":"none",
+        "source_sha256":source_digest(snapshot.source()),"revision":revision,"stable_id":stable_id,
+        "seed":seed.to_string(),"max_cases":max_cases,"max_probes":max_probes,
+        "steps":analyzer.steps,"observation":observation})
+    .to_string();
+    patch::validate_source_unchanged(&canonical, path, &snapshot, &revision)?;
+    if report.len() + 1 > DEFAULT_MAX_BYTES {
+        return Err(vec![option_error(
+            "property witness exceeds output limit".to_owned(),
+        )]);
+    }
+    Ok(report)
+}

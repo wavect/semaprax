@@ -1,0 +1,33 @@
+name: OPT variant replay
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  variants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/shifted-wasm
+            proofs/rattle-list
+            proofs/law08
+            scripts
+            benchmarks/cross-language-v1/repair_context
+      - name: Acquire the pinned verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Check variant selection and the first aggregate contract failure
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --setenv=PATH="$PATH" --working-directory="$PWD" \
+            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/variant_cases.py \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" > "$RUNNER_TEMP/variants.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/variants.json" | sed 's/^/VARIANT_TRACE /'

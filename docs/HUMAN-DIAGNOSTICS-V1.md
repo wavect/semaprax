@@ -48,3 +48,48 @@ The full location/JSON/Display/Debug parity owners are in
 This storage change preserves this presentation contract and schema versions.
 Rendering and report-vector allocation have separate owners and are not made
 funded by zero-allocation fixed refusal messages. Qualification is pending.
+
+## Terminal controls in diagnostic fields
+
+Human `Diagnostic` display escapes Unicode control characters, directional
+marks and overrides, isolates and Unicode line/paragraph separators with
+Rust-style escapes. Code and path fields occupy a single line. Messages and
+help retain authored line feeds. When a message repeats a path with a line
+feed, the message also escapes line feeds. Ordinary Unicode remains readable.
+The formatter uses the single-field renderer for direct drift paths and
+unknown options. Structured diagnostics preserve the underlying fields.
+Consumers must treat decoded JSON as data before printing it to a terminal.
+This change covers the shared display and formatter, without making claims
+about unrelated direct output or user program stdout.
+
+## Rejected Unicode characters
+
+When a non-ASCII scalar or ASCII control reaches the lexer's unknown
+character case, `SPX-P001` now supplies code-point help. The diagnostic
+retains its original character, location and code. The byte interval
+contains that scalar and the one-based column counts Unicode scalars.
+Identifiers use `[A-Za-z_][A-Za-z0-9_]*`. Unicode remains available in
+character and string literals and comments. Choose an intentional name
+and update its references together. Blind transliteration can produce a
+collision. Selected formatting characters instead prompt inspection.
+The dedicated leading UTF-8 BOM diagnostic keeps its removal advice.
+
+These diagnostics apply to rejected input. The separate
+[source character review](SOURCE-CONTROL-CHARACTERS.md) also inspects data
+and comments in accepted programs. Neither operation rewrites the input.
+See the [fifth review](RATTLE-FIFTH-REVIEW.md) for branch verification.
+
+## Check and build status fields
+
+Source check success, source build success (including native-callable
+bundles) and the Project build success renderer pass displayed paths
+through `terminal_field`. The same renderer protects unknown check and
+build options and the unsupported build target. A usage hint can still
+occupy its own line. Ordinary names display unchanged. An escaped path
+is presentation only. The filesystem operand and JSON string keep their
+actual characters. This scope excludes output from compiled programs.
+
+[CLI tests](../tests/projections/diagnostic_pages.rs) use a real filename
+with a tab, newline, directional override and ordinary Unicode, compare
+JSON with the original name and check the emitted Wasm file without
+running it. The Project success renderer has a separate unit test.

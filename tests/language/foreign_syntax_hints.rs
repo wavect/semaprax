@@ -672,3 +672,66 @@ fn mutable_parameters_show_the_local_copy() {
         "{diagnostic}"
     );
 }
+
+#[test]
+fn foreign_function_and_conditional_starters_have_contextual_help() {
+    for starter in ["func", "function", "def", "pub", "public", "export"] {
+        let prefix = if matches!(starter, "pub" | "public" | "export") {
+            format!("{starter} fn")
+        } else {
+            starter.to_owned()
+        };
+        let source =
+            format!("module habit.names; @id(\"app.main\") {prefix} main() -> i64 {{ 0 }}");
+        let diagnostic = rejection(&source);
+        assert_eq!(diagnostic.code, "SPX-P104");
+        assert_eq!(diagnostic.message, "expected `fn`");
+        assert_eq!(
+            diagnostic.span.unwrap().column,
+            source.find(starter).unwrap() + 1
+        );
+        assert!(help(&diagnostic).contains(if prefix.ends_with(" fn") {
+            "no visibility keyword"
+        } else {
+            "fn name()"
+        }));
+    }
+    for starter in ["elif", "elseif"] {
+        let source = format!("module habit.names; @id(\"app.main\") fn main() -> i64 {{ let x = if true {{ 1 }} {starter} false {{ 2 }} else {{ 3 }}; x }}");
+        let diagnostic = rejection(&source);
+        assert_eq!(diagnostic.code, "SPX-P104");
+        assert_eq!(diagnostic.message, "expected `else`");
+        assert_eq!(
+            diagnostic.span.unwrap().column,
+            source.find(starter).unwrap() + 1
+        );
+        assert!(help(&diagnostic).contains("else if"));
+        let repaired = source.replace(starter, "else if");
+        let program = semaprax::check(&repaired, "habit.spx").unwrap();
+        let canonical = semaprax::format::canonical(&program);
+        let roundtrip = semaprax::check(&canonical, "habit.spx").unwrap();
+        assert_eq!(
+            semaprax::graph::to_json(&program).unwrap(),
+            semaprax::graph::to_json(&roundtrip).unwrap()
+        );
+    }
+    for name in [
+        "func", "function", "def", "pub", "public", "export", "elif", "elseif",
+    ] {
+        let source = format!(
+            "module habit.names; @id(\"app.main\") fn main() -> i64 {{ let {name} = 1; {name} }}"
+        );
+        semaprax::check(&source, "habit.spx").unwrap();
+        let declaration = format!(
+            r#"module habit.names;
+@id("habit.helper") fn {name}() -> i64 {{ 1 }}
+@id("app.main") fn main() -> i64 {{ {name}() }}"#
+        );
+        semaprax::check(&declaration, "habit.spx").unwrap();
+    }
+    semaprax::check(
+        "module habit.names; @id(\"app.main\") fn main() -> i64 { 0 }",
+        "habit.spx",
+    )
+    .unwrap();
+}

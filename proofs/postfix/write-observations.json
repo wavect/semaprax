@@ -1,0 +1,272 @@
+{
+  "cases": [
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:751b7f06b7a989c39fe8c9e0250133d204bc96af443bc07efe66d2a984ee7ae3",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 40
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 40
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:01c95ff6b5a9520b8a3e6436ffb862aa70f0b9f2955829094270d1fcabd71848"
+      },
+      "name": "sample",
+      "output": "ebffffffffffffff",
+      "size": 179,
+      "source": "sha256:7c28614451bd1f13437af0b796e2d9ea7c2304106f27131a009c2ffcfdc71d40",
+      "status": 0,
+      "value": -21
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:2b0085d4b44cf2612dd5ae1204e8666b9a121048d1f2b33315940b1ef6400884",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 32
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 32
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:f13ee6ed54ea2aae9fc49a9faeb5da6e8ddef0e12ed5d30d35a624ae813e0485"
+      },
+      "name": "subtract",
+      "output": "0500000000000000",
+      "size": 165,
+      "source": "sha256:f3ee29d4a24172db400811073260bcae6c1ca23fcc5d145a7a1068f75b50b0d0",
+      "status": 0,
+      "value": 5
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:0005bae1a0969bd563621fc64a3f3c99d303f5f31d584ca364c0f3a668e7b92e",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 32
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 32
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:5e4f54646df2c113c3692027f87708068b722b3dbb3d23cabb996ef5e2dd7d24"
+      },
+      "name": "negative",
+      "output": "fbffffffffffffff",
+      "size": 165,
+      "source": "sha256:297436df7c80cee38d6427ebd9d3cda36ad254c91d3f3ea60dfb0454b5394e60",
+      "status": 0,
+      "value": -5
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:556e992cc0342d180bb5a7380d1af970806389e4f9bf25ac003cf6338ab272c6",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 42
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 42
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:9db26f8ea010babf6afb228a7b257afe54c28f98cd0b246a2f16dc14d16336d7"
+      },
+      "name": "balanced",
+      "output": "f9ffffffffffffff",
+      "size": 182,
+      "source": "sha256:24026c60284c5cf01213ae49d9bbc1f442179f85048def3da3b189ddf451918f",
+      "status": 0,
+      "value": -7
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:f4c88c8671459dde98583b0e26d26d74b8615d6178127320e7ba1b76ef7dc8d8",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 27
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 27
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+      },
+      "name": "zero",
+      "output": "0000000000000000",
+      "size": 157,
+      "source": "sha256:5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+      "status": 0,
+      "value": 0
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:2a60b0b957f296763bff867bf5acf5aef1a257967ecaad69934a175f9ecd1865",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 62
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 62
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:c5b2e76e0be88460999f2083c6197da41daa3732375dabd7f0237c8eec0e395a"
+      },
+      "name": "depth",
+      "output": "2c00000000000000",
+      "size": 213,
+      "source": "sha256:1a2712eb37b0e8090bb6230af39e987877c5a1b2fe7eafd02a938f6aef166f20",
+      "status": 0,
+      "value": 44
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:4e93038e17c0498c7b78ea7ca153eacd0be77a0e419ec87f21270b1205dbb656",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 102
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 102
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:57dc58acbf03aea396ae695ab0dd12137d6ca74e18a4fdab0452525d530e28bd"
+      },
+      "name": "multiplication",
+      "output": "813e1ee24f950600",
+      "size": 292,
+      "source": "sha256:78b2a41b028523651f3fc5c86abe5106dc368a4b9bbad8d616736e39badd8200",
+      "status": 0,
+      "value": 1853020188851841
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:7f6a7af0280e36a1f4bbcc16419269667dab02033dea00d9b06478ac1416b999",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 117
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 117
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:7c9fa136d4413fa6173637e883b6998d32e1d675f88cddff9dcbcf331820f4b8"
+      },
+      "name": "token_limit",
+      "output": "0100000000000000",
+      "size": 307,
+      "source": "sha256:2c124e92010db8ceaa8ec97b214316a6f9a4738d5a72e69df854faa93e92771a",
+      "status": 0,
+      "value": 1
+    },
+    {
+      "full_status": 1,
+      "guest": {
+        "image": "sha256:f9cc9db7be959ac5f92fe13097379e3599c487e1f40dc2f004549551084dc052",
+        "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+        "runs": [
+          {
+            "seed": 1,
+            "status": 0,
+            "steps": 27
+          },
+          {
+            "seed": 17,
+            "status": 0,
+            "steps": 27
+          }
+        ],
+        "schema": "semaprax.model-guest.v1",
+        "stdout": "sha256:7c9fa136d4413fa6173637e883b6998d32e1d675f88cddff9dcbcf331820f4b8"
+      },
+      "name": "whitespace",
+      "output": "0100000000000000",
+      "size": 157,
+      "source": "sha256:126d46c9b760bf66da91e9246a6a3f503481a4fa3478174e402349e2b7484dde",
+      "status": 0,
+      "value": 1
+    }
+  ],
+  "compiler": {
+    "agent_skill_digest": "sha256:9001b7e1a93f5551007a8309bea2c917dd59f3d64c98990c3ac08e002f98556a",
+    "commit": "d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd",
+    "executable_sha256": "sha256:ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59",
+    "version": "0.10.1"
+  },
+  "kernel": {
+    "cases": 9,
+    "lean_sha256": "08bc375a7c739525e219e87ca8625cfa042091dd1d88d798bde67d3366a921e6",
+    "negative_probes": 4,
+    "schema": "semaprax.postfix-checked-kernel.v1"
+  },
+  "lean": "Lean (version 4.34.0, x86_64-unknown-linux-gnu, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+  "modules": {
+    "Checked": "sha256:e3ba928634d969cdd7d11f242ea6a240abd28d421573df5924f2ed456012dc64",
+    "Linux": "sha256:efcdfcf06250b31ec1de0f546281b9586339e2c4023e90e63f47a146c1f81667",
+    "Memory": "sha256:d2f25c5a65f7c39728215faf04fc778bbd66237f2ae1922b965055fb0fd25ea4",
+    "Model": "sha256:e99043c7992b9ae142a64e713f0ef6a834bbed9652c5d6d06db0a31c19ed4e33",
+    "Refine": "sha256:09bdb2d086551df8ec3c30e90b2334eeb5146d233acc58b3a1c5c70741f94448",
+    "Simulation": "sha256:569f481f25d929795b45b922d555e2e1e275f209b5c201d89cbb7cb7d42da20a",
+    "Stack": "sha256:1db4d638f5b2c860b8842c9d28dc2d586eb666d2c183c481dba9a5f9f9401203",
+    "X86": "sha256:f2c4bc1a79321502978e5f353970ed13a2a238bc88365fc49bed54ebc0de5ae1"
+  },
+  "schema": "semaprax.checked-write.v1",
+  "source": "sha256:781f97df5118499d809926b126fe0821e6cdf4710eb63ffd586423f0e0b3bf7c"
+}

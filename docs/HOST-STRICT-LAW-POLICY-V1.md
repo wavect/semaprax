@@ -33,6 +33,13 @@ and policy independently, and requires opaque Project/native proof bundles
 against exact current revision before exposing protected operations. Held source
 and marker objects are rechecked before and after the operation.
 
+For declaration navigation, `semaprax query <project> --inspect-project --json`
+uses that read-only facade and emits the ordinary Project query projection. It
+does not run a solver or grant execution, build, or publication authority. The
+flag is explicit and applies only to Project declaration queries; generic query
+routes remain closed for selected roots. Input and selection drift refuse the
+result before publication.
+
 Generic candidate, Git, protected-law-only and Project publication routes fail
 closed on a selected root. The strict publication route binds the immediate
 Workspace base and approved candidate under the ordinary Workspace lock, then

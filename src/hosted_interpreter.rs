@@ -82,6 +82,142 @@ pub fn execute_language_command(
     })
 }
 
+pub use crate::interpreter::hosted_batch::{
+    execute_language_command_batch, HostedBatchItem, HostedBatchLimits, HostedBatchResult,
+    HostedBatchStop,
+};
+/// Explicit limits and redacted observations for the hosted command lane.
+pub use crate::interpreter::hosted_budget::{
+    BudgetEvent, BudgetFailure, BudgetFailureKind, CommandEffect, CommandEffectLimits, EffectLimit,
+    HostedBudgetObservation, HostedCommandBudget,
+};
+
+/// The ordinary settled command result plus its invocation-local budget evidence.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HostedBudgetedCommandResult {
+    pub entry_id: String,
+    pub completed: bool,
+    pub command: HostedCommandResult,
+    pub budget: HostedBudgetObservation,
+}
+
+/// Explicit release rules for settled hosted transcripts. Limits count bytes,
+/// and are checked at settlement, not while the interpreter stages output.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HostedPublicationPolicy {
+    pub allow_stdout: bool,
+    pub allow_stderr: bool,
+    pub max_stdout_bytes: Option<usize>,
+    pub max_stderr_bytes: Option<usize>,
+    pub max_total_bytes: Option<usize>,
+}
+
+/// Stable, content-free reason that neither transcript was released.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostedPublicationFailure {
+    StdoutDenied,
+    StderrDenied,
+    StdoutLimit,
+    StderrLimit,
+    TotalLimit,
+    TotalOverflow,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HostedPolicyCommandResult {
+    pub result: HostedBudgetedCommandResult,
+    pub publication_failure: Option<HostedPublicationFailure>,
+}
+
+/// Apply caller-selected publication rules after normal command settlement.
+/// A refusal clears both channels and never overrides an earlier failure.
+pub fn execute_language_command_with_publication_policy(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    input: &HostedCommandInput,
+    max_steps: usize,
+    budget: HostedCommandBudget,
+    policy: &HostedPublicationPolicy,
+) -> Result<HostedPolicyCommandResult, Vec<Diagnostic>> {
+    let result = execute_language_command_budgeted(program, entry_id, input, max_steps, budget)?;
+    Ok(settle_publication(result, policy))
+}
+
+pub(crate) fn settle_publication(
+    mut result: HostedBudgetedCommandResult,
+    policy: &HostedPublicationPolicy,
+) -> HostedPolicyCommandResult {
+    let mut publication_failure = None;
+    if result.completed {
+        let out = result.command.stdout.len();
+        let err = result.command.stderr.len();
+        publication_failure = if !policy.allow_stdout && out != 0 {
+            Some(HostedPublicationFailure::StdoutDenied)
+        } else if !policy.allow_stderr && err != 0 {
+            Some(HostedPublicationFailure::StderrDenied)
+        } else if policy.max_stdout_bytes.is_some_and(|max| out > max) {
+            Some(HostedPublicationFailure::StdoutLimit)
+        } else if policy.max_stderr_bytes.is_some_and(|max| err > max) {
+            Some(HostedPublicationFailure::StderrLimit)
+        } else if let Some(total) = out.checked_add(err) {
+            policy
+                .max_total_bytes
+                .filter(|max| total > *max)
+                .map(|_| HostedPublicationFailure::TotalLimit)
+        } else {
+            Some(HostedPublicationFailure::TotalOverflow)
+        };
+        if publication_failure.is_some() {
+            result.command.stdout = Vec::new();
+            result.command.stderr = Vec::new();
+            result.completed = false;
+            result.command.evaluation.outcome =
+                crate::interpreter::CommandEvaluationOutcome::GuardError(
+                    "hosted command publication denied".to_owned(),
+                );
+        }
+    }
+    HostedPolicyCommandResult {
+        result,
+        publication_failure,
+    }
+}
+
+/// Execute the same checked command profile with explicitly selected semantic
+/// operation limits. The budget adds no authority, and denial publishes no
+/// staged transcript. The separate budget observation identifies its failure.
+pub fn execute_language_command_budgeted(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    input: &HostedCommandInput,
+    max_steps: usize,
+    budget: HostedCommandBudget,
+) -> Result<HostedBudgetedCommandResult, Vec<Diagnostic>> {
+    let (evaluation, stdout, stderr, budget) =
+        crate::interpreter::evaluate_resolved_language_command_budgeted(
+            program,
+            entry_id,
+            &input.arguments,
+            &input.stdin,
+            max_steps,
+            budget,
+        )?;
+    let completed = matches!(
+        &evaluation.outcome,
+        crate::interpreter::CommandEvaluationOutcome::ReturnedBool(_)
+    );
+    Ok(HostedBudgetedCommandResult {
+        entry_id: entry_id.to_owned(),
+        completed,
+        command: HostedCommandResult {
+            evaluation,
+            stdout,
+            stderr,
+        },
+        budget,
+    })
+}
+
 /// Execute one Environment I/O v1 command against caller-owned argv, stdin,
 /// and an optional immutable environment snapshot.
 pub fn execute_environment_command(

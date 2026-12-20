@@ -1,0 +1,861 @@
+{
+  "ailang_version_sha256": "sha256:92c41364403177d8f7c3df66405cd8c6d4c7fb4d95ee04190cd7f32844d0510a",
+  "cases": [
+    {
+      "ailang": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 72,
+          "cl100k_base": 20,
+          "o200k_base": 20,
+          "sha256": "sha256:1bd3e37dc4db5aae3e4f92165d3f6d79396018789e2b87224368fb072bf9df2d"
+        },
+        "input": {
+          "bytes": 69,
+          "cl100k_base": 18,
+          "o200k_base": 18,
+          "sha256": "sha256:ac2c668731e30cfc0c2057e93cf5c9f8726d31d9a9e7f7e602b5dab9290d12fd"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 72,
+          "cl100k_base": 20,
+          "o200k_base": 20,
+          "sha256": "sha256:1bd3e37dc4db5aae3e4f92165d3f6d79396018789e2b87224368fb072bf9df2d"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 72,
+          "cl100k_base": 20,
+          "o200k_base": 20,
+          "sha256": "sha256:1bd3e37dc4db5aae3e4f92165d3f6d79396018789e2b87224368fb072bf9df2d"
+        }
+      },
+      "case": "simple",
+      "semaprax": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:0e349e608c763f34fda7d64ea14f97a3d67534bba5490118cb3b4af8992e727c",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:0e349e608c763f34fda7d64ea14f97a3d67534bba5490118cb3b4af8992e727c",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 75,
+          "cl100k_base": 26,
+          "o200k_base": 26,
+          "sha256": "sha256:622319286cdb70bc467c8cba30b67f95c9468cf37fc90d02a5f5f174e41daf68"
+        },
+        "input": {
+          "bytes": 70,
+          "cl100k_base": 23,
+          "o200k_base": 23,
+          "sha256": "sha256:1e39eeea665ff83397dcc88aa491e9347b4323bc1229257ed5601e261d368d94"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    {
+      "ailang": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 115,
+          "cl100k_base": 38,
+          "o200k_base": 38,
+          "sha256": "sha256:8d70ae6a3d53cb7453eaa85681c07a73d1c7bc42eef56541060cdb8cc10489ae"
+        },
+        "input": {
+          "bytes": 108,
+          "cl100k_base": 35,
+          "o200k_base": 35,
+          "sha256": "sha256:e1713afed7f39a4a90ca4c0d8e843d7611bd0415475992e585d1a93728285ad0"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 115,
+          "cl100k_base": 38,
+          "o200k_base": 38,
+          "sha256": "sha256:8d70ae6a3d53cb7453eaa85681c07a73d1c7bc42eef56541060cdb8cc10489ae"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 115,
+          "cl100k_base": 38,
+          "o200k_base": 38,
+          "sha256": "sha256:8d70ae6a3d53cb7453eaa85681c07a73d1c7bc42eef56541060cdb8cc10489ae"
+        }
+      },
+      "case": "nested",
+      "semaprax": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:21d8c9354ac12718f3f3d1886e51338d3f79493e3c66aa7bd041c09ea26dbfb3",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:21d8c9354ac12718f3f3d1886e51338d3f79493e3c66aa7bd041c09ea26dbfb3",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 101,
+          "cl100k_base": 37,
+          "o200k_base": 37,
+          "sha256": "sha256:f9c49309bd0de5ad6b5cd388dadf5acb8fdeb4635ce082f132559d2c5a1807ae"
+        },
+        "input": {
+          "bytes": 104,
+          "cl100k_base": 39,
+          "o200k_base": 39,
+          "sha256": "sha256:0e691e4a8987b03b886e80374f14d5e02b05f159d0ce73b1fb418c27706e7e9d"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    {
+      "ailang": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 110,
+          "cl100k_base": 32,
+          "o200k_base": 32,
+          "sha256": "sha256:d8936074c71df1ffa19a1b9026cb7e278ba428fa7fc5eef0cfd83bee6e4e10d0"
+        },
+        "input": {
+          "bytes": 110,
+          "cl100k_base": 32,
+          "o200k_base": 32,
+          "sha256": "sha256:fb9ce14994c171d723a02352c9d8af0681e6deb06a198dae55cec7863b0f5838"
+        },
+        "markers_exact": null,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": true,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 110,
+          "cl100k_base": 32,
+          "o200k_base": 32,
+          "sha256": "sha256:d8936074c71df1ffa19a1b9026cb7e278ba428fa7fc5eef0cfd83bee6e4e10d0"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 110,
+          "cl100k_base": 32,
+          "o200k_base": 32,
+          "sha256": "sha256:d8936074c71df1ffa19a1b9026cb7e278ba428fa7fc5eef0cfd83bee6e4e10d0"
+        }
+      },
+      "case": "duplicate_comments",
+      "semaprax": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:5032e8bb14981cf3c64c88b45e8d6f323819d7f4f9109508301ff1cac9dd1a8c",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:5032e8bb14981cf3c64c88b45e8d6f323819d7f4f9109508301ff1cac9dd1a8c",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 120,
+          "cl100k_base": 38,
+          "o200k_base": 38,
+          "sha256": "sha256:897f5752e9e45ca6fe6ddaf721223164023f0d11870a50e813d56f5a33d71b64"
+        },
+        "input": {
+          "bytes": 111,
+          "cl100k_base": 37,
+          "o200k_base": 37,
+          "sha256": "sha256:0a7486ce899a43f73a1f60d8c6e6e1693f0fa5212d14b25ab67656c90c64afea"
+        },
+        "markers_exact": null,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": true,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    {
+      "ailang": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 143,
+          "cl100k_base": 43,
+          "o200k_base": 43,
+          "sha256": "sha256:6a603294032f422660787a411cf0693d74c8424fd63d09fde62ef7d8f67cf026"
+        },
+        "input": {
+          "bytes": 141,
+          "cl100k_base": 42,
+          "o200k_base": 42,
+          "sha256": "sha256:1f5924622f8b1c603aa1faeb55a76f8d2dae93e48193901a380f44cab9135a22"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 143,
+          "cl100k_base": 43,
+          "o200k_base": 43,
+          "sha256": "sha256:6a603294032f422660787a411cf0693d74c8424fd63d09fde62ef7d8f67cf026"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 143,
+          "cl100k_base": 43,
+          "o200k_base": 43,
+          "sha256": "sha256:6a603294032f422660787a411cf0693d74c8424fd63d09fde62ef7d8f67cf026"
+        }
+      },
+      "case": "without_end",
+      "semaprax": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:f7e9c71df6ef72937240764f4b2f19abac9e36a3a1b121f6c519929145eba513",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:f7e9c71df6ef72937240764f4b2f19abac9e36a3a1b121f6c519929145eba513",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 153,
+          "cl100k_base": 50,
+          "o200k_base": 49,
+          "sha256": "sha256:4201bc280d00a19caa0d972ba5b4668bf1c9bbcd8c94f263063413c040e31cf7"
+        },
+        "input": {
+          "bytes": 142,
+          "cl100k_base": 47,
+          "o200k_base": 46,
+          "sha256": "sha256:0d4147ff284a2c62041e5bff47d686e337728a6780b664cd56011dba51c508b6"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    {
+      "ailang": {
+        "check_after": null,
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "exit": 2,
+        "formatted": null,
+        "input": {
+          "bytes": 66,
+          "cl100k_base": 18,
+          "o200k_base": 18,
+          "sha256": "sha256:1f30991cf7acf13bfd72cc5324356f162ad0c72cba78ea6aaec67276ce680205"
+        },
+        "markers_exact": null,
+        "refusal_detail": {
+          "text": "Error: sample.ail: comment at byte 54 (\"-- MARK_END\") could not be attached to any boundary\n",
+          "truncated": false
+        },
+        "refused_source_unchanged": true,
+        "repeated_comments_exact": null,
+        "second_pass_stable": null,
+        "stderr": {
+          "bytes": 92,
+          "cl100k_base": 24,
+          "o200k_base": 24,
+          "sha256": "sha256:874f5cc2760805430311506fdb6417940905e8df54b03ac9d2e1e01b5fd4596e"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "case": "only_end",
+      "semaprax": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:0e349e608c763f34fda7d64ea14f97a3d67534bba5490118cb3b4af8992e727c",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:0e349e608c763f34fda7d64ea14f97a3d67534bba5490118cb3b4af8992e727c",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 72,
+          "cl100k_base": 26,
+          "o200k_base": 25,
+          "sha256": "sha256:faaa1ef895ba24a4463b2577b2cb426c36c8374a0cbd678d9d00320fbc56ba94"
+        },
+        "input": {
+          "bytes": 67,
+          "cl100k_base": 23,
+          "o200k_base": 22,
+          "sha256": "sha256:660fef17413d9a655e5dcd6ebf356fd12377b050177b59f5f09a11a1ad1d83e8"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    {
+      "ailang": {
+        "check_after": null,
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "exit": 2,
+        "formatted": null,
+        "input": {
+          "bytes": 153,
+          "cl100k_base": 46,
+          "o200k_base": 46,
+          "sha256": "sha256:3ee31670382acca5278c05c04c09bf1756a25c5786d747a77b8d45ceb8160fe6"
+        },
+        "markers_exact": null,
+        "refusal_detail": {
+          "text": "Error: sample.ail: comment at byte 141 (\"-- MARK_END\") could not be attached to any boundary\n",
+          "truncated": false
+        },
+        "refused_source_unchanged": true,
+        "repeated_comments_exact": null,
+        "second_pass_stable": null,
+        "stderr": {
+          "bytes": 93,
+          "cl100k_base": 24,
+          "o200k_base": 24,
+          "sha256": "sha256:05a80b5ddde24fd5c88e2deab51d8f78634042d2ce34c799b8df32d9d7dd2040"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "case": "internal_lf",
+      "semaprax": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:f7e9c71df6ef72937240764f4b2f19abac9e36a3a1b121f6c519929145eba513",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:f7e9c71df6ef72937240764f4b2f19abac9e36a3a1b121f6c519929145eba513",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 165,
+          "cl100k_base": 54,
+          "o200k_base": 52,
+          "sha256": "sha256:5cba682e2f75925003680bcccd9c7855741030a0ac67bf3d52d5ff62891087c4"
+        },
+        "input": {
+          "bytes": 154,
+          "cl100k_base": 51,
+          "o200k_base": 49,
+          "sha256": "sha256:ecc971359c8e9321390a847d6178f15abd76320184e71382bc142aa95240d07c"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    {
+      "ailang": {
+        "check_after": null,
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:835b225e654a2d5943a942f8eabfe0eb7914323b447245a0951721759357fa1d",
+          "valid": true
+        },
+        "exit": 2,
+        "formatted": null,
+        "input": {
+          "bytes": 162,
+          "cl100k_base": 46,
+          "o200k_base": 46,
+          "sha256": "sha256:761d41ae3535779fb0c6a8224f4a93ebb4d394a8f398474e59abe2827064d4c6"
+        },
+        "markers_exact": null,
+        "refusal_detail": {
+          "text": "Error: sample.ail: comment at byte 149 (\"-- MARK_END\\r\") could not be attached to any boundary\n",
+          "truncated": false
+        },
+        "refused_source_unchanged": true,
+        "repeated_comments_exact": null,
+        "second_pass_stable": null,
+        "stderr": {
+          "bytes": 95,
+          "cl100k_base": 25,
+          "o200k_base": 25,
+          "sha256": "sha256:7d4bb00cea5f8dc35846134caf87a7b1bf4c0afc4641cd734c31fae40e3812b0"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "case": "internal_crlf",
+      "semaprax": {
+        "check_after": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:f7e9c71df6ef72937240764f4b2f19abac9e36a3a1b121f6c519929145eba513",
+          "valid": true
+        },
+        "check_before": {
+          "exit": 0,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:f7e9c71df6ef72937240764f4b2f19abac9e36a3a1b121f6c519929145eba513",
+          "valid": true
+        },
+        "exit": 0,
+        "formatted": {
+          "bytes": 165,
+          "cl100k_base": 54,
+          "o200k_base": 52,
+          "sha256": "sha256:5cba682e2f75925003680bcccd9c7855741030a0ac67bf3d52d5ff62891087c4"
+        },
+        "input": {
+          "bytes": 163,
+          "cl100k_base": 51,
+          "o200k_base": 49,
+          "sha256": "sha256:8271ff7443ab8243645a8229cec72712c64ae395882812769a5767834f96b33c"
+        },
+        "markers_exact": true,
+        "refusal_detail": null,
+        "refused_source_unchanged": false,
+        "repeated_comments_exact": null,
+        "second_exit": 0,
+        "second_pass_stable": true,
+        "second_stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "second_stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    {
+      "ailang": {
+        "check_after": null,
+        "check_before": {
+          "exit": 1,
+          "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "sha256:a58ebe429da38fb6714a397c494f86e7436c6c85983aae91bf6afbdb6a460a89",
+          "valid": false
+        },
+        "exit": 3,
+        "formatted": null,
+        "input": {
+          "bytes": 62,
+          "cl100k_base": 18,
+          "o200k_base": 18,
+          "sha256": "sha256:9fac9509bd453f131371b1f9cdb2e0aa8fe290c5b8762a1104df06094416612d"
+        },
+        "markers_exact": null,
+        "refusal_detail": {
+          "text": "Error: sample.ail: parse error: PAR_PARAM_NAME at sample.ail:3:24: parameter must be a name, got `->`\n  2 | -- MARK_BAD\n  3 | export pure func main( -> int { 0 }\n    |                        ^\n  4 | \n\nDid you mean one of these?\n  Write the parameter as `name` or `name: Type`\n  Write `_: ()` (or `()`) for an ignored unit parameter\n  AILANG has no pattern parameters: match on the argument in the body instead\n",
+          "truncated": false
+        },
+        "refused_source_unchanged": true,
+        "repeated_comments_exact": null,
+        "second_pass_stable": null,
+        "stderr": {
+          "bytes": 410,
+          "cl100k_base": 119,
+          "o200k_base": 119,
+          "sha256": "sha256:81c98b167aad1e76edf0584e761606d684a087001d707f562de0c9601a3873f5"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "case": "parse_refusal",
+      "semaprax": {
+        "check_after": null,
+        "check_before": {
+          "exit": 1,
+          "stderr_sha256": "sha256:800ef15dafa102f9b3d4d314d3b8d598ba73bc7621c4606f7d7be416270d0d5a",
+          "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "valid": false
+        },
+        "exit": 1,
+        "formatted": null,
+        "input": {
+          "bytes": 65,
+          "cl100k_base": 23,
+          "o200k_base": 22,
+          "sha256": "sha256:637394363867d6d155bc466abab14b85ce2a207bee7695a3ebd5af35a3dbe7da"
+        },
+        "markers_exact": null,
+        "refusal_detail": {
+          "text": "error[SPX-P105]: expected parameter name at sample.spx:3:26\n",
+          "truncated": false
+        },
+        "refused_source_unchanged": true,
+        "repeated_comments_exact": null,
+        "second_pass_stable": null,
+        "stderr": {
+          "bytes": 60,
+          "cl100k_base": 19,
+          "o200k_base": 19,
+          "sha256": "sha256:800ef15dafa102f9b3d4d314d3b8d598ba73bc7621c4606f7d7be416270d0d5a"
+        },
+        "stdout": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    }
+  ],
+  "schema": "semaprax.ailang-formatting.v2",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:a270216da7620b12633f4540490b1c99452142d4c156cec59b21475053ff9f32",
+    "script": "sha256:84c57cadb5401e390b022f809efd47869ef3bd2961714fccad3a22c5933cafa5"
+  }
+}

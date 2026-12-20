@@ -1,3 +1,288 @@
+## Compare alternative edits (2026-12-20)
+
+- [Review a batch of alternatives](scripts/graph_review/BATCH.md) against one saved baseline with independent replay.
+- [Find competing conflicts](scripts/graph_review/CONFLICT_SETS.md) and check what each minimal relaxation would admit.
+- [Compare Vera and SEMAPRAX](docs/VERA-ALTERNATIVES-REVIEW.md) on edit throughput, premise correction and arithmetic boundaries.
+
+## Premise explanations and repair checks (2026-12-20)
+
+- [Explain contradictory scalar preconditions](scripts/graph_review/CONTRADICTION.md) with one witness per necessary clause.
+- [Check proposed repairs](scripts/graph_review/REPAIR_CHECK.md) and compare [module structure](scripts/graph_review/MODULE_SHAPE.md) under a byte budget.
+- Reduce tool reads and copying in local proof sessions. See the [Vera study](docs/VERA-DIAGNOSTIC-REVIEW.md) for measurements and limits.
+
+## Scalar behavior comparison and local replay (2026-12-20)
+
+- [Find different results](scripts/graph_review/BEHAVIOR_PREVIEW.md) even when both implementations satisfy their contracts. Replay the same input through both interpreters.
+- Reuse compatible contract rows in incremental body sessions and bind compiler identity at graph execution.
+- [Send separated edits and reference local full receipts](scripts/graph_review/AGENT_TRANSPORT.md). The [Vera comparison](docs/VERA-BEHAVIOR-REVIEW.md) includes setup and replay costs.
+
+## Incremental proof review (2026-12-20)
+
+- Reuse proved, independent function results across edits in an opt-in [local session](scripts/graph_review/INCREMENTAL.md).
+- Enable `semaprax.proofReuse` in VS Code to retain a private worker for an active standalone file.
+- [Check result uniqueness](scripts/graph_review/STRENGTH_PREVIEW.md) even when the previous and proposed contracts agree. See the [Vera comparison](docs/VERA-INCREMENTAL-REVIEW.md).
+
+## Editor proof preview and caller analysis (2026-12-20)
+
+- Preview unsaved proof losses separately from contract changes in VS Code.
+- Reuse one verified baseline in a bounded local [session](scripts/graph_review/SESSION.md).
+- Trace missing effect declarations to callers and check the proposed changes in the [Vera study](docs/VERA-SESSION-REVIEW.md).
+
+## Proof changes during repairs (2026-12-20)
+
+- [Preview proof changes](scripts/graph_review/PREVIEW.md) with separate contract compatibility and obligation results.
+- [Exercise generated inputs](scripts/graph_review/TRIALS.md) and [compare reachable filesystem call edges](scripts/graph_review/TOPOLOGY.md) without modifying source.
+
+## Parametric and linked countdown verification (2026-12-20)
+
+- [Check generic equality contracts](scripts/graph_review/TEMPLATES.md) before instantiation and report abstract counterexamples.
+- [Validate linked Darwin arm64 countdown programs](proofs/darwin-countdown/README.md) against the admission limit, with a separate Lean proof of the recurrence.
+
+## Scalar recursion analysis (2026-12-20)
+
+- [Check decreasing recursive calls](scripts/graph_review/INDUCTION.md), including mutual calls and two-counter resets, with an optional local solver.
+- Distinguish a rejected termination measure from a concrete contract fault and replay the latter with ordered call identities.
+- [Compare the released Vera verifier](docs/VERA-INDUCTION-REVIEW.md) with SEMAPRAX on recursive programs and exercise the interpreter depth boundary.
+
+## Direct call verification (2026-12-20)
+
+- [Check local scalar calls and concrete instances](scripts/graph_review/CALL_PROOF.md) and replay failing arguments through the interpreter.
+- Identify contradictory requirements by clause and retain inactive templates in the module verdict.
+- [Compare caller and callee results against Vera](docs/VERA-CALL-REVIEW.md) with paired token counts and separate native and Wasm controls.
+
+## Static scalar body verification (2026-12-20)
+
+- [Check bodies and preserve a reference contract](scripts/graph_review/BODY_PROOF.md) in one opt-in command with a trusted local Z3 installation.
+- Replay a refutation through ordinary interpretation and bind the selected clause to an independent trace.
+- [Compare six matched body checks with Vera](docs/VERA-BODY-REVIEW.md), including branch errors and compact output costs.
+
+## Contract changes and imported callbacks (2026-12-20)
+
+- [Compare checked module contracts](scripts/graph_review/AGAINST.md), inspect counterexamples and replay compact findings against a full receipt.
+- [Try wrong bodies](scripts/graph_review/BREAK_BODY.md) against explicit inputs. The [Vera study](docs/VERA-REVIEW.md) shows which checks caught a changed specification and a faulty implementation.
+- Fix `SPX-G173` for immutable outer-body bindings to imported functions. The optional [editor review](docs/EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename) now has live callback and mapped diagnostic coverage.
+
+## Call assistance for open modules (2026-12-20)
+
+- Show parameter names and the active argument of checked scalar calls in [explicit module groups](scripts/editor_lsp/README.md#call-assistance).
+- Preview compatible replacements after a fresh compiler check of each edit.
+- Share one compiler submission across [batched argument queries](docs/EDITOR-CALL-SITES-V1.md#batched-argument-context). [Review XVI](docs/AILANG-SIXTEENTH-REVIEW.md) measures the wire costs.
+
+## Checked cross-file rename (2026-12-20)
+
+- Preview versioned changes to a function and its matching imports, or rename a custom alias in one buffer.
+- Request semantic tokens, deltas, folding and selection for explicit direct-call groups.
+- [Compare live refactoring and packed rename costs](docs/AILANG-FIFTEENTH-REVIEW.md). The original comparison used the direct-call compiler.
+
+## Navigation across unsaved modules (2026-12-20)
+
+- Group open buffers explicitly and follow checked function imports through aliases, references and call hierarchy.
+- Request [compact module context](docs/EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory) by stable ID with a byte limit.
+- [Compare live cross-file navigation](docs/AILANG-FOURTEENTH-REVIEW.md) after coordinated edits and fresh starts.
+
+## Call navigation and semantic highlighting (2026-12-20)
+
+- Follow direct calls in both directions, highlight uses and search open buffers in the [standalone editor](scripts/editor_lsp/README.md).
+- Reuse verified call inventories, request compact caller and callee information, and update semantic tokens by delta.
+- [Compare live navigation with a fresh process](docs/AILANG-THIRTEENTH-REVIEW.md) after changing a function name.
+
+## Standalone declaration outlines (2026-12-20)
+
+- Inspect verified declarations with `editor-buffer outline` and select compact subtrees by stable ID.
+- Navigate mixed modules, expand selections and fold multiline declarations in the [stdio editor](scripts/editor_lsp/README.md).
+- [Compare declaration coverage, latency and token costs](docs/AILANG-TWELFTH-REVIEW.md) with AILANG and repeat the previous startup study.
+
+## Standalone editor feedback (2026-12-20)
+
+- Check unsaved changes over [LSP stdio](scripts/editor_lsp/README.md) with UTF-16 or UTF-8 positions and versioned diagnostics.
+- Navigate direct calls, request checked rename and repair edits, and preview canonical formatting.
+- [Compare resident AILANG and SEMAPRAX servers](docs/AILANG-ELEVENTH-REVIEW.md) on the same histories as the earlier CLI comparison.
+
+## Initial source transfer and filesystem policies (2026-12-20)
+
+- Check a standalone module with `check --fs-readonly-json` and trace read dependencies into local write helpers.
+- [Send a complete initial source and edit plan](scripts/source_lines/README.md) with a raw fallback.
+- [Replay AILANG comparisons](docs/AILANG-TENTH-REVIEW.md) on the previous rename histories, six permission cases and 32 interactive responses.
+
+## Simultaneous edits and helper-aware filesystem review (2026-12-20)
+
+- Check multiple disjoint replacements together with `check --edits-json --multi` and request full revision replies with `--full`.
+- [Check a sequence against a local base](scripts/check_edits/README.md) without rewriting it.
+- Track filesystem dependencies across direct pure scalar helper calls.
+- Explain common foreign function and conditional spellings at their original parser errors.
+- [Compare live renames, edit histories and parser diagnostics with AILANG](docs/AILANG-NINTH-REVIEW.md).
+
+## Long lazy conditions and exact-base check streams (2026-12-20)
+
+- Parse flat runs of up to 1,024 lazy operands within the existing expression depth limit.
+- Check consecutive UTF-8 byte edits with `check --edits-json` and [choose a transport](benchmarks/cross-language-v1/ailang/edits/README.md) for known snapshots.
+- Trace lazy right-hand write conditions and ordered comparisons in filesystem review.
+- Reuse independently replayed core translations when assembling the owned handoff.
+- [Compare startup, edit traffic and twelve executable pairs with AILANG](docs/AILANG-EIGHTH-REVIEW.md).
+
+## Interactive checks, declaration context and filesystem flow review (2026-12-20)
+
+- Check independent source frames with `check --session-json` and choose digest-bound verdicts or one-shot brief replies.
+- Locate parameter and field declarations while explaining rejected editor buffers.
+- [Inspect filesystem dependencies](scripts/graph_review/FS-FLOW.md) and refuse incomplete policies.
+- Read signed and strided integer fields from borrowed byte views in both byte orders.
+- [Compare runnable source costs, latency and diagnostics with AILANG](docs/AILANG-SEVENTH-REVIEW.md).
+
+## Bounded checks and compact source views (2026-12-20)
+
+- Accept wide lists of sibling comparisons and count recursive function result types.
+- [Compose ordered long conditions](scripts/conditions/README.md) with checked short-circuit grouping.
+- Check independent source buffers in one process with `check --batch-json`.
+- Offer checked compact source, exact reconstruction metadata and digest-bound replay.
+- Explain reachable filesystem operations and compare per-root policies.
+- Bound total fuel and released transcripts across isolated hosted interpreter inputs.
+- [Review the AILANG comparisons and their limits](docs/AILANG-SIXTH-REVIEW.md).
+
+## Comment-preserving identity repair and observed contract outcomes (2026-12-20)
+
+- Preserve ordered comments through v3 identity preview, replay and application.
+- Check numeric field repairs and explain selected foreign syntax in editor buffers.
+- Retrieve live error guidance and compact checked guide sections.
+- Inspect interpreter clause outcomes and compare concrete native and Wasm results.
+- [Review the AILANG formatter and teaching measurements](docs/AILANG-FIFTH-REVIEW.md).
+
+## Checked editor batches and transcript release (2026-12-20)
+
+- Offer up to 128 eligible comment edits in one checked batch and expose it through VS Code Quick Fix.
+- Report named requirement changes and all paths to affected local dependencies.
+- Check channel and byte limits before releasing hosted, native or Core Wasm command output.
+- [Replay the fourth AILANG comparison](docs/AILANG-FOURTH-REVIEW.md) with caller-selected binaries.
+
+## Contract replay, editor inspection and compiled command budgets (2026-12-20)
+
+- Enforce opt-in invocation limits on emitted native and Core Wasm line commands.
+- Inspect host-selected Project declarations in the editor through a restricted read-only route.
+- Replay multi-variable contract regressions with a caller-selected local solver and export targeted property results as brief JSON or JUnit.
+- [Review the cross-language evidence and its limits](docs/OPT-FOLLOW-THROUGH.md).
+
+## Checked repair previews and command budgets (2026-12-20)
+
+- Suggest complete edits to an unsaved module and regenerate a checked preview from two digests.
+- Enforce per-call and invocation budgets in the hosted command interpreter and review checked dependency changes offline.
+- [Compare live repairs, budget outcomes and short-circuit controls with AILANG](docs/AILANG-THIRD-REVIEW.md).
+
+## Caller compatibility and diagnostic triage (2026-12-20)
+
+- Group editor diagnostics by code and severity with `editor-buffer triage` and fetch details by original ordinal.
+- Compare declared scalar contracts across revisions, propose checked tests from surviving mutations, and review static operation bounds including independent minimums.
+- [Compare AILANG and SEMAPRAX](docs/AILANG-SECOND-REVIEW.md) on existing callers, branch assertions, permission boundaries, budget behavior and diagnostic costs.
+
+## Bounded diagnostics and contract coverage (2026-12-20)
+
+- Add `editor-buffer explain` for complete diagnostics under a byte limit. The installed guide includes a bounded recursion example.
+- Audit concrete assertion outcomes, compare checked function interfaces and check a restricted periodic predicate over its entire signed input partition.
+- [Compare AILANG and SEMAPRAX](docs/AILANG-REVIEW.md) on Gregorian contracts, a faulty century rule, diagnostic cost and live example discovery.
+
+## Call sites and checked mutation trials (2026-12-20)
+
+- Resolve standalone call sites and preview a rename against the exact editor buffer. VS Code supports definition, references and rename on the [admitted subset](docs/EDITOR-CALL-SITES-V1.md).
+- [Review assertion strength](scripts/graph_review/MUTATION.md) with caller-supplied body changes and replayable interpreter outcomes.
+- [Compare Kōdo and SEMAPRAX](docs/KODO-EIGHTH-REVIEW.md) on matched branch assertions and repeated native calculations. Check response token costs and a square-root example that carries the quotient across the loop.
+
+## Affected assertions and opt-in editor checks (2026-12-20)
+
+- [Compare both native toolchains](docs/KODO-SEVENTH-REVIEW.md) on 80 matched inputs and check 62 SEMAPRAX boundary cases across three backends.
+- Trace changed helpers to explicit assertion roots across two checked revisions. Replay the selection and run bounded assertions through the interpreter.
+- Add source-bound in-memory diagnostics. VS Code supports opt-in live checks, code lenses and stable-ID navigation on unsaved standalone sources.
+
+## Standalone editor buffers and reproducible repairs (2026-12-20)
+
+- [Rebuild 40 native pairs](docs/KODO-SIXTH-REVIEW.md) with shorter sort and merge fixtures and full sequence controls.
+- Show checked outlines and declaration hover and preview formatting on unsaved standalone sources in VS Code.
+- Audit disconnected functions and recursive components. Compare body and contract changes by persistent identity.
+- Replay a reduced failure and recheck a proposed repair under the original contract and predicate implementations.
+
+## Contract coverage, property domains and editor outlines (2026-12-20)
+
+- [Compare live audit and property outcomes with Kōdo](docs/KODO-FIFTH-REVIEW.md) and measure the cost of sending repeated programs.
+- Add reachable contract coverage, revision comparison, bounded summaries and typed Vec traversal to graph review.
+- Exercise named integer domains, bounded products and coupled reduction in the property witness example.
+- Show a checked document outline and declaration signatures in VS Code.
+
+## Shared collection inputs and property reporting (2026-12-20)
+
+- [Compare both native toolchains](docs/KODO-FOURTH-REVIEW.md) on the same 40 collection inputs and measure complete programs with one requested output.
+- Check nested postconditions during property witness search and reduction. Export strict sampled outcomes as JUnit XML.
+- Offer checked formatting for saved standalone files in VS Code and withhold Rust import suggestions when the selected index or source changes.
+
+## Reproducible property failures and vector contracts (2026-12-20)
+
+- Add [bounded property reduction](docs/PROPERTY-WITNESS-V1.md), exact receipt replay, strict exit codes and a brief outcome view.
+- Admit direct length checks on provisional Copy-scalar vector results. Reject forged operations and check cleanup across the interpreter, native and Core Wasm targets.
+- Recheck saved source before revealing VS Code locations and provide a read-only closing-brace preview example.
+- [Compare the two property runners](docs/KODO-THIRD-REVIEW.md) and replay the updated sort and merge ports.
+
+## Native task comparison and editor consistency (2026-12-20)
+
+- [Compare all twenty Kōdo tasks](docs/KODO-SECOND-REVIEW.md) on native executables and cross-check interpreter results against the original examples.
+- Measure reversible source batches including decoder costs and preserve raw bytes on fallback.
+- Retain standalone VS Code diagnostics when saved bytes or document identity change during a compiler run.
+
+## Compiler review and scalar benchmarks (2026-12-20)
+
+- Add replayable call-path reviews with byte budgets and a packed agent format.
+- Export single-file SARIF from a checked snapshot and exercise scalar copies across the interpreter, native O0/O2 and Core Wasm.
+- [Compare ten Kōdo tasks](docs/KODO-FIRST-REVIEW.md) with exact source and review token counts, contract refusals and square-root boundary checks.
+
+## Brief workspace feedback (2026-12-20)
+
+- Add opt-in short status and edit replies. Recover the latest successful refresh receipt by revision and digest.
+- Negotiate edit-only MCP sessions with matching discovery and dispatch.
+- [Measure both protocols](docs/RATTLE-TWENTY-FIRST-REVIEW.md) including discovery, refusals and receipt recovery with two pinned tokenizers.
+
+## Retained source edits (2026-12-20)
+
+- Add `workspace/refresh-edits` and `workspace__refresh_edits` for revision-bound UTF-8 changes to existing Project sources. Preserve complete refresh receipts.
+- Reuse scalar entry validation when the checked program and selected agent inventory both have no agents.
+- [Measure request tokens, complete exchanges and full-refresh latency](docs/RATTLE-TWENTIETH-REVIEW.md) on one and 100 callers.
+
+## Project refresh (2026-12-20)
+
+- Reuse the freshly linked entry for Web root selection and move selected bodies out of the inventory.
+- Reject unrelated builtin identities before scanning six catalogues. Move owned service source buffers into the frontend.
+- [Compare retained edits on one and 100 callers](docs/RATTLE-NINETEENTH-REVIEW.md) with exact service reply checks.
+
+## Workspace feedback and editor reliability (2026-12-20)
+
+- Validate hot reload acknowledgements and bound stalled requests in VS Code.
+- [Measure framing and workspace refresh](docs/RATTLE-EIGHTEENTH-REVIEW.md) separately, enforce warm sample thresholds and include input backpressure in process timeouts.
+- Replay eight compact diagnostic reports offline in the manual OPT workflow.
+
+## Diagnostics and editor efficiency (2026-12-20)
+
+- Add `check --diagnostics runs` and [measure complete responses on eight fixtures](docs/RATTLE-SEVENTEENTH-REVIEW.md).
+- Preserve prior VS Code diagnostics when check records are ambiguous.
+- Skip redundant UTF-16 checkpoints on ASCII lines and long ASCII prefixes.
+
+## Expression machine code (2026-12-20)
+
+- Add a [verified standalone scalar module compiler and release overflow proofs](docs/RATTLE-SIXTEENTH-REVIEW.md).
+- Check [release instruction semantics and direct Rattle launch costs](docs/RATTLE-FIFTEENTH-REVIEW.md) for nine native binaries.
+- Pack expression output into contiguous stack words and [prove the Linux short-write loop](docs/RATTLE-FOURTEENTH-REVIEW.md).
+- Prove [postfix source-to-Linux compilation](docs/RATTLE-THIRTEENTH-REVIEW.md) and benchmark both output modes against Rattle on 363 inputs.
+- Add [two independent ELF encoders and production artifact checks](docs/RATTLE-TWELFTH-REVIEW.md) for the postfix expression example.
+- Prove [decimal expression executables](docs/RATTLE-ELEVENTH-REVIEW.md) against the upstream x86 Linux process model and compare nine complete files with Rattle `exprc`.
+- Add [bounded byte-level stack simulation and checked result writes](docs/RATTLE-TENTH-REVIEW.md) to the expression example and compare both compilers on the executable x86 model.
+
+## Rattle comparison experiments (2026-12-19)
+
+- Check the [x86-64 expression compiler](docs/RATTLE-NINTH-REVIEW.md) against Lean byte and signed-output models and compare its executable results and input costs with upstream Rattle exprc.
+- Add a [postfix compiler written in SEMAPRAX](docs/RATTLE-EIGHTH-REVIEW.md), Lean models, finite grammar checks, three-engine replay and measured compact trace reconstruction.
+- Add [read-only Project target decisions, checkout audits and ELF and Mach-O metadata readers](docs/RATTLE-SEVENTH-REVIEW.md), correct the OCI family in the manifest guide and measure matrix response costs.
+- Add [bounded check pages and per-code diagnostic retrieval](docs/RATTLE-SIXTH-REVIEW.md), preserve check and build terminal fields and require each named test in the focused OPT workflow.
+- Add [portable Project formatting previews and Unicode review](docs/RATTLE-FIFTH-REVIEW.md), targeted lexer help and independent cross-root reconstruction checks.
+- Keep unusual identities intact in query rows and Markdown, authenticate commented Project queries and add [bounded multi-edit previews and variant replay](docs/RATTLE-FOURTH-REVIEW.md).
+- Add [formatter edit previews, staging checks and diagnostic escaping](docs/RATTLE-THIRD-REVIEW.md), a scalar contract compatibility reviewer and exact per-density token comparisons.
+- Add [compact law delivery and restart](docs/RATTLE-SECOND-REVIEW.md), opt-in model pages, a UTF-16 position index and focused checks for result constraints, grammar and build reproducibility.
+- Compare strictly replayed law snapshots, check guarded scalar calls and reuse opaque caller obligations after rechecking edited callees.
+- Add a source evaluator and read-only review tools for contract changes, foreign assumptions, target effects, diagnostic examples and complete model request costs.
+- Record local countdown, list, scalar Wasm, proof search and workspace feedback experiments. The [evidence table](docs/RATTLE-OPT-V1.md) lists open checks and limits. Defaults remain unchanged.
+
 ## Standalone semantic patches and Web output (2026-11-16)
 
 - Index while loops, ordinary method calls, match guards and refutable patterns during semantic patch preflight. Rewrite verified field assignment targets and ordinary calls inside class methods, and locate resource return types after the outer parameter list.

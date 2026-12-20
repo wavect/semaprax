@@ -1,0 +1,219 @@
+{
+  "artifacts": {
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "witness": "sha256:2dcb2707dda3340957253f24f79f2a7ff280d571937f0ba968bb00842f8dabaf",
+    "z3": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  },
+  "cases": [
+    {
+      "case": "broken",
+      "kodo": {
+        "exit": 0,
+        "observation": {
+          "assertions": [
+            [
+              526,
+              527
+            ],
+            [
+              542,
+              543
+            ],
+            [
+              636,
+              637
+            ],
+            [
+              405,
+              406
+            ],
+            [
+              414,
+              415
+            ],
+            [
+              737,
+              738
+            ],
+            [
+              849,
+              850
+            ],
+            [
+              130,
+              131
+            ],
+            [
+              932,
+              933
+            ],
+            [
+              505,
+              506
+            ],
+            [
+              390,
+              391
+            ],
+            [
+              140,
+              141
+            ],
+            [
+              522,
+              523
+            ],
+            [
+              217,
+              218
+            ]
+          ],
+          "failures": 14,
+          "outcome": "counterexample"
+        },
+        "stderr": {
+          "bytes": 756,
+          "cl100k_base": 280,
+          "o200k_base": 280,
+          "sha256": "sha256:8c3082f202652acfb9ce672d9aa225a9ec784165156faa6f1b9af87f201f889d"
+        },
+        "stdout": {
+          "bytes": 94,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:a23341bbcc5a09f2faf90aa579839b41f55c75a67a5c402128a2e48f1c8b5064"
+        }
+      },
+      "kodo_source": "sha256:1253967c14eb67844bc648d571a0d756ae1dfb9225e943675dbc957d4bba93af",
+      "semaprax": {
+        "brief_replay_refusal": 1,
+        "brief_stdout": {
+          "bytes": 129,
+          "cl100k_base": 33,
+          "o200k_base": 36,
+          "sha256": "sha256:8e76cf2947e90f4978e16e5d4b479359292617122ec25690f37524437e64ff84"
+        },
+        "exit": 0,
+        "observation": {
+          "accepted": 59,
+          "case_index": 8,
+          "ensures_index": 0,
+          "original": {
+            "arguments": [
+              {
+                "name": "x",
+                "value": "9223372036854775807"
+              }
+            ],
+            "result": "9223372036854775806"
+          },
+          "outcome": "counterexample",
+          "probes": 63,
+          "reduced": {
+            "arguments": [
+              {
+                "name": "x",
+                "value": "101"
+              }
+            ],
+            "result": "100"
+          },
+          "stop": "pass_complete"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 615,
+          "cl100k_base": 204,
+          "o200k_base": 212,
+          "sha256": "sha256:cd5638b9a6bb8ec75aa8e821dd85cc2a4cc5f649ce02ca3755003b45d7e6ede1"
+        },
+        "strict_exit": 3,
+        "verify_exit": 0
+      },
+      "semaprax_source": "sha256:f6eddfef2c61722d4582c6b708b9c0d11497331ca9aebd63d947600dd76209be"
+    },
+    {
+      "case": "valid",
+      "kodo": {
+        "exit": 0,
+        "observation": {
+          "outcome": "no_counterexample_observed"
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 86,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:3482967459d4642904224ae689b88ab34ceacd1c72d37b57fd899646b9d8b07a"
+        }
+      },
+      "kodo_source": "sha256:53f81c89c4a34bf1c2e707abf3e66848837b1d013665db79106609a90bf2d32d",
+      "semaprax": {
+        "brief_replay_refusal": 1,
+        "brief_stdout": {
+          "bytes": 80,
+          "cl100k_base": 23,
+          "o200k_base": 23,
+          "sha256": "sha256:60a9f6f36e5202510ce12661974be74d50ded2c6448cf0513c57c74135c22a5e"
+        },
+        "exit": 0,
+        "observation": {
+          "cases": 16,
+          "ensures": 1,
+          "filtered": 0,
+          "outcome": "no_counterexample_observed",
+          "passed": 16,
+          "runtime": 0
+        },
+        "stderr": {
+          "bytes": 0,
+          "cl100k_base": 0,
+          "o200k_base": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 435,
+          "cl100k_base": 164,
+          "o200k_base": 166,
+          "sha256": "sha256:5c85f554aee77c84dcad7c1893d45c1e8a6348746bd9b8ff58da681d651357aa"
+        },
+        "strict_exit": 0,
+        "verify_exit": 0
+      },
+      "semaprax_source": "sha256:636178704e8803ab97a42b1009918a6cbfc3711927459fd4a3880634126b92e1"
+    }
+  ],
+  "cases_per_language": 16,
+  "kodo_range": [
+    0,
+    1000
+  ],
+  "note": "Generators differ. The SEMAPRAX fixture allows all i64 inputs.",
+  "schema": "semaprax.kodo-property-comparison.v1",
+  "seed": 42,
+  "tokenizers": {
+    "cl100k_base": {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    "o200k_base": {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  }
+}

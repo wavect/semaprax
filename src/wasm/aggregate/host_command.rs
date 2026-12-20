@@ -20,6 +20,11 @@ impl Emitter<'_> {
         }
         self.apply_call_commit(&expr.id)?;
         let local = self.plan.expr_scalar(expr)?;
+        match call.operation {
+            Op::ArgsLen | Op::ArgUtf8 => self.charge_command(&expr.id, 0)?,
+            Op::StdinRead => self.charge_command(&expr.id, 1)?,
+            _ => {}
+        }
         if call.operation == Op::ArgsLen {
             self.output.push(0x10);
             write_u32(self.output, super::super::command_io::ARGS_LEN_IMPORT);

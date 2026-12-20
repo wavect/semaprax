@@ -1,0 +1,16 @@
+{
+  "schema": "semaprax.rattle-list-statements.v1",
+  "namespace": "SemapraxRattleList",
+  "theorems": [
+    {"name": "append_eq", "law": "list.append", "params": ["left", "suffix"], "lhs": "append left suffix", "rhs": "left ++ suffix", "protected": true},
+    {"name": "append_empty", "law": "list.append", "params": ["input"], "lhs": "append [] input", "rhs": "input", "protected": true},
+    {"name": "reverse_eq", "law": "list.reverse", "params": ["input"], "lhs": "reverse input", "rhs": "input.reverse", "protected": true},
+    {"name": "reverse_length", "law": "list.reverse", "params": ["input"], "lhs": "(reverse input).length", "rhs": "input.length", "protected": true},
+    {"name": "reverse_involution", "law": "list.reverse", "params": ["input"], "lhs": "reverse (reverse input)", "rhs": "input", "protected": true},
+    {"name": "reverse_onto_eq", "law": "list.reverse_onto", "params": ["input", "acc"], "lhs": "reverse_onto input acc", "rhs": "reverse input ++ acc", "protected": false},
+    {"name": "reverse_fast_eq", "law": "list.reverse_fast", "params": ["input"], "lhs": "reverse_fast input", "rhs": "reverse input", "protected": false},
+    {"name": "reverse_fast_spec", "law": "list.reverse_fast", "params": ["input"], "lhs": "reverse_fast input", "rhs": "input.reverse", "protected": false},
+    {"name": "reverse_fast_length", "law": "list.reverse_fast", "params": ["input"], "lhs": "(reverse_fast input).length", "rhs": "input.length", "protected": false},
+    {"name": "reverse_fast_involution", "law": "list.reverse_fast", "params": ["input"], "lhs": "reverse_fast (reverse_fast input)", "rhs": "input", "protected": false}
+  ]
+}

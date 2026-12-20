@@ -1,0 +1,465 @@
+{
+  "results": {
+    "requires_failure": {
+      "builds": {
+        "control": {
+          "build_ns": {
+            "native": 564517791,
+            "wasm": 403959125
+          },
+          "cold_process_ns": {
+            "interpreter": 457332125,
+            "native": 236539833,
+            "wasm": 74892334
+          },
+          "expected": null,
+          "graph": "sha256:e9c81337b36d7188586f4b2b6aae29ce96b29953a01f4728e239ebcf7fce35ff",
+          "native": {
+            "bytes": 34088,
+            "sha256": "sha256:f6512c205efff81405d4a09969246dede981eb7f8a278d842579f74a5a0f461c"
+          },
+          "source": "sha256:5d6febe457268ae0fa0328f1501dbc718420dee22e786f6c3d592c1173d34a62",
+          "wasm": {
+            "bytes": 328,
+            "sha256": "sha256:6fd041a6c45a5d5fb0778d6b54805a67e7b211a175f2c7324476e4239ed3a4aa"
+          }
+        },
+        "first": {
+          "build_ns": {
+            "native": 516488250,
+            "wasm": 400442834
+          },
+          "cold_process_ns": {
+            "interpreter": 399225042,
+            "native": 341938292,
+            "wasm": 82974209
+          },
+          "expected": null,
+          "graph": "sha256:930663b98bfce35b9e4a0939c663b7bf0d8fb592d8b033298bd2e3c10fc6d036",
+          "native": {
+            "bytes": 34088,
+            "sha256": "sha256:f6512c205efff81405d4a09969246dede981eb7f8a278d842579f74a5a0f461c"
+          },
+          "source": "sha256:81cd9283134e3a0f03612ea071f4da0b5c382f097766a637c8f50b75dbeb6381",
+          "wasm": {
+            "bytes": 328,
+            "sha256": "sha256:16abe8f540ab5981149b08e5a5d8f10f5c8cd9626327ccab0f0a21bd8d52860e"
+          }
+        },
+        "layout": {
+          "build_ns": {
+            "native": 456945833,
+            "wasm": 404227208
+          },
+          "cold_process_ns": {
+            "interpreter": 402628875,
+            "native": 185863083,
+            "wasm": 79412500
+          },
+          "expected": null,
+          "graph": "sha256:930663b98bfce35b9e4a0939c663b7bf0d8fb592d8b033298bd2e3c10fc6d036",
+          "native": {
+            "bytes": 34088,
+            "sha256": "sha256:f6512c205efff81405d4a09969246dede981eb7f8a278d842579f74a5a0f461c"
+          },
+          "source": "sha256:87a97fd84923e07eb92a19dfa3b07f5625c1116d75135a2cfb46857ab6a91513",
+          "wasm": {
+            "bytes": 328,
+            "sha256": "sha256:16abe8f540ab5981149b08e5a5d8f10f5c8cd9626327ccab0f0a21bd8d52860e"
+          }
+        },
+        "second-longer-build-directory": {
+          "build_ns": {
+            "native": 506697291,
+            "wasm": 415706500
+          },
+          "cold_process_ns": {
+            "interpreter": 474100792,
+            "native": 238551125,
+            "wasm": 92704333
+          },
+          "expected": null,
+          "graph": "sha256:930663b98bfce35b9e4a0939c663b7bf0d8fb592d8b033298bd2e3c10fc6d036",
+          "native": {
+            "bytes": 34088,
+            "sha256": "sha256:f6512c205efff81405d4a09969246dede981eb7f8a278d842579f74a5a0f461c"
+          },
+          "source": "sha256:81cd9283134e3a0f03612ea071f4da0b5c382f097766a637c8f50b75dbeb6381",
+          "wasm": {
+            "bytes": 328,
+            "sha256": "sha256:16abe8f540ab5981149b08e5a5d8f10f5c8cd9626327ccab0f0a21bd8d52860e"
+          }
+        }
+      },
+      "equal_to_first": {
+        "control": {
+          "expected": true,
+          "graph": false,
+          "native": true,
+          "source": false,
+          "wasm": false
+        },
+        "layout": {
+          "expected": true,
+          "graph": true,
+          "native": true,
+          "source": false,
+          "wasm": true
+        },
+        "second-longer-build-directory": {
+          "expected": true,
+          "graph": true,
+          "native": true,
+          "source": true,
+          "wasm": true
+        }
+      }
+    },
+    "return": {
+      "builds": {
+        "control": {
+          "build_ns": {
+            "native": 458476125,
+            "wasm": 407835458
+          },
+          "cold_process_ns": {
+            "interpreter": 397595167,
+            "native": 574178375,
+            "wasm": 78434375
+          },
+          "expected": 125,
+          "graph": "sha256:9ea1a20c6a9fe5eb93f94664a27973be096a3de5595317a5b988d4c8d8f99bb3",
+          "native": {
+            "bytes": 33432,
+            "sha256": "sha256:c5f0fee96a495758e726eb3e32e33cbd9b120c2d7c401ca9cc9bf1bd55afc9a1"
+          },
+          "source": "sha256:6ad14dd1b9e3a5740e827141673177db3a134b8d7ce41b2d3db75f8351975a9d",
+          "wasm": {
+            "bytes": 326,
+            "sha256": "sha256:3fda5efe939771b6db31a2dffd10cc9f8e03dfc5ea419b4a1b3a57b164aed65c"
+          }
+        },
+        "first": {
+          "build_ns": {
+            "native": 459877750,
+            "wasm": 403391541
+          },
+          "cold_process_ns": {
+            "interpreter": 399712959,
+            "native": 403384208,
+            "wasm": 81865709
+          },
+          "expected": 124,
+          "graph": "sha256:4dbece3b293e149a9d6b2cf821749cad135cef3012af6691d69b31887103c9ff",
+          "native": {
+            "bytes": 33432,
+            "sha256": "sha256:551e8a7c4b2fc41dcf3f35ceb83f74283ce165db98c20145d045f617487914e4"
+          },
+          "source": "sha256:799e733474ae065909ae1517de44e48a016ebb4012a97d062d20398da2dd197a",
+          "wasm": {
+            "bytes": 326,
+            "sha256": "sha256:9986fe3080fe1731819f00b97a44ef6e91fa7111816028c5e741a32f4a0fc2aa"
+          }
+        },
+        "layout": {
+          "build_ns": {
+            "native": 454767500,
+            "wasm": 404017250
+          },
+          "cold_process_ns": {
+            "interpreter": 399110667,
+            "native": 351006291,
+            "wasm": 85792250
+          },
+          "expected": 124,
+          "graph": "sha256:4dbece3b293e149a9d6b2cf821749cad135cef3012af6691d69b31887103c9ff",
+          "native": {
+            "bytes": 33432,
+            "sha256": "sha256:551e8a7c4b2fc41dcf3f35ceb83f74283ce165db98c20145d045f617487914e4"
+          },
+          "source": "sha256:a121ec44e9dbf16a96afdf652866a869f072e211cdd5d15d6027cfb71cf3f055",
+          "wasm": {
+            "bytes": 326,
+            "sha256": "sha256:9986fe3080fe1731819f00b97a44ef6e91fa7111816028c5e741a32f4a0fc2aa"
+          }
+        },
+        "second-longer-build-directory": {
+          "build_ns": {
+            "native": 672292542,
+            "wasm": 462339250
+          },
+          "cold_process_ns": {
+            "interpreter": 454876750,
+            "native": 294114834,
+            "wasm": 82835416
+          },
+          "expected": 124,
+          "graph": "sha256:4dbece3b293e149a9d6b2cf821749cad135cef3012af6691d69b31887103c9ff",
+          "native": {
+            "bytes": 33432,
+            "sha256": "sha256:551e8a7c4b2fc41dcf3f35ceb83f74283ce165db98c20145d045f617487914e4"
+          },
+          "source": "sha256:799e733474ae065909ae1517de44e48a016ebb4012a97d062d20398da2dd197a",
+          "wasm": {
+            "bytes": 326,
+            "sha256": "sha256:9986fe3080fe1731819f00b97a44ef6e91fa7111816028c5e741a32f4a0fc2aa"
+          }
+        }
+      },
+      "equal_to_first": {
+        "control": {
+          "expected": false,
+          "graph": false,
+          "native": false,
+          "source": false,
+          "wasm": false
+        },
+        "layout": {
+          "expected": true,
+          "graph": true,
+          "native": true,
+          "source": false,
+          "wasm": true
+        },
+        "second-longer-build-directory": {
+          "expected": true,
+          "graph": true,
+          "native": true,
+          "source": true,
+          "wasm": true
+        }
+      },
+      "process_ns": {
+        "control": {
+          "interpreter": {
+            "forward": 407122875,
+            "median": 408615687.5,
+            "reverse": 454890375,
+            "samples": [
+              408717292,
+              402270459,
+              407122875,
+              563099875,
+              456995250,
+              456638459,
+              402988917,
+              454890375,
+              395587083,
+              408514083
+            ]
+          },
+          "native": {
+            "forward": 7367166,
+            "median": 7281541.5,
+            "reverse": 7195917,
+            "samples": [
+              7159375,
+              7195917,
+              7732625,
+              7148250,
+              7367166,
+              7480666,
+              7666958,
+              8229667,
+              6915792,
+              4318083
+            ]
+          },
+          "wasm": {
+            "forward": 78626500,
+            "median": 78320812.5,
+            "reverse": 78015125,
+            "samples": [
+              78626500,
+              79395000,
+              79180459,
+              75002875,
+              77894333,
+              79291958,
+              77552334,
+              74721167,
+              78766209,
+              78015125
+            ]
+          }
+        },
+        "first": {
+          "interpreter": {
+            "forward": 406624958,
+            "median": 428842312.5,
+            "reverse": 451059667,
+            "samples": [
+              402455333,
+              401126042,
+              406624958,
+              451059667,
+              455850000,
+              451642709,
+              453484584,
+              405333333,
+              402954625,
+              458448875
+            ]
+          },
+          "native": {
+            "forward": 7099666,
+            "median": 7080270.5,
+            "reverse": 6962833,
+            "samples": [
+              7060875,
+              6918958,
+              7360083,
+              8039375,
+              7379833,
+              6962833,
+              7099666,
+              7187250,
+              6864542,
+              6928334
+            ]
+          },
+          "wasm": {
+            "forward": 77519125,
+            "median": 76740062.5,
+            "reverse": 74929208,
+            "samples": [
+              74940666,
+              78509083,
+              79110584,
+              79717667,
+              75961000,
+              72049125,
+              77519125,
+              73905667,
+              78749792,
+              74929208
+            ]
+          }
+        },
+        "layout": {
+          "interpreter": {
+            "forward": 406443667,
+            "median": 428741667.0,
+            "reverse": 451039667,
+            "samples": [
+              401610333,
+              398604875,
+              406443667,
+              555403459,
+              503963625,
+              451760583,
+              402073833,
+              451039667,
+              455094334,
+              394630583
+            ]
+          },
+          "native": {
+            "forward": 7189041,
+            "median": 7240104.0,
+            "reverse": 7291167,
+            "samples": [
+              7189041,
+              7031125,
+              4469667,
+              7495375,
+              7666916,
+              7142833,
+              6833083,
+              7291167,
+              7584583,
+              7341500
+            ]
+          },
+          "wasm": {
+            "forward": 77967417,
+            "median": 78455729.0,
+            "reverse": 78971041,
+            "samples": [
+              78944041,
+              79249583,
+              77967417,
+              79535250,
+              128705166,
+              74205833,
+              77535583,
+              74807291,
+              76529458,
+              78971041
+            ]
+          }
+        },
+        "second-longer-build-directory": {
+          "interpreter": {
+            "forward": 454684667,
+            "median": 448771541.5,
+            "reverse": 445995583,
+            "samples": [
+              398089500,
+              403023500,
+              457926792,
+              451547500,
+              458186791,
+              445995583,
+              399378042,
+              405419042,
+              454684667,
+              454910958
+            ]
+          },
+          "native": {
+            "forward": 7329542,
+            "median": 7467000.0,
+            "reverse": 7528250,
+            "samples": [
+              7318167,
+              7528250,
+              6983250,
+              7405750,
+              8038417,
+              7718916,
+              7329542,
+              7731125,
+              7731666,
+              4650542
+            ]
+          },
+          "wasm": {
+            "forward": 78634417,
+            "median": 76615791.5,
+            "reverse": 75857541,
+            "samples": [
+              79204583,
+              75857541,
+              78634417,
+              74957250,
+              74193000,
+              73239792,
+              74614292,
+              80268750,
+              79804833,
+              77374042
+            ]
+          }
+        }
+      }
+    }
+  },
+  "scope": "one host, no cross-compilation, no overflow, whole processes",
+  "tools": {
+    "clang": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+    "clang_version": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "machine": "arm64",
+    "node": "sha256:883fe1b81091bea13a3bbdfdf7bdfc33b374a050c0fd07eccac53e470ec8f96a",
+    "node_version": "v24.15.0",
+    "runner": "sha256:8649345c601cbe3fe84505c93d1d1663cfc457ce26daa455245650cfa206109b",
+    "semaprax": {
+      "agent_skill_digest": "sha256:023631678a0181ca4a9944759ddd80c831f51915ff52051e38cfc54488e24a1c",
+      "commit": null,
+      "executable_sha256": "sha256:4400b4e889d6ca2669a84f4a131b2d930acf75f16c43e03fd07381ce13720860",
+      "version": "0.11.0"
+    },
+    "system": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+  },
+  "unsupported": []
+}

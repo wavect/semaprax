@@ -1,0 +1,23 @@
+module kodo.v014;
+
+@id("v014.find_first")
+fn find_first(values: borrow Vec<i64>, target: i64) -> i64
+    ensures result >= -1
+{
+    let n = vec_len<i64>(values);
+    let mut i = 0usize;
+    let mut found = -1;
+    while i < n && found < 0 {
+        if vec_get<i64>(values, i) == target { found = i64_from_usize(i); }
+        i = i + 1usize;
+        0
+    }
+    found
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let values = vec_of<i64>(3, 1, 4, 1, 5);
+    find_first(values, 1)
+}

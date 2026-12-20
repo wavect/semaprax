@@ -1,0 +1,16 @@
+{
+  "commit": "98b3bce95b8fc782bef96b6b129145ba26ad031e",
+  "hashes": {
+    "scripts/check_edits/resident.py": "sha256:982b4f920171170d7807c8f611fdcf6d7b4f7b3a9758e82a98becdef5215ab72",
+    "scripts/editor_lsp/actions.py": "sha256:9a110af839309f4aa854d60e643c5e8bd5421c63aad0ebe51daf6a9312d1794e",
+    "scripts/editor_lsp/formatting.py": "sha256:733ce22b2597fe2a760b9ee4b33aeacdd69b5c92d5372551403374bb51f7d7e2",
+    "scripts/editor_lsp/navigation.py": "sha256:106706d3e5178135867c97e6e8660ff16ef392ca9690226f7d2677f429ce5985",
+    "scripts/editor_lsp/outline.py": "sha256:a3ca3bcf6a31c665d1650bc57010671129d9e43f93d0f3c264c4cd79f3bfaf69",
+    "scripts/editor_lsp/positions.py": "sha256:74df6c64cd09672b20b56f4c0f478965901a94ac32783f4347adbb7436124e41",
+    "scripts/editor_lsp/projection.py": "sha256:b037f8795d329982ef8f5ac644569ecd43487e18b67af49ab48de943236f59f9",
+    "scripts/editor_lsp/server.py": "sha256:fa0293075c9f79061d6e0d63397b910b3ed0f8895c0d23c589bd8912859b69f2",
+    "scripts/editor_lsp/session.py": "sha256:8b88f72120a2cfe8206986d5b704185b1dd57ea58563f56f21044c46ac9d1239",
+    "scripts/editor_lsp/wire.py": "sha256:8bf062f7793a4e09ce3cfea3327cb15cc31be18e64f3ae09e0be7cd1bc70a653",
+    "scripts/editor_lsp/worker.py": "sha256:9819aa3802f59687f95b425606708843bad3c74f2b21ebc56f44174e5a37c930"
+  }
+}

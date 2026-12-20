@@ -55,6 +55,7 @@
     "virtualWorkspaces": false
   },
   "activationEvents": [
+    "onCommand:semaprax.previewProof",
     "onCommand:semaprax.configureCompiler",
     "onCommand:semaprax.start",
     "onCommand:semaprax.startHotReload",
@@ -111,6 +112,7 @@
       { "command": "semaprax.repairCatalog", "title": "SEMAPRAX: Show Compiler-Admitted Repair Catalog" },
       { "command": "semaprax.applyRepair", "title": "SEMAPRAX: Select and Apply Exact Diagnostic Repair" },
       { "command": "semaprax.discardAttempt", "title": "SEMAPRAX: Discard Diagnostic Attempt" },
+      { "command": "semaprax.previewProof", "title": "SEMAPRAX: Preview Unsaved Proof Changes" },
       { "command": "semaprax.previewSourceDiff", "title": "SEMAPRAX: Preview Candidate Source Diff" },
       { "command": "semaprax.runCandidateTests", "title": "SEMAPRAX: Run Candidate Interpreter Tests" },
       { "command": "semaprax.cancelCandidateTests", "title": "SEMAPRAX: Cancel Candidate Interpreter Tests" },
@@ -146,10 +148,16 @@
     "configuration": {
       "title": "SEMAPRAX",
       "properties": {
+        "semaprax.proofPythonPath": { "type": "string", "default": "", "scope": "machine", "description": "Absolute trusted Python executable for explicit proof preview." },
+        "semaprax.proofDriverPath": { "type": "string", "default": "", "scope": "machine", "description": "Absolute trusted buffer_preview.py path for explicit proof preview." },
+        "semaprax.proofScratchPath": { "type": "string", "default": "", "scope": "machine", "description": "Absolute private scratch directory for explicit proof preview." },
+        "semaprax.proofReuse": { "type": "boolean", "default": false, "scope": "machine", "description": "Keep a private local proof worker for repeated explicit previews of the same unsaved file. Requires a session-capable proof driver. Expires after 60 seconds of inactivity." },
+        "semaprax.proofProfile": { "type": "string", "enum": ["body", "calls", "induction", "templates"], "default": "body", "scope": "machine", "description": "Proof profile used by explicit unsaved proof preview." },
         "semaprax.compilerPath": { "type": "string", "default": "", "scope": "machine", "description": "User-selected absolute compiler binary path. Never read from workspace settings. Prefer the SEMAPRAX: Configure Compiler command, which verifies the executable before saving it." },
         "semaprax.rustIndexPath": { "type": "string", "default": "", "scope": "machine", "description": "Optional user-selected absolute prepared Rust API index file for read-only imported API hover, completion, and fixes. The compiler replays its bytes; no extractor or build runs." },
         "semaprax.checkOnSave": { "type": "boolean", "default": true, "scope": "machine", "description": "Run the selected compiler's read-only `check --json` on the saved file's project and show its diagnostics. Effective only when semaprax.compilerPath is set." },
-        "semaprax.codeLens": { "type": "boolean", "default": true, "scope": "machine", "description": "Show stable identity, effect, and contract code lenses above each declaration of a saved .spx file, from the selected compiler's read-only `query --json`. Effective only when semaprax.compilerPath is set." },
+        "semaprax.checkWhileEditing": { "type": "boolean", "default": false, "scope": "machine", "description": "Run debounced read-only checks on unsaved standalone SEMAPRAX buffers. Requires a selected compiler and trusted workspace; independent of check on save." },
+        "semaprax.codeLens": { "type": "boolean", "default": true, "scope": "machine", "description": "Show stable identity, effect, and contract code lenses above declarations in saved files and unsaved standalone .spx buffers through the selected compiler's read-only query. Effective only when semaprax.compilerPath is set." },
         "semaprax.manifestPath": { "type": "string", "default": "", "scope": "machine", "description": "User-selected absolute saved semaprax.toml path." },
         "semaprax.hostPolicyPath": { "type": "string", "default": "", "scope": "machine", "description": "User-selected absolute existing v1-v7 host-policy JSON path. Candidate tests remain unavailable unless that policy explicitly selects its fixed interpreter limits; this extension cannot invoke builds, approval, or publication." }
       }

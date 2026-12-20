@@ -76,6 +76,55 @@ complete inner v5 result envelope, including the fixed inner ID `0`, protocol
 versions and revision digest fields. Compiler semantic errors remain errors;
 they cannot become candidate handles or permission to retry publication.
 
+## Unsaved proof preview
+
+`semaprax.previewProof` is an independent, user-invoked read-only command
+for a trusted local POSIX workspace and a dirty standalone `.spx` file.
+The extension accepts absolute machine paths to the compiler, Python,
+`buffer_preview.py` and private scratch. No project, workspace or language
+override selects an executable. The selected tools and their dependencies
+are trusted with both buffers. There is no tool installation or automatic
+proof job. The preview creates no managed image, candidate or edit intent.
+
+The default one-shot input is ASCII `SPX1`, two big-endian unsigned 32-bit byte lengths,
+then saved and editor UTF-8 bytes in order, followed by EOF. Each input is
+nonempty and at most 1 MiB. The runner bounds elapsed time to 90 seconds
+and stdout to 256 KiB. It accepts one `semaprax.buffer-preview.v1` line
+with `authority` set to `none`, both source hashes and a compact report for
+the requested profile. The exit code must match clear (0), refuted (3) or
+review (4). A refusal, stderr, malformed output or mismatch produces no
+report. On cancellation the runner terminates the POSIX child process group.
+
+Before presenting a result it checks active document identity, version,
+dirty state, editor bytes, disk bytes, configuration, trust and standalone
+scope again. Save, edit, close, switch and supersession invalidate pending
+work. The output channel is a historical snapshot. A later source change
+requires another invocation. Filesystem watches and rereads do not provide
+atomic protection against a hostile filesystem.
+
+### Optional persistent proof worker
+
+The machine boolean `semaprax.proofReuse` defaults to false. When enabled
+the same driver receives `--session`. Request 1 is the `SPX1` pair with
+no trailing EOF requirement. Requests 2 through 128 use ASCII `SPX2`,
+a consecutive version and a candidate byte length (two unsigned 32-bit
+big-endian integers), then the complete candidate UTF-8 bytes.
+No request supplies a source path or replaces the baseline.
+Each reply is a single LF-terminated object with fields `version`, `exit`
+and `result`. The result is the one-shot envelope. The whole line fits
+256 KiB. Each request retains the 90-second deadline. Refusals end the
+worker. EOF between requests is normal.
+
+One active standalone document can retain one worker for 60 idle seconds.
+An idle buffer edit keeps it eligible. A concurrent edit, save, close,
+switch, supersession, settings change or loss of trust cancels pending
+work. Before reuse, compare saved bytes and file identity, profile,
+trusted tool paths and file metadata. The Python process rechecks content
+digests. Discard responses after drift. End the POSIX process group and
+remove its private scratch directory on retirement.
+[Incremental scalar proofs](../scripts/graph_review/INCREMENTAL.md) apply
+to the body profile. The other three profiles retain baseline reuse only.
+
 ## Opt-in hot reload
 
 `SEMAPRAX: Start Hot Reload` is separate from the saved-source MCP session. It

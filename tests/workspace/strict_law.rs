@@ -435,3 +435,275 @@ fn strict_law_false_static_claim_cannot_be_repaired_with_success_metadata() {
     );
     assert_eq!(wire(&report)["accepted"], false);
 }
+
+#[test]
+fn strict_delta_holds_exact_reports_and_keeps_failures_visible() {
+    use workflow::StrictSnapshot;
+    let fixture = Fixture::new("strict-delta");
+    let current = revision(&fixture);
+    let mut group = architecture_module();
+    let template = group.laws[0].clone();
+    let mut requirements = BTreeMap::new();
+    group.laws = (0..100)
+        .map(|index| {
+            let mut law = template.clone();
+            law.law_id = format!("calculator.architecture{index:03}");
+            if let LawSelector::ForbidReaches { claim_id, .. } = &mut law.selector {
+                *claim_id = format!("claim-{index}");
+            }
+            requirements.insert(law.law_id.clone(), RequiredLawEvidence::CompilerStatic);
+            law
+        })
+        .collect();
+    let set = LawSet::derive(&current, "checked-v1", vec![group.clone()]).unwrap();
+    let policy = StrictLawPolicy::new(set.clone(), requirements).unwrap();
+    let capture = |laws: &LawSet| {
+        let report = strict::derive(&current, laws, &policy, &[]).unwrap();
+        StrictSnapshot::capture(&report, &current, laws, &policy, &[], &[]).unwrap()
+    };
+    let base = capture(&set);
+    let unchanged = wire(
+        &base
+            .changes_from(&base, base.id(), base.id(), 0, 1, 4096)
+            .unwrap(),
+    );
+    assert_eq!(unchanged["unchanged"], 100);
+    assert_eq!(unchanged["accepted"], true);
+    group.laws.truncate(98);
+    let changed = LawSet::derive(&current, "checked-v1", vec![group]).unwrap();
+    let now = capture(&changed);
+    let first = wire(
+        &now.changes_from(&base, base.id(), now.id(), 0, 1, 4096)
+            .unwrap(),
+    );
+    let last = wire(
+        &now.changes_from(&base, base.id(), now.id(), 1, 1, 4096)
+            .unwrap(),
+    );
+    assert_eq!(first["counts"]["required"], 100);
+    assert_eq!(first["counts"]["satisfied"], 98);
+    assert_eq!(first["omitted"], 1);
+    assert_eq!(first["next_offset"], 1);
+    assert_eq!(first["accepted"], false);
+    assert_eq!(last["accepted"], false);
+    assert_eq!(last["changes"][0]["law_id"], "calculator.architecture099");
+    assert_eq!(last["next_offset"], Value::Null);
+    let repaired = wire(
+        &base
+            .changes_from(&now, now.id(), base.id(), 0, 2, 4096)
+            .unwrap(),
+    );
+    assert_eq!(repaired["changes"][0]["change"], "resolved");
+    assert_code(
+        now.changes_from(&base, now.id(), now.id(), 0, 2, 4096),
+        "SPX-LW104",
+    );
+    assert_code(
+        now.changes_from(&base, base.id(), now.id(), 0, 2, 256),
+        "SPX-LW130",
+    );
+    assert_code(
+        now.changes_from(&base, base.id(), now.id(), 3, 2, 4096),
+        "SPX-LW130",
+    );
+    assert!(StrictSnapshot::capture("{}", &current, &changed, &policy, &[], &[]).is_err());
+}
+
+#[test]
+fn strict_delta_expands_the_bound_scalar_without_unrelated_bodies() {
+    let f = Fixture::new("delta-scalar");
+    let rev = revision(&f);
+    let set = LawSet::derive(&rev, "checked-v1", vec![module()]).unwrap();
+    let law = "calculator.divide.nonzero";
+    let p = policy(&set, law, RequiredLawEvidence::CompilerStatic);
+    let report = strict::derive(&rev, &set, &p, &[]).unwrap();
+    let state = workflow::StrictSnapshot::capture(&report, &rev, &set, &p, &[], &[]).unwrap();
+    let detail = state.expand(&rev, &set, state.id(), law, 4096).unwrap();
+    assert_eq!(wire(&detail)["goal"]["bindings"][1]["type"], "i64");
+    assert_eq!(wire(&detail)["goal"]["predicate"], "right != 0");
+    assert!(!detail.contains("left / right"));
+    assert_code(state.expand(&rev, &set, "stale", law, 4096), "SPX-LW104");
+    let other = policy(&set, law, RequiredLawEvidence::SmtSource);
+    assert_code(state.require_current(&rev, &set, &other), "SPX-LW104");
+}
+
+#[test]
+#[ignore = "measure five real helper edits at each of six densities"]
+fn strict_delta_five_edit_trace() {
+    let mut trace = Vec::new();
+    for density in [1, 2, 10, 25, 50, 100] {
+        let f = Fixture::new("delta-edits");
+        let current = revision(&f);
+        let mut group = architecture_module();
+        let mut requirements = BTreeMap::new();
+        let template = group.laws[0].clone();
+        group.laws = (0..100)
+            .map(|i| {
+                let mut def = template.clone();
+                def.law_id = format!("calculator.reach{i:03}");
+                if let LawSelector::ForbidReaches { claim_id, to, .. } = &mut def.selector {
+                    *claim_id = format!("rule-{i}");
+                    if i >= density {
+                        *to = "calculator.multiply".into();
+                    }
+                }
+                requirements.insert(def.law_id.clone(), RequiredLawEvidence::CompilerStatic);
+                def
+            })
+            .collect();
+        let baseline = LawSet::derive(&current, "checked-v1", vec![group.clone()]).unwrap();
+        let policy = StrictLawPolicy::new(baseline.clone(), requirements).unwrap();
+        let initial = strict::derive(&current, &baseline, &policy, &[]).unwrap();
+        let mut held =
+            workflow::StrictSnapshot::capture(&initial, &current, &baseline, &policy, &[], &[])
+                .unwrap();
+        let original = std::fs::read_to_string(f.source("src/core.spx")).unwrap();
+        let mut retained = wire(&held.full_verdicts(held.id(), 65536).unwrap())["rows"].clone();
+        let mut prior = BTreeMap::new();
+        for row in wire(&initial)["laws"].as_array().unwrap() {
+            prior.insert(
+                row["law_id"].as_str().unwrap().to_string(),
+                row["satisfied"].clone(),
+            );
+        }
+        for (index, body) in [
+            "divide(value, 1) < 0",
+            "divide(value, 2) < 0",
+            "value < 0",
+            "divide(value, 3) < 0",
+            "value < 0",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            f.0.write_source("src/core.spx", &original.replace("value < 0", body));
+            let rev = revision(&f);
+            let laws = LawSet::derive(&rev, "checked-v1", vec![group.clone()]).unwrap();
+            let report = strict::derive(&rev, &laws, &policy, &[]).unwrap();
+            let cold = wire(&report);
+            let now =
+                workflow::StrictSnapshot::capture(&report, &rev, &laws, &policy, &[], &[]).unwrap();
+            assert_eq!(cold["accepted"], body == "value < 0");
+            let mut ordinary = Vec::new();
+            for offset in [0, 50] {
+                ordinary.push(
+                    workflow::strict_summary(
+                        &report,
+                        &rev,
+                        &laws,
+                        &policy,
+                        &[],
+                        &[],
+                        offset,
+                        50,
+                        65536,
+                    )
+                    .unwrap(),
+                );
+            }
+            let mut delta = Vec::new();
+            let mut offset = 0;
+            loop {
+                let page = now
+                    .changes_from(&held, held.id(), now.id(), offset, 50, 65536)
+                    .unwrap();
+                let doc = wire(&page);
+                assert_eq!(doc["accepted"], cold["accepted"]);
+                assert_eq!(doc["counts"], cold["counts"]);
+                for row in doc["changes"].as_array().unwrap() {
+                    prior.insert(
+                        row["law_id"].as_str().unwrap().to_owned(),
+                        row["current"]["satisfied"].clone(),
+                    );
+                }
+                delta.push(page);
+                let Some(next) = doc["next_offset"].as_u64() else {
+                    break;
+                };
+                offset = next as usize;
+            }
+            for row in cold["laws"].as_array().unwrap() {
+                assert_eq!(prior[row["law_id"].as_str().unwrap()], row["satisfied"]);
+            }
+            if cold["accepted"] == false {
+                ordinary.push(
+                    workflow::strict_detail(
+                        &report,
+                        &rev,
+                        &laws,
+                        &policy,
+                        &[],
+                        &[],
+                        "calculator.reach000",
+                        65536,
+                    )
+                    .unwrap(),
+                );
+                delta.push(
+                    now.expand(&rev, &laws, now.id(), "calculator.reach000", 65536)
+                        .unwrap(),
+                );
+            }
+            let update = now.update_from(&held, held.id(), now.id(), 65536).unwrap();
+            let received = wire(&update);
+            assert_eq!(received["accepted"], cold["accepted"]);
+            assert_eq!(received["counts"], cold["counts"]);
+            assert_eq!(received["omitted"], 0);
+            if index == 0 && density == 100 {
+                assert_eq!(received["mode"], "replace");
+            }
+            if density == 1 || index == 1 {
+                assert_eq!(received["mode"], "patch");
+            }
+            if received["mode"] == "replace" {
+                retained = received["rows"].clone();
+            } else {
+                for id in received["removed"].as_array().unwrap() {
+                    retained
+                        .as_object_mut()
+                        .unwrap()
+                        .remove(id.as_str().unwrap());
+                }
+                for (id, row) in received["rows"].as_object().unwrap() {
+                    retained[id] = row.clone();
+                }
+            }
+            assert_eq!(
+                retained,
+                wire(&now.full_verdicts(now.id(), 65536).unwrap())["rows"]
+            );
+            for row in cold["laws"].as_array().unwrap() {
+                let key = row["law_id"].as_str().unwrap();
+                for (i, column) in ["satisfied", "failure", "obligation_id"].iter().enumerate() {
+                    assert_eq!(retained[key][i], row[*column]);
+                }
+            }
+            assert_code(
+                now.update_from(&held, "wrong", now.id(), 65536),
+                "SPX-LW104",
+            );
+            assert_code(
+                now.update_from(&held, held.id(), now.id(), update.len() - 1),
+                "SPX-LW130",
+            );
+            assert_eq!(
+                now.update_from(&held, held.id(), now.id(), update.len())
+                    .unwrap(),
+                update
+            );
+            if std::env::var_os("SEMAPRAX_PRINT_UPDATE_TRACE").is_some() {
+                println!(
+                    "UPDATE_TRACE {}",
+                    serde_json::json!({"density":density,"index":index,"update":update})
+                );
+            }
+            trace.push(serde_json::json!({"density":density,"index":index,"accepted":cold["accepted"],"ordinary":ordinary,"delta":delta}));
+            held = now;
+        }
+    }
+    if std::env::var_os("SEMAPRAX_PRINT_DELTA_TRACE").is_some() {
+        for row in trace {
+            println!("DELTA_TRACE {row}");
+        }
+    }
+}

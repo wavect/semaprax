@@ -532,3 +532,182 @@ test('no mutation-bearing route is shared: only the lens query is whitelisted', 
   assert.throws(() => lensQueryKey({ binary: at('bin', 'semaprax'), subject: at('m.spx'), project: false, cwd: root, args: patchArguments(at('m.spx'), at('p.spatch')), generation: 0 }), /only the lens query/);
   assert.throws(() => lensQueryKey({ binary: at('bin', 'semaprax'), subject: at('m.spx'), project: false, cwd: root, args: queryArguments(at('m.spx'), { calls: 'x' }), generation: 0 }), /only the lens query/);
 });
+
+function navigationFixture() {
+  const fs = require('node:fs'), os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spx-nav-'));
+  const file = path.join(root, 'main.spx');
+  const text = 'module demo;\n😀x\n';
+  fs.writeFileSync(file, text);
+  const doc = { uri: { scheme: 'file', fsPath: file }, version: 4, isDirty: false, getText: () => text };
+  const navigation = require('../navigation');
+  return { fs, root, file, text, doc, navigation, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+test('navigation source snapshots reject external edits and reopened editor identities', () => {
+  const f = navigationFixture();
+  try {
+    const snapshot = f.navigation.captureSource(f.fs, f.file, f.doc);
+    assert.ok(snapshot);
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, f.doc), true);
+    const sameVersion = { ...f.doc };
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, sameVersion), false);
+    f.fs.writeFileSync(f.file, f.text.replace('😀', 'xx'));
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, f.doc), false);
+    f.fs.unlinkSync(f.file);
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, f.doc), false);
+    assert.equal(f.navigation.captureSource(f.fs, f.file, f.doc), null);
+  } finally { f.cleanup(); }
+});
+
+test('navigation reveal refuses source drift at picker, open and show boundaries', async () => {
+  for (const stage of ['picker', 'open', 'show', 'reopen', 'buffer', 'version', 'editor']) {
+    const f = navigationFixture();
+    try {
+      const snapshot = f.navigation.captureSource(f.fs, f.file, f.doc);
+      let selected = false;
+      const docs = [f.doc];
+      const editor = { document: f.doc, set selection(value) { selected = true; }, revealRange() { selected = true; } };
+      const vscode = {
+        workspace: { textDocuments: docs, openTextDocument: async () => {
+          if (stage === 'version') f.doc.version++;
+          if (stage === 'editor') editor.document = { ...f.doc };
+          if (stage === 'open') f.fs.writeFileSync(f.file, 'changed during open');
+          if (stage === 'reopen') docs.splice(0, 1, { ...f.doc });
+          return docs[0];
+        } },
+        window: { showTextDocument: async () => {
+          if (stage === 'show') f.fs.writeFileSync(f.file, 'changed during show');
+          if (stage === 'buffer') f.doc.getText = () => 'different in-memory text';
+          return editor;
+        } },
+        Uri: { file: name => name }, Range: class { constructor(...args) { this.start = args.slice(0, 2); this.end = args.slice(2); } },
+        Selection: class { constructor(start, end) { this.start = start; this.end = end; } },
+        TextEditorRevealType: { InCenter: 0 }
+      };
+      if (stage === 'picker') f.fs.writeFileSync(f.file, 'changed during picker');
+      await assert.rejects(f.navigation.revealSnapshot(vscode, f.fs, f.file,
+        { startLine: 1, startColumn: 0, endLine: 1, endColumn: 2 }, snapshot), /changed/);
+      assert.equal(selected, false, stage);
+    } finally { f.cleanup(); }
+  }
+});
+
+test('navigation reveal opens an unchanged previously closed UTF-8 destination', async () => {
+  const f = navigationFixture();
+  try {
+    const snapshot = f.navigation.captureSource(f.fs, f.file, null);
+    const docs = [];
+    let selected = false;
+    const editor = { document: f.doc, set selection(value) { selected = true; }, revealRange() {} };
+    const vscode = {
+      workspace: { textDocuments: docs, openTextDocument: async () => { docs.push(f.doc); return f.doc; } },
+      window: { showTextDocument: async () => editor }, Uri: { file: name => name },
+      Range: class { constructor(...args) { this.start = args.slice(0, 2); this.end = args.slice(2); } },
+      Selection: class {}, TextEditorRevealType: { InCenter: 0 }
+    };
+    await f.navigation.revealSnapshot(vscode, f.fs, f.file,
+      { startLine: 1, startColumn: 0, endLine: 1, endColumn: 2 }, snapshot);
+    assert.equal(selected, true);
+  } finally { f.cleanup(); }
+});
+
+test('standalone overlapping lens work is shared only for the same saved bytes', () => {
+  const { lensSnapshotKey } = require('../navigation');
+  const first = lensSnapshotKey('query', false, Buffer.from('one'));
+  assert.equal(first, lensSnapshotKey('query', false, Buffer.from('one')));
+  assert.notEqual(first, lensSnapshotKey('query', false, Buffer.from('two')));
+  assert.equal(lensSnapshotKey('project-query', true, Buffer.from('one')),
+    lensSnapshotKey('project-query', true, Buffer.from('two')));
+});
+
+test('Rust hover and candidate inputs bind both saved source and selected index', () => {
+  const f = navigationFixture();
+  try {
+    const index = path.join(f.root, 'rust-index.json');
+    f.fs.writeFileSync(index, '{"items":[]}');
+    const snap = f.navigation.captureRustInputs(f.fs, f.file, f.doc, index);
+    assert.ok(snap);
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, index), true);
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, { ...f.doc }, index), false);
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, undefined), false);
+    f.fs.writeFileSync(index, '{"items":[1]}');
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, index), false);
+    f.fs.writeFileSync(index, '{"items":[]}');
+    f.fs.writeFileSync(f.file, f.text.replace('😀', 'xx'));
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, index), false);
+    f.fs.unlinkSync(index);
+    assert.equal(f.navigation.captureRustInputs(f.fs, f.file, f.doc, index), null);
+  } finally { f.cleanup(); }
+});
+
+test('outline and declaration hover use exact UTF-16 name spans in source order', () => {
+  const { outlineRecords, declarationAt } = require('../navigation');
+  const file = at('project','main.spx');
+  const bytes = Buffer.from('😀 zebra\r\nalpha\n');
+  const index = new SourceIndex(bytes);
+  const zebra = { id:'id.zebra', name:'zebra', kind:'function', signature:'fn zebra() -> i64', file,
+    location:{ start:5, end:10 } };
+  const alpha = { id:'id.alpha', name:'alpha', kind:'record', signature:'record alpha', file,
+    location:{ start:12, end:17 } };
+  const other = { ...zebra, id:'other', file:at('project','other.spx') };
+  const rows = outlineRecords({ matches:[alpha, other, zebra] }, file, index);
+  assert.deepEqual(rows.map(row => row.id), ['id.zebra','id.alpha']);
+  assert.deepEqual(rows[0].range, { startLine:0, startColumn:3, endLine:0, endColumn:8 });
+  assert.equal(declarationAt(rows, {line:0, character:3}).id, 'id.zebra');
+  assert.equal(declarationAt(rows, {line:0, character:8}), null);
+  assert.equal(declarationAt(rows, {line:1, character:2}).id, 'id.alpha');
+  assert.equal(declarationAt(rows, {line:0, character:0}), null);
+});
+
+test('outline fails closed on malformed, duplicate and overlapping known declaration rows', () => {
+  const { outlineRecords } = require('../navigation');
+  const file = at('main.spx'), bytes = Buffer.from('😀 zebra\r\nalpha\n'), index = new SourceIndex(bytes);
+  const row = { id:'a', name:'zebra', kind:'function', signature:'fn zebra()', location:{ start:5, end:10 } };
+  assert.equal(outlineRecords({ matches:[row, {...row}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[row, {...row,id:'b'}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[{...row,location:{start:1,end:4}}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[{...row,name:'different'}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[{...row,location:{start:5,end:999}}] }, file, index), null);
+  assert.deepEqual(outlineRecords({ matches:[{...row,kind:'future-kind'}] }, file, index), []);
+});
+
+test('declaration query parsers reject duplicate nested identity fields', () => {
+  const original = JSON.stringify(result);
+  const duplicated = original.replace('"name":"main"', '"name":"main","\\u006eame":"other"');
+  assert.notEqual(duplicated, original);
+  assert.equal(parseQueryResult(duplicated), null);
+});
+
+
+test('dirty outline rows retain identity, effect and contract lens data', () => {
+  const { outlineRecords, outlineLensRecords } = require('../navigation');
+  const file = '/tmp/lens.spx', bytes = Buffer.from('😀 main');
+  const rows = outlineRecords({ matches: [{ file, id: 'app.main', name: 'main', kind: 'function', persistent: true,
+    effects: ['io'], signature: 'fn main()\nrequires true\nensures true', location: { start: 5, end: 9 } }] }, file, new SourceIndex(bytes));
+  const lenses = outlineLensRecords(rows);
+  assert.deepEqual(lenses.map(lens => lens.title), ['@id app.main', 'uses { io }', 'requires 1 · ensures 1']);
+  assert.deepEqual(lenses[0].range, { startLine: 0, startColumn: 3, endLine: 0, endColumn: 7 });
+});
+
+test('only project lenses admit the explicit inspection route and it has an independent key', () => {
+  const subject = at('calculator', 'semaprax.toml');
+  const args = queryArguments(subject, {}, true);
+  assert.deepEqual(args, ['query', subject, '--inspect-project', '--json']);
+  assert.notEqual(lensKey({ args }), lensKey());
+  assert.throws(() => lensKey({ args, project: false }), /only the lens query/);
+  assert.throws(() => lensKey({ args: queryArguments(subject, { calls: 'x' }, true) }), /only the lens query/);
+});
+
+test('project query v2 is reserved for results containing law declarations', () => {
+  const item = JSON.parse(projectText);
+  const parse = () => parseProjectQueryResult(JSON.stringify(item), projectRoot);
+  item.schema = 'semaprax.project-query.v2';
+  assert.equal(parse(), null);
+  item.matches[0].kind = 'law';
+  assert.equal(parse().schema, item.schema);
+  item.schema = 'semaprax.project-query.v1';
+  assert.equal(parse(), null);
+  item.schema = 'semaprax.project-query.v3';
+  assert.equal(parse(), null);
+});

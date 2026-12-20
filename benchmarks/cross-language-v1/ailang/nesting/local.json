@@ -1,0 +1,520 @@
+{
+  "batch": {
+    "individual_response_bytes": 1878,
+    "individual_source_bytes": 17850,
+    "individual_wall_ns": [
+      4922389793,
+      3529107417
+    ],
+    "items": 12,
+    "request": "sha256:00dad77aabf84fc54bd21148245f10f823a63c4c620ea7808ef89b10a1b771ae",
+    "request_bytes": 17989,
+    "response": "sha256:2ad98eafeab673bd9e1dd31b13e4eb8ffd57dfc798648b6bd920873bcac2b325",
+    "response_bytes": 3283,
+    "wall_ns": [
+      454852834,
+      456300666
+    ]
+  },
+  "rows": [
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 169,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:1c8ef75a96218988e0bd75fa2ee029ec014c71c47530042ccd4c2ddc97bc053f"
+        },
+        "compiler": {
+          "bytes": 246,
+          "outcome": "accepted",
+          "response": "sha256:67fd73fe536e3ae05c34986b458a11e0867729eb9fba68b3931eaff2dcc714db",
+          "response_bytes": 126,
+          "source": "sha256:a0b92cd4acc75b95dcbaaba833b6a7ebe83b82809cdff31108a47f34bc168a46"
+        },
+        "previous": {
+          "bytes": 246,
+          "outcome": "accepted",
+          "response": "sha256:67fd73fe536e3ae05c34986b458a11e0867729eb9fba68b3931eaff2dcc714db",
+          "response_bytes": 126,
+          "source": "sha256:a0b92cd4acc75b95dcbaaba833b6a7ebe83b82809cdff31108a47f34bc168a46"
+        }
+      },
+      "n": 4,
+      "shape": "width",
+      "wall_ns": {
+        "ailang": [
+          46741500,
+          23230208
+        ],
+        "compiler": [
+          1783076291,
+          394219083
+        ],
+        "previous": [
+          390502542,
+          330436375
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 1243,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:2da48954bfd6af8eff60d84d8b35133b84037cd71a859a82740669ed99e94c8e"
+        },
+        "compiler": {
+          "bytes": 1320,
+          "outcome": "accepted",
+          "response": "sha256:3339a3652b697d20b1748fd7fcca7cc45f1d83fdcab39c13b3852483091349ad",
+          "response_bytes": 126,
+          "source": "sha256:92a90a3e412431d71e08a5b090dc76530f9f78a65b3fb94d0ac5f0045ff39b36"
+        },
+        "previous": {
+          "bytes": 1320,
+          "outcome": "accepted",
+          "response": "sha256:3339a3652b697d20b1748fd7fcca7cc45f1d83fdcab39c13b3852483091349ad",
+          "response_bytes": 126,
+          "source": "sha256:92a90a3e412431d71e08a5b090dc76530f9f78a65b3fb94d0ac5f0045ff39b36"
+        }
+      },
+      "n": 64,
+      "shape": "width",
+      "wall_ns": {
+        "ailang": [
+          46603625,
+          48487208
+        ],
+        "compiler": [
+          390927167,
+          390574917
+        ],
+        "previous": [
+          387902083,
+          390679625
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 2404,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:5c0a737638250ea8df952e9d932b091d69bd5b1167a89c6b003a90ba8bc8bdf6"
+        },
+        "compiler": {
+          "bytes": 2481,
+          "outcome": "accepted",
+          "response": "sha256:44d0b8c17b014d6f86b861e908462f1dfe0f8eddeae549cb90de53743e6e5b5f",
+          "response_bytes": 126,
+          "source": "sha256:aeb4b453cfc0324ebfed61c1ba8168222ddc885f04deb5fb86ede0fedf523bc0"
+        },
+        "previous": {
+          "bytes": 2481,
+          "outcome": "accepted",
+          "response": "sha256:44d0b8c17b014d6f86b861e908462f1dfe0f8eddeae549cb90de53743e6e5b5f",
+          "response_bytes": 126,
+          "source": "sha256:aeb4b453cfc0324ebfed61c1ba8168222ddc885f04deb5fb86ede0fedf523bc0"
+        }
+      },
+      "n": 127,
+      "shape": "width",
+      "wall_ns": {
+        "ailang": [
+          47459584,
+          48432000
+        ],
+        "compiler": [
+          382732667,
+          385042500
+        ],
+        "previous": [
+          390446875,
+          390825375
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 2423,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:f68fab7ee7b41b863bd3aedd427cf8fc72ef5fb10ee38dc809f2447aa7631a6f"
+        },
+        "compiler": {
+          "bytes": 2500,
+          "outcome": "accepted",
+          "response": "sha256:ed3de4aba304de21fc93e5dbf85c16628645ad7e374f3a55cfaaaaf42cf322ec",
+          "response_bytes": 126,
+          "source": "sha256:2f6edd8b84ce0c85fdfa047473fa13838eccc4b52e64510c74741a1254383355"
+        },
+        "previous": {
+          "bytes": 2500,
+          "outcome": "accepted",
+          "response": "sha256:ed3de4aba304de21fc93e5dbf85c16628645ad7e374f3a55cfaaaaf42cf322ec",
+          "response_bytes": 126,
+          "source": "sha256:2f6edd8b84ce0c85fdfa047473fa13838eccc4b52e64510c74741a1254383355"
+        }
+      },
+      "n": 128,
+      "shape": "width",
+      "wall_ns": {
+        "ailang": [
+          48001792,
+          46289959
+        ],
+        "compiler": [
+          390791666,
+          383343333
+        ],
+        "previous": [
+          390420167,
+          390583125
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 2442,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:6561a97a1fa2b8adb87897daa64db4297589a19388ffe8c669f2412f6f5defba"
+        },
+        "compiler": {
+          "bytes": 2519,
+          "outcome": "accepted",
+          "response": "sha256:57ef549ffc15096176cfac8847de3eb63e1700de31c93195d1e457da917381d7",
+          "response_bytes": 126,
+          "source": "sha256:db42ada82c4a4d8a13d33d94ea47e7fb1bdb48c70aa7e6e67b918c01a77c2a31"
+        },
+        "previous": {
+          "bytes": 2519,
+          "outcome": "SPX-P207",
+          "response": "sha256:61f8e23f1e80b011aed60aa2a98c99d30af7accef70d2dd57f0ecd8c1c618f60",
+          "response_bytes": 252,
+          "source": "sha256:db42ada82c4a4d8a13d33d94ea47e7fb1bdb48c70aa7e6e67b918c01a77c2a31"
+        }
+      },
+      "n": 129,
+      "shape": "width",
+      "wall_ns": {
+        "ailang": [
+          48062333,
+          47215583
+        ],
+        "compiler": [
+          390240875,
+          390850584
+        ],
+        "previous": [
+          12353375,
+          12780250
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 3031,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:7c19cd648137d966441aaf9f055aeb4fe628c43e6e0dbdb6b6064f8cd3548807"
+        },
+        "compiler": {
+          "bytes": 3108,
+          "outcome": "accepted",
+          "response": "sha256:b788f6cd0238e01ccb0ce952c2269ad6e0590395ae3273f000bbe4c57e8332c6",
+          "response_bytes": 126,
+          "source": "sha256:92092898a1b46cea97cbd3e75bd5fcf1867c75a80a41f40b0703a90f01efefff"
+        },
+        "previous": {
+          "bytes": 3108,
+          "outcome": "SPX-P207",
+          "response": "sha256:83aab3ff3696b850df435bc4507ab68aa1b62a37e7b85879af95b64f141c0c37",
+          "response_bytes": 252,
+          "source": "sha256:92092898a1b46cea97cbd3e75bd5fcf1867c75a80a41f40b0703a90f01efefff"
+        }
+      },
+      "n": 160,
+      "shape": "width",
+      "wall_ns": {
+        "ailang": [
+          46831917,
+          48061375
+        ],
+        "compiler": [
+          382658834,
+          390855084
+        ],
+        "previous": [
+          12346250,
+          12778416
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 95,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:c1d6923298ad1e82399e9a8f258a2bacf84a05d89711dedbc014518dc68b196c"
+        },
+        "compiler": {
+          "bytes": 162,
+          "outcome": "accepted",
+          "response": "sha256:9e3002fd5c7d9a097fd31fda58d4e6d3eb52f4512f5423f97f618139c106d49f",
+          "response_bytes": 126,
+          "source": "sha256:b21975a8ffa8a3e9234ad5b40710ef007b0f1608f048314ecc0cd30cc56efc45"
+        },
+        "previous": {
+          "bytes": 162,
+          "outcome": "accepted",
+          "response": "sha256:9e3002fd5c7d9a097fd31fda58d4e6d3eb52f4512f5423f97f618139c106d49f",
+          "response_bytes": 126,
+          "source": "sha256:b21975a8ffa8a3e9234ad5b40710ef007b0f1608f048314ecc0cd30cc56efc45"
+        }
+      },
+      "n": 4,
+      "shape": "depth",
+      "wall_ns": {
+        "ailang": [
+          24102791,
+          48391084
+        ],
+        "compiler": [
+          390671417,
+          390784333
+        ],
+        "previous": [
+          390487292,
+          390775791
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 575,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:4b1492730275f01d339cacb457104166945ba9a53f278b214e8c308bfcb55c75"
+        },
+        "compiler": {
+          "bytes": 642,
+          "outcome": "accepted",
+          "response": "sha256:28592027318f8c2fed32dd33a9b7a7300b74397d945e83585e8089133aa1b6f8",
+          "response_bytes": 126,
+          "source": "sha256:e7f4e9f45f077a5132847f776500baac23d1ce26f4f2881705fff8ace6234c5a"
+        },
+        "previous": {
+          "bytes": 642,
+          "outcome": "accepted",
+          "response": "sha256:28592027318f8c2fed32dd33a9b7a7300b74397d945e83585e8089133aa1b6f8",
+          "response_bytes": 126,
+          "source": "sha256:e7f4e9f45f077a5132847f776500baac23d1ce26f4f2881705fff8ace6234c5a"
+        }
+      },
+      "n": 64,
+      "shape": "depth",
+      "wall_ns": {
+        "ailang": [
+          48149042,
+          48321125
+        ],
+        "compiler": [
+          383787334,
+          390634000
+        ],
+        "previous": [
+          390534416,
+          389266833
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 1079,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:94b6d039ed1bbddfced2c48e0a1e159effec774a4796ddb46422d79a8469dc60"
+        },
+        "compiler": {
+          "bytes": 1146,
+          "outcome": "accepted",
+          "response": "sha256:96df4c373ece2d131049df0b4278b429c7eb70b27fb80b731a7c7a6247278803",
+          "response_bytes": 126,
+          "source": "sha256:45e9a66cb13e63cef89565790155b8ca01698701f2e81fee8d6121e5cff54e59"
+        },
+        "previous": {
+          "bytes": 1146,
+          "outcome": "accepted",
+          "response": "sha256:96df4c373ece2d131049df0b4278b429c7eb70b27fb80b731a7c7a6247278803",
+          "response_bytes": 126,
+          "source": "sha256:45e9a66cb13e63cef89565790155b8ca01698701f2e81fee8d6121e5cff54e59"
+        }
+      },
+      "n": 127,
+      "shape": "depth",
+      "wall_ns": {
+        "ailang": [
+          41440750,
+          48211875
+        ],
+        "compiler": [
+          390734250,
+          376894583
+        ],
+        "previous": [
+          390022959,
+          384649042
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 1087,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:689a1b526cb7e2ecc70312121077af0c727e096c2e45a8d6dccb6c28f87483fd"
+        },
+        "compiler": {
+          "bytes": 1154,
+          "outcome": "SPX-P207",
+          "response": "sha256:25f62e65a842200653c6a714603c488cfe053cc44932bca0326eee3ba00dd2a6",
+          "response_bytes": 247,
+          "source": "sha256:6af2c8627a30f6ee57a33be6ceb507b4153ee29c31d466445c819606b7119893"
+        },
+        "previous": {
+          "bytes": 1154,
+          "outcome": "SPX-P207",
+          "response": "sha256:25f62e65a842200653c6a714603c488cfe053cc44932bca0326eee3ba00dd2a6",
+          "response_bytes": 247,
+          "source": "sha256:6af2c8627a30f6ee57a33be6ceb507b4153ee29c31d466445c819606b7119893"
+        }
+      },
+      "n": 128,
+      "shape": "depth",
+      "wall_ns": {
+        "ailang": [
+          47047792,
+          47558459
+        ],
+        "compiler": [
+          12263209,
+          12010167
+        ],
+        "previous": [
+          12327584,
+          12129041
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 1095,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:f72006c09c662d6add36870745a8571ffeec59674ad574574c907bffe59ae971"
+        },
+        "compiler": {
+          "bytes": 1162,
+          "outcome": "SPX-P207",
+          "response": "sha256:8456875e8bebcf7d70f86bbb05996bf91edf148e6659b50edc30ab3072aa3590",
+          "response_bytes": 247,
+          "source": "sha256:d4e86c73b38c0fb00a6dd8f7fa6eb50736dcb7be288ac0b40b441b8f441a12cc"
+        },
+        "previous": {
+          "bytes": 1162,
+          "outcome": "SPX-P207",
+          "response": "sha256:8456875e8bebcf7d70f86bbb05996bf91edf148e6659b50edc30ab3072aa3590",
+          "response_bytes": 247,
+          "source": "sha256:d4e86c73b38c0fb00a6dd8f7fa6eb50736dcb7be288ac0b40b441b8f441a12cc"
+        }
+      },
+      "n": 129,
+      "shape": "depth",
+      "wall_ns": {
+        "ailang": [
+          48165959,
+          47519500
+        ],
+        "compiler": [
+          12288917,
+          11984958
+        ],
+        "previous": [
+          12409500,
+          12063583
+        ]
+      }
+    },
+    {
+      "checks": {
+        "ailang": {
+          "bytes": 1343,
+          "outcome": "accepted",
+          "response": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe",
+          "response_bytes": 80,
+          "source": "sha256:9c87bba191ba9df404991a6d9491545b51bc6c16fb7738b502dd3288d4b355e5"
+        },
+        "compiler": {
+          "bytes": 1410,
+          "outcome": "SPX-P207",
+          "response": "sha256:35d8f2cf80134ef8edba129f5a7582d453ccfe066af59f9215dac1884c6261b9",
+          "response_bytes": 250,
+          "source": "sha256:cc8b17c2984991c4f37bc6b2ce7b2ef47e314db7f98bf9bdf2d2171152d056a0"
+        },
+        "previous": {
+          "bytes": 1410,
+          "outcome": "SPX-P207",
+          "response": "sha256:35d8f2cf80134ef8edba129f5a7582d453ccfe066af59f9215dac1884c6261b9",
+          "response_bytes": 250,
+          "source": "sha256:cc8b17c2984991c4f37bc6b2ce7b2ef47e314db7f98bf9bdf2d2171152d056a0"
+        }
+      },
+      "n": 160,
+      "shape": "depth",
+      "wall_ns": {
+        "ailang": [
+          46838333,
+          47252209
+        ],
+        "compiler": [
+          12217166,
+          11913875
+        ],
+        "previous": [
+          10852250,
+          11822334
+        ]
+      }
+    }
+  ],
+  "schema": "semaprax.ailang-nesting.v1",
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:eea4bb78d9fc2b8d563fe4804cc4f02b280c8f42684b8fcfa377cb14f73b90b3",
+    "previous": "sha256:a270216da7620b12633f4540490b1c99452142d4c156cec59b21475053ff9f32",
+    "script": "sha256:ffc7d3cc14e02039c97940074779be080b8973662065388b639456d2e24899cd"
+  }
+}

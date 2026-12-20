@@ -1,0 +1,166 @@
+{
+  "checks": [
+    "independent_pin",
+    "closed_inputs",
+    "fresh_rebuild",
+    "graph",
+    "abi",
+    "exact_bytes",
+    "kernel",
+    "interpreter_and_node",
+    "release_build_identity"
+  ],
+  "corrupt_pack_cases": 9,
+  "inventory_sha256": "39f918c8607a0ce3378c17dda09262c5af3ff1e9379a70229148d5d61b3fbfc0",
+  "replay": {
+    "abi": {
+      "functions": [
+        {
+          "parameters": [
+            "i64",
+            "i64"
+          ],
+          "result": "i64",
+          "stable_id": "app.t.shifted",
+          "wasm_export": "spx_scalar_6170702e742e73686966746564"
+        }
+      ],
+      "schema": "semaprax.wasm-scalar.v1"
+    },
+    "adapter": {
+      "package.json": "0492eeec36bd77d7753a63a74914c10b9f49086dc6cc5ee2d6834dbc17fb9453",
+      "semaprax.bindings.js": "f8404753627afaee2cd08934a1176ae2a8ad440acfb060a96583a04aa8896a32",
+      "semaprax.js": "d893bf82551c6bba4f50fee7406f1852e6f7e0189a49758fe6af6046ed7729ed"
+    },
+    "artifact_sha256": "b8c9bf98662bebcc2d201f759f59e028d2379c8d0a0c7cdf34e3a98ba92c8a0b",
+    "assumptions": [
+      "reviewed source model",
+      "closed Wasm blocks",
+      "checked synchronous non-reentrant imports"
+    ],
+    "compiler": {
+      "commit": "d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd",
+      "maturity": "beta",
+      "rust_min": "1.88",
+      "schema": "semaprax.version.v1",
+      "version": "0.10.1"
+    },
+    "controls": true,
+    "graph_sha256": "0e98c1dd32c7cbd59bdb264b6694d611803b8a4e3efb1b1312889422e624ed2b",
+    "inputs": {
+      "Refinement.lean": "d3e0dc4b614e35e6de44bfb693df36a1266b9adc7ee242398461b2cc91bf2b35",
+      "observe.mjs": "96c92b6a6df7b2d37140a44b29e9600d53d7c29eab0b337d6b5f236544eb947d",
+      "shifted.lean.golden": "eb84489d2a290bf5f6cd230fd7bb23a9248fe3c9e93ff025dee0ae2135700b18",
+      "shifted.spx": "bcf36067da06348cb1821902add17424177467fa5f6484445b5420540a2e576f"
+    },
+    "kernel": "Lean (version 4.34.0, x86_64-unknown-linux-gnu, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+    "node_version": "v22.23.5",
+    "observations": [
+      [
+        [
+          "0",
+          "0"
+        ],
+        "0"
+      ],
+      [
+        [
+          "1",
+          "2"
+        ],
+        "3"
+      ],
+      [
+        [
+          "1000",
+          "1000"
+        ],
+        "2000"
+      ],
+      [
+        [
+          "-1",
+          "0"
+        ],
+        [
+          "semaprax.contract.v1",
+          1
+        ]
+      ],
+      [
+        [
+          "0",
+          "-1"
+        ],
+        [
+          "semaprax.contract.v1",
+          1
+        ]
+      ],
+      [
+        [
+          "1001",
+          "1"
+        ],
+        [
+          "semaprax.contract.v1",
+          1
+        ]
+      ],
+      [
+        [
+          "1",
+          "1001"
+        ],
+        [
+          "semaprax.contract.v1",
+          1
+        ]
+      ],
+      [
+        [
+          "-9223372036854775808",
+          "0"
+        ],
+        [
+          "semaprax.contract.v1",
+          1
+        ]
+      ],
+      [
+        [
+          "0",
+          "9223372036854775807"
+        ],
+        [
+          "semaprax.contract.v1",
+          1
+        ]
+      ]
+    ],
+    "origin": "caller_supplied",
+    "proof": {
+      "document_sha256": "435e2bf647fef9d098af7772737f960676adef1f4b35c7e5cf287541d4e4d6cc",
+      "kernel": [
+        "'Shifted.exactCode' does not depend on any axioms",
+        "'Shifted.refinement' depends on axioms: [propext, Quot.sound]",
+        "'Shifted.disposition' depends on axioms: [propext, Classical.choice, Quot.sound]",
+        "'Shifted.success' depends on axioms: [propext, Quot.sound]",
+        "'Shifted.failure' depends on axioms: [propext, Quot.sound]",
+        "'SemapraxExport.spx_app_2et_2eshifted_range_0' depends on axioms: [propext, Classical.choice, Quot.sound]",
+        "'SemapraxExport.spx_app_2et_2eshifted_ensures_0' depends on axioms: [propext, Quot.sound]"
+      ]
+    },
+    "proof_ns": 918066924,
+    "publication_authority": false,
+    "schema": "semaprax.shifted-consumer.v1",
+    "subject": "sha256:d8b4fbed4a598bf89a7ae5d5654edee31467cead6cb562fc84d3735486b5f53e",
+    "tests": 9,
+    "tools": {
+      "compiler": "ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59",
+      "lean": "e8baaa71855a616dc351028f3ad2200051b0671f423a1696a100e809302d5550",
+      "node": "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd"
+    }
+  },
+  "schema": "semaprax.shifted.offline.v1"
+}

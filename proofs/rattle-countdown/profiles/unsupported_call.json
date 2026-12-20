@@ -1,0 +1,10 @@
+{
+  "schema": "semaprax.rattle-countdown.profile.v1",
+  "function": "countdown.helper",
+  "counter": "n",
+  "accumulator": "total",
+  "invariant": [
+    {"name": "counter_nonnegative", "term": [">=", ["var", "n"], ["int", 0]]}
+  ],
+  "rank": ["var", "n"]
+}

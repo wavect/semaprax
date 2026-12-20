@@ -1,0 +1,320 @@
+{
+  "authority": "none",
+  "format": "otool",
+  "option": "-tvV",
+  "rows": [
+    {
+      "arm": "semaprax",
+      "binary_sha256": "sha256:06b81afe439e5035893a96471ef20e1d8eeecd8a2010ea2b63f060689ba63df6",
+      "build": [
+        "compiler",
+        "build",
+        "program.spx",
+        "--target",
+        "native",
+        "-o",
+        "app"
+      ],
+      "checksum": 220778,
+      "iterations": 250000,
+      "listing": {
+        "bytes": 2399,
+        "instructions": 60,
+        "literal_words": 0,
+        "mnemonics": {
+          "bl": 1,
+          "blr": 0,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 0,
+          "sdiv": 0,
+          "udiv": 1
+        },
+        "sha256": "sha256:ccda99c446b26f6e1d28d29dced4d8654fc9f88ffb5e6606bcc3c63ad19913f6"
+      },
+      "output_sha256": "sha256:b9d3d3b7565566f7fc18b3bb2f911f7d9a538850605d6139faa85774c8e30d43",
+      "source_sha256": "sha256:f1a563ed0ae89f74329f6178c7378270eb5e0c2b5dc287ec986b74b3ba2e8177",
+      "workload": "gcd"
+    },
+    {
+      "arm": "kodo",
+      "binary_sha256": "sha256:8ac9eed16229417913b5b2287704829e6e637c65c99f5944677b29581407e0ae",
+      "build": [
+        "kodoc",
+        "build",
+        "program.ko",
+        "-o",
+        "app"
+      ],
+      "checksum": 220778,
+      "iterations": 250000,
+      "listing": {
+        "bytes": 96744173,
+        "instructions": 2179057,
+        "literal_words": 15,
+        "mnemonics": {
+          "bl": 168983,
+          "blr": 1776,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 4933,
+          "sdiv": 361,
+          "udiv": 1266
+        },
+        "sha256": "sha256:c311ef55b909f65c4db7a3ba432adc438e8c91cd2313f2597aff5e6b420bff0d"
+      },
+      "output_sha256": "sha256:b9d3d3b7565566f7fc18b3bb2f911f7d9a538850605d6139faa85774c8e30d43",
+      "source_sha256": "sha256:2b0647868fd2ace18e8f3b31f648dea7dedf07c4b9d7699474ab6b97e5c20298",
+      "workload": "gcd"
+    },
+    {
+      "arm": "semaprax",
+      "binary_sha256": "sha256:a144f185025f0fb1a2219dcbb1dd03706cb92a1ffd6d8b3dcd14ed46e5ffb311",
+      "build": [
+        "compiler",
+        "build",
+        "program.spx",
+        "--target",
+        "native",
+        "-o",
+        "app"
+      ],
+      "checksum": 836284,
+      "iterations": 250000,
+      "listing": {
+        "bytes": 16933,
+        "instructions": 406,
+        "literal_words": 0,
+        "mnemonics": {
+          "bl": 29,
+          "blr": 0,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 1,
+          "sdiv": 0,
+          "udiv": 0
+        },
+        "sha256": "sha256:08aa950bf37026fb0f291945fb2710068a95076f6a085e24c6deb9d8cee38ca1"
+      },
+      "output_sha256": "sha256:011d23f6089d12d00690fa13e499bac11a9950baa36f86f625aeb72a100887b2",
+      "source_sha256": "sha256:d52637010cdaecd875f632fb3dcb565893b64229ddbba7f95996ca5a7d15d5b2",
+      "workload": "fib"
+    },
+    {
+      "arm": "kodo_iterative",
+      "binary_sha256": "sha256:27d4d683c30ca2902f1190127003173d875d0653371946931a86300def23a5eb",
+      "build": [
+        "kodoc",
+        "build",
+        "program.ko",
+        "-o",
+        "app"
+      ],
+      "checksum": 836284,
+      "iterations": 250000,
+      "listing": {
+        "bytes": 96754181,
+        "instructions": 2179057,
+        "literal_words": 15,
+        "mnemonics": {
+          "bl": 168983,
+          "blr": 1777,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 4933,
+          "sdiv": 359,
+          "udiv": 1266
+        },
+        "sha256": "sha256:0539977eb74211eae1f2810c7f7eb1484ee2061411d4e99bb6e1e1b251c646d9"
+      },
+      "output_sha256": "sha256:011d23f6089d12d00690fa13e499bac11a9950baa36f86f625aeb72a100887b2",
+      "source_sha256": "sha256:ff69cb4b4753ce3dd6ab8089e35765a95688d11fa92dd49113a648d111eff002",
+      "workload": "fib"
+    },
+    {
+      "arm": "semaprax",
+      "binary_sha256": "sha256:b74097d89d20bee0e810c1124e36e078a61befd4fc4efb71c3e34ea9b5a91002",
+      "build": [
+        "compiler",
+        "build",
+        "program.spx",
+        "--target",
+        "native",
+        "-o",
+        "app"
+      ],
+      "checksum": 633235,
+      "iterations": 2500,
+      "listing": {
+        "bytes": 16883,
+        "instructions": 404,
+        "literal_words": 0,
+        "mnemonics": {
+          "bl": 29,
+          "blr": 0,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 1,
+          "sdiv": 0,
+          "udiv": 0
+        },
+        "sha256": "sha256:236a722b1e626f97b8836fe124897f3e8c9f234c2831d9807ae1a5da2e00bebe"
+      },
+      "output_sha256": "sha256:295ac165ba2cab7dcbeef17785e97ca87ec042f90e47d9c0fb8dc3ce36268a4e",
+      "source_sha256": "sha256:3c2db121f82629cdbe24b1dfa6e41697e1b77daf0e9899be6cc41233a653bc84",
+      "workload": "fib_recursive"
+    },
+    {
+      "arm": "kodo",
+      "binary_sha256": "sha256:4cc756f65a61bfd31d9b83914de5ecb866682519563068feb178d936529feadd",
+      "build": [
+        "kodoc",
+        "build",
+        "program.ko",
+        "-o",
+        "app"
+      ],
+      "checksum": 633235,
+      "iterations": 2500,
+      "listing": {
+        "bytes": 96744428,
+        "instructions": 2179057,
+        "literal_words": 15,
+        "mnemonics": {
+          "bl": 168985,
+          "blr": 1778,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 4933,
+          "sdiv": 359,
+          "udiv": 1266
+        },
+        "sha256": "sha256:d8aa55c9e00f7c0d81044710333b4fb69ec817e0d4537a7e280787652130c83d"
+      },
+      "output_sha256": "sha256:295ac165ba2cab7dcbeef17785e97ca87ec042f90e47d9c0fb8dc3ce36268a4e",
+      "source_sha256": "sha256:ad1422bb329b92378d79a910be7527615dba4d558b6b8734407a2fba37f3a425",
+      "workload": "fib_recursive"
+    },
+    {
+      "arm": "semaprax_original",
+      "binary_sha256": "sha256:ec935386eed65d59de4eaac78dd1ccdab76fa06984979e3354bb0184dd9209d2",
+      "build": [
+        "compiler",
+        "build",
+        "program.spx",
+        "--target",
+        "native",
+        "-o",
+        "app"
+      ],
+      "checksum": 557524,
+      "iterations": 250000,
+      "listing": {
+        "bytes": 33359,
+        "instructions": 829,
+        "literal_words": 0,
+        "mnemonics": {
+          "bl": 59,
+          "blr": 0,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 1,
+          "sdiv": 1,
+          "udiv": 0
+        },
+        "sha256": "sha256:747b31e7e739361281f49cc5715947a5a364417bebe950c89dbde62b78624c1c"
+      },
+      "output_sha256": "sha256:755857e5af4c9579d6e5a90205476ff8edb7b0f31b3b9369f45dbbc4c2865721",
+      "source_sha256": "sha256:6b20b0e3f35f4b698422b421ef38835bdf756fb3591302f348cecdaa8d95d602",
+      "workload": "sqrt"
+    },
+    {
+      "arm": "semaprax_alternative",
+      "binary_sha256": "sha256:473a0b2d41cdeb60e28ddf678f938391b7971ea4768a67a94446b6f5afcbad84",
+      "build": [
+        "compiler",
+        "build",
+        "program.spx",
+        "--target",
+        "native",
+        "-o",
+        "app"
+      ],
+      "checksum": 557524,
+      "iterations": 250000,
+      "listing": {
+        "bytes": 31833,
+        "instructions": 789,
+        "literal_words": 0,
+        "mnemonics": {
+          "bl": 55,
+          "blr": 0,
+          "call": 0,
+          "callq": 0,
+          "idiv": 0,
+          "idivq": 0,
+          "imul": 0,
+          "imulq": 0,
+          "mul": 1,
+          "sdiv": 1,
+          "udiv": 0
+        },
+        "sha256": "sha256:b1761f95632e8d1e5a3b746fa54769c1bbee9da35ad2fb60256984d93def4f66"
+      },
+      "output_sha256": "sha256:755857e5af4c9579d6e5a90205476ff8edb7b0f31b3b9369f45dbbc4c2865721",
+      "source_sha256": "sha256:27d07a4def77ebbda90cf0e7c888367e7242eb29474f8670bd49f622009d62da",
+      "workload": "sqrt"
+    }
+  ],
+  "schema": "semaprax.kodo-complete-listings.v1",
+  "scope": "static counts across the disassembled sections of the binary",
+  "tools": {
+    "compiler": "sha256:b4266f681f015775a74c86ce3608d25ab69ffe04805a2f73077fbba9e7571af9",
+    "disassembler": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "materializer": "sha256:0ffd464997f6d4a7e4f23ff64fd49159fc9a36287c918280efabd519fb6d790d",
+    "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "script": "sha256:6c8eee5f8a00e369080da12c9aee0f03c0350f88a692e26ea602faa3624c684f",
+    "z3_library": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  },
+  "upstream": [
+    {
+      "case": "v008",
+      "solution_sha256": "sha256:e159c3b6b5ce6cfd02f3666cd6e4f5bdc160f7485e41659e21923176d61e9db9",
+      "task_sha256": "sha256:413158f3accf4252a14762391dc0c41ae6daac2a547076d25e1908867d50030b"
+    },
+    {
+      "case": "v007",
+      "solution_sha256": "sha256:f31afa2efd85e943081ceecc4d0226c7b938630107af6f4ce73bc007fb2d2214",
+      "task_sha256": "sha256:169b052ccf1c42d6f06ace2ea62664c3fada24760a504bd1710391d8309eefaa"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+module review.fx;
+
+permit { process.stdout.write }
+
+@id("fx.pure")
+fn pure(value: i64) -> i64
+{
+    value
+}
+
+@id("fx.emit")
+fn emit() -> i64
+{
+    0
+}
+
+@id("fx.main")
+fn main() -> i64
+{
+    emit()
+}

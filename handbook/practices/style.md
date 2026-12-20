@@ -1,5 +1,10 @@
 # Style guide
 
+For one file, use `--check --edits` and verify the original before applying
+a suggestion. Use `--check --batch` only if you have the manifest and all
+its sources in order. If any file changes, discard the whole preview and
+request another one, even if the changed file had no edits.
+
 `fmt` and `check` enforce most style. This page covers what tools cannot decide:
 identities, naming and layout. After this page you can name things so that
 agents, queries and patches keep working across renames.
@@ -44,6 +49,8 @@ the function is renamed. Assign one by hand, or use
 ## Layout: let `fmt` do it
 
 ```sh
+semaprax fmt hello.spx --check --edits  # preview one file without writing
+semaprax fmt . --check --batch         # preview the whole project together
 semaprax fmt .            # rewrite every file in canonical form
 semaprax fmt . --check    # report drift, write nothing
 ```
@@ -51,7 +58,7 @@ semaprax fmt . --check    # report drift, write nothing
 Canonical form: the body's `{` on its own line; one statement per line; compact
 `if`, `match` and record literals; a trailing `,` after every field, case and
 arm including the last. `fmt` parses all files before rewriting any, and keeps
-`//` comments ([placement rules](https://github.com/wavect/semaprax/blob/main/docs/CANONICAL-COMMENTS-V1.md)).
+`//` comments ([placement rules](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/CANONICAL-COMMENTS-V1.md)).
 Workspace transactions do not promise to keep comments, so put durable intent in
 `@id` names, contracts and tests. Run `fmt` before `check`. A formatting diff is
 never the interesting part of a review.

@@ -1,0 +1,159 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+if importlib.util.find_spec("z3") is None:
+    raise unittest.SkipTest("optional z3-solver required")
+
+import induction
+from test_body_terms import function, place, binary, integer, boolean, expr
+from test_induction_terms import call, summary
+
+
+def node(body):
+    f = summary(function(body), integer(0))
+    f["ensures_graph"][0]["id"] = "post"
+    return f
+
+
+class InductionTests(unittest.TestCase):
+    def no_replay(self, *_):
+        self.fail("unexpected program execution")
+
+    def test_graph_cycle_and_hostile_sites(self):
+        f = node(call("g", place("x"), "first"))
+        g = node(call("f", place("x"), "other"))
+        edges, groups, reach = induction.inventory(
+            {"g": g, "f": f, "u": node(integer(0))}
+        )
+        self.assertEqual(groups, {"f": ["f", "g"], "g": ["f", "g"], "u": ["u"]})
+        self.assertEqual(edges["f"], [("first", "g")])
+        self.assertEqual(reach["u"], {"u"})
+        for key, value in (("id", "first"), ("callee", "absent")):
+            with self.assertRaises(ValueError):
+                induction.inventory(
+                    {"g": node(dict(g["body"], **{key: value})), "f": f}
+                )
+
+    def test_no_descent_is_not_a_program_refutation(self):
+        f = node(call("f", place("x")))
+        row = induction.solve({"f": f}, self.no_replay)[0]
+        self.assertEqual(row["status"], "incomplete")
+        self.assertEqual(row["obligations"][-2]["reason"], "rank rejected")
+        self.assertEqual(row["obligations"][-1]["status"], "blocked")
+
+    def test_rank_must_be_natural_on_both_sides(self):
+        f = node(call("f", binary("-", place("x"), integer(1))))
+        f["requires_graph"] = [
+            dict(binary(">=", place("x"), integer(0), "bool"), id="p")
+        ]
+        row = induction.solve({"f": f}, lambda *_: None)[0]
+        self.assertEqual(row["status"], "incomplete")
+        self.assertEqual(row["obligations"][2]["args"], ["0"])
+        f["requires_graph"] = [
+            dict(binary("==", place("x"), integer(0), "bool"), id="p")
+        ]
+        g = node(call("f", integer(0), "edge"))
+        f["body"] = call("g", integer(-1), "negative")
+        rows = induction.solve({"f": f, "g": g}, self.no_replay)
+        self.assertTrue(all(r["status"] == "incomplete" for r in rows))
+        self.assertEqual(rows[0]["obligations"][-2]["reason"], "rank rejected")
+
+    def test_spurious_summary_and_missing_guarantees(self):
+        f = node(integer(1))
+        row = induction.solve({"f": f}, lambda *_: None)[0]
+        self.assertEqual(row["status"], "incomplete")
+        f["ensures_graph"] = []
+        rows = induction.solve(
+            {"f": f, "u": node(call("f", integer(0)))}, self.no_replay
+        )
+        self.assertTrue(all(r["status"] == "incomplete" for r in rows))
+
+    def test_unreachable_and_empty_domains(self):
+        unreachable = expr(
+            "if",
+            "i64",
+            condition=boolean(False),
+            **{"then": call("f", place("x")), "else": integer(0)},
+        )
+        f = node(unreachable)
+        self.assertEqual(
+            induction.solve({"f": f}, self.no_replay)[0]["status"], "proved"
+        )
+        f["requires_graph"] = [dict(boolean(False), id="never")]
+        row = induction.solve({"f": f}, self.no_replay)[0]
+        self.assertEqual(row["obligations"][1]["core"], [dict(index=0, clause="never")])
+        self.assertEqual(row["status"], "incomplete")
+        with patch("induction._check", return_value=("unknown", None)):
+            result = induction.solve({"f": f}, self.no_replay)[0]
+            self.assertEqual(result["obligations"][0]["reason"], "solver unknown")
+
+    def test_bound_and_contract_call_refusals(self):
+        with self.assertRaisesRegex(ValueError, "callable count"):
+            induction.inventory({str(i): node(integer(0)) for i in range(33)})
+        f = node(integer(0))
+        f["ensures_graph"][0]["right"] = call("f", integer(0))
+        with self.assertRaisesRegex(ValueError, "contracts"):
+            induction.inventory({"f": f})
+
+
+@unittest.skipUnless(os.environ.get("SPX"), "set SPX to a trusted compiler")
+class LiveTests(unittest.TestCase):
+    def test_regeneration_rejects_stale_and_truncated_receipts(self):
+        command = Path(__file__).with_name("prove_induction.py").resolve()
+        fixtures = command.parents[2] / "benchmarks/cross-language-v1/vera/recursion"
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "sample.spx"
+            original = (fixtures / "bad_step.spx").read_bytes()
+            source.write_bytes(original)
+
+            def run(expected, *args):
+                r = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        command,
+                        "--source",
+                        source,
+                        "--compiler",
+                        os.environ["SPX"],
+                        "--scratch",
+                        work,
+                        *args,
+                    ],
+                    capture_output=True,
+                    timeout=90,
+                )
+                self.assertEqual(r.returncode, expected, r.stderr)
+                if expected == 2:
+                    self.assertEqual(r.stdout, b"")
+                    self.assertIn(b"refused", r.stderr)
+                return r.stdout
+
+            full = run(3)
+            doc = json.loads(full)
+            fail = doc["functions"][0]["replay"]["failure"]
+            self.assertEqual(
+                fail["stack"], ["app.main", "lib.down", "lib.down", "lib.down"]
+            )
+            self.assertEqual(fail["phase"], "requires")
+            self.assertEqual(fail["sites"][1], fail["sites"][2])
+            saved = Path(work) / "proof.json"
+            saved.write_bytes(full)
+            compact = run(3, "--verify", saved, "--compact")
+            self.assertLess(len(compact), len(full))
+            run(2, "--compact", "--max-bytes", str(len(compact) - 1))
+            source.write_bytes(original + b"\n")
+            run(2, "--verify", saved)
+            source.write_bytes(original)
+            for stale in (compact, full[:-1], full.replace(b'"solver"', b'"tamper"')):
+                saved.write_bytes(stale)
+                run(2, "--verify", saved)
+            self.assertEqual(source.read_bytes(), original)

@@ -55,7 +55,7 @@ tests = ["native_law.tests"]
 ```
 
 `LAWS.spx` is only a naming habit. The explicit `law_sources` entry is what
-selects it. See the [example manifest](https://github.com/wavect/semaprax/blob/main/examples/native-law-project/semaprax.toml).
+selects it. See the [example manifest](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/examples/native-law-project/semaprax.toml).
 
 ## List the laws
 
@@ -120,6 +120,6 @@ its own approval. Cached proof work is reused only when it matches the current
 source and tool, so an old report never stands in for a new check.
 
 **Next:** [Source map](../reference/source-map.md).
-References: [Native Law Declarations v1](https://github.com/wavect/semaprax/blob/main/docs/NATIVE-LAW-DECLARATIONS-V1.md),
-[Law Set v1](https://github.com/wavect/semaprax/blob/main/docs/LAW-SET-V1.md),
-[Protected Law Intent v1](https://github.com/wavect/semaprax/blob/main/docs/PROTECTED-LAW-INTENT-V1.md).
+References: [Native Law Declarations v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/NATIVE-LAW-DECLARATIONS-V1.md),
+[Law Set v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/LAW-SET-V1.md),
+[Protected Law Intent v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PROTECTED-LAW-INTENT-V1.md).

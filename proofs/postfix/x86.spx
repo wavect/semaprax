@@ -1,0 +1,57 @@
+module postfix.x86;
+
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+
+@id("postfix.x86.fragment")
+fn fragment(code: i64) -> string
+{
+    if code >= 48 && code <= 57 { string_concat("6a0", string_from_i64(code - 48)) } else { if code == 126 { "5848f7d850" } else { if code == 43 { "59584801c850" } else { if code == 45 { "59584829c850" } else { "5958480fafc150" } } } }
+}
+
+@id("postfix.x86.reject")
+fn reject() -> i64
+    uses { process.stderr.write }
+{
+    let message = "invalid expression\n";
+    let view = string_as_str(message);
+    let ignored = stderr_write(str_as_bytes(view));
+    2
+}
+
+@id("postfix.x86.translate")
+fn translate() -> i64
+    uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    let path = arg_utf8(0usize);
+    let input = file_read_text(path);
+    let size = string_len(input);
+    let mut valid = size <= 128;
+    let mut pos = 0;
+    let mut count = 0;
+    let mut depth = 0;
+    let mut output = "";
+    while valid && pos < size {
+        let code = string_byte_at(input, pos);
+        let space = code == 32 || code == 9 || code == 10 || code == 13;
+        let digit = code >= 48 && code <= 57;
+        let binary = code == 43 || code == 45 || code == 42;
+        let unary = code == 126;
+        let admitted = digit && depth < 8 || binary && depth >= 2 || unary && depth >= 1;
+        let emit = admitted && count < 31;
+        valid = space || emit;
+        let next = if emit { fragment(code) } else { "" };
+        output = string_concat(output, next);
+        depth = if digit { depth + 1 } else { if binary { depth - 1 } else { depth } };
+        count = if emit { count + 1 } else { count };
+        pos = pos + 1;
+        0
+    }
+    if valid && depth == 1 { let line = string_concat(output, "\n"); let view = string_as_str(line); let written = stdout_write(str_as_bytes(view)); 0 } else { reject() }
+}
+
+@id("postfix.x86.main")
+fn main() -> i64
+    uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize { translate() } else { reject() }
+}

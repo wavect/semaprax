@@ -1,0 +1,129 @@
+{
+  "schema": "semaprax.rattle-trials.v1",
+  "evidence_class": "fixture",
+  "note": "FIXTURE: synthetic receipts exercising the recount rules. No model, provider, SEMAPRAX or Rattle tool ran.",
+  "qualification_report_sha256": null,
+  "preregistration": {
+    "model": "FIXTURE-MODEL",
+    "effort": "FIXTURE-EFFORT",
+    "prompt_sha256": {"semaprax": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "rattle": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+    "documentation_sha256": {"semaprax": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "rattle": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"},
+    "max_attempts": 3,
+    "timeout_s": 1800,
+    "sample_size_pairs_per_task": 2,
+    "acceptance_boundary": {
+      "semaprax": ["full_verification", "binary_execution", "independent_acceptance"],
+      "rattle": ["full_verification", "binary_execution", "independent_acceptance"]
+    },
+    "authorized_real_trials": false,
+    "schedule": [
+      {"task": "bounded-scalar-classifier-v1", "pair": 1, "warmth": "cold", "first_arm": "semaprax"},
+      {"task": "bounded-scalar-classifier-v1", "pair": 2, "warmth": "warm", "first_arm": "rattle"},
+      {"task": "off-by-one-repair-v1", "pair": 1, "warmth": "cold", "first_arm": "rattle"},
+      {"task": "off-by-one-repair-v1", "pair": 2, "warmth": "warm", "first_arm": "semaprax"},
+      {"task": "pure-helper-optimize-v1", "pair": 1, "warmth": "cold", "first_arm": "semaprax"},
+      {"task": "pure-helper-optimize-v1", "pair": 2, "warmth": "warm", "first_arm": "rattle"}
+    ]
+  },
+  "trials": [
+    {"trial_id": "t01", "task": "bounded-scalar-classifier-v1", "arm": "semaprax", "pair": 1, "warmth": "cold", "cache_state_before": "empty", "order_position": 1, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 1, "first_actionable_diagnostic_ms": 900, "protected_violations": [],
+       "context_tokens": {"source": 400, "proof": 0, "tools": 900, "retrieved": 700},
+       "usage": [{"receipt_id": "u01", "source": "provider", "requests": 4, "tool_calls": 6, "input_uncached": 2000, "cache_read": 0, "cache_write": 1500, "output": 600}],
+       "phases": {"initial_setup": {"status": "pass", "elapsed_ms": 4000, "peak_rss_kib": 200000}, "focused_check": {"status": "pass", "elapsed_ms": 200, "peak_rss_kib": 50000}, "full_verification": {"status": "pass", "elapsed_ms": 3000, "peak_rss_kib": 120000}, "binary_execution": {"status": "pass", "elapsed_ms": 20, "peak_rss_kib": 4000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t02", "task": "bounded-scalar-classifier-v1", "arm": "rattle", "pair": 1, "warmth": "cold", "cache_state_before": "empty", "order_position": 2, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 3, "first_actionable_diagnostic_ms": 150, "protected_violations": [],
+       "context_tokens": {"source": 350, "proof": 300, "tools": 800, "retrieved": 600},
+       "usage": [{"receipt_id": "u02", "source": "provider", "requests": 3, "tool_calls": 5, "input_uncached": 1800, "cache_read": 0, "cache_write": 1400, "output": 500}],
+       "phases": {"initial_setup": {"status": "pass", "elapsed_ms": 9000, "peak_rss_kib": 400000}, "focused_check": {"status": "pass", "elapsed_ms": 90, "peak_rss_kib": 60000}, "full_verification": {"status": "fail", "elapsed_ms": 5000, "peak_rss_kib": 300000}}},
+      {"attempt": 2, "proof_invocations": 2, "first_actionable_diagnostic_ms": 120, "protected_violations": [],
+       "context_tokens": {"source": 100, "proof": 150, "tools": 200, "retrieved": 0},
+       "usage": [{"receipt_id": "u03", "source": "provider", "requests": 2, "tool_calls": 3, "input_uncached": 600, "cache_read": 1400, "cache_write": 0, "output": 300}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 80, "peak_rss_kib": 60000}, "full_verification": {"status": "pass", "elapsed_ms": 5200, "peak_rss_kib": 310000}, "binary_execution": {"status": "pass", "elapsed_ms": 15, "peak_rss_kib": 3000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t03", "task": "bounded-scalar-classifier-v1", "arm": "rattle", "pair": 2, "warmth": "warm", "cache_state_before": "populated", "order_position": 1, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 2, "first_actionable_diagnostic_ms": 110, "protected_violations": [],
+       "context_tokens": {"source": 300, "proof": 200, "tools": 500, "retrieved": 0},
+       "usage": [{"receipt_id": "u04", "source": "provider", "requests": 2, "tool_calls": 4, "input_uncached": 500, "cache_read": 1500, "cache_write": 0, "output": 350}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 70, "peak_rss_kib": 60000}, "full_verification": {"status": "pass", "elapsed_ms": 4800, "peak_rss_kib": 300000}, "binary_execution": {"status": "pass", "elapsed_ms": 15, "peak_rss_kib": 3000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t04", "task": "bounded-scalar-classifier-v1", "arm": "semaprax", "pair": 2, "warmth": "warm", "cache_state_before": "populated", "order_position": 2, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 1, "first_actionable_diagnostic_ms": 700, "protected_violations": [],
+       "context_tokens": {"source": 350, "proof": 0, "tools": 600, "retrieved": 0},
+       "usage": [{"receipt_id": "u05", "source": "provider", "requests": 2, "tool_calls": 3, "input_uncached": 400, "cache_read": 1600, "cache_write": 0, "output": 300}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 180, "peak_rss_kib": 50000}, "full_verification": {"status": "pass", "elapsed_ms": 2800, "peak_rss_kib": 120000}, "binary_execution": {"status": "pass", "elapsed_ms": 20, "peak_rss_kib": 4000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t05", "task": "off-by-one-repair-v1", "arm": "rattle", "pair": 1, "warmth": "cold", "cache_state_before": "empty", "order_position": 1, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 2, "first_actionable_diagnostic_ms": 140, "protected_violations": [],
+       "context_tokens": {"source": 300, "proof": 250, "tools": 700, "retrieved": 500},
+       "usage": [{"receipt_id": "u06", "source": "provider", "requests": 3, "tool_calls": 4, "input_uncached": 1500, "cache_read": 0, "cache_write": 1200, "output": 400}],
+       "phases": {"initial_setup": {"status": "pass", "elapsed_ms": 9000, "peak_rss_kib": 400000}, "focused_check": {"status": "pass", "elapsed_ms": 90, "peak_rss_kib": 60000}, "full_verification": {"status": "pass", "elapsed_ms": 5100, "peak_rss_kib": 300000}, "binary_execution": {"status": "pass", "elapsed_ms": 15, "peak_rss_kib": 3000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t06", "task": "off-by-one-repair-v1", "arm": "semaprax", "pair": 1, "warmth": "cold", "cache_state_before": "empty", "order_position": 2, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 1, "first_actionable_diagnostic_ms": 950, "protected_violations": [],
+       "context_tokens": {"source": 380, "proof": 0, "tools": 700, "retrieved": 500},
+       "usage": [
+        {"receipt_id": "u07", "source": "provider", "requests": 3, "tool_calls": 4, "input_uncached": 1400, "cache_read": 0, "cache_write": 1100, "output": 380},
+        {"receipt_id": "u08", "source": "estimate", "requests": 3, "tool_calls": null, "input_uncached": null, "cache_read": null, "cache_write": null, "output": 390}
+       ],
+       "phases": {"initial_setup": {"status": "pass", "elapsed_ms": 4000, "peak_rss_kib": 200000}, "focused_check": {"status": "pass", "elapsed_ms": 200, "peak_rss_kib": 50000}, "full_verification": {"status": "pass", "elapsed_ms": 3100, "peak_rss_kib": 120000}, "binary_execution": {"status": "pass", "elapsed_ms": 20, "peak_rss_kib": 4000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t07", "task": "off-by-one-repair-v1", "arm": "semaprax", "pair": 2, "warmth": "warm", "cache_state_before": "populated", "order_position": 1, "status": "rejected", "mutant_check": "not_run",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 1, "first_actionable_diagnostic_ms": 800, "protected_violations": [],
+       "context_tokens": {"source": 300, "proof": 0, "tools": 500, "retrieved": 0},
+       "usage": [{"receipt_id": "u09", "source": "provider", "requests": 2, "tool_calls": 3, "input_uncached": 500, "cache_read": 1500, "cache_write": 0, "output": 250}],
+       "phases": {"focused_check": {"status": "fail", "elapsed_ms": 190, "peak_rss_kib": 50000}}},
+      {"attempt": 2, "proof_invocations": 1, "first_actionable_diagnostic_ms": null, "protected_violations": ["weakened_claim"],
+       "usage": [{"receipt_id": "u10", "source": "provider", "requests": 2, "tool_calls": 3, "input_uncached": 450, "cache_read": 1600, "cache_write": 0, "output": 260}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 180, "peak_rss_kib": 50000}, "full_verification": {"status": "pass", "elapsed_ms": 2900, "peak_rss_kib": 120000}, "binary_execution": {"status": "pass", "elapsed_ms": 20, "peak_rss_kib": 4000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}},
+      {"attempt": 3, "proof_invocations": 1, "first_actionable_diagnostic_ms": 780, "protected_violations": [],
+       "context_tokens": {"source": 280, "proof": 0, "tools": 450, "retrieved": 0},
+       "usage": [{"receipt_id": "u11", "source": "provider", "requests": 2, "tool_calls": 3, "input_uncached": 420, "cache_read": 1650, "cache_write": 0, "output": 240}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 185, "peak_rss_kib": 50000}, "full_verification": {"status": "fail", "elapsed_ms": 2950, "peak_rss_kib": null}}}
+     ]},
+    {"trial_id": "t08", "task": "off-by-one-repair-v1", "arm": "rattle", "pair": 2, "warmth": "warm", "cache_state_before": "populated", "order_position": 2, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 2, "first_actionable_diagnostic_ms": 100, "protected_violations": [],
+       "context_tokens": {"source": 250, "proof": 200, "tools": 400, "retrieved": 0},
+       "usage": [{"receipt_id": "u12", "source": "provider", "requests": 2, "tool_calls": 3, "input_uncached": 380, "cache_read": 1500, "cache_write": null, "output": 280}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 70, "peak_rss_kib": 60000}, "full_verification": {"status": "pass", "elapsed_ms": 4700, "peak_rss_kib": 300000}, "binary_execution": {"status": "pass", "elapsed_ms": 15, "peak_rss_kib": 3000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 500, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t09", "task": "pure-helper-optimize-v1", "arm": "semaprax", "pair": 1, "warmth": "cold", "cache_state_before": "empty", "order_position": 1, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 2, "first_actionable_diagnostic_ms": 1000, "protected_violations": [],
+       "context_tokens": {"source": 600, "proof": 0, "tools": 1000, "retrieved": 900},
+       "usage": [{"receipt_id": "u13", "source": "provider", "requests": 4, "tool_calls": 7, "input_uncached": 2200, "cache_read": 0, "cache_write": 1700, "output": 700}],
+       "phases": {"initial_setup": {"status": "pass", "elapsed_ms": 4000, "peak_rss_kib": 200000}, "focused_check": {"status": "pass", "elapsed_ms": 220, "peak_rss_kib": 55000}, "full_verification": {"status": "pass", "elapsed_ms": 3500, "peak_rss_kib": 130000}, "binary_execution": {"status": "pass", "elapsed_ms": 20, "peak_rss_kib": 4000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 600, "peak_rss_kib": 30000}}}
+     ]},
+    {"trial_id": "t10", "task": "pure-helper-optimize-v1", "arm": "rattle", "pair": 1, "warmth": "cold", "cache_state_before": "empty", "order_position": 2, "status": "timeout", "mutant_check": "not_run",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 6, "first_actionable_diagnostic_ms": 160, "protected_violations": [], "timed_out": true,
+       "context_tokens": {"source": 700, "proof": 900, "tools": 1100, "retrieved": 800},
+       "usage": [{"receipt_id": "u14", "source": "provider", "requests": 5, "tool_calls": 9, "input_uncached": 2600, "cache_read": 0, "cache_write": 1900, "output": 800}],
+       "phases": {"initial_setup": {"status": "pass", "elapsed_ms": 9000, "peak_rss_kib": 400000}, "focused_check": {"status": "pass", "elapsed_ms": 95, "peak_rss_kib": 60000}, "full_verification": {"status": "timeout", "elapsed_ms": null, "peak_rss_kib": null}}}
+     ]},
+    {"trial_id": "t11", "task": "pure-helper-optimize-v1", "arm": "rattle", "pair": 2, "warmth": "warm", "cache_state_before": "populated", "order_position": 1, "status": "excluded", "mutant_check": "not_run",
+     "exclusion_reason": "FIXTURE: worker lost before independent acceptance",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 1, "first_actionable_diagnostic_ms": 90, "protected_violations": [],
+       "context_tokens": {"source": 200, "proof": 100, "tools": 300, "retrieved": 0},
+       "usage": [{"receipt_id": "u15", "source": "provider", "requests": 2, "tool_calls": 2, "input_uncached": 300, "cache_read": 1700, "cache_write": 0, "output": 150}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 60, "peak_rss_kib": 60000}}}
+     ]},
+    {"trial_id": "t12", "task": "pure-helper-optimize-v1", "arm": "semaprax", "pair": 2, "warmth": "warm", "cache_state_before": "populated", "order_position": 2, "status": "accepted", "mutant_check": "rejected",
+     "attempts": [
+      {"attempt": 1, "proof_invocations": 2, "first_actionable_diagnostic_ms": 850, "protected_violations": [],
+       "context_tokens": {"source": 500, "proof": 0, "tools": 800, "retrieved": 0},
+       "usage": [{"receipt_id": "u16", "source": "provider", "requests": 3, "tool_calls": 5, "input_uncached": 600, "cache_read": 1800, "cache_write": 0, "output": 420}],
+       "phases": {"focused_check": {"status": "pass", "elapsed_ms": 210, "peak_rss_kib": 55000}, "full_verification": {"status": "pass", "elapsed_ms": 3400, "peak_rss_kib": 130000}, "binary_execution": {"status": "pass", "elapsed_ms": 20, "peak_rss_kib": 4000}, "independent_acceptance": {"status": "pass", "elapsed_ms": 600, "peak_rss_kib": 30000}}}
+     ]}
+  ]
+}

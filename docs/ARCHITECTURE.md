@@ -4,6 +4,9 @@ Status: living internal implementation and trust-boundary map.
 
 Audience: compiler contributors and reviewers.
 
+New contributors can [trace a single edit](../handbook/getting-started/source-tour.md) first.
+For the branch that refuses stale evidence, see [strict comparison](LAW-SET-V1.md#experimental-strict-comparison).
+
 Use this page to find the code that owns a behavior and to see where trust
 checks happen. It is a contributor map, not a feature catalogue. For other
 questions, start here:
@@ -37,6 +40,247 @@ your first program.
 is absent without its Cargo feature; observations never enter canonical
 products or acquire authority. `benches/workflow_observer.rs` and the performance
 campaign runner own measurement, exact product comparisons, and host metadata.
+
+[Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
+single-module graph outside the compiler. Supplied review packets are opaque
+comparison bytes and cannot select a compiler, source or operation.
+[Filesystem capability paths](../scripts/graph_review/CAPABILITY-PATHS.md)
+compare static reachability and explicit per-root policy across two checked
+snapshots. They confer no authority and do not predict runtime branches.
+Module coverage accounts for disconnected ordinary functions separately from
+root reachability. [Filesystem flow review](../scripts/graph_review/FS-FLOW.md)
+traces data and control dependencies from one selected root through
+nonrecursive local scalar helpers, including helpers with filesystem writes.
+It binds argument dependencies
+per call and checks helper inventories under shared limits. Its optional denial
+policy requires complete live read and write inventories. A comparison relies
+on caller-paired labels across snapshots. Neither route executes host operations.
+[Paired impact](../scripts/graph_review/IMPACT.md)
+compares both checked call graphs against a caller-supplied root inventory.
+Its separate interpreter runner requires full live replay and a checked
+scalar postcondition on each executed root. [Regression replay](../scripts/graph_review/REGRESSION.md)
+uses private temporary snapshots and caller-selected witness and interpreter
+executables. A proposed repair is a second input with no write authority.
+
+[Local review coordination](../scripts/graph_review/COORDINATE.md) schedules
+two snapshots and their interface and impact comparisons. Receipts carry
+no command or write authority. [Bounded SMT comparison](../scripts/graph_review/SMT.md)
+runs a caller-selected trusted solver and checks removed inputs against
+both modules through the reference interpreter. Solver answers never enter
+compiler admission.
+
+[Module contract review](../scripts/graph_review/AGAINST.md) joins complete
+checked inventories by persistent ID. `strength.py` evaluates feasibility,
+clause necessity and output multiplicity over the scalar order fragment.
+`against.py` compares each matched relation and binds the report to both
+inputs. [Wrong-body trials](../scripts/graph_review/BREAK_BODY.md) use the
+existing checked graph mutation comparison before interpreting private
+copies. Neither tool decides compiler admission or authorizes edits.
+
+[Static scalar body verification](../scripts/graph_review/BODY_PROOF.md)
+adds an optional local Z3 dependency. `body_terms.py` lowers checked
+expressions to values and safety conditions. `body_proof.py` queries the
+solver in evaluation order. `body_replay.py` requires matching original
+interpreter failure and a separate trace with the same checked target.
+`prove_body.py` binds the results and optional baseline comparison.
+Only the analyzer consumes solver answers. No proof certificate or
+runtime guard evidence enters the production compiler.
+
+[Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
+read-only graph consumer. `call_inventory.py` resolves direct targets and
+concrete generic execution identities. `call_terms.py` composes symbolic
+values and safety conditions. `call_proof.py` checks each root and isolates
+contradictory premises. `call_eval.py` independently executes witnesses.
+`call_replay.py` compares them with interpreter traces, using a private
+typed caller for concrete specializations. `prove_calls.py` binds the
+module inventory, tools and results to one receipt. This path grants no
+compilation, publication or runtime authority.
+
+[Scalar induction](../scripts/graph_review/INDUCTION.md) consumes ordinary
+checked graphs. `induction_terms.py` substitutes the callee's proposed
+result expression and derives a reachability condition for each call.
+`induction.py` checks simultaneous induction over recursive components.
+Only complete dependency closures earn a proof. `induction_replay.py`
+bounds concrete evaluation before asking the interpreter to reproduce
+a fault. `prove_induction.py` emits local evidence. This proof assumes
+adequate resources. Runtime fuel and depth remain interpreter decisions.
+
+[Parametric proofs](../scripts/graph_review/TEMPLATES.md) enumerate equality
+partitions in `parametric.py`, independently of instance emission.
+[Darwin countdown validation](../proofs/darwin-countdown/README.md) runs
+after ordinary native linking. The local reader and A64 executor check
+selected frames under explicit runtime and loader contracts. Lean checks
+the mathematical recurrence separately. Neither route grants publication
+authority or changes compiler admission.
+
+[Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
+and graphs before `proof_delta.py` aligns the obligations. Body previews
+also compare the declared relations. [Generated trials](../scripts/graph_review/TRIALS.md)
+supply solver-selected inputs to the interpreter. [Filesystem topology](../scripts/graph_review/TOPOLOGY.md)
+compares reachable edges and operation counts without executing the program.
+These local tools have no workspace write or publication authority.
+
+The explicit [VS Code preview](VSCODE-SAVED-SOURCE-ADAPTER-V1.md#unsaved-proof-preview)
+sends two bounded buffers to a machine-selected local proof driver. With
+`proofReuse` enabled, `proof-worker.js` can keep a single private
+[session](../scripts/graph_review/SESSION.md) for subsequent edits.
+`prove_body.py` controls [function reuse](../scripts/graph_review/INCREMENTAL.md)
+inside the session. `against.py` can reuse complete compatible contract rows
+at the same valuation budget position. It always recomputes the module
+decision. The editor still requests a compiler graph for every edit.
+A separate local [batch command](../scripts/graph_review/BATCH.md) reuses the
+proved baseline on exact byte identity and can share clear results within a
+bounded set of alternatives. Full receipt replay checks every pair cold.
+[Conflict analysis](../scripts/graph_review/CONFLICT_SETS.md) checks proposed
+relaxations on private graph projections. These projections do not edit
+source or establish that a recompiled program will behave the same way.
+[Behavior comparison](../scripts/graph_review/BEHAVIOR_PREVIEW.md)
+searches for different results on shared inputs and verifies each witness
+with two ordinary interpreter calls. [Local replay](../scripts/graph_review/LOCAL_REPLAY.md)
+checks an explicitly supplied receipt against its expected digest.
+Explicit receipt replay regenerates both sides. A separate
+[strength preview](../scripts/graph_review/STRENGTH_PREVIEW.md) examines
+the allowed results of every candidate contract. The [effect frontier](../scripts/graph_review/FRONTIER.md)
+walks checked local callers and stops at matching declarations. None of these
+reports can authorize an edit, effect or publication.
+
+[Module shape](../scripts/graph_review/MODULE_SHAPE.md) reuses the checked
+module policy inventory and strongly connected components. It compares
+structural observations by persistent identity. [Premise explanations](../scripts/graph_review/CONTRADICTION.md)
+recheck the ordered safety of a scalar contradiction and its single deletions.
+[Repair checks](../scripts/graph_review/REPAIR_CHECK.md) send explicitly
+supplied buffers to the compiler. They grant no edit authority.
+
+For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
+`src/project/host_policy.rs` exposes owned declaration results through
+`ProjectInspection::query`. The editor snapshots the selected marker and
+retained revision, requests explicit inspection and rejects stale results.
+The compiler holds and authenticates Project inputs. Editor fingerprints
+only detect observable drift and cannot replace that authentication.
+
+[Command budgets](HOSTED-COMMAND-BUDGETS-V1.md) are local to an invocation.
+The hosted interpreter also tracks nested function calls. The C emitter
+places counts in command state. The Wasm emitter resets private counters
+on entry under the existing non-reentrant wrapper contract.
+`HostedPublicationPolicy` gates both transcripts after ordinary settlement
+and operation minima. The hosted wrapper, generated C runner and Core Wasm
+wrapper implement the same refusal order. The host can observe earlier
+staging in its own memory. No authority follows from the policy.
+
+The [dependency review](../scripts/project_dependency_review/README.md)
+builds optional v2 impact paths from compiler-checked supplied subjects.
+Its external report can select neither package content nor an upgrade.
+
+The [external stdio language server](../scripts/editor_lsp/README.md)
+owns private, versioned buffers. `session.py` treats URIs as
+opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
+`worker.py` checks standalone snapshots independently through the bounded compiler
+session and rotates before exceeding the session budgets. A dedicated editor
+mode on that session also handles standalone outlines and call sites. On-demand handlers
+use compiler editor-buffer projections to derive navigation and checked edits.
+`src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
+to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
+validates that projection before `session.py` retains it on one live document
+version. `compact.py` selects exact declaration subtrees from the same projection.
+`launch.py` starts and reaps the private checker. `navigation.py` validates
+the call inventory against the same snapshot's outline before read-only reuse.
+`relations.py` derives highlights, call hierarchy and open-buffer symbol search.
+`highlighting.py` encodes semantic tokens and deltas. `neighborhood.py` selects
+direct edges for one agent request from a complete checked symbol response.
+For an explicit [module group](EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory),
+`group.py` holds one complete snapshot and invalidates it on any member change.
+`src/editor_sites/modules.rs` uses the workspace verifier on in-memory canonical
+projections and maps resolved names back to the original tokens. `modules.py`
+checks the inventory and answers read-only requests. `module_context.py`
+selects a direct neighborhood for a stable identity. `module_tokens.py`
+computes group-bound semantic tokens and structural ranges. `module_rename.py`
+rechecks candidate text and compares the shifted inventory before offering
+versioned edits. `module_signatures.py` reads explicit scalar declarations
+and balanced argument lists only after validating the checked inventory.
+`module_completion.py` rechecks individual alternatives against the same
+profile. `call_context.py` shares a direct inventory across byte queries.
+The opt-in `moduleReview` compiler frame also carries
+function-value edges and mapped failures. A direct-only client requests
+the original `modules` inventory at both ends of a rename.
+Only the client may apply edits. No project provider, workspace index or
+publication authority is involved.
+
+`src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
+`src/cli/editor_buffer/compact_source.rs` generates [compact views](CANONICAL-COMMENTS-V1.md#compact-source-views)
+and checks lexical and canonical agreement plus exact byte reconstruction.
+`src/cli_driver/check_batch.rs` owns [independent checks](DIAGNOSTIC-WRITER-V1.md#independent-source-checks-in-one-process)
+with bounded request and response bytes. Its [session loop](DIAGNOSTIC-WRITER-V1.md#interactive-source-checks)
+shares standalone analysis across reply formats and flushes each independent
+frame. Only the full route emits a canonical revision.
+[Interactive byte edits](DIAGNOSTIC-WRITER-V1.md#interactive-byte-edits)
+retain one private source. Each replacement checks the prior raw source digest
+and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.
+No resolved declarations cross frame boundaries.
+One edit frame can [replace disjoint ranges](DIAGNOSTIC-WRITER-V1.md#several-replacements-in-one-frame)
+against a single base and request a full batch reply. The
+[local client](../scripts/check_edits/README.md) owns the explicit file
+read and withholds output until the base reread matches. The
+[in-band client](../scripts/source_lines/README.md) validates and reconstructs
+a supplied base before calling the same plan and response checks.
+The [read-only checker](FILESYSTEM-IO-V1.md#standalone-read-only-policy-check)
+in `src/cli_driver/check_batch.rs` inspects module declarations after successful
+standalone analysis. None of these routes acquires a filesystem provider.
+The external [condition composer](../scripts/conditions/README.md) uses the
+local edit interface.
+`src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
+preview to both source and candidate digests. It holds no write authority.
+`check_with_diagnostics` returns the checked program and warnings from a
+single verification. The [Quick Fix provider](../editors/vscode/TECHNICAL.md#checked-quick-fix)
+independently reconstructs the candidate at byte and UTF-16 offsets before
+offering an editor-owned edit.
+`src/editor_sites.rs` joins verified direct call identities to lexer spans for
+[standalone call sites](EDITOR-CALL-SITES-V1.md). Rename also requires the
+existing semantic patch preflight. The VS Code client checks the digest and
+live buffer before exposing results. The [bounded diagnostic projection](CANONICAL-COMMENTS-V1.md#bounded-diagnostic-pages)
+in `src/cli/editor_buffer/explain.rs` preserves the whole input's status.
+`src/cli/editor_buffer/explain_context.rs` uses the read-only
+`Expr::visit_all_nodes` traversal to match unambiguous local declaration
+spans in rejected buffers. This optional context cannot authorize an edit.
+[Grouped diagnostics](CANONICAL-COMMENTS-V1.md#grouped-diagnostics) reuse the
+same validated rows. A group offset refers to the original compiler order.
+
+The [verification audit](../scripts/verification_audit/README.md) joins
+fresh check, graph and optional concrete interpreter observations.
+`src/interpreter/call_frame.rs` records actual clause outcomes on the
+opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
+The separate [backend audit](../scripts/verification_audit/BACKENDS.md)
+executes trusted local builds with operator-selected Clang and Node.
+The
+[interface diff](../scripts/graph_review/API_DIFF.md) and
+[periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected
+compiler's checked graphs. Only a periodic counterexample invokes the
+interpreter on that route. These reports grant no execution or edit rights.
+[Example search](../scripts/guide_examples/README.md) reads one installed
+guide and rechecks results. The opt-in [AILANG experiments](../benchmarks/cross-language-v1/ailang/README.md)
+execute selected external programs and require separate scratch space.
+[Dependency review](../scripts/project_dependency_review/README.md) replays
+two checked locks and binds supplied subject bytes without editing projects.
+`src/interpreter/hosted_budget.rs` meters the [hosted command API](HOSTED-COMMAND-BUDGETS-V1.md)
+inside the reference interpreter. Its observations grant no capabilities.
+
+[Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
+checked scalar predicates by relative order. [Static operation bounds](../scripts/graph_effects/README.md)
+walk expression occurrences and only provide a lower bound for normal returns.
+[Surface audits](../scripts/surface_audit/README.md) compare live compiler
+projections without executing the program. Only the [paired mutation workflow](../scripts/graph_review/paired/README.md)
+among these four runs selected programs through the interpreter. It appends
+a proposed regression to private snapshots and has no publishing authority.
+
+The [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
+pinned upstream blobs as data for interpreter and source measurements.
+Its explicit [native replay](../benchmarks/cross-language-v1/kodo/NATIVE.md)
+and [property experiments](../benchmarks/cross-language-v1/kodo/property_comparison/README.md)
+run selected compilers and generated programs. The
+[policy experiment](../benchmarks/cross-language-v1/kodo/policy_comparison/README.md)
+invokes the selected audit and graph tools on generated fixtures. The
+source packet decoder returns named bytes without filesystem operations.
+`examples/diagnostic_sarif.rs` projects one
+checked source snapshot through the existing UTF-16 position index.
 
 `benchmarks/cross-language-v1/supported_scope.py` owns the read-only comparison
 support projection. It reuses v3's no-follow source snapshot and fixed correction
@@ -635,6 +879,14 @@ The registry compiler and unpublished toolchain share one compiler library and
 bounded source, Project, and prepared Rust API context routes;
 `options.rs` parses bounded command options, `report_options.rs` parses report/analysis options, and
 `source_execution.rs` owns single-file build, run, and diagnostics.
+Its `diagnostic_pages` child recomputes single-source diagnostics and binds
+an ordered, [paged response](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages)
+to the exact input and filter. It has no persistent state or commit authority.
+The `matrix` child routes [Project family queries](PACKAGE-MANIFEST-V1.md#read-only-target-query)
+through the authenticated Project check. `cli/build.rs` owns target
+visibility and defaults. `project/manifest/tables.rs` owns the required
+family and matrix decisions. The offline [ELF reader](ELF-ISA-V1.md)
+has no role in compilation, execution or artifact publication.
 `diagnostic/writer.rs` borrows caller output for shared JSON/human rendering; the CLI report path owns its stream lock. Active bounded JSON retains the complete legacy renderer and its logical quote order. Neither writer nor stream lock certifies prepaid report/output storage.
 `help_dispatch.rs` prints the global and scoped `cli::help` surfaces.
 `cli/help/authoring/tasks.rs` owns V6 fixed task/profile pages over an embedded scaffold-derived descriptor and the existing library catalog. Its test child rederives complete manifest/source/import bindings; help itself performs no host I/O or source compilation. The old V5 cards and v2-v8 scaffold capsules retain their owners and bytes.
@@ -1159,6 +1411,11 @@ contract](DOCTOR-PROBE-V1.md).
 
 ### Canonical source
 
+`src/parser/lazy_run.rs` collects a contiguous run in a single precedence
+frame. It groups otherwise over-depth long boolean runs before constructing
+a left spine. All downstream stages consume ordinary binary expressions.
+The [language contract](RFC-0001.md) defines the limits and split rule.
+
 `src/lexer.rs`, `src/parser.rs`, and `src/ast.rs` parse human-readable source.
 `ast/drop_frontier.rs` owns the four inline Program-teardown frontiers, preserving
 all original child scheduling and field destruction. Wider frontiers retain
@@ -1420,6 +1677,13 @@ contract is [Explicit Record Sort Keys v1](EXPLICIT-RECORD-SORT-KEYS-V1.md).
 shared by field uniqueness and scalar updates. Each operation supplies its own
 prefix, rederives its descriptor from current declarations, and checks all
 three borrowed parts before it returns a field position or identity.
+
+`source_verify/arguments.rs` admits a direct `vec_len<T>(result)` in a
+Copy-scalar Vec postcondition. `hir/validation/vec_intrinsic.rs` independently
+compares provisional result references with direct length-call arguments in
+functions and concrete instances. Ordinary scope, type and loan validation
+still applies. The interpreter, C and Wasm emitters use their existing
+provisional result and failure cleanup paths.
 
 `vec_ops/field_unique.rs` owns the distinct borrowed `core.vec.unique-by.v1`
 descriptor, reusing only the sort-key layout derivation. Source admission is
@@ -1736,6 +2000,11 @@ in SemanticProgram v2, which the existing ProgramRoot segment authenticates. `sr
 `src/properties.rs`, and `src/hygienic.rs` build bounded read-only views over
 verified representations.
 
+`src/properties/witness.rs` classifies scalar cases for both property
+reports and [single-function reduction](PROPERTY-WITNESS-V1.md). The
+`property_witness` and `brace_preview` examples read caller-selected paths
+and compare opaque receipts to fresh output. Neither applies edits.
+
 Scoped Vec field reads add a feature-conditional Graph v75 projection in
 `src/graph/scoped_vec_field.rs`; it preserves prior graph bytes when the feature
 is absent. The selector is projected as authenticated field metadata rather
@@ -1927,7 +2196,7 @@ inventory; only concrete bodies reach interpreter and backend target tables.
 A graph, report, review, or evidence capsule is descriptive data. It is not a
 capability, signature, approval, or commit token.
 
-Target Evidence reports the pinned wasmparser 0.259.0 validator. Validator
+Target Evidence reports the pinned wasmparser 0.264.0 validator. Validator
 version facts participate in report hashes and Evidence v2 replay; dependency
 updates require capsule regeneration without granting target execution or
 publication authority. See [Target Evidence v1](SEMANTIC-TARGET-EVIDENCE-V1.md).
@@ -1938,6 +2207,9 @@ publication authority. See [Target Evidence v1](SEMANTIC-TARGET-EVIDENCE-V1.md).
 
 `src/interpreter.rs` evaluates admitted verified HIR with bounded fuel and
 normalized statuses. `src/hosted_interpreter.rs` adds Project-facing execution.
+`src/interpreter/hosted_batch.rs` admits a bounded list once, runs independent
+interpreter states in order and accounts for aggregate steps and released
+bytes. [Hosted budgets](HOSTED-COMMAND-BUDGETS-V1.md) define stop behavior.
 `src/interpreter/lexical_temporary.rs` retains actual completed String operands
 in precharged frame slots until their exact canonical region or exit finalizers;
 inactive flags distinguish skipped lazy operands from unknown carriers.
@@ -2003,6 +2275,8 @@ exact-source/core-term/target binding once before publishing the immutable
 production boundary through `OnceLock`; each formatter handoff still executes
 the prepared wrapper and checks settlement plus exact output. The test-only
 explicit-delivery path authenticates supplied binding bytes independently.
+`renderer::replayed_core` shares only exact source and entry matches between
+the handoff term encoder and the renderer after independent replay.
 `rung_two_authority.rs` retains Rust byte authority, bounded-output bypass and
 panic-safe re-entry. This is an ordinary checked ownership boundary around
 unchanged scalar rendering, not an extension of the Kernel-0 theorem.
@@ -2679,11 +2953,15 @@ snapshot structure, task/proposal authority, or automatic retry.
 and revision-bound queries over successful validation and refresh outcomes;
 failed attempts append nothing, and ordering means only mutex-serialized
 observed-call order. `src/semantic_service_transport.rs` owns the bounded
-JSON-RPC-lines adapter over one retained semantic service. It admits a closed
-nine-method lifecycle, wraps exact universal query, retained-index query,
-history query, transaction, work, and
-refresh artifacts, and accepts only caller-owned canonical manifest/source
-bytes for refresh. `src/cli/service.rs`
+JSON-RPC-lines adapter over one retained semantic service. The full refresh route
+accepts caller-owned manifest and source bytes. The edit route in
+`src/semantic_service_transport/edits.rs` checks half-open byte ranges
+against one retained revision and expands them in manifest order. Both
+routes use the same staged service refresh and complete receipt. The
+session retains only the latest successful refresh receipt, scoped to
+that active revision and exact receipt digest. Brief acknowledgements
+and read-only receipt recovery use this slot without retaining another
+Project or replaying a refresh. `src/cli/service.rs`
 authenticates one explicitly selected Project at startup and serves that
 session on standard input/output. The transport is single-process and
 single-client; it has no path selection after startup, socket, MCP/LSP,
@@ -2694,9 +2972,9 @@ Workspace Service Transport v1](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md).
 
 `src/semantic_service_mcp.rs` owns the additive MCP stdio facade over that
 retained service session. It admits only MCP initialize/initialized, ping,
-one-page tool discovery, and seven closed tools for protocol, status, universal
-query, retained-index query, history query, transaction validation, and
-caller-owned refresh.
+one-page tool discovery, and the closed tools listed in the MCP specification.
+An explicit edit-only initialization restricts both discovery and dispatch to
+brief status, brief edits and latest receipt reads for that session.
 Tool results preserve the complete inner service response as bounded text.
 `src/cli/service.rs` selects this facade only through the exact optional
 `--mcp` suffix after the startup Project. MCP tools cannot select or reopen host
@@ -4211,6 +4489,35 @@ A report can deepen a completion row from Missing to Partial. It cannot prove
 the runtime or ecosystem feature it describes.
 
 ## Private host and proof boundaries
+
+The CLI formatter parses all selected inputs before projecting changes.
+`cli/fmt/preview.rs` owns the read-only formatter envelopes and compares
+the serialized single-range and paired-line candidates for `--edits`.
+The Project `--batch` route keeps the exact manifest from source selection
+and binds both complete inventories with length framing in the same module.
+It publishes no changes. The independent Python reader consumes supplied
+bytes in manifest order without opening source paths.
+`cli/fmt/staged_write.rs` owns the shared single-file replacement boundary
+for write mode and selected package commands. [Canonical Comments
+v1](CANONICAL-COMMENTS-V1.md#staging-boundaries) records filesystem limits.
+`diagnostic::terminal_field` escapes one human-readable field without
+changing the JSON writer.
+
+The [Rattle comparison](RATTLE-OPT-V1.md) adds opt-in proof and diagnostic
+paths. `assurance_manifest::law_set::workflow` owns the host-held strict
+snapshots and complete verdict delivery. Its sibling
+`installed_workflow::held` binds restart to a fresh selected check and
+separately retains checked model values only under host consent. The
+[experiment protocol](LAW-SET-V1.md#experimental-verdicts-restart-and-witness-pages)
+describes the local example. `diagnostic::positions` borrows one document
+and indexes UTF-16 coordinates for read-only consumers. Callers must retain
+the revision alongside each diagnostic when it is produced.
+`assurance_manifest::modular_law` owns the guarded translation,
+transcript replay and opaque caller cache keys. The comparison adapters
+under `benchmarks/cross-language-v1` and the proof experiments under
+`proofs/` have no authority over publication, source, policy or approval.
+The scalar differential harness evaluates generated expectations before
+comparing the independent interpreter and backend observations.
 
 These areas are deliberately outside the public compiler contract:
 

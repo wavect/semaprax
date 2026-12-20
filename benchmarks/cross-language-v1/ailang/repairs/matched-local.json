@@ -1,0 +1,562 @@
+{
+  "ailang_version": "sha256:92c41364403177d8f7c3df66405cd8c6d4c7fb4d95ee04190cd7f32844d0510a",
+  "budget": 16384,
+  "cases": [
+    {
+      "count": 12,
+      "independent_type_error": false,
+      "kind": "comments",
+      "source": "sha256:f7efae5548c24031db5ad197f31e790ddfcc67e032964a2d1bb9365be12be8a8",
+      "tools": {
+        "ailang": {
+          "after": "sha256:3129abe7c394f9ffba8d776ef73004e9fdaab61233cf53a34b265c179fda5b10",
+          "changed_lines": 4,
+          "check": {
+            "bytes": 4305,
+            "cl100k_base": 1251,
+            "o200k_base": 1263,
+            "sha256": "sha256:9b38af07b4f23a2c23b71b16844c7f1e4c972bcf5e0de0043b6a484b0803b4f6"
+          },
+          "elapsed_ns": [
+            48539291,
+            48069584,
+            49140041
+          ],
+          "exit": 1,
+          "fix": {
+            "bytes": 3073,
+            "cl100k_base": 901,
+            "o200k_base": 909,
+            "sha256": "sha256:94dbdd490bf468dfa73716009b11b7245e6032c5b1062e069db4c10b9e726674"
+          },
+          "recheck": {
+            "bytes": 3073,
+            "cl100k_base": 901,
+            "o200k_base": 909,
+            "sha256": "sha256:94dbdd490bf468dfa73716009b11b7245e6032c5b1062e069db4c10b9e726674"
+          },
+          "remaining": [
+            "PAR_HASH_COMMENT"
+          ],
+          "source": "sha256:3e5d9b5cbfe8f4d4b211a2d944aadaa0407ba34f38c73ea50b2006ed0f87d021"
+        },
+        "original": {
+          "candidate": "sha256:006cf543fde729a95e8493b7c64607dadaff2f0ab0887594172733a3f313599e",
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 95,
+            "o200k_base": 98,
+            "sha256": "sha256:9090a2909cb010aaad55185fe5ac3b49be8a60517ce2fae1224541cefe042ce8"
+          },
+          "elapsed_ns": [
+            1529520958,
+            13528208,
+            13191791
+          ],
+          "outcome": "checked",
+          "preview": {
+            "bytes": 494,
+            "cl100k_base": 194,
+            "o200k_base": 193,
+            "sha256": "sha256:0483343574bf2599b22857b7070a52a17ab72ccd17723232a1665dcd11167f30"
+          },
+          "recheck": {
+            "bytes": 198,
+            "cl100k_base": 67,
+            "o200k_base": 67,
+            "sha256": "sha256:b057760835eabcdf18b55ca1ba86be371c98d247dcf56e06dc050c986698b092"
+          },
+          "rounds": 12,
+          "suggest": {
+            "bytes": 636,
+            "cl100k_base": 268,
+            "o200k_base": 271,
+            "sha256": "sha256:44183ab983361bb86883eec7649bcbccbfca299c645b42de2b84cf830cb2e7a8"
+          }
+        },
+        "revised": {
+          "candidate": "sha256:006cf543fde729a95e8493b7c64607dadaff2f0ab0887594172733a3f313599e",
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 95,
+            "o200k_base": 98,
+            "sha256": "sha256:9090a2909cb010aaad55185fe5ac3b49be8a60517ce2fae1224541cefe042ce8"
+          },
+          "elapsed_ns": [
+            1372399917,
+            13634709,
+            13389292
+          ],
+          "outcome": "checked",
+          "preview": {
+            "bytes": 494,
+            "cl100k_base": 194,
+            "o200k_base": 193,
+            "sha256": "sha256:0483343574bf2599b22857b7070a52a17ab72ccd17723232a1665dcd11167f30"
+          },
+          "recheck": {
+            "bytes": 198,
+            "cl100k_base": 67,
+            "o200k_base": 67,
+            "sha256": "sha256:b057760835eabcdf18b55ca1ba86be371c98d247dcf56e06dc050c986698b092"
+          },
+          "rounds": 1,
+          "suggest": {
+            "bytes": 635,
+            "cl100k_base": 268,
+            "o200k_base": 271,
+            "sha256": "sha256:cb0a936dff0597a659eac80c9afc7a5099eedbd5a8873a4fdc9c427fe7682d34"
+          }
+        }
+      }
+    },
+    {
+      "count": 13,
+      "independent_type_error": false,
+      "kind": "comments",
+      "source": "sha256:c212d1e75ab06e3888c1758c25f8cfbd56a19d5588852814a55cbc0f1138117b",
+      "tools": {
+        "ailang": {
+          "after": "sha256:2064c435862426a62d98d6bcdccf87079b37bd98245293e342358c6e30603b69",
+          "changed_lines": 4,
+          "check": {
+            "bytes": 4613,
+            "cl100k_base": 1339,
+            "o200k_base": 1352,
+            "sha256": "sha256:f99f8aa78267b2d4ca6b99558048c57d4088c4a8889935215c3f25b4df5be7db"
+          },
+          "elapsed_ns": [
+            24579250,
+            23549792,
+            24792167
+          ],
+          "exit": 1,
+          "fix": {
+            "bytes": 3381,
+            "cl100k_base": 989,
+            "o200k_base": 998,
+            "sha256": "sha256:b12c943e1140fa81ae960358b3aedc85581957771894059453df189e1da5efb8"
+          },
+          "recheck": {
+            "bytes": 3381,
+            "cl100k_base": 989,
+            "o200k_base": 998,
+            "sha256": "sha256:b12c943e1140fa81ae960358b3aedc85581957771894059453df189e1da5efb8"
+          },
+          "remaining": [
+            "PAR_HASH_COMMENT"
+          ],
+          "source": "sha256:6b6089c634c888c219f467ee5a897103dc667c7d71309d16c513db036f5aac3a"
+        },
+        "original": {
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 96,
+            "o200k_base": 99,
+            "sha256": "sha256:98429283a73efac258ef0b400ab400d57d793aa182f1d5a48aa8ba78074529fc"
+          },
+          "elapsed_ns": [
+            13304625,
+            13125625,
+            12761500
+          ],
+          "outcome": "limit",
+          "suggest": {
+            "bytes": 215,
+            "cl100k_base": 73,
+            "o200k_base": 76,
+            "sha256": "sha256:e4fba5f787e87dd5b6b2938847b1f1180aff66530ede0fc73432936557c2ac43"
+          }
+        },
+        "revised": {
+          "candidate": "sha256:944b40421f9f7bf2132eae9848815550a21872c50af3179bed42f503ce5fed1c",
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 96,
+            "o200k_base": 99,
+            "sha256": "sha256:98429283a73efac258ef0b400ab400d57d793aa182f1d5a48aa8ba78074529fc"
+          },
+          "elapsed_ns": [
+            13212500,
+            13304083,
+            12172750
+          ],
+          "outcome": "checked",
+          "preview": {
+            "bytes": 506,
+            "cl100k_base": 200,
+            "o200k_base": 200,
+            "sha256": "sha256:c1cf0e3c91c30708fc2c121d6bdf650f71c58871b025dec72a0dca6594f4616a"
+          },
+          "recheck": {
+            "bytes": 198,
+            "cl100k_base": 67,
+            "o200k_base": 68,
+            "sha256": "sha256:47c7d21059ffd3b90da5874044b9c7382db57b0d19517cc17ca7c0ea94acbd5e"
+          },
+          "rounds": 1,
+          "suggest": {
+            "bytes": 661,
+            "cl100k_base": 281,
+            "o200k_base": 285,
+            "sha256": "sha256:5a15af90c8a9d2f27eb44d10d0213c5c06d144b688b2ec453fe848e38c4abfef"
+          }
+        }
+      }
+    },
+    {
+      "count": 128,
+      "independent_type_error": false,
+      "kind": "comments",
+      "source": "sha256:e1b9dbf49773342a2ff03146248265af3cc768d45af396cef8bee94841ee9601",
+      "tools": {
+        "ailang": {
+          "after": "sha256:8d7421a3f8c777385d919c2bf800e877628e2f1e964da75a40b272b600eba62b",
+          "changed_lines": 4,
+          "check": {
+            "bytes": 40063,
+            "cl100k_base": 11459,
+            "o200k_base": 11587,
+            "sha256": "sha256:4e520e444dd5503d966611dafac51eeca98c08ef96c2e5c78b6ee98e3a5978c8"
+          },
+          "elapsed_ns": [
+            24054333,
+            24408958,
+            24913625
+          ],
+          "exit": 1,
+          "fix": {
+            "bytes": 38831,
+            "cl100k_base": 11109,
+            "o200k_base": 11233,
+            "sha256": "sha256:ce11a8c6d37dee973834084f54b7d13a048abc38d61c8c170b534bd2d618d302"
+          },
+          "recheck": {
+            "bytes": 38831,
+            "cl100k_base": 11109,
+            "o200k_base": 11233,
+            "sha256": "sha256:ce11a8c6d37dee973834084f54b7d13a048abc38d61c8c170b534bd2d618d302"
+          },
+          "remaining": [
+            "PAR_HASH_COMMENT"
+          ],
+          "source": "sha256:63fc65b5f01c9ddb14baa4833129dd3b7dd6a813795eafcb638c708f1f7b0d26"
+        },
+        "original": {
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 91,
+            "o200k_base": 94,
+            "sha256": "sha256:9d943c294291c6ce134941161756b57d52b107f991f7640397a5baa2403b8751"
+          },
+          "elapsed_ns": [
+            13224334,
+            6938083,
+            6630125
+          ],
+          "outcome": "limit",
+          "suggest": {
+            "bytes": 215,
+            "cl100k_base": 68,
+            "o200k_base": 71,
+            "sha256": "sha256:e60c49e8a8424e6b7bdcda462789de0518cdd26ab1fc888a0cd4ec794c473b9e"
+          }
+        },
+        "revised": {
+          "candidate": "sha256:9fcbe38718f6075784b4ded50d3ba2a9d208ab25db06d2d89618e0d9ebbeae97",
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 91,
+            "o200k_base": 94,
+            "sha256": "sha256:9d943c294291c6ce134941161756b57d52b107f991f7640397a5baa2403b8751"
+          },
+          "elapsed_ns": [
+            13109417,
+            13245958,
+            12144708
+          ],
+          "outcome": "checked",
+          "preview": {
+            "bytes": 1914,
+            "cl100k_base": 774,
+            "o200k_base": 774,
+            "sha256": "sha256:75beda2175f91a8ddb08dd246767272d205806d442a13e4fef806f76b46eea73"
+          },
+          "recheck": {
+            "bytes": 198,
+            "cl100k_base": 71,
+            "o200k_base": 72,
+            "sha256": "sha256:a9140c9f25ba520c5c5a4519913f8616805e7214d4772bd07425e3622df6dff4"
+          },
+          "rounds": 1,
+          "suggest": {
+            "bytes": 3707,
+            "cl100k_base": 1716,
+            "o200k_base": 1720,
+            "sha256": "sha256:ebcf9e566b95982888b2ce7dbf8024aa360d00d760f1df5ee9f4a31407488992"
+          }
+        }
+      }
+    },
+    {
+      "count": 129,
+      "independent_type_error": false,
+      "kind": "comments",
+      "source": "sha256:167f07d8391e4bbc24013539160f8e6c5c86d1d27ac2c93bdaf552883e49b2fa",
+      "tools": {
+        "ailang": {
+          "after": "sha256:6b75a76fd3f82881d521a83916b15a9d73e10321c2a153a3fdf914225465da30",
+          "changed_lines": 4,
+          "check": {
+            "bytes": 40372,
+            "cl100k_base": 11547,
+            "o200k_base": 11676,
+            "sha256": "sha256:206392aa9212173b22fb0db4f8cd3cc21364e5e208cce4ebe8abc081803836b3"
+          },
+          "elapsed_ns": [
+            24109375,
+            46105208,
+            24903209
+          ],
+          "exit": 1,
+          "fix": {
+            "bytes": 39140,
+            "cl100k_base": 11197,
+            "o200k_base": 11322,
+            "sha256": "sha256:e75b8ea7231f02f60a6c7bf8b9ff0c52eb299d72d42f457411ec9bf84220fe73"
+          },
+          "recheck": {
+            "bytes": 39140,
+            "cl100k_base": 11197,
+            "o200k_base": 11322,
+            "sha256": "sha256:e75b8ea7231f02f60a6c7bf8b9ff0c52eb299d72d42f457411ec9bf84220fe73"
+          },
+          "remaining": [
+            "PAR_HASH_COMMENT"
+          ],
+          "source": "sha256:488006c1e17fbd097a1c9573f7e677218f6a44efbc54710f29a5d827de50b2b3"
+        },
+        "original": {
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 98,
+            "o200k_base": 101,
+            "sha256": "sha256:8c1aab6b78801f01f091828bf0b324b32c0cda9ffca07a493b6d29a7fb3a590f"
+          },
+          "elapsed_ns": [
+            13179583,
+            13248833,
+            12995750
+          ],
+          "outcome": "limit",
+          "suggest": {
+            "bytes": 215,
+            "cl100k_base": 75,
+            "o200k_base": 78,
+            "sha256": "sha256:038a1d699651765d4735e7af3c6d155744c54ee3411c208e49f5fb6fc30189ce"
+          }
+        },
+        "revised": {
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 98,
+            "o200k_base": 101,
+            "sha256": "sha256:8c1aab6b78801f01f091828bf0b324b32c0cda9ffca07a493b6d29a7fb3a590f"
+          },
+          "elapsed_ns": [
+            13064375,
+            13431709,
+            13084667
+          ],
+          "outcome": "limit",
+          "suggest": {
+            "bytes": 215,
+            "cl100k_base": 75,
+            "o200k_base": 78,
+            "sha256": "sha256:038a1d699651765d4735e7af3c6d155744c54ee3411c208e49f5fb6fc30189ce"
+          }
+        }
+      }
+    },
+    {
+      "count": 2,
+      "independent_type_error": true,
+      "kind": "comments",
+      "source": "sha256:8fcadb4821012a09375a2f476690e8873594164e5eb20074f5832f73865ce59c",
+      "tools": {
+        "ailang": {
+          "after": "sha256:ef4633ba4b374670e62639dfca486bb5178ce3d8e27c1b94575e8318d1e4a6f2",
+          "changed_lines": 2,
+          "check": {
+            "bytes": 1231,
+            "cl100k_base": 371,
+            "o200k_base": 373,
+            "sha256": "sha256:f61aff3ef19e5b098d70179f7c98e3cfb06212dd10a4294810539d8d757aa301"
+          },
+          "elapsed_ns": [
+            84045042,
+            80868167,
+            89185500
+          ],
+          "exit": 1,
+          "fix": {
+            "bytes": 313,
+            "cl100k_base": 93,
+            "o200k_base": 93,
+            "sha256": "sha256:e395db4668c9186362e99796e002cd96f816b03274b11cc2d39e655217a7a31d"
+          },
+          "recheck": {
+            "bytes": 313,
+            "cl100k_base": 93,
+            "o200k_base": 93,
+            "sha256": "sha256:e395db4668c9186362e99796e002cd96f816b03274b11cc2d39e655217a7a31d"
+          },
+          "remaining": [
+            "ERROR"
+          ],
+          "source": "sha256:1903f188c2b3ff76d9f02653ee88a000493e33fd45867ba70d05faefac4a028b"
+        },
+        "original": {
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 93,
+            "o200k_base": 96,
+            "sha256": "sha256:f90839cec1eed7d0208ed1acb18b4fe91198e738d84e34d83fbdaeec8a02c295"
+          },
+          "elapsed_ns": [
+            12439958,
+            13310000,
+            12956625
+          ],
+          "outcome": "unsupported",
+          "suggest": {
+            "bytes": 221,
+            "cl100k_base": 70,
+            "o200k_base": 73,
+            "sha256": "sha256:b5175ef27fa7018200f89fa8fc525a7b7ea8d2f8b36e35ed7367ef253b886e56"
+          }
+        },
+        "revised": {
+          "check": {
+            "bytes": 296,
+            "cl100k_base": 93,
+            "o200k_base": 96,
+            "sha256": "sha256:f90839cec1eed7d0208ed1acb18b4fe91198e738d84e34d83fbdaeec8a02c295"
+          },
+          "elapsed_ns": [
+            13230792,
+            12063834,
+            12148750
+          ],
+          "outcome": "unsupported",
+          "suggest": {
+            "bytes": 221,
+            "cl100k_base": 70,
+            "o200k_base": 73,
+            "sha256": "sha256:b5175ef27fa7018200f89fa8fc525a7b7ea8d2f8b36e35ed7367ef253b886e56"
+          }
+        }
+      }
+    },
+    {
+      "count": 128,
+      "independent_type_error": false,
+      "kind": "bindings",
+      "source": "sha256:5f80385c20ebd080636b641f79858bd9abf584aad3eb4174b8d3f5e7baaf3ecd",
+      "tools": {
+        "original": {
+          "candidate": "sha256:1164fd8c60664301cf3aa4d241d5aa8d4319b50a65a26d210540a6aca089a508",
+          "check": {
+            "bytes": 17518,
+            "cl100k_base": 5232,
+            "o200k_base": 5235,
+            "sha256": "sha256:ae3bcff1f1ddc560d898aedac2397a3add631e720377ec029e1071e81d37540f"
+          },
+          "elapsed_ns": [
+            13288833,
+            13271500,
+            12869958
+          ],
+          "outcome": "checked",
+          "preview": {
+            "bytes": 3711,
+            "cl100k_base": 1933,
+            "o200k_base": 1933,
+            "sha256": "sha256:446ce7715b65fb46b2bba26fb0f607ebbd196595e117eaf683360bccf0bce668"
+          },
+          "recheck": {
+            "bytes": 198,
+            "cl100k_base": 69,
+            "o200k_base": 70,
+            "sha256": "sha256:d92316c7facc58b71f1185e5c20abfb3e127dfe0100c6857848cbb90763619b4"
+          },
+          "rounds": 1,
+          "suggest": {
+            "bytes": 3965,
+            "cl100k_base": 1962,
+            "o200k_base": 1966,
+            "sha256": "sha256:e5f396ca7e5168481cb59336110d72a4cd8795674f51f450e733ccb803524eeb"
+          }
+        },
+        "revised": {
+          "candidate": "sha256:1164fd8c60664301cf3aa4d241d5aa8d4319b50a65a26d210540a6aca089a508",
+          "check": {
+            "bytes": 17518,
+            "cl100k_base": 5232,
+            "o200k_base": 5235,
+            "sha256": "sha256:ae3bcff1f1ddc560d898aedac2397a3add631e720377ec029e1071e81d37540f"
+          },
+          "elapsed_ns": [
+            12102250,
+            12536125,
+            13264625
+          ],
+          "outcome": "checked",
+          "preview": {
+            "bytes": 3711,
+            "cl100k_base": 1933,
+            "o200k_base": 1933,
+            "sha256": "sha256:446ce7715b65fb46b2bba26fb0f607ebbd196595e117eaf683360bccf0bce668"
+          },
+          "recheck": {
+            "bytes": 198,
+            "cl100k_base": 69,
+            "o200k_base": 70,
+            "sha256": "sha256:d92316c7facc58b71f1185e5c20abfb3e127dfe0100c6857848cbb90763619b4"
+          },
+          "rounds": 1,
+          "suggest": {
+            "bytes": 3965,
+            "cl100k_base": 1962,
+            "o200k_base": 1966,
+            "sha256": "sha256:e5f396ca7e5168481cb59336110d72a4cd8795674f51f450e733ccb803524eeb"
+          }
+        }
+      }
+    }
+  ],
+  "repetitions": 3,
+  "schema": "semaprax.ailang-repair-matched.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "driver": "sha256:5d203aa4ed2aee6a48819cdf158b24fa7fb513f0eacddbcdd45879ecc99d8737",
+    "historical_driver": "sha256:9c1b55657fdef42b1d25b8a574da6e8b2f6c6d95cf4bac725c191785f2a32c38",
+    "original": "sha256:d42685ecbe15ba5205bdcd9f410c4b6f4ac486f97afe2113793a4a4af87c821f",
+    "revised": "sha256:dd28473b3813902fde0bdaebd01b928e5520afdc9bba3a566d005bbc46b34dab",
+    "validator": "sha256:03a4500884254ecad68d8ac23ea9968fa8ac81722c7cd233a6f3b96d99f8f22a"
+  }
+}

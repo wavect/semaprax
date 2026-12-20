@@ -634,6 +634,19 @@ class OverlayV24Tests(unittest.TestCase):
             'payload': self.codec['encode_base92'](compressed).decode(),
         } | fields
 
+    def test_dense_v24_preserves_all_bytes_and_rejects_bad_streams(self):
+        dense = CUSTODY.try_dense_v24
+        wire = dense(self.codec, self.page, zlib.compress)
+        self.assertEqual(self.codec['canonical'](self.codec['expand_compressed_page'](wire)),
+                         self.raw)
+        self.assertEqual(self.packed(), zlib.decompress(
+            self.codec['decode_base92'](wire['payload'].encode())))
+        self.assertIsNone(dense(self.codec | {'PAGE_CAP': len(canonical(wire)) - 1},
+                                self.page, zlib.compress))
+        self.assertIsNone(dense(self.codec, self.page | {'pins': []}, zlib.compress))
+        with self.assertRaises(AssertionError):
+            dense(self.codec, self.page, lambda raw: zlib.compress(raw) + b'extra')
+
     def test_complete_canonical_bytes_and_prior_compressed_versions(self):
         skeleton, separator, trailer = self.packed().partition(b'\0')
         self.assertEqual(separator, b'\0')

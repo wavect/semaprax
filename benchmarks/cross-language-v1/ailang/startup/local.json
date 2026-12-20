@@ -1,0 +1,220 @@
+{
+  "passes": [
+    {
+      "mixed": {
+        "cold_ns": {
+          "compiler_full": 262218833,
+          "compiler_verdict": 12319209,
+          "previous_full": 510423208,
+          "previous_verdict": 12729708
+        },
+        "session_ns": {
+          "compiler": [
+            236152167,
+            1873834,
+            1834583,
+            1667083
+          ],
+          "previous": [
+            437649250,
+            1620333,
+            1550292,
+            1535042
+          ]
+        }
+      },
+      "simple": {
+        "cold_ns": {
+          "compiler_full": 1852710041,
+          "compiler_verdict": 12485625,
+          "previous_full": 330520375,
+          "previous_verdict": 12349542
+        },
+        "session_ns": {
+          "compiler": [
+            226074875,
+            533666,
+            483542,
+            468500
+          ],
+          "previous": [
+            300623458,
+            531250,
+            627000,
+            547875
+          ]
+        }
+      }
+    },
+    {
+      "mixed": {
+        "cold_ns": {
+          "compiler_full": 259002541,
+          "compiler_verdict": 12411417,
+          "previous_full": 505806833,
+          "previous_verdict": 12370375
+        },
+        "session_ns": {
+          "compiler": [
+            242159167,
+            1640000,
+            1781250,
+            1646208
+          ],
+          "previous": [
+            457981500,
+            1624541,
+            1542917,
+            1639667
+          ]
+        }
+      },
+      "simple": {
+        "cold_ns": {
+          "compiler_full": 270383125,
+          "compiler_verdict": 12705333,
+          "previous_full": 322153125,
+          "previous_verdict": 12346375
+        },
+        "session_ns": {
+          "compiler": [
+            277850208,
+            548375,
+            618708,
+            537958
+          ],
+          "previous": [
+            291006042,
+            534125,
+            478875,
+            464500
+          ]
+        }
+      }
+    },
+    {
+      "mixed": {
+        "cold_ns": {
+          "compiler_full": 266875875,
+          "compiler_verdict": 12598167,
+          "previous_full": 510439833,
+          "previous_verdict": 12797125
+        },
+        "session_ns": {
+          "compiler": [
+            240339375,
+            1792084,
+            1802875,
+            1644583
+          ],
+          "previous": [
+            458457042,
+            1620750,
+            1601084,
+            1642792
+          ]
+        }
+      },
+      "simple": {
+        "cold_ns": {
+          "compiler_full": 269283500,
+          "compiler_verdict": 12406542,
+          "previous_full": 330502750,
+          "previous_verdict": 12448167
+        },
+        "session_ns": {
+          "compiler": [
+            241741875,
+            522625,
+            480042,
+            468459
+          ],
+          "previous": [
+            289713417,
+            533416,
+            481417,
+            465625
+          ]
+        }
+      }
+    },
+    {
+      "mixed": {
+        "cold_ns": {
+          "compiler_full": 252927042,
+          "compiler_verdict": 12300208,
+          "previous_full": 495390875,
+          "previous_verdict": 12801958
+        },
+        "session_ns": {
+          "compiler": [
+            228270667,
+            1640667,
+            1769916,
+            1635750
+          ],
+          "previous": [
+            475775042,
+            1703792,
+            1777541,
+            1652958
+          ]
+        }
+      },
+      "simple": {
+        "cold_ns": {
+          "compiler_full": 260000791,
+          "compiler_verdict": 12321500,
+          "previous_full": 330232292,
+          "previous_verdict": 12637667
+        },
+        "session_ns": {
+          "compiler": [
+            241504292,
+            637083,
+            535333,
+            504792
+          ],
+          "previous": [
+            289344584,
+            533500,
+            483167,
+            466916
+          ]
+        }
+      }
+    }
+  ],
+  "profiles": {
+    "mixed": {
+      "full_reply": "sha256:6b37df86cca69526e3a1556d546900f9acbb0cec97fc1487e2d6faf2d6a29850",
+      "request": "sha256:25ce57f73b5740b007f25828323eebf4ffac4462e0014682bb5f0aca7f1852be",
+      "revision": "sha256:f0d0159c442fa96d5a8afd1fdb6789cf0cba3ccd2d381401ededbab2a2a73258",
+      "session_args": [
+        "check",
+        "--session-json"
+      ],
+      "source": "sha256:9e8ded91e67324d448346da91e2bbd7a75146c41d5ab33747e67a62e8b81c17b",
+      "verdict_reply": "sha256:b216c589c5aff0aaa0cd77b2e608805495a1c7f01fde5adda3318ade3f0c8fab"
+    },
+    "simple": {
+      "full_reply": "sha256:8e0b7b63eb08054b7552fc9bfa5f382187b0368c4c24a57ba1f4303d1d87b8fd",
+      "request": "sha256:c490d60d1277f067e07f03afcc1e21bd8d1fba973317dc605e0ef2e5200ed747",
+      "revision": "sha256:8a186e935c743e8e7bc68b1e93a8a0d4bf3b0a495e1d75e188fd927f4c1f0f1b",
+      "session_args": [
+        "check",
+        "--session-json"
+      ],
+      "source": "sha256:1ddc4c2e476099ec94ae6ac45e735cdcc0058a606fe204a681c34909fcc1119e",
+      "verdict_reply": "sha256:e9712f163f4955eb00328b5213a88559f89061aa03bcd599e02f9750e765b0c0"
+    }
+  },
+  "schema": "semaprax.check-startup.v1",
+  "tools": {
+    "compiler": "sha256:e8b3eeb4f53ffe8f426c70d699114e3b7adb00ca54ba9ead9d28a8f75fe266fe",
+    "fixtures": "sha256:ffc7d3cc14e02039c97940074779be080b8973662065388b639456d2e24899cd",
+    "previous": "sha256:67935e32c5318bd808bf247d78e27810bccedd676f5c00f007d2c6263b2800e4",
+    "script": "sha256:614f892d0344e84a43224124ef641c94d1d7850ed70d8bc00d80838aaa742aec",
+    "session_driver": "sha256:c865bdc6be7e22d350d6ac276b694489af06dea0cb024d2ae6c6070806a02853"
+  }
+}

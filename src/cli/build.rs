@@ -563,7 +563,10 @@ pub(crate) fn parse_with_capabilities(
             continue;
         }
         if argument.starts_with('-') {
-            eprintln!("unknown build option `{argument}`");
+            eprintln!(
+                "unknown build option `{}`",
+                semaprax::diagnostic::terminal_field(argument)
+            );
             return Err(2);
         }
         if input.replace(PathBuf::from(argument)).is_some() {
@@ -591,7 +594,7 @@ pub(crate) fn parse_with_capabilities(
     }
     let target = target.unwrap_or_else(|| {
         if matches!(&input, BuildInput::Project(_)) {
-            "web".to_owned()
+            PROJECT_DEFAULT.to_owned()
         } else {
             "native".to_owned()
         }
@@ -649,7 +652,8 @@ pub(crate) fn parse_with_capabilities(
     let available_targets = target_catalog(&input, private_toolchain);
     if !available_targets.contains(&target.as_str()) {
         eprintln!(
-            "unsupported target `{target}`; available: {}",
+            "unsupported target `{}`; available: {}",
+            semaprax::diagnostic::terminal_field(&target),
             available_targets.join(", ")
         );
         return Err(2);
@@ -700,11 +704,20 @@ pub(crate) fn parse_with_capabilities(
     })
 }
 
+pub(crate) const PROJECT_DEFAULT: &str = "web";
+
 fn target_catalog(input: &BuildInput, private_toolchain: bool) -> &'static [&'static str] {
-    match (input, private_toolchain) {
-        (BuildInput::Source(_), _) => &["native", "native-callable", "web", "wasm"],
-        (BuildInput::Project(_), false) => &["native", "web", "wasm", "npm", "oci"],
-        (BuildInput::Project(_), true) => &["native", "web", "wasm", "npm", "oci", "rust"],
+    match input {
+        BuildInput::Source(_) => &["native", "native-callable", "web", "wasm"],
+        BuildInput::Project(_) => project_targets(private_toolchain),
+    }
+}
+
+pub(crate) fn project_targets(private_toolchain: bool) -> &'static [&'static str] {
+    if private_toolchain {
+        &["native", "web", "wasm", "npm", "oci", "rust"]
+    } else {
+        &["native", "web", "wasm", "npm", "oci"]
     }
 }
 

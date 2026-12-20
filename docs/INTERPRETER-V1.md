@@ -39,6 +39,39 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
   bounds the whole envelope. Overflow fails closed with `SPX-F104`; output is
   never truncated.
 
+## Optional contract trace
+
+```sh
+semaprax interpret <file> --function <stable-id> --contract-trace [--max-bytes N]
+```
+
+This separate route selects a checked zero-argument `i64` function in the
+legacy resolved evaluator. It takes no `--arg` values. It cannot be combined
+with `interpret-strings`. It bounds the source snapshot and its final recheck
+at 1 MiB. The selector may occupy at most 512 bytes. The evaluator's existing
+fuel, depth, failure selection and left-to-right rules still apply.
+
+One JSON line uses `semaprax.contract-trace.v1` with the graph `revision`,
+source digest `source` (same domain as ordinary interpret), requested
+`function`, `outcome`, `events` and `dropped`. A return value here is a
+JSON signed 64-bit integer. Use an integer-preserving reader. Each event
+names the resolved function and expression ID (`clause`), phase (`requires`
+or `ensures`) and outcome (`passed`, `failed` or `aborted`). Events follow
+completion order. An interrupted evaluation inside a clause is aborted.
+A clause that never began produces no event. A false clause remains the
+selected contract failure.
+
+The trace retains a prefix of at most 4,096 events. Each identifier is
+limited to 512 bytes. A conservative escaped-byte budget reserves 4,096
+bytes for framing. Smaller budgets can therefore return no events. The
+`dropped` count includes every omitted event. Oversize final output,
+including the LF, is refused. A successful return exits 0 even if events
+were dropped. An observed execution failure exits 1. Use the
+[verification audit](../scripts/verification_audit/README.md) with
+`--strict --reached` to reject missing or truncated observations and replay
+the report. This line is outside the ordinary interpretation envelope and
+has no independent proof or commit authority.
+
 ## Admission model
 
 The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRINGS-V1.md)

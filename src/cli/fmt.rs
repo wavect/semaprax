@@ -13,7 +13,47 @@ use semaprax::project::ProjectManifest;
 use super::manifest_hint::MISSING_MANIFEST_HELP;
 use super::project::{is_project_manifest, resolve_positional};
 
+mod preview;
 pub(crate) mod staged_write;
+use semaprax::diagnostic::terminal_field;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Output {
+    Human,
+    Json,
+    Edits,
+    Batch,
+}
+
+impl Output {
+    pub(crate) fn json(self) -> bool {
+        self != Self::Human
+    }
+}
+
+pub(crate) fn invocation(args: &[String]) -> Result<(FmtOptions, Output), u8> {
+    let output = match args.last().map(String::as_str) {
+        Some("--json") => Output::Json,
+        Some("--edits") => Output::Edits,
+        Some("--batch") => Output::Batch,
+        _ => return Ok((parse(args)?, Output::Human)),
+    };
+    let (option, args) = args.split_last().unwrap();
+    if !args.iter().any(|s| s == "--check") {
+        eprintln!("fmt {option} requires --check");
+        return Err(2);
+    }
+    let options = parse(args)?;
+    if output == Output::Batch && !matches!(options.input, FmtInput::Project(_)) {
+        eprintln!("fmt --batch requires a Project directory or semaprax.toml");
+        return Err(2);
+    }
+    Ok((options, output))
+}
+
+fn human_path(path: &Path) -> String {
+    terminal_field(&path.to_string_lossy()).to_string()
+}
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum FmtInput {
@@ -49,7 +89,7 @@ pub(crate) fn parse(args: &[String]) -> Result<FmtOptions, u8> {
             return Err(2);
         }
         [option, ..] if option.starts_with('-') => {
-            eprintln!("unknown fmt option `{option}`");
+            eprintln!("unknown fmt option `{}`", terminal_field(option));
             return Err(2);
         }
         _ => {
@@ -82,15 +122,26 @@ struct Formatted {
     canonical: String,
 }
 
+pub(crate) fn editor_preview(source: &str, canonical: &str) -> serde_json::Value {
+    preview::buffer(source, canonical)
+}
+
 /// Format or check every selected file. Diagnostics are reported through
 /// `report`, which returns the exit status for a failed run.
-pub(crate) fn run(options: FmtOptions, report: impl Fn(&[Diagnostic]) -> u8) -> Result<(), u8> {
+pub(crate) fn run(
+    options: FmtOptions,
+    output: Output,
+    report: impl Fn(&[Diagnostic]) -> u8,
+) -> Result<(), u8> {
     let FmtOptions { input, check } = options;
-    let paths = match input {
-        FmtInput::Source(path) => vec![path],
-        FmtInput::Project(manifest_path) => project_sources(&manifest_path, &report)?,
+    let (paths, manifest) = match input {
+        FmtInput::Source(path) => (vec![path], None),
+        FmtInput::Project(manifest_path) => {
+            let (paths, bytes) = project_sources(&manifest_path, &report)?;
+            (paths, Some(bytes))
+        }
         FmtInput::Manifest(manifest_path) => {
-            return format_manifest(&manifest_path, check, &report);
+            return format_manifest(&manifest_path, check, output, &report);
         }
     };
     let mut formatted = Vec::with_capacity(paths.len());
@@ -112,13 +163,19 @@ pub(crate) fn run(options: FmtOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
             canonical,
         });
     }
+    if output == Output::Batch {
+        return preview::batch(&formatted, manifest.as_deref().ok_or(2u8)?);
+    }
+    if output.json() {
+        return preview::check(&formatted, output);
+    }
     if check {
         let mut drifted = false;
         for file in &formatted {
             if file.source != file.canonical {
                 eprintln!(
                     "{}:{} is not canonically formatted",
-                    file.path.display(),
+                    human_path(&file.path),
                     first_differing_line(&file.source, &file.canonical)
                 );
                 drifted = true;
@@ -126,10 +183,16 @@ pub(crate) fn run(options: FmtOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
         }
         return if drifted { Err(1) } else { Ok(()) };
     }
+    for file in formatted.iter().filter(|f| f.source != f.canonical) {
+        staged_write::preflight(&file.path).map_err(|error| {
+            eprintln!("cannot write {}: {error}", human_path(&file.path));
+            1
+        })?;
+    }
     for file in &formatted {
         if file.source != file.canonical {
             staged_write::replace_file(&file.path, file.canonical.as_bytes()).map_err(|error| {
-                eprintln!("cannot write {}: {error}", file.path.display());
+                eprintln!("cannot write {}: {error}", human_path(&file.path));
                 1
             })?;
         }
@@ -143,6 +206,7 @@ pub(crate) fn run(options: FmtOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
 fn format_manifest(
     path: &Path,
     check: bool,
+    output: Output,
     report: &impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<(), u8> {
     reject_symlink_components(path).map_err(|diagnostic| report(&[diagnostic]))?;
@@ -159,19 +223,29 @@ fn format_manifest(
     })?;
     let manifest = ProjectManifest::parse_for_format(&source).map_err(|errors| report(&errors))?;
     let canonical = manifest.to_canonical_toml();
+    if output.json() {
+        return preview::check(
+            &[Formatted {
+                path: path.to_path_buf(),
+                source,
+                canonical,
+            }],
+            output,
+        );
+    }
     if source == canonical {
         return Ok(());
     }
     if check {
         eprintln!(
             "{}:{} is not canonically formatted",
-            path.display(),
+            human_path(path),
             first_differing_line(&source, &canonical)
         );
         return Err(1);
     }
     staged_write::replace_file(path, canonical.as_bytes()).map_err(|error| {
-        eprintln!("cannot write {}: {error}", path.display());
+        eprintln!("cannot write {}: {error}", human_path(path));
         1
     })
 }
@@ -196,7 +270,7 @@ fn first_differing_line(source: &str, canonical: &str) -> usize {
 fn project_sources(
     manifest_path: &Path,
     report: &impl Fn(&[Diagnostic]) -> u8,
-) -> Result<Vec<PathBuf>, u8> {
+) -> Result<(Vec<PathBuf>, String), u8> {
     reject_symlink_components(manifest_path).map_err(|diagnostic| report(&[diagnostic]))?;
     let manifest_source = std::fs::read_to_string(manifest_path).map_err(|error| {
         report(&[Diagnostic::io(
@@ -211,11 +285,12 @@ fn project_sources(
     })?;
     let manifest = ProjectManifest::parse(&manifest_source).map_err(|errors| report(&errors))?;
     let root = manifest_path.parent().unwrap_or_else(|| Path::new(""));
-    Ok(manifest
+    let paths = manifest
         .sources()
         .iter()
         .map(|relative| root.join(relative))
-        .collect())
+        .collect();
+    Ok((paths, manifest_source))
 }
 
 /// Formatting is a write-capable Project command, so it rejects the same
@@ -229,7 +304,7 @@ fn reject_symlink_components(path: &Path) -> Result<(), Diagnostic> {
             .map_err(|error| {
                 Diagnostic::io(
                     "SPX-J102",
-                    format!("cannot inspect fmt input {}: {error}", path.display()),
+                    format!("cannot inspect fmt input {}: {error}", human_path(path)),
                 )
             })?
             .join(path)
@@ -243,8 +318,8 @@ fn reject_symlink_components(path: &Path) -> Result<(), Diagnostic> {
                 "SPX-J102",
                 format!(
                     "fmt input {} traverses a symlink or reparse point at {}",
-                    path.display(),
-                    component.display()
+                    human_path(path),
+                    human_path(component)
                 ),
             ));
         }
@@ -371,14 +446,14 @@ mod tests {
             "SPX-J100"
         );
         let options = parse(&strings(&["--manifest", path.to_str().unwrap(), "--check"])).unwrap();
-        assert_eq!(run(options, |_| 1), Err(1));
+        assert_eq!(run(options, Output::Human, |_| 1), Err(1));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             NONCANONICAL_TABLE_MANIFEST
         );
 
         let options = parse(&strings(&["--manifest", path.to_str().unwrap()])).unwrap();
-        run(options, |_| 1).unwrap();
+        run(options, Output::Human, |_| 1).unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             CANONICAL_TABLE_MANIFEST
@@ -394,7 +469,7 @@ mod tests {
         );
         let (directory, path) = scratch_manifest("invalid", &invalid);
         let options = parse(&strings(&["--manifest", path.to_str().unwrap()])).unwrap();
-        let status = run(options, |diagnostics| {
+        let status = run(options, Output::Human, |diagnostics| {
             assert!(diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.message.contains("2..=16")));
@@ -423,9 +498,9 @@ mod tests {
         .unwrap();
 
         let options = parse(&[manifest_path.to_string_lossy().into_owned()]).unwrap();
-        run(options, |_| 1).unwrap();
+        run(options, Output::Human, |_| 1).unwrap();
         let options = parse(&[directory.to_string_lossy().into_owned()]).unwrap();
-        run(options, |_| 1).unwrap();
+        run(options, Output::Human, |_| 1).unwrap();
         assert_eq!(
             std::fs::read_to_string(&manifest_path).unwrap(),
             CANONICAL_TABLE_MANIFEST
@@ -447,7 +522,7 @@ mod tests {
         std::fs::write(&tests_path, tests_before).unwrap();
 
         let options = parse(&[manifest_path.to_string_lossy().into_owned()]).unwrap();
-        let status = run(options, |diagnostics| {
+        let status = run(options, Output::Human, |diagnostics| {
             assert!(diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.code == "SPX-J100"));
@@ -490,7 +565,7 @@ mod tests {
         }
 
         let options = parse(&strings(&["--manifest", alias.to_str().unwrap()])).unwrap();
-        let status = run(options, |diagnostics| {
+        let status = run(options, Output::Human, |diagnostics| {
             assert!(diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.code == "SPX-J102"));

@@ -1,0 +1,24 @@
+module kodo.v013;
+
+@id("v013.max_list")
+fn max_list(values: borrow Vec<i64>) -> i64
+    requires vec_len<i64>(values) > 0usize
+{
+    let n = vec_len<i64>(values);
+    let mut best = vec_get<i64>(values, 0usize);
+    let mut i = 1usize;
+    while i < n {
+        let current = vec_get<i64>(values, i);
+        if current > best { best = current; }
+        i = i + 1usize;
+        0
+    }
+    best
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let values = vec_of<i64>(5, 3, 8, 1, 9);
+    max_list(values)
+}

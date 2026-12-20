@@ -85,6 +85,9 @@ pub(crate) fn by_name(name: &str) -> Option<IteratorOp> {
     ALL.into_iter().find(|op| op.name() == name)
 }
 pub(crate) fn by_id(id: &str) -> Option<IteratorOp> {
+    if !id.starts_with("core.") {
+        return None;
+    }
     ALL.into_iter().find(|op| op.id() == id)
 }
 pub(crate) fn ast_element_is_admitted(ty: &Type) -> bool {

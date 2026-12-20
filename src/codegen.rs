@@ -34,6 +34,7 @@ mod native_cleanup;
 mod native_cleanup_emit;
 mod native_command;
 mod native_command_io;
+pub use native_command_io::emit_hir_c_with_line_command_policy;
 #[cfg(test)]
 mod native_conformance;
 #[cfg(test)]
@@ -441,6 +442,32 @@ pub fn emit_hir_c_with_line_command_io(
     program: &ResolvedProgram,
     command_id: &str,
 ) -> Result<String, Diagnostic> {
+    emit_line_profile(program, command_id, NativeOutputProfile::LineCommandIo)
+}
+
+/// Select invocation-local operation limits for the checked line-command runner.
+/// The limits grant no additional permits. The caller must enforce ordinary
+/// input bounds, just as on the unmetered route.
+pub fn emit_hir_c_with_line_command_budget(
+    program: &ResolvedProgram,
+    command_id: &str,
+    limits: &crate::hosted_interpreter::CommandEffectLimits,
+) -> Result<String, Diagnostic> {
+    if !limits.valid() {
+        return Err(backend_error("line command minimum exceeds maximum"));
+    }
+    emit_line_profile(
+        program,
+        command_id,
+        NativeOutputProfile::BudgetedLine(limits.as_array()),
+    )
+}
+
+fn emit_line_profile(
+    program: &ResolvedProgram,
+    command_id: &str,
+    profile: NativeOutputProfile,
+) -> Result<String, Diagnostic> {
     hir::validate(program)?;
     reject_native_rust_for_native(program)?;
     let required_permits = [
@@ -477,12 +504,7 @@ pub fn emit_hir_c_with_line_command_io(
         &command.id,
         crate::command_io_ops::CommandOperationProfile::LineV1,
     )?;
-    emit_hir_c_with_labels(
-        program,
-        &HashMap::new(),
-        NativeOutputProfile::LineCommandIo,
-        Some(&command.id),
-    )
+    emit_hir_c_with_labels(program, &HashMap::new(), profile, Some(&command.id))
 }
 
 fn require_native_command_capacity(

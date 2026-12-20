@@ -1,0 +1,22 @@
+module rattle.countdown_branching;
+
+@id("countdown.even_sum")
+fn countdown_even_sum(start: i64) -> i64
+    requires start >= 0
+    requires start <= 1000
+{
+    let mut n = start;
+    let mut total = 0;
+    while n > 0 {
+        total = if n % 2 == 0 { total + n } else { total };
+        n = n - 1;
+        n > 0
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    countdown_even_sum(7)
+}

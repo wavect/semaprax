@@ -1,0 +1,321 @@
+# Checked standalone call sites
+
+The [standalone language server](../scripts/editor_lsp/README.md) adapts this
+profile to navigation and versioned rename requests on unsaved buffers.
+
+These one-shot `semaprax editor-buffer` operations read the exact UTF-8 bytes
+from stdin. Each successful line of JSON has `schema` equal to
+`semaprax.editor-buffer.v1`, `operation`, `source_sha256` (the `sha256:`
+prefix followed by lowercase hex) and `projection`. All positions are zero-based,
+half-open UTF-8 byte ranges over the submitted text. CRLF counts as two bytes.
+
+```sh
+semaprax editor-buffer symbols < demo.spx
+semaprax editor-buffer at 64 < demo.spx
+semaprax editor-buffer rename demo.helper compute < demo.spx
+```
+
+* `symbols` returns `functions` and `calls` in source order. Each function
+  has `id`, `name`, `start` and `end`. Each direct call has `caller` and
+  `target` stable IDs and `start` and `end` enclosing just the callee name.
+  Repetitions and uses in preconditions and postconditions count separately.
+* `at OFFSET` takes a decimal byte offset. Its `match` is null outside these
+  names, including EOF, comments, ID strings and unrelated local bindings.
+  A match contains the `function` declaration row, the selected `call` row
+  (null at the declaration) and `uses` counting all direct call sites.
+  Positions beyond EOF or inside a UTF-8 scalar fail.
+* `rename ID NAME` returns `target`, old `name`, `replacement`, ascending
+  `edits` with `start` and `end`, and `candidate_sha256` over the exact
+  resulting bytes. Apply edits from the end or reconstruct by concatenating
+  untouched slices and the replacement. The compiler compares every range and
+  replacement against semantic patch preflight at the input revision with
+  `require no-new-effects`. Collisions, capture, renaming `main`, choosing
+  `main` and unchanged names fail. The replacement must match
+  `[a-z_][a-z_0-9]*`, pass the language checks and fit 128 bytes.
+
+The profile covers verified standalone functions with explicit IDs and direct
+calls. Types declared in the module, imports, interfaces, protocols, agents,
+implementations, generics, closures, function references, indirect calls and
+sites without an exact matching identifier token are outside this profile.
+Bounds are 1 MiB per input and candidate, 4,096 functions, 32,768 calls,
+256 bytes per ID, 128 bytes per function name and 16 MiB per response.
+Rename also caps the product of token and edit counts at 8,000,000.
+A bad operation, arity or non-decimal offset exits 2. Invalid source,
+unsupported profiles, bad positions and refused edits exit 1 without a
+successful projection. Consumers must check the process status.
+
+No operation writes source or acquires workspace authority. The VS Code
+providers require a trusted standalone document, check the operation and
+source hash, translate ranges to UTF-16 and discard stale responses. Rename
+compares its edits to the complete index and reconstructs the candidate hash
+before returning a workspace edit. Revalidate the snapshot before applying
+any preview. A preview has no authority over a later revision.
+
+## Editor session and direct calls
+
+The [optional session mode](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
+accepts `{"symbols":"module demo; ..."}` on a single LF-terminated line.
+Its source limit is 256 KiB and its response limit is 4 MiB including LF.
+The server checks the operation and digest, every function against the
+ordered declaration outline, and every call against the caller's extent and
+target name bytes. A positive inventory belongs to exactly one live document
+snapshot. A rename still obtains its own inventory and patch preflight.
+
+## Checked declaration outline
+
+`semaprax editor-buffer outline` takes no arguments and reads one standalone
+UTF-8 source buffer from stdin. It parses and resolves the module before
+emitting the usual source-digest-bound `semaprax.editor-buffer.v1` envelope,
+with `operation` equal to `outline`. Its projection has exactly this shape:
+
+```json
+{"schema":"semaprax.outline.v1","declarations":[
+  {"id":"app.main","name":"main","kind":"function",
+   "start":0,"end":10,"name_start":3,"name_end":7,"children":[]}
+]}
+```
+
+The numbers above illustrate the fields only; real offsets always refer to the
+exact submitted bytes. `id` is the explicit stable identity. `start` and `end`
+are the AST declaration span, and `name_start` and `name_end` enclose its exact
+identifier token. Both are zero-based, half-open UTF-8 byte ranges. Declaration
+spans follow the parser's AST, so they do not necessarily include preceding
+`@id` attributes; a record's AST span ends at its closing brace and does not
+include subsequent invariant clauses. Each name span is contained in its
+node, each child span is contained in its parent, and siblings are sorted by
+source position without overlap.
+
+Top-level kinds are `function`, `record`, `variant`, `class`, `resource`,
+`interface`, and `protocol`. Records and classes contain `field` children;
+classes also contain `method` children. Variants contain `case` children,
+which can contain payload `field` children. Interfaces contain `import`
+children and protocols contain `requirement` children. Generic functions are
+included. Resource lifecycle declarations are not outline nodes, but any
+lifecycle identity must be explicit, bounded and unique along with node IDs.
+The outline is a declaration view; it does not provide call sites or rename
+edits, and it does not extend the narrower `symbols`/`at`/`rename` profile.
+
+The input limit is 262,144 bytes, the output limit is 16 MiB including the
+final LF, and at most 4,096 outline nodes are admitted. IDs are nonempty and
+at most 256 bytes; names are nonempty and at most 128 bytes. Every outlined
+declaration needs an explicit, unique ID and an exact identifier-token span.
+Selected Rust imports require an authenticated index and are refused here.
+Module uses, agents, protocol implementations and session protocols are outside
+this profile. Invalid UTF-8, parse or HIR failures, absent or duplicate IDs,
+unsupported constructs, invalid or overlapping spans, and exceeded limits
+exit 1 without a successful projection. Invalid operation arguments exit 2.
+The operation does not read or write a source file or acquire workspace
+authority.
+
+
+## Explicit module-group inventory
+
+`check --session-json --editor-json` also accepts one LF-terminated frame
+`{"modules":["source one", "source two"]}`. It accepts 2–16 ordered
+UTF-8 sources with a combined limit of 256 KiB. No URI or filesystem path is
+read. The response has exactly `schema`, `request` and `projection`;
+`schema` is `semaprax.editor-modules.v1` and `request` is the SHA-256 digest
+of the exact request bytes without the framing LF. A null projection means
+the group is unsupported or invalid. An empty verified inventory has three empty arrays.
+See [interactive editor requests](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
+for framing and session limits.
+
+A successful projection contains `functions`, `calls` and `imports` in
+source order by zero-based `doc` and byte offset. Function rows contain
+`doc`, `id`, `name`, `start`, `end`, `name_start`, and `name_end`;
+`start` and `end` are the function AST span and the name range selects its
+identifier. Calls contain `doc`, `caller`, `target`, `name`, `start`, and
+`end`; imports contain `doc`, `target`, `name`, `start`, and `end`.
+Their ranges select the local call or import alias spelling. All spans are
+half-open UTF-8 byte offsets into the indexed source, and IDs are stable
+identities. The checked profile admits explicit function imports and direct
+calls between nongeneric functions with explicit IDs. Each target has at
+most one alias per importing module. The compiler caps the inventory at
+4,096 functions, 4,096 imports and 32,768 calls. Names fit 128 bytes and
+IDs fit 256. The workspace checker receives canonical in-memory texts under
+synthetic slot labels. A 1 MiB formatting budget and a token comparison
+that excludes grouping parentheses bound the translation. A missing token
+mapping or unresolved identity refuses the entire projection. Comments and
+whitespace remain in the original buffers. The adapter validates
+source and request binding, identities, name bytes, ranges, call ownership,
+imports and ordering before using the report.
+
+For an agent needing only one function's direct neighborhood, supply the
+same JSON object to:
+
+```sh
+python3 -I -B scripts/editor_lsp/module_context.py --compiler "$SPX" \
+  --scratch "$SSD_TMP" --id lib.score --max-bytes 4096 < modules.json
+```
+
+The CLI canonicalizes its request, checks a fresh compiler receipt and emits
+one LF-terminated array:
+
+```text
+["semaprax.compact-modules-neighborhood.v1", request_sha256, source_sha256s,
+ functions, calls, imports]
+```
+
+Function rows are `[doc,id,name,start,end,name_start,name_end]`, with the
+selected ID at index zero and other direct neighbors ordered by document and
+source position. Call rows are `[doc,caller_index,target_index,name,start,end]`;
+import rows are `[doc,target_index,name,start,end]`. The request digest binds
+the canonical JSON without LF, and the source digests bind each input in
+order. The compact array uses unpadded base64url for all 32 bytes of
+each SHA-256 digest. The compiler receipt keeps its prefixed hexadecimal form. `--max-bytes` includes the final LF and is capped at 4 MiB. An unknown
+ID, refused report or insufficient budget fails without partial output.
+Neither the receipt nor the compact result grants write authority.
+
+## Module review and checked rename
+
+Group clients default to `semapraxModuleProfile` set to `direct`.
+The optional `review` profile sends `{"moduleReview":["source one","source two"]}`
+in the same interactive session. It has the same
+2–16 ordered buffers, combined 256 KiB source limit, framing and exact
+request-digest binding as `modules`. Its receipt has exactly `schema`,
+`request`, `projection` and `diagnostics`. The schema is
+`semaprax.editor-module-review.v1`. A positive projection has five arrays,
+`functions`, `calls`, `imports`, `references` and `indirect`. The first three
+retain the shapes above. Each `references` or `indirect` row has `doc`,
+`caller`, `target`, `name`, `start` and `end`, with a half-open UTF-8 byte
+range. A reference names the local function or import alias. An indirect row
+names the local callable variable. Its `target` retains the provider identity.
+Each list is ordered by document and source position.
+
+This review admits an indirect invocation only when its target is established
+from an immutable local initialized directly by a checked function reference.
+For imported functions the supported binding is a let in the outer body
+block. The [workspace cross-check](WORKSPACE-SEMANTIC-GRAPH-V1.md#imported-function-values)
+tracks the initializer separately from direct calls and local invocations.
+Closures and unresolved or other indirect shapes are refused. Functions and
+imports remain capped at 4,096 each, and call and value-site inventory is
+bounded by the compiler's 32,768-site limit. Names and IDs retain the 128- and
+256-byte limits. The legacy `modules` request and compact context CLI above
+retain their three-array direct-call contract; they do not return this review
+projection.
+
+A successful review has an empty `diagnostics` array. A refused projection is
+null and can include up to 16 diagnostic objects with exactly `doc`, `code`,
+`message`, `start` and `end`. A document index or byte span can be null when
+it cannot be bound to an original buffer. Messages are bounded and internal
+slot paths are replaced with buffer labels. The adapter checks the request,
+source bytes, row identities, ownership, spelling and ranges before use. It
+publishes mapped errors on the identified buffer and retains a group-state
+message when the group cannot provide navigation. Unsupported profiles can
+also refuse without a specific compiler diagnostic.
+
+Group semantic tokens cover function declarations, import aliases, direct
+calls, references and admitted indirect-call variables. Function AST spans
+support selection and multiline folding ranges. Result IDs and hierarchy
+items are bound to the current group snapshot. A peer change invalidates prior
+hierarchy items and prevents reuse of a token delta against an incompatible
+peer snapshot.
+
+A group rename starts from the checked review inventory. Renaming a provider
+changes its declaration, local uses, and identically named imports and their
+uses. Custom aliases are preserved; selecting one instead renames that alias
+and its local direct calls and references. Indirect-call variables are not
+edited. The adapter refuses `main`, unchanged or invalid names, collisions,
+stale groups and uncertain results. It constructs all affected buffers,
+rechecks them as one group, and compares the complete shifted inventory before
+returning a versioned LSP `documentChanges` edit for each touched buffer. The
+editor remains responsible for applying edits against the matching versions.
+
+For a checked provider rename without LSP, pass the same `modules` JSON input
+to `scripts/editor_lsp/module_rename.py` with absolute `--compiler` and
+`--scratch` paths, `--id`, `--name` and `--max-bytes`. The CLI uses the review
+profile unless `--direct-only` is supplied. The chosen profile applies to
+both original and candidate. The standard LF-terminated result is
+
+```text
+["semaprax.module-rename.v1", source_sha256s, candidate_sha256s,
+ target_id, replacement, edits]
+```
+
+Digest arrays contain full `sha256:`-prefixed lowercase hexadecimal digests
+in input order. Each edit is `[doc,start,end,replacement]` over original bytes,
+sorted by document and offset. The final LF counts toward the 4 MiB maximum
+and requested byte budget. An unsupported group, invalid candidate, stale or
+unknown ID, collision or insufficient budget exits without partial output.
+The CLI does not open source files or apply edits.
+
+### Packed rename plans
+
+Add `--packed` to retain two ordered group digests and store each
+replacement and consumed width once. The result includes a final LF.
+
+```text
+["semaprax.rename-offsets.v1", before, after, target_id, replacement,
+ width, [[doc, offset, ...], ...]]
+```
+
+Compute each digest over the ordered JSON array of decoded source strings,
+encoded as UTF-8 with no whitespace outside strings, no ASCII escaping of
+Unicode, and no LF. Use the same JSON escaping as `wire.compact`. Encode
+all 32 SHA-256 bytes as unpadded base64url. Verify `before` against the
+exact original set. For each slot, replace `[offset, offset + width)`
+at the ascending absolute byte offsets, working from right to left.
+Verify `after` over the complete reconstructed set before using any candidate.
+Edits exclude unrelated documents. The digests bind them too.
+
+## Call assistance in explicit groups
+
+The [stdio adapter](../scripts/editor_lsp/README.md#call-assistance) advertises
+three methods when `semapraxModules` is configured. The effective profile
+is fixed at initialization. A missing, rejected, changed or blocked member
+invalidates the projection. Unavailable help returns `null` and unavailable
+lists return `[]`. A standalone session does not advertise these methods.
+
+The compiler supplies the direct call, declaration, owner, import alias,
+stable target and original byte ranges. The adapter reads explicit parameter
+names and scalar spellings in the checked declaration. This display layer
+accepts `i64`, `i32`, `u8`, `usize`, `char`, `bool`, `f32` and `f64` with
+parameter names through 128 bytes and an explicit result. It never uses a
+name match to infer the target. For argument lists it treats quoted literals
+and line comments as opaque, pairs parentheses, brackets and braces (depth
+through 1,024), and counts only the current level's commas. It omits
+angle-bracket ambiguity, trailing argument commas and arity mismatches.
+A recognized nested list with an unsupported signature masks its parent.
+Only direct calls have assistance, including in the optional review profile.
+
+- `textDocument/signatureHelp` selects the innermost matching list, including
+  its parentheses. The label uses the visible name, documentation carries the
+  stable provider ID, and the zero-based active slot advances at a separating
+  comma. An empty list omits `activeParameter`.
+- `textDocument/inlayHint` returns parameter labels with kind 2 at argument
+  starts in the half-open requested range, in position order. More than
+  4,096 matching hints refuses the list. Neither commands nor edits are sent.
+- `textDocument/completion` accepts a position on the checked direct name or
+  immediately after it. The adapter considers at most 4,096 local declarations
+  and explicit import aliases, sorts by visible name, excludes the current
+  target and requires identical ordered parameter types and result. It tries
+  at most the first 16 matches. Each candidate replaces one complete token,
+  passes the same compiler profile, and must reproduce the expected shifted
+  inventory including the new target. This checks binding and type acceptance.
+  The two functions may compute different results or have different contracts.
+  The editor decides whether to apply the single `textEdit`.
+
+### Batched argument context
+
+`scripts/editor_lsp/call_context.py` consumes one UTF-8 JSON object with
+exactly `modules` and `queries` on stdin (through 2 MiB). The direct module
+inventory bounds above apply. Each of 1–128 queries is `[doc,offset]` in
+original UTF-8 bytes at a valid position within a supported argument list.
+All queries share one direct inventory. The output is compact JSON and
+one LF, counted together against `--max-bytes` (1–4,194,304). Any failed
+query, rejected group or budget overflow refuses the entire response,
+with nonzero exit and empty stdout.
+
+```text
+["semaprax.call-context.v1", binding, providers, calls, answers]
+provider = [id, doc, name_start, name_end, [[parameter, type], ...], result_type]
+call     = [doc, start, end, visible_name, open, close, argument_starts, provider_index]
+answer   = [call_index, active_parameter_or_null]
+```
+
+`binding` is full SHA-256 in unpadded base64url over the exact stdin bytes,
+including any terminal newline. Providers and calls are interned in order of
+first query. Answers preserve request order and duplicates. Indices and offsets
+are zero-based. Name spans are half-open. `open` and `close` point directly
+at the delimiters. Empty calls have a null active parameter. Consumers must
+match the request digest before using spans. No digest authorizes an edit.

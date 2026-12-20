@@ -239,6 +239,52 @@ pub(crate) fn evaluate_resolved_i64_function_with_profile(
     cancellation: PreparedCancellation<'_>,
     profile: ResolvedFunctionProfile,
 ) -> Result<PreparedResolvedEvaluation, Vec<Diagnostic>> {
+    evaluate_resolved_i64_function_traced(
+        program,
+        function_id,
+        max_steps,
+        entrypoint_only,
+        cancellation,
+        profile,
+        None,
+    )
+    .map(|(result, _)| result)
+}
+
+pub(super) fn evaluate_contract_trace(
+    program: &hir::ResolvedProgram,
+    function_id: &str,
+    max_steps: usize,
+    max_events: usize,
+    max_bytes: usize,
+) -> Result<(PreparedResolvedEvaluation, super::contract_trace::Collector), Vec<Diagnostic>> {
+    let (result, trace) = evaluate_resolved_i64_function_traced(
+        program,
+        function_id,
+        max_steps,
+        false,
+        PreparedCancellation::Never,
+        ResolvedFunctionProfile::Legacy,
+        Some((max_events, max_bytes)),
+    )?;
+    Ok((result, trace.expect("trace requested")))
+}
+
+fn evaluate_resolved_i64_function_traced(
+    program: &hir::ResolvedProgram,
+    function_id: &str,
+    max_steps: usize,
+    entrypoint_only: bool,
+    cancellation: PreparedCancellation<'_>,
+    profile: ResolvedFunctionProfile,
+    trace_limit: Option<(usize, usize)>,
+) -> Result<
+    (
+        PreparedResolvedEvaluation,
+        Option<super::contract_trace::Collector>,
+    ),
+    Vec<Diagnostic>,
+> {
     if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
         return Err(vec![option_error(format!(
             "resolved evaluation max_steps must be between 1 and {MAX_STEPS_LIMIT}"
@@ -301,6 +347,9 @@ pub(crate) fn evaluate_resolved_i64_function_with_profile(
             .name("semaprax-resolved-evaluate".to_owned())
             .stack_size(EVALUATION_STACK_BYTES)
             .spawn_scoped(scope, || {
+                if let Some((limit, bytes)) = trace_limit {
+                    super::contract_trace::begin(limit, bytes);
+                }
                 let mut evaluator = Evaluator::new_prepared(
                     FunctionLookup::Borrowed(&admitted),
                     closure_functions,
@@ -340,14 +389,16 @@ pub(crate) fn evaluate_resolved_i64_function_with_profile(
                         )
                     }
                 };
-                PreparedResolvedEvaluation {
+                let result = PreparedResolvedEvaluation {
                     outcome,
                     steps_used: evaluator.steps,
                     max_steps,
                     events: Vec::new(),
                     dropped_events: 0,
                     failure: evaluator.failure_detail.take(),
-                }
+                };
+                let trace = trace_limit.map(|_| super::contract_trace::finish());
+                (result, trace)
             })
             .map_err(|error| {
                 vec![guard_error(&format!(

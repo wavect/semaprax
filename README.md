@@ -27,6 +27,10 @@ inspect contracts, and propose changes tied to the exact revision they read.
 
 </div>
 
+**Working from source?** [Follow one edit through the compiler](handbook/getting-started/source-tour.md).
+See how to preview formatting, find one error among 33 and tell whether a
+shorter proof report still answers your question.
+
 ## Why Semaprax?
 
 Suppose two modules both define a function called `add`. You want an agent
@@ -81,16 +85,17 @@ packages, or access the network. The
 [full quickstart](handbook/getting-started/first-project.md) takes the project
 further.
 
-### Build from source (latest `main`, contributors)
+### Build from source (development snapshot)
 
 Source builds need **Git and Rust/Cargo 1.88+**. The two commands below use the
 checker and interpreter; they do not require Clang, Node.js, or a model
 provider. Cargo may download Rust dependencies and compile the toolchain on the
-first run. `main` can contain features that no published release has yet.
+first run. The checkout below reproduces the source used in this guide.
 
 ```sh
 git clone https://github.com/wavect/semaprax.git
 cd semaprax
+git switch --detach f76d70a561c95028a336f20f7c83df85c88710b2
 
 cargo run --locked -p semaprax -- check examples/meaning.spx
 cargo run --locked -p semaprax -- run examples/meaning.spx

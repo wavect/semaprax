@@ -110,6 +110,16 @@ is a command-line program: `semaprax run tool.spx -- input.txt` passes the
 arguments after `--`, publishes stdout and stderr after `main` returns, and
 exits with `main`'s result ([Text Toolkit v1](TEXT-TOOLKIT-V1.md)).
 
+For development builds, choose the smallest response that answers your question.
+
+| Question | Read-only command | Important limit |
+| --- | --- | --- |
+| What would the formatter change? | `semaprax fmt examples/meaning.spx --check --edits` | [Verify the source before applying edits](RATTLE-FOURTH-REVIEW.md). |
+| Can I preview the project together? | `semaprax fmt examples/source-command-project --check --batch` | [Keep the whole input set](RATTLE-FIFTH-REVIEW.md). |
+| How do I retrieve repeated errors with their locations? | `semaprax check examples/meaning.spx --diagnostics runs` | [Expand runs](DIAGNOSTIC-WRITER-V1.md#single-source-diagnostic-runs) and follow `next` until null. |
+| Which errors share this code? | `semaprax check examples/meaning.spx --diagnostics 4 --code SPX-T202` | [Check the global counts](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages) even on an empty page. |
+| Does the manifest allow OCI? | `semaprax check examples/source-command-project --targets --target oci` | [Expect SPX-J122](RATTLE-SEVENTH-REVIEW.md) for this native-only project. |
+
 Use `fmt <file> --check` to report formatting changes without writing, or
 `fmt <file>` to write canonical source. Both accept a project directory or
 `semaprax.toml`. For projects, `fmt . --check` lists differences in manifest

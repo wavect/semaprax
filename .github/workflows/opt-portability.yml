@@ -1,0 +1,30 @@
+name: OPT checkout and artifact metadata
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Exercise Windows path controls
+        run: python3 scripts/test_audit_checkout_paths.py
+      - name: Exercise isolated Git index controls
+        run: python3 scripts/test_audit_checkout_eol.py
+      - name: Check Mach-O and ELF metadata controls
+        run: |
+          python3 scripts/test_inspect_macho.py
+          python3 scripts/test_inspect_elf_isa.py
+      - name: Check tracked path spelling and collisions
+        run: |
+          set -eo pipefail
+          git ls-files -z | python3 scripts/audit_checkout_paths.py
+      - name: Verify active LF rules and frozen evidence bytes
+        if: ${{ !cancelled() }}
+        run: python3 scripts/audit_checkout_eol.py --root .

@@ -1,0 +1,15 @@
+public fn keep(@Int -> @Int)
+  requires(@Int.0 >= 0)
+  ensures(@Int.result == @Int.0)
+  effects(pure)
+{
+  @Int.0
+}
+
+public fn score(-> @Int)
+  requires(true)
+  ensures(@Int.result == 1)
+  effects(pure)
+{
+  keep(0 - 1)
+}

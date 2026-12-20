@@ -1,0 +1,34 @@
+module law07.accounting;
+
+@id("law07.account")
+record Account {
+    @id("law07.account.balance")
+    balance: i64,
+}
+
+@id("law07.accounts")
+record Accounts {
+    @id("law07.accounts.debit")
+    debit: Account,
+    @id("law07.accounts.credit")
+    credit: Account,
+}
+
+@id("law07.transfer")
+fn transfer(before: Accounts, amount: i64) -> Accounts
+    requires before.debit.balance >= 0
+    requires before.debit.balance <= 1000
+    requires before.credit.balance >= 0
+    requires before.credit.balance <= 1000
+    requires amount >= 0
+    requires amount <= before.debit.balance
+    ensures result.debit.balance + result.credit.balance == before.debit.balance + before.credit.balance
+{
+    Accounts { debit: Account { balance: before.debit.balance - amount }, credit: Account { balance: before.credit.balance + amount } }
+}
+
+@id("law07.main")
+fn main() -> i64
+{
+    0
+}

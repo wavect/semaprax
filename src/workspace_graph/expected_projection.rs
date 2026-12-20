@@ -1697,6 +1697,48 @@ pub(super) fn verify_resolved_call_edges(
     let mut expected = Vec::new();
     for function in &program.functions {
         let owner = crate::bounded_output::borrowed_clone_view(&function.stable_id);
+        // A resolved imported function value is a dependency even before
+        // invocation. Reconstruct direct immutable bindings independently
+        // from the authored block, without manufacturing a call edge.
+        if let ExprKind::Block { statements, .. } = &function.body.kind {
+            let mut shadowed = BTreeSet::new();
+            for param in &function.params {
+                if aliases.contains_key(param.name.as_str()) {
+                    reserve_builder_structure(std::mem::size_of::<&str>())?;
+                    shadowed.insert(param.name.as_str());
+                }
+            }
+            for (index, statement) in statements.iter().enumerate() {
+                let crate::ast::Statement::Let {
+                    name,
+                    mutable,
+                    value,
+                    ..
+                } = statement
+                else {
+                    continue;
+                };
+                if let (false, ExprKind::Var(alias)) = (*mutable, &value.kind) {
+                    if let Some(&target) = aliases
+                        .get(alias.as_str())
+                        .filter(|_| !shadowed.contains(alias.as_str()))
+                    {
+                        reserve_builder_structure(std::mem::size_of::<(&str, String, &str)>())?;
+                        let path = budgeted_format(format_args!("body.s{index}.value"));
+                        expected.push((
+                            function.stable_id.as_str(),
+                            super::edge_expression_identity(owner, &path),
+                            target,
+                        ));
+                    }
+                }
+                // A let takes scope after its initializer.
+                if aliases.contains_key(name.as_str()) {
+                    reserve_builder_structure(std::mem::size_of::<&str>())?;
+                    shadowed.insert(name.as_str());
+                }
+            }
+        }
         for (root, expression) in function
             .requires
             .iter()

@@ -114,3 +114,25 @@ bad-return and repaired Rust implementations. A zero-return control passes the
 range guard to expose the law's limited strength. Its report walkthrough states
 which source fact is proved, which foreign conditions are assumed, and which
 native calls are observed separately from static report derivation.
+
+## Experimental two-hop review
+
+The native Rust SDK builder offers
+`GuardedForeignCallerEvidence::forwarding_review` and
+`verify_forwarding_review`. Both replay the existing indexed SDK evidence
+first. The wrapper and direct caller must be distinct public Project exports
+whose linked bodies forward the same ordered i64 parameters without a branch,
+specialization or change of effects. The last edge must be the guarded import
+selected by that evidence. The report binds both occurrences, the manifest,
+the graph and the current revision. Replay rejects any byte change. Compare
+the stable path and the complete conditions and frontier across revisions.
+Occurrence IDs are meaningful only in their own revisions.
+
+A report leaves runtime observations empty. Provider behavior, callbacks,
+side effects, panic behavior and shared state retain the direct route's
+conditions. No additional theorem, Wasm behavior or publication authority
+follows. In the [physical SDK replay](https://github.com/wavect/semaprax/actions/runs/50526210608)
+the linked wrapper returned 42 with the honest provider. Zero passed the
+guard but failed the independent arithmetic oracle. The out-of-range value
+failed at the import before result publication. The two focused tests also
+exercised the unchanged direct route.

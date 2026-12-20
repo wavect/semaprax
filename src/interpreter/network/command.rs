@@ -144,6 +144,7 @@ pub(crate) fn evaluate_resolved_network_command(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        hosted_budget: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

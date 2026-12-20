@@ -1,0 +1,30 @@
+module guide.precision;
+
+@id("geometry.vector")
+record Vector {
+    @id("geometry.vector.x")
+    x: f64,
+    @id("geometry.vector.y")
+    y: f64,
+}
+
+@id("geometry.length_squared")
+fn length_squared(vector: Vector) -> f64
+{
+    vector.x * vector.x + vector.y * vector.y
+}
+
+@id("geometry.half")
+fn half(value: f32) -> f32
+{
+    value * 0.5f32
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let vector = Vector { x: 3.0, y: 4.0 };
+    let squared = length_squared(vector);
+    let midpoint = half(7.0f32);
+    if squared == 25.0 && midpoint == 3.5f32 { 7 } else { 9 }
+}

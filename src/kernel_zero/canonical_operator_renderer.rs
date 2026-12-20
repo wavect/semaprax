@@ -37,6 +37,10 @@ const MAX_OPCODE: i64 = NOT;
 struct Renderer(renderer::Component);
 static RENDERER: Renderer = Renderer(renderer::Component::new(SOURCE, renderer::OPERATOR_BYTE));
 
+pub(super) fn component() -> &'static renderer::Component {
+    &RENDERER.0
+}
+
 impl Renderer {
     fn token(
         &self,

@@ -341,11 +341,12 @@ impl Lexer<'_> {
                 ));
             }
             _ => {
-                return Err(self.error(
+                let diagnostic = self.error(
                     "SPX-P001",
                     format!("unexpected character `{character}`"),
                     self.span_from(start, line, column),
-                ));
+                );
+                return Err(unexpected_scalar(diagnostic, character));
             }
         };
         Ok(Token {
@@ -796,6 +797,26 @@ const I32_MIN_MAGNITUDE: &str = "2147483648";
 /// every other in-range decimal literal ignores them.
 fn is_signed_minimum_magnitude(text: &str, magnitude: &str) -> bool {
     text.trim_start_matches('0') == magnitude
+}
+
+// Explain the rejected scalar without guessing what name the author intended.
+fn unexpected_scalar(diagnostic: Diagnostic, c: char) -> Diagnostic {
+    if c.is_ascii() && !c.is_control() {
+        return diagnostic;
+    }
+    let code = c as u32;
+    if c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    {
+        diagnostic.with_help(format!(
+            "inspect control or formatting character U+{code:04X} at this position before editing the source"
+        ))
+    } else {
+        diagnostic.with_help(format!(
+            "U+{code:04X} cannot start a token here. Use [A-Za-z_][A-Za-z0-9_]* for identifiers. Unicode is allowed in literals and comments"
+        ))
+    }
 }
 
 fn is_ident_start(character: char) -> bool {

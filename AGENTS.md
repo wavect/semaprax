@@ -75,11 +75,25 @@ maps change areas to their additional required references. The
    together.
 4. Exercise both human and agent projections: canonical round-trip plus graph
    assertions.
-5. Run `scripts/quality.sh full` on Unix, or reproduce the full profile in
-   [Quality gates](docs/QUALITY-GATES.md).
+5. **Do not run the full quality gate.** Use focused checks from
+   [Quality gates](docs/QUALITY-GATES.md) one at a time. Monitor RAM and swap.
+   Stop if memory pressure rises. Avoid routes that can expand to `full`,
+   including `changed`, and do not reproduce the full profile manually.
+   Report the checks run and any unverified coverage.
 6. Update architecture only for implementation ownership or trust-boundary
    changes, the matrix only for status/gate changes, the roadmap only for
    sequencing, and the changelog for history.
+
+## Following up on comparative reviews
+
+For a requested OPT implementation batch, revisit unresolved findings in
+earlier reviews as well as the current comparison. Check existing issues and
+branch evidence before opening duplicates. File actionable gaps under the
+`OPT` label before implementing them. Follow each through a focused regression
+or matched measurement and a pushed commit before closing it. Link that
+evidence in the issue. If a check is blocked, keep its issue open and explain
+what remains unverified. Keep historical results tied to their measured
+revisions and distinguish proof assumptions from implementation defects.
 
 ## Repository navigation
 
@@ -122,6 +136,15 @@ a new top-level file in `tests/`. Each top-level file is a separate binary that
 statically links the whole compiler.
 [Architecture](docs/ARCHITECTURE.md#integration-test-harnesses) owns the
 convention and the cases that must stay standalone.
+
+## Preserving contract intent
+
+Treat contracts as part of the task specification. Preserve intended inputs,
+results, effects and dependencies. Do not weaken or strengthen requirements or
+guarantees merely to make a check pass. Explain authorized specification
+changes and report open obligations. The opt-in [contract review threat
+model](scripts/graph_review/THREAT_MODEL.md) describes the limits of local
+comparison and controlled wrong-body trials.
 
 ## Prohibited shortcuts
 

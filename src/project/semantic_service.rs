@@ -702,14 +702,9 @@ impl SemanticWorkspaceService {
         })
     }
 
-    /// Stage a complete cached Project admission, canonical revision, image,
-    /// invalidation report, and bounded receipt before adopting either state.
-    pub fn refresh_owned_sources(
-        &mut self,
-        manifest: &ProjectManifest,
-        sources: &[ProjectFrontendSource],
-        expected_old_workspace_revision: &str,
-    ) -> Result<SemanticWorkspaceServiceRefresh> {
+    /// Also used before resolving any retained source offsets. Adoption
+    /// repeats this check with the same expected revision.
+    pub(crate) fn require_refresh_base(&self, expected_old_workspace_revision: &str) -> Result<()> {
         if self.active.exact_context().is_some() || self.active.exact_context_v2().is_some() {
             return Err(invalid(
                 "exact ProgramRoot refresh requires fresh extension replay and is unavailable",
@@ -721,6 +716,18 @@ impl SemanticWorkspaceService {
                 "semantic workspace service refresh expected revision is stale",
             ));
         }
+        Ok(())
+    }
+
+    /// Stage a complete cached Project admission, canonical revision, image,
+    /// invalidation report, and bounded receipt before adopting either state.
+    pub fn refresh_owned_sources(
+        &mut self,
+        manifest: &ProjectManifest,
+        sources: &[ProjectFrontendSource],
+        expected_old_workspace_revision: &str,
+    ) -> Result<SemanticWorkspaceServiceRefresh> {
+        self.require_refresh_base(expected_old_workspace_revision)?;
         let mut history = self
             .history
             .lock()

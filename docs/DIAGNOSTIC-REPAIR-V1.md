@@ -247,6 +247,16 @@ The implementation also constructs the expected candidate by changing the
 selected function's cloned AST identity and explicit-ID flag, canonically
 formats it, reparses it, resolves HIR, and independently validates the HIR.
 
+The inserted text is parsed with comments at its new byte offsets. The
+comment-free canonical rendering must still match the independently changed
+AST. The candidate published by A0 includes the canonical comments. Reparse
+must preserve that same program, every normalized comment in order and the
+exact formatted bytes on a second rendering. A mismatch fails as `SPX-G112`.
+The preview candidate source digest covers the comment-bearing bytes.
+A bare patch selector binds the semantic revision, so a comment-only change
+before invocation can be admitted and its current comments preserved. Use
+[evidence v2](SEMANTIC-PATCH-EVIDENCE-V2.md) to require exact input bytes.
+
 The structural comparison permits only:
 
 1. the selected function declaration changing from the automatic ID to the

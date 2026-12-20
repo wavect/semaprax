@@ -85,6 +85,9 @@ pub(crate) fn by_name(name: &str) -> Option<BoxOp> {
     ALL.into_iter().find(|op| op.name() == name)
 }
 pub(crate) fn by_id(id: &str) -> Option<BoxOp> {
+    if !id.starts_with("core.box.") {
+        return None;
+    }
     ALL.into_iter().find(|op| op.id() == id)
 }
 pub(crate) fn ast_element_is_admitted(ty: &Type) -> bool {

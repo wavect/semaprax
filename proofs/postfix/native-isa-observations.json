@@ -1,0 +1,1004 @@
+{
+  "axioms": {
+    "NativeISA.add": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.adjacent": [
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.clearArg": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.clearVarargs": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.encoded": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.multiply": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.negate": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.preserves": [
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.signed": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "NativeISA.unsigned": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ]
+  },
+  "cases": [
+    {
+      "applications": 0,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16008,
+      "clear_offset": 15,
+      "helper": null,
+      "image": "sha256:5ef41c73f5604270262fd6228f4c72e6cbeb3e33904a77c87c7409cc2bcecc7d",
+      "loads": [
+        [
+          8,
+          7,
+          "rsi",
+          -21
+        ]
+      ],
+      "name": "sample",
+      "obligations": "sha256:812e398b23f13459566a08b265961c6ddfbe4369e423757bcb4226ec14551c36",
+      "values": [
+        -21
+      ]
+    },
+    {
+      "applications": 0,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16008,
+      "clear_offset": 13,
+      "helper": null,
+      "image": "sha256:a78c42b13d8ed2ab8d0bf40f28e3fba6bb58033a5ca34880d94daea970c79ced",
+      "loads": [
+        [
+          8,
+          5,
+          "rsi",
+          5
+        ]
+      ],
+      "name": "subtract",
+      "obligations": "sha256:e77061898d895fb5400ba3152596ade5131392ee4a5076bd5e1b1bf614cc4652",
+      "values": [
+        5
+      ]
+    },
+    {
+      "applications": 0,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16008,
+      "clear_offset": 15,
+      "helper": null,
+      "image": "sha256:0ee89f6f1b16862293bc6d54772a60cd07ca1e6d70023f2351f460fa080837b2",
+      "loads": [
+        [
+          8,
+          7,
+          "rsi",
+          -5
+        ]
+      ],
+      "name": "negative",
+      "obligations": "sha256:6a7b51866a35e778da5496ae0c818c836b5cbb2b259a7ad19162c85cb1778e00",
+      "values": [
+        -5
+      ]
+    },
+    {
+      "applications": 0,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16008,
+      "clear_offset": 15,
+      "helper": null,
+      "image": "sha256:ce109234bd646dd4232caef502707fd746c6c2d8f17191c294cf66bab514a3f5",
+      "loads": [
+        [
+          8,
+          7,
+          "rsi",
+          -7
+        ]
+      ],
+      "name": "balanced",
+      "obligations": "sha256:38a44fb0571cc6d04477781e92410e021625dcebeae5702288fb5085ebc3e57b",
+      "values": [
+        -7
+      ]
+    },
+    {
+      "applications": 0,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16008,
+      "clear_offset": 10,
+      "helper": null,
+      "image": "sha256:cbeb71e1b873fcae67e49ab1c99ab1ac51f8b7aed30aa1b97d838192e4e9c19d",
+      "loads": [
+        [
+          8,
+          2,
+          "rsi",
+          0
+        ]
+      ],
+      "name": "zero",
+      "obligations": "sha256:405195875b5c8c2dce8bd8f7bae92ee41d73c342d978db1c48706643f9e7ade1",
+      "values": [
+        0
+      ]
+    },
+    {
+      "applications": 5,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badArithmetic": [],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16376,
+      "clear_offset": 359,
+      "helper": "spx_rt_add",
+      "image": "sha256:d15d0cdbce77da35b0a472d62bb07f516c01fd0eec3c47255c91f863bde275b2",
+      "loads": [
+        [
+          143,
+          5,
+          "rdx",
+          9
+        ],
+        [
+          138,
+          5,
+          "rsi",
+          5
+        ],
+        [
+          185,
+          5,
+          "rsi",
+          6
+        ],
+        [
+          223,
+          5,
+          "rsi",
+          7
+        ],
+        [
+          261,
+          5,
+          "rsi",
+          8
+        ],
+        [
+          299,
+          5,
+          "rsi",
+          9
+        ]
+      ],
+      "name": "depth",
+      "obligations": "sha256:a0707a0b50d2b8bde34151af69194201aabcfdc9992481f0fea38e70e38cf3a9",
+      "values": [
+        9,
+        14,
+        20,
+        27,
+        35,
+        44
+      ]
+    },
+    {
+      "applications": 13,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badArithmetic": [],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16376,
+      "clear_offset": 657,
+      "helper": "spx_rt_mul",
+      "image": "sha256:0415190e29fbfbf98cb99c57e0b0df09f8205011927655065216851da2bc4235",
+      "loads": [
+        [
+          165,
+          5,
+          "rsi",
+          729
+        ]
+      ],
+      "name": "multiplication",
+      "obligations": "sha256:916fb6a11affcda622b72dfa611fb4fad8c39fd989cda732eed1188ce67482bd",
+      "values": [
+        729,
+        6561,
+        59049,
+        531441,
+        4782969,
+        43046721,
+        387420489,
+        3486784401,
+        31381059609,
+        282429536481,
+        2541865828329,
+        22876792454961,
+        205891132094649,
+        1853020188851841
+      ]
+    },
+    {
+      "applications": 28,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badArithmetic": [],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16376,
+      "clear_offset": 1331,
+      "helper": "spx_rt_sub",
+      "image": "sha256:9e4495210430fb1c2b98c121bd69efbdde5ad596f4cd390415265dd99198e632",
+      "loads": [
+        [
+          134,
+          5,
+          "rsi",
+          1
+        ]
+      ],
+      "name": "token_limit",
+      "obligations": "sha256:4bc5626536c03e3670b8cbb0cdda32b9d4e2c32dbf47783b5cc7eb94e7f9181f",
+      "values": [
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1,
+        -1,
+        1
+      ]
+    },
+    {
+      "applications": 0,
+      "axioms": {
+        "argument": [
+          "Quot.sound",
+          "propext"
+        ],
+        "badCall": [
+          "propext"
+        ],
+        "badEntry": [
+          "propext"
+        ],
+        "badLoad": [
+          "propext"
+        ],
+        "equivalent": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactModule": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "projection": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "releaseResult": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceParse": [
+          "Quot.sound",
+          "propext"
+        ],
+        "sourceValue": [
+          "Quot.sound",
+          "propext"
+        ]
+      },
+      "bytes": 16008,
+      "clear_offset": 13,
+      "helper": null,
+      "image": "sha256:d34354f54b1883f0dd187173478611315ac9947657fb09cd62b7f356c50dec19",
+      "loads": [
+        [
+          8,
+          5,
+          "rsi",
+          1
+        ]
+      ],
+      "name": "whitespace",
+      "obligations": "sha256:29dcfe5f19012244ec83ce409ee96b923caea3a38d461b6ac45b3a1c11be2d5d",
+      "values": [
+        1
+      ]
+    }
+  ],
+  "comparison": {
+    "cases": [
+      {
+        "input": {
+          "bytes": 12,
+          "cl100k_base": 9,
+          "o200k_base": 9,
+          "sha256": "sha256:7c28614451bd1f13437af0b796e2d9ea7c2304106f27131a009c2ffcfdc71d40"
+        },
+        "module": {
+          "bytes": 180,
+          "cl100k_base": 79,
+          "o200k_base": 79,
+          "sha256": "sha256:d0aee38b876fda2bf05a6e6000213f1deec3c344817a05a93b4069aba8143d2a"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 1;\n    let v1 = 2;\n    let v2 = v0 + v1;\n    let v3 = 7;\n    let v4 = v2 * v3;\n    let v5 = 0 - v4;\n    v5\n}\n",
+        "name": "sample",
+        "rattle_elf": {
+          "bytes": 371,
+          "sha256": "sha256:6cc743c82933254a96221a7e023f0a2f9a82575e0ba08dbf7eb68b5d04c84777"
+        },
+        "rattle_notation": {
+          "bytes": 18,
+          "cl100k_base": 9,
+          "o200k_base": 9,
+          "sha256": "sha256:8cd071ac8d82934f9e024a13f204fc4d128308915b0649d086e8fd8d69ae471c"
+        },
+        "semaprax_elf": {
+          "bytes": 16008,
+          "sha256": "sha256:5ef41c73f5604270262fd6228f4c72e6cbeb3e33904a77c87c7409cc2bcecc7d"
+        },
+        "stdout": "sha256:4bd40a0bfacf18dd856a7ee16f91c3c5fe411865993242a55eb39cf73c0d330f",
+        "value": -21
+      },
+      {
+        "input": {
+          "bytes": 3,
+          "cl100k_base": 2,
+          "o200k_base": 2,
+          "sha256": "sha256:f3ee29d4a24172db400811073260bcae6c1ca23fcc5d145a7a1068f75b50b0d0"
+        },
+        "module": {
+          "bytes": 121,
+          "cl100k_base": 49,
+          "o200k_base": 49,
+          "sha256": "sha256:1a97bfa2dacadb2b81a01ce32dc64b4d91b7dcb4346c0a09802e3e43d7c14a83"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 7;\n    let v1 = 2;\n    let v2 = v0 - v1;\n    v2\n}\n",
+        "name": "subtract",
+        "rattle_elf": {
+          "bytes": 355,
+          "sha256": "sha256:e8308eea978dcc71484344800b16c39ae3f4ea0be3c6675ce23b0f0e7e059890"
+        },
+        "rattle_notation": {
+          "bytes": 8,
+          "cl100k_base": 5,
+          "o200k_base": 5,
+          "sha256": "sha256:c2088bde9e315e28f7fc3c0f5cfcbdb2173a53561214b82cf2ddf48411a26536"
+        },
+        "semaprax_elf": {
+          "bytes": 16008,
+          "sha256": "sha256:a78c42b13d8ed2ab8d0bf40f28e3fba6bb58033a5ca34880d94daea970c79ced"
+        },
+        "stdout": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06",
+        "value": 5
+      },
+      {
+        "input": {
+          "bytes": 6,
+          "cl100k_base": 5,
+          "o200k_base": 5,
+          "sha256": "sha256:297436df7c80cee38d6427ebd9d3cda36ad254c91d3f3ea60dfb0454b5394e60"
+        },
+        "module": {
+          "bytes": 121,
+          "cl100k_base": 49,
+          "o200k_base": 49,
+          "sha256": "sha256:f39433f59592638a53fc4cbfea939862fbeadf157d674dcd520299714ce96049"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 2;\n    let v1 = 7;\n    let v2 = v0 - v1;\n    v2\n}\n",
+        "name": "negative",
+        "rattle_elf": {
+          "bytes": 355,
+          "sha256": "sha256:33944f3d1b2b56cd9166a12ea518069620e4cdc45a598c53704fb5adf0f156be"
+        },
+        "rattle_notation": {
+          "bytes": 8,
+          "cl100k_base": 5,
+          "o200k_base": 5,
+          "sha256": "sha256:8f51ce0df6b247cb695a7df9a4c08deadfd153cf8fb07a21e3acd2125492073c"
+        },
+        "semaprax_elf": {
+          "bytes": 16008,
+          "sha256": "sha256:0ee89f6f1b16862293bc6d54772a60cd07ca1e6d70023f2351f460fa080837b2"
+        },
+        "stdout": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800",
+        "value": -5
+      },
+      {
+        "input": {
+          "bytes": 7,
+          "cl100k_base": 4,
+          "o200k_base": 4,
+          "sha256": "sha256:24026c60284c5cf01213ae49d9bbc1f442179f85048def3da3b189ddf451918f"
+        },
+        "module": {
+          "bytes": 197,
+          "cl100k_base": 87,
+          "o200k_base": 87,
+          "sha256": "sha256:d86515c1f7f0f45f95b9080635fe5a84c062f409f72401ec0887a6f835497ec3"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 5;\n    let v1 = 6;\n    let v2 = v0 - v1;\n    let v3 = 9;\n    let v4 = 2;\n    let v5 = v3 - v4;\n    let v6 = v2 * v5;\n    v6\n}\n",
+        "name": "balanced",
+        "rattle_elf": {
+          "bytes": 380,
+          "sha256": "sha256:5b3ab815f6056ab766a68738c811e5583048712a929fb1ca4544a2e0e6e0e1fe"
+        },
+        "rattle_notation": {
+          "bytes": 20,
+          "cl100k_base": 11,
+          "o200k_base": 11,
+          "sha256": "sha256:e5b646daee3587b9e34f01f7bf38d81dc0fc8941b4a32ef865a296ee1a852e46"
+        },
+        "semaprax_elf": {
+          "bytes": 16008,
+          "sha256": "sha256:ce109234bd646dd4232caef502707fd746c6c2d8f17191c294cf66bab514a3f5"
+        },
+        "stdout": "sha256:71f24bf62be4ee171b9cf3b871966bb02bab0739dc01597afab02242a8378c03",
+        "value": -7
+      },
+      {
+        "input": {
+          "bytes": 1,
+          "cl100k_base": 1,
+          "o200k_base": 1,
+          "sha256": "sha256:5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+        },
+        "module": {
+          "bytes": 83,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:7e538b923cde2a71fee8856eff5894c5959b4159c27a411db371dadf86cc4626"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 0;\n    v0\n}\n",
+        "name": "zero",
+        "rattle_elf": {
+          "bytes": 343,
+          "sha256": "sha256:539a2c9bd4fecb874031eed9fb1e66a92488dfca2af50f82325be3517ca0fc4b"
+        },
+        "rattle_notation": {
+          "bytes": 2,
+          "cl100k_base": 2,
+          "o200k_base": 2,
+          "sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "semaprax_elf": {
+          "bytes": 16008,
+          "sha256": "sha256:cbeb71e1b873fcae67e49ab1c99ab1ac51f8b7aed30aa1b97d838192e4e9c19d"
+        },
+        "stdout": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "value": 0
+      },
+      {
+        "input": {
+          "bytes": 15,
+          "cl100k_base": 5,
+          "o200k_base": 5,
+          "sha256": "sha256:1a2712eb37b0e8090bb6230af39e987877c5a1b2fe7eafd02a938f6aef166f20"
+        },
+        "module": {
+          "bytes": 359,
+          "cl100k_base": 163,
+          "o200k_base": 163,
+          "sha256": "sha256:6b6af896c87e21ccb2ef12004c45bf8b10b6c0d5cf0c23f59a1270fe22cf3050"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 9;\n    let v1 = 8;\n    let v2 = 7;\n    let v3 = 6;\n    let v4 = 5;\n    let v5 = 4;\n    let v6 = 3;\n    let v7 = 2;\n    let v8 = v6 + v7;\n    let v9 = v5 + v8;\n    let v10 = v4 + v9;\n    let v11 = v3 + v10;\n    let v12 = v2 + v11;\n    let v13 = v1 + v12;\n    let v14 = v0 + v13;\n    v14\n}\n",
+        "name": "depth",
+        "rattle_elf": {
+          "bytes": 427,
+          "sha256": "sha256:a4f5daf11e46b8576bcfd217ad6becf3210c21bb218ecd3db200822df7252cd2"
+        },
+        "rattle_notation": {
+          "bytes": 44,
+          "cl100k_base": 23,
+          "o200k_base": 23,
+          "sha256": "sha256:4f4c8ac9fea8d47205f58149d832ed89b504cc665ba62d0b239fc91b064d98cf"
+        },
+        "semaprax_elf": {
+          "bytes": 16376,
+          "sha256": "sha256:d15d0cdbce77da35b0a472d62bb07f516c01fd0eec3c47255c91f863bde275b2"
+        },
+        "stdout": "sha256:b1ce0aa6fdf3cf349d773243dab9fbbe09d30619f38b0c1e8977e28c4f0bc495",
+        "value": 44
+      },
+      {
+        "input": {
+          "bytes": 31,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:78b2a41b028523651f3fc5c86abe5106dc368a4b9bbad8d616736e39badd8200"
+        },
+        "module": {
+          "bytes": 695,
+          "cl100k_base": 315,
+          "o200k_base": 315,
+          "sha256": "sha256:3e2c35f136a876ae36256aeee24f4f554f9ece5d8351527d6ca8782b15a2b863"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 9;\n    let v1 = 9;\n    let v2 = v0 * v1;\n    let v3 = 9;\n    let v4 = v2 * v3;\n    let v5 = 9;\n    let v6 = v4 * v5;\n    let v7 = 9;\n    let v8 = v6 * v7;\n    let v9 = 9;\n    let v10 = v8 * v9;\n    let v11 = 9;\n    let v12 = v10 * v11;\n    let v13 = 9;\n    let v14 = v12 * v13;\n    let v15 = 9;\n    let v16 = v14 * v15;\n    let v17 = 9;\n    let v18 = v16 * v17;\n    let v19 = 9;\n    let v20 = v18 * v19;\n    let v21 = 9;\n    let v22 = v20 * v21;\n    let v23 = 9;\n    let v24 = v22 * v23;\n    let v25 = 9;\n    let v26 = v24 * v25;\n    let v27 = 9;\n    let v28 = v26 * v27;\n    let v29 = 9;\n    let v30 = v28 * v29;\n    v30\n}\n",
+        "name": "multiplication",
+        "rattle_elf": {
+          "bytes": 538,
+          "sha256": "sha256:c8fda091602dfa5919253d9b8be37f11e196783232ff10a7c111e4ec7933c7b0"
+        },
+        "rattle_notation": {
+          "bytes": 92,
+          "cl100k_base": 47,
+          "o200k_base": 47,
+          "sha256": "sha256:d60212700a500666e3d24f107c77c4677dea83bdac2470e07e790daecb931ae2"
+        },
+        "semaprax_elf": {
+          "bytes": 16376,
+          "sha256": "sha256:0415190e29fbfbf98cb99c57e0b0df09f8205011927655065216851da2bc4235"
+        },
+        "stdout": "sha256:946e4b465bc2bc7bf412f9d9c93d6699f53a2abe6a16ff48b52fa3b3e1750163",
+        "value": 1853020188851841
+      },
+      {
+        "input": {
+          "bytes": 31,
+          "cl100k_base": 5,
+          "o200k_base": 5,
+          "sha256": "sha256:2c124e92010db8ceaa8ec97b214316a6f9a4738d5a72e69df854faa93e92771a"
+        },
+        "module": {
+          "bytes": 755,
+          "cl100k_base": 360,
+          "o200k_base": 360,
+          "sha256": "sha256:f42ecb395fa4885610b56cf3c8f1def49ab58cf98f7b1a3211bfdb3585eb83a1"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 1;\n    let v1 = 0 - v0;\n    let v2 = 0 - v1;\n    let v3 = 0 - v2;\n    let v4 = 0 - v3;\n    let v5 = 0 - v4;\n    let v6 = 0 - v5;\n    let v7 = 0 - v6;\n    let v8 = 0 - v7;\n    let v9 = 0 - v8;\n    let v10 = 0 - v9;\n    let v11 = 0 - v10;\n    let v12 = 0 - v11;\n    let v13 = 0 - v12;\n    let v14 = 0 - v13;\n    let v15 = 0 - v14;\n    let v16 = 0 - v15;\n    let v17 = 0 - v16;\n    let v18 = 0 - v17;\n    let v19 = 0 - v18;\n    let v20 = 0 - v19;\n    let v21 = 0 - v20;\n    let v22 = 0 - v21;\n    let v23 = 0 - v22;\n    let v24 = 0 - v23;\n    let v25 = 0 - v24;\n    let v26 = 0 - v25;\n    let v27 = 0 - v26;\n    let v28 = 0 - v27;\n    let v29 = 0 - v28;\n    let v30 = 0 - v29;\n    v30\n}\n",
+        "name": "token_limit",
+        "rattle_elf": {
+          "bytes": 433,
+          "sha256": "sha256:42f3c03f3a178abe783d84a071c0f37a2de1e09519f06450ea1e93022988b41f"
+        },
+        "rattle_notation": {
+          "bytes": 122,
+          "cl100k_base": 32,
+          "o200k_base": 32,
+          "sha256": "sha256:0a5a775f63e223f3a289ec7e5f6423918be15755436e698f1598dbcdd711e9a6"
+        },
+        "semaprax_elf": {
+          "bytes": 16376,
+          "sha256": "sha256:9e4495210430fb1c2b98c121bd69efbdde5ad596f4cd390415265dd99198e632"
+        },
+        "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "value": 1
+      },
+      {
+        "input": {
+          "bytes": 128,
+          "cl100k_base": 3,
+          "o200k_base": 3,
+          "sha256": "sha256:126d46c9b760bf66da91e9246a6a3f503481a4fa3478174e402349e2b7484dde"
+        },
+        "module": {
+          "bytes": 83,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:d4b547fc868f889c6aab89e9de81476d2816373e3f80c1efb7d721ed9addd9cd"
+        },
+        "module_ascii": "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n    let v0 = 1;\n    v0\n}\n",
+        "name": "whitespace",
+        "rattle_elf": {
+          "bytes": 343,
+          "sha256": "sha256:23d7aecc40d9da22380f980b367c951cdbffb8b3869f979471d167cff9127461"
+        },
+        "rattle_notation": {
+          "bytes": 2,
+          "cl100k_base": 2,
+          "o200k_base": 2,
+          "sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "semaprax_elf": {
+          "bytes": 16008,
+          "sha256": "sha256:d34354f54b1883f0dd187173478611315ac9947657fb09cd62b7f356c50dec19"
+        },
+        "stdout": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "value": 1
+      }
+    ],
+    "exprc": "sha256:624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d",
+    "references": {
+      "production": "sha256:a35897d85a9dfdf799d5ff0ad243c6dadbfe0057348e5d7f006dfeec3724aa66",
+      "rattle": "sha256:f9fe40120d0598bdfcdf33dbe7d568b9e85c1d8d811dacd6af7ede1bc028a852"
+    },
+    "schema": "semaprax.release-pair.v1",
+    "tokenizers": {
+      "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+    }
+  },
+  "rules": "sha256:18c51424d441603f3cc82ccbdeed24874ee774e66d7ef0abb61932141a10ad1f",
+  "schema": "semaprax.native-isa.v1"
+}

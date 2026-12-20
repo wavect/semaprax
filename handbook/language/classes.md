@@ -144,5 +144,5 @@ The receiver must be a local record with an `@id`. Bound functions are
 top-level, non-generic, and not `main`. Projects import protocols with
 `use protocol @id("…") from module as name;`.
 
-Exact rules: [Class Inheritance v1](https://github.com/wavect/semaprax/blob/main/docs/CLASS-INHERITANCE-V1.md),
-[Static Protocol Conformance v1](https://github.com/wavect/semaprax/blob/main/docs/STATIC-PROTOCOL-CONFORMANCE-V1.md).
+Exact rules: [Class Inheritance v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/CLASS-INHERITANCE-V1.md),
+[Static Protocol Conformance v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/STATIC-PROTOCOL-CONFORMANCE-V1.md).

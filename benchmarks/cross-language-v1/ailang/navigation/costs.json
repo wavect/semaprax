@@ -1,0 +1,82 @@
+{
+  "cases": [
+    {
+      "call_count": 2,
+      "function_count": 2,
+      "neighborhood": {
+        "bytes": 203,
+        "cl100k_base": 94,
+        "o200k_base": 92,
+        "sha256": "sha256:afcd63cd7919834aa0ce3a6686235c25c2418196a7510f26f723f945b290032f"
+      },
+      "padding": 0,
+      "source": {
+        "bytes": 120,
+        "cl100k_base": 45,
+        "o200k_base": 45,
+        "sha256": "sha256:20fe775cc6cfc4ee9c86a96ae69fdccce2200d0e5c9a4032dea4fb6394cf48bc"
+      },
+      "symbols": {
+        "bytes": 431,
+        "cl100k_base": 140,
+        "o200k_base": 142,
+        "sha256": "sha256:74e155dbd18f63487aab85f460a05580b4cd9da6af256ed547f13297cf5a254a"
+      }
+    },
+    {
+      "call_count": 2,
+      "function_count": 34,
+      "neighborhood": {
+        "bytes": 212,
+        "cl100k_base": 96,
+        "o200k_base": 94,
+        "sha256": "sha256:715ea0b41e56d0865c1947d714cf88efb699cb64f7e7db4b6b1aa00bc4ba8c16"
+      },
+      "padding": 32,
+      "source": {
+        "bytes": 1498,
+        "cl100k_base": 621,
+        "o200k_base": 621,
+        "sha256": "sha256:b8f0e368a117042c05b83fd88bfed813260dc344c440da329c2508dd48c9b7cb"
+      },
+      "symbols": {
+        "bytes": 2294,
+        "cl100k_base": 770,
+        "o200k_base": 772,
+        "sha256": "sha256:555bae7168f9ba7a0b2f3ca0e1b65812574967d6b815feba8864ccffc4ec639a"
+      }
+    }
+  ],
+  "schema": "semaprax.navigation-cost.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "actions": "sha256:9a110af839309f4aa854d60e643c5e8bd5421c63aad0ebe51daf6a9312d1794e",
+    "compiler": "sha256:f2b207fb1aff66c3e2fe314a1665260f66dab35f4dbb309dfe7d14d4693ef82b",
+    "counter": "sha256:b9d29c8227be5cbeb829f30e68569f771730229c1bbc0f8f0e752e55515a9b59",
+    "driver": "sha256:def8ae39d4e627f8de3fc5842718ae3c2d95a5256df6244e82b6e2ceccb11ef6",
+    "editor": "sha256:6dc9f54044984855ee6ba646ee540057960de644dbc68ede7455e4e7d4fc126c",
+    "ladder": "sha256:ffc7d3cc14e02039c97940074779be080b8973662065388b639456d2e24899cd",
+    "navigation": "sha256:34da96d49271def3fbce3785527fe5196717ba924b84384bcd0b63d1fa3c4bd4",
+    "neighborhood": "sha256:b4a2e92307f026153c7746a3299861559d735ffbd0c622855aad63230f74bb4b",
+    "outline": "sha256:474fa0fa1d2e4113b8a37b91112f25c4bf134b79dd28e357f11c8c70defd36cb",
+    "positions": "sha256:d3f280d656a3795e196c085c2a382856f8f529aef4a8591c55cd47093ff3d869",
+    "projection": "sha256:b037f8795d329982ef8f5ac644569ecd43487e18b67af49ab48de943236f59f9",
+    "resident": "sha256:982b4f920171170d7807c8f611fdcf6d7b4f7b3a9758e82a98becdef5215ab72",
+    "session": "sha256:c865bdc6be7e22d350d6ac276b694489af06dea0cb024d2ae6c6070806a02853",
+    "token_reference": "sha256:c6f9f805a8b1c8dc72b0560dcd481b14ba8c6138cbbfa988baa03f9904f038aa",
+    "wire": "sha256:8bf062f7793a4e09ce3cfea3327cb15cc31be18e64f3ae09e0be7cd1bc70a653"
+  }
+}

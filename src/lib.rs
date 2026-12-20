@@ -24,6 +24,8 @@ mod source_reflows;
 mod source_reflows_merge;
 
 #[cfg(test)]
+mod builtin_identity_guard;
+#[cfg(test)]
 mod test_allocation_observer;
 #[cfg(test)]
 mod test_source;
@@ -156,6 +158,7 @@ pub mod digest_hex;
 pub mod doc;
 pub mod doctor;
 pub mod economic_agent;
+pub mod editor_sites;
 pub mod embedding_api;
 pub(crate) mod environment_ops;
 pub mod environment_snapshot;
@@ -609,6 +612,14 @@ pub fn parse_canonical(
 }
 
 pub fn check(source: &str, path: impl AsRef<Path>) -> Result<Program, Vec<Diagnostic>> {
+    check_with_diagnostics(source, path).map(|(program, _)| program)
+}
+
+/// Check a standalone source and retain warnings from the same verifier pass.
+pub fn check_with_diagnostics(
+    source: &str,
+    path: impl AsRef<Path>,
+) -> Result<(Program, Vec<Diagnostic>), Vec<Diagnostic>> {
     let path = path.as_ref();
     let program = parse(source, path).map_err(|error| vec![error])?;
     if let Some(import) = program
@@ -628,7 +639,7 @@ pub fn check(source: &str, path: impl AsRef<Path>) -> Result<Program, Vec<Diagno
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         Err(diagnostics)
     } else {
-        Ok(program)
+        Ok((program, diagnostics))
     }
 }
 

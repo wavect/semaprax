@@ -109,6 +109,9 @@ pub(crate) fn by_name(name: &str) -> Option<ListOp> {
 }
 
 pub(crate) fn by_id(id: &str) -> Option<ListOp> {
+    if !id.starts_with("core.list.") {
+        return None;
+    }
     ALL.into_iter().find(|op| op.id() == id)
 }
 

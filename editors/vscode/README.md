@@ -72,6 +72,40 @@ Saved-source sessions additionally need the project manifest and host policy, an
 
 These are machine-scoped settings. Workspace and folder overrides are intentionally not trusted for compiler or host-policy selection.
 
+## Preview an unsaved proof change
+
+In a trusted local workspace on POSIX, open a standalone `.spx` file,
+make an edit and run **SEMAPRAX: Preview Unsaved Proof Changes**. Read
+**SEMAPRAX Proof Preview** for the saved and current proof decisions, lost
+or recovered obligations and contract findings. No source is saved or applied.
+Run it again after changing the file. Files belonging to a project are refused.
+
+Set absolute paths in your machine's user settings. Use a trusted compiler
+(`semaprax.compilerPath`), Python with z3-solver (`semaprax.proofPythonPath`),
+a trusted checkout's `scripts/graph_review/buffer_preview.py`
+(`semaprax.proofDriverPath`) and an existing private directory for temporary
+source copies (`semaprax.proofScratchPath`). The driver and its sibling
+modules are external dependencies. The extension installs nothing. These
+tools can see both versions of your source. Keep them outside untrusted projects.
+
+`semaprax.proofProfile` defaults to `body`, which checks contract
+compatibility separately. `calls`, `templates` and `induction` show
+`unchecked` for compatibility. Expect a review decision when compatibility
+is unchecked. Inputs are limited to 1 MiB each and previews to 90 seconds.
+
+### Reuse one private verifier
+
+Set `semaprax.proofReuse` to `true` in user settings to keep a local
+worker between explicit previews. The default is `false`. The first
+request sends saved and unsaved bytes. Later requests send the complete
+new buffer. The `body` profile can reuse proved results for unchanged
+independent functions. Other profiles can reuse the saved baseline.
+The worker holds private source and evidence until retired. It expires
+after 60 idle seconds or 128 requests. Saving, closing, switching files,
+losing trust or changing relevant settings retires it. Editing while a
+check is running cancels that check. Invoke the command again for the
+new version. No background proof job runs when you type.
+
 ## Quick start
 
 1. Install Semaprax (see the installation guide above).
@@ -92,6 +126,12 @@ cargo run --locked -p semaprax -- run examples/meaning.spx
 See the [installation guide](../../handbook/getting-started/install.md) for prerequisites and installation options.
 
 ## Saved-source and typed-intent workflows
+
+Standalone checks compare up to 16 MiB of saved source before and after the
+compiler runs. If the file becomes unreadable, its bytes change or the editor
+closes or replaces the document, the previous diagnostics stay visible.
+A change reversed before the second read can go undetected. Project checks
+and diagnostics contributed by other files keep their open-document checks.
 
 The advanced editor workflow is intentionally explicit. A session is bound to saved source, a selected manifest, and a selected host policy. Candidate changes are prepared in memory, tied to exact revisions, and reviewed before any separately-authorized publication step.
 
@@ -145,6 +185,7 @@ Open the VS Code command palette and search for `SEMAPRAX:`. The extension curre
 | --- | --- | --- |
 | `semaprax.compilerPath` | empty | Absolute Semaprax compiler path |
 | `semaprax.checkOnSave` | `true` | Run read-only project/file checks when saved |
+| `semaprax.checkWhileEditing` | `false` | Opt into read-only checks of unsaved standalone buffers |
 | `semaprax.codeLens` | `true` | Show stable identity, effects, and contract metadata above declarations |
 | `semaprax.manifestPath` | empty | Absolute `semaprax.toml` path for saved-source sessions |
 | `semaprax.hostPolicyPath` | empty | Absolute existing host-policy JSON path |
@@ -177,3 +218,92 @@ The repository also contains a real VS Code Extension Host evidence runner for i
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+Standalone semantic navigation and lenses compare a bounded saved-source
+snapshot across the compiler query. Declaration and reference reveals also
+recheck the destination bytes and editor buffer through picker, open and show
+boundaries. Project destinations are captured after their query, so those
+checks cover later drift and do not authenticate bytes read by the earlier
+compiler process. A transient mutate-and-restore race during any compiler
+read still requires compiler-supplied source-byte provenance.
+
+Format Document supports a clean standalone `.spx` file in a trusted workspace
+when the machine compiler path is configured. The adapter asks the compiler
+for a read-only `fmt --check --edits` preview, reconstructs the complete result
+and checks both source and canonical SHA-256 digests before returning editor
+edits. It rejects changed, unreadable, malformed and oversized inputs.
+Project formatting remains outside this provider. The
+before/after checks cannot attest a transient mutate-and-restore race during
+the compiler read.
+
+Rust-import hover, definition, completion and quick-fix suggestions compare
+both the saved source and the selected local Rust API index before and after
+the compiler request. Drift returns no suggestion or edit. These comparisons
+likewise detect observed changes and do not authenticate a transient change.
+
+The Outline view and declaration-name hover query the configured compiler on
+clean saved source. They show stable identities and compiler signatures for
+name-token spans, with UTF-16 editor coordinates. They do not infer call-site
+references or full declaration bodies. Project views select declarations from
+the current document. They check that document around the query, while other
+Project inputs retain the existing query provenance limits. Unsaved Project
+buffers, cancelled requests and sources observed to change produce no symbols
+or hover.
+
+A dirty standalone source can also request Format Document, Outline, code lenses,
+declaration-name hover and Go to Declaration by Stable ID. Debounced live
+diagnostics appear in a separate transient collection only when the machine
+setting `semaprax.checkWhileEditing` is enabled. It defaults to `false` and
+is independent of `semaprax.checkOnSave`. Turning it off cancels pending
+checks and clears transient results. Changing or closing the buffer clears
+its transient results. The saved-file diagnostic ledger stays separate.
+
+With live checks enabled, place the cursor on a SEMAPRAX error and invoke
+**Quick Fix**. If the selected compiler can check a complete repair, choose
+**Apply N checked SEMAPRAX edits to this buffer**. The batch covers the
+whole unsaved standalone module. It can correct whole-line comment markers,
+a stray function-body `=`, integer suffixes and simple string concatenations.
+The compiler regenerates the proposed text before VS Code receives an edit.
+A changed buffer, a cancelled request or any remaining unsupported error
+withholds the batch. The extension does not save the file or run tests.
+Review the changes before saving.
+The editor sends the current in-memory UTF-8 bytes
+through the compiler's explicit bounded `editor-buffer` stdin route. It checks
+the response's exact source digest and the document identity, version and
+bytes before exposing results. Formatting returns proposed editor edits and
+does not save the file. Unsaved Project members remain unsupported because a
+single buffer does not capture their full dependency closure.
+
+For the compiler's admitted standalone call subset, Go to Definition, Find All
+References and Rename use resolved stable identities and exact source-token
+spans. Both saved and dirty buffers are supported; Project members and
+unsupported call shapes are refused. Rename proposes editor edits after the
+compiler validates the candidate and the extension replays and hashes every
+edit. It does not write the file. The editor must still apply the proposed
+edits; the extension checks the document again before returning them.
+
+For admitted standalone direct calls, call-site hover shows the stable target
+identity and direct-use count. Go to Definition and rename preparation use the
+compiler's compact cursor response; Find References and rename validation still
+use the complete index. These features require the same trusted snapshot and
+refuse unsupported source, invalid UTF-16 positions or stale responses.
+
+Project declaration navigation, outline, hover and lenses capture the canonical
+manifest, every declared local source and each local dependency-subject JSON
+before the compiler query. If a `.semaprax-strict-law` selection exists, they
+also capture its marker and the exact selected revision entry, manifest,
+workspace manifest and declared retained sources. They recheck these inputs and
+open-document state before publishing or revealing a result, including across a
+picker or editor open. Unselected revision-store entries are not read. Bundled
+dependencies and Rust crate declarations remain bound through the manifest. A
+dirty input, invalid selection, symlink, limit overrun or drift refuses the
+result. These are before/after checks, not locks: a transient change restored
+between reads can escape detection. Check-on-save and other project commands
+retain their own existing semantics.
+
+For a selected strict-law root, declaration navigation and lenses request
+`query <project> --inspect-project --json`. This restricted read returns
+declarations only. Generic queries still refuse the selection. No solver runs
+and a failed inspection never falls back to generic access. The
+[installed-policy regression](test/strict-law/README.md) exercises the real
+compiler and the adapter together.

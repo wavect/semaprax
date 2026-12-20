@@ -1,0 +1,338 @@
+"""Read-only review of the static call inventory in one checked module."""
+
+import argparse
+import base64
+from collections import Counter, deque
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from clauses import review_clauses  # noqa: E402
+from divisors import review_divisors  # noqa: E402
+
+MAX_SOURCE = 1 << 20
+MAX_GRAPH = 16 << 20
+MAX_REPORT = 4 << 20
+MAX_FUNCTIONS = 4096
+MAX_DEPTH = 256
+VECTOR_BUILTINS = frozenset(
+    {
+        "core.vec.with-capacity",
+        "core.vec.push",
+        "core.vec.len",
+        "core.vec.get",
+        "core.vec.set",
+        "core.num.i64_from_usize",
+    }
+)
+RANK = ("impossible-admission", "restrictive-postcondition", "no-op", "unexamined")
+
+
+def digest(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def encode(value):
+    return (
+        json.dumps(
+            value,
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+        + "\n"
+    ).encode()
+
+
+def read(path, limit):
+    if not path.is_file():
+        raise ValueError("expected a regular file")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("input exceeds limit")
+    return data
+
+
+def compile_snapshot(compiler, source, expected_compiler=None):
+    """Run only the caller's compiler, with an immutable input copy and no project lookup."""
+    if not compiler.is_absolute() or not compiler.is_file():
+        raise ValueError("supply an absolute compiler path")
+    if len(source) > MAX_SOURCE:
+        raise ValueError("source exceeds limit")
+    original = compiler.stat()
+    with compiler.open("rb") as stream:
+        binary = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+    if expected_compiler is not None and binary != expected_compiler:
+        raise ValueError("compiler drift")
+    with (
+        tempfile.TemporaryDirectory(prefix="spx-review-") as work,
+        tempfile.TemporaryFile() as output,
+    ):
+        (Path(work) / "snapshot.spx").write_bytes(source)
+        result = subprocess.run(
+            [compiler, "graph", "snapshot.spx"],
+            cwd=work,
+            env={"LC_ALL": "C"},
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+        )
+        if result.returncode:
+            raise ValueError("graph refused input; run semaprax check for diagnostics")
+        output.seek(0)
+        data = output.read(MAX_GRAPH + 1)
+    after = compiler.stat()
+    if (
+        (original.st_dev, original.st_ino, original.st_size)
+        != (after.st_dev, after.st_ino, after.st_size)
+        or original.st_ctime_ns != after.st_ctime_ns
+        or original.st_mtime_ns != after.st_mtime_ns
+    ):
+        raise ValueError("compiler changed during review")
+    if len(data) > MAX_GRAPH:
+        raise ValueError("graph exceeds limit")
+    return data, binary
+
+
+def names(node, key):
+    values = node.get(key)
+    if not isinstance(values, list) or not all(
+        isinstance(v, str) and v for v in values
+    ):
+        raise ValueError("invalid " + key)
+    if len(set(values)) != len(values):
+        raise ValueError("duplicate " + key)
+    return sorted(values)
+
+
+def inventory(graph, root):
+    if (
+        not isinstance(graph, dict)
+        or graph.get("schema")
+        not in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v81")
+        or graph.get("view") != {"kind": "module"}
+        or not isinstance(graph.get("nodes"), list)
+    ):
+        raise ValueError("expected a single module graph v10, v15 or v81")
+    vector_profile = graph["schema"] == "semaprax.graph.v81"
+    if vector_profile and graph.get("base_schema") not in (
+        "semaprax.graph.v17",
+        "semaprax.graph.v23",
+    ):
+        raise ValueError("unsupported vector base schema")
+    functions = {}
+    for node in graph["nodes"]:
+        if not isinstance(node, dict):
+            raise ValueError("invalid graph node")
+        if node.get("kind") != "function":
+            continue
+        key = node.get("id")
+        if not isinstance(key, str) or not key or key in functions:
+            raise ValueError("invalid or duplicate function id")
+        if vector_profile and key in VECTOR_BUILTINS:
+            raise ValueError("ambiguous builtin identity")
+        functions[key] = node
+    if len(functions) > MAX_FUNCTIONS:
+        raise ValueError("too many functions")
+    if root not in functions or functions[root].get("persistent") is not True:
+        raise ValueError("expected a persistent function root")
+    # Sorted neighbours and discovery on enqueue give a canonical shortest
+    # witness even when two parents call the same function or recurse.
+    pending = deque([(root, [root])])
+    seen = {root}
+    rows = []
+    remaining = MAX_REPORT
+    while pending:
+        key, path = pending.popleft()
+        node = functions[key]
+        calls = names(node, "calls")
+        row = dict(
+            id=key,
+            path=path,
+            calls=calls,
+            effects=names(node, "effects"),
+            clauses=review_clauses(node),
+            divisors=review_divisors(node, vector_profile=vector_profile),
+            requires=len(node["requires_graph"]),
+            ensures=len(node["ensures_graph"]),
+        )
+        if vector_profile:
+            row["builtins"] = [callee for callee in calls if callee in VECTOR_BUILTINS]
+        remaining -= len(encode(row))
+        if remaining < 0:
+            raise ValueError("review exceeds limit")
+        rows.append(row)
+        for target in calls:
+            if vector_profile and target in VECTOR_BUILTINS:
+                continue
+            if target not in functions:
+                raise ValueError("unsupported call target")
+            if target not in seen:
+                if len(path) >= MAX_DEPTH:
+                    raise ValueError("call witness exceeds limit")
+                seen.add(target)
+                pending.append((target, path + [target]))
+    return rows
+
+
+def review(data, source, binary, root):
+    graph = json.loads(data)
+    rows = inventory(graph, root)
+    revision = graph.get("revision")
+    if not isinstance(revision, str) or not re.fullmatch(
+        "sha256:[0-9a-f]{64}", revision
+    ):
+        raise ValueError("invalid graph revision")
+    counts = Counter(c["finding"] for row in rows for c in row["clauses"])
+    report = dict(
+        schema="semaprax.graph-review.v1",
+        authority="none",
+        root=root,
+        source=digest(source),
+        compiler=binary,
+        graph=digest(data),
+        revision=revision,
+        counts=dict(counts),
+        divisor_sites=sum(len(row["divisors"]) for row in rows),
+        functions=rows,
+    )
+    if len(encode(report)) > MAX_REPORT:
+        raise ValueError("review exceeds limit")
+    return report
+
+
+def vector(counts):
+    return [counts.get(key, 0) for key in RANK]
+
+
+def pack_header(header):
+    raw = bytes.fromhex(header["review"].removeprefix("sha256:"))
+    key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    return [
+        "sr1",
+        "none",
+        key,
+        header["root"],
+        header["omitted"],
+        header["divisor_sites"],
+        vector(header["counts"]),
+        header["rows"],
+    ]
+
+
+def pack_row(item):
+    return [
+        item["path"],
+        item["effects"],
+        item["requires"],
+        item["ensures"],
+        item.get("divisor_sites", 0),
+        vector(item["findings"]),
+    ]
+
+
+def compact(report, budget, packed=False):
+    if not 0 < budget <= MAX_REPORT:
+        raise ValueError("invalid byte budget")
+
+    def priority(row):
+        findings = [RANK.index(c["finding"]) * 2 for c in row["clauses"]]
+        if row["divisors"]:
+            findings.append(1)
+        return (min(findings, default=2 * len(RANK)), len(row["path"]), row["id"])
+
+    rows = sorted(report["functions"], key=priority)
+    header = dict(
+        schema="semaprax.review-brief.v1",
+        authority="none",
+        root=report["root"],
+        review=digest(encode(report)),
+        counts=report["counts"],
+        divisor_sites=report["divisor_sites"],
+        omitted=len(rows),
+        rows=[],
+    )
+
+    def render():
+        return encode(pack_header(header) if packed else header)
+
+    if len(render()) > budget:
+        raise ValueError("budget cannot fit review header")
+    # Measure each whole row once, accounting for array commas and changes
+    # in decimal width of the exact omitted count. Emit a priority prefix.
+    used = len(render())
+    for row in rows:
+        item = {key: row[key] for key in ("path", "effects", "requires", "ensures")}
+        if row["divisors"]:
+            item["divisor_sites"] = len(row["divisors"])
+        item["findings"] = dict(Counter(c["finding"] for c in row["clauses"]))
+        if packed:
+            item = pack_row(item)
+        omitted = header["omitted"]
+        used += (
+            len(encode(item))
+            - 1
+            + bool(header["rows"])
+            + len(str(omitted - 1))
+            - len(str(omitted))
+        )
+        if used > budget:
+            break
+        header["rows"].append(item)
+        header["omitted"] -= 1
+    return render()
+
+
+def generate(compiler, path, root, budget=None, packed=False):
+    if packed and budget is None:
+        raise ValueError("--packed requires --max-bytes")
+    source = read(path, MAX_SOURCE)
+    data, binary = compile_snapshot(compiler, source)
+    report = review(data, source, binary, root)
+    result = encode(report) if budget is None else compact(report, budget, packed)
+    if read(path, MAX_SOURCE) != source:
+        raise ValueError("source changed during review")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--compiler", required=True, type=Path)
+    parser.add_argument("--root", required=True)
+    parser.add_argument(
+        "--packed", action="store_true", help="use positional JSON with --max-bytes"
+    )
+    parser.add_argument("--max-bytes", type=int, help="emit a compact priority prefix")
+    parser.add_argument(
+        "--verify", type=Path, help="compare a prior report with fresh output"
+    )
+    args = parser.parse_args()
+    try:
+        # Never parse the handoff or take options from it.
+        prior = read(args.verify, MAX_REPORT) if args.verify else None
+        current = generate(
+            args.compiler, args.source, args.root, args.max_bytes, args.packed
+        )
+        if prior is None:
+            sys.stdout.buffer.write(current)
+        elif prior != current:
+            raise ValueError("review differs from live output")
+        else:
+            print("review reproduced")
+    except (ValueError, OSError, subprocess.TimeoutExpired, RecursionError) as error:
+        print(f"review refused: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

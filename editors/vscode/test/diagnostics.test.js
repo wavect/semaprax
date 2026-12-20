@@ -495,3 +495,95 @@ test('a standalone-to-project transition retires the obsolete contribution witho
   assert.deepEqual(collection.get(file), ['OTHER']);
   assert.deepEqual(ledger.subjects(), [other]);
 });
+
+test('ambiguous member names, mixed rows and records after verification fail closed', () => {
+  const footer = line(verified);
+  const duplicateRows = [
+    '{"code":"SPX-A","code":"SPX-B","severity":"error","message":"bad"}\n',
+    '{"code":"SPX-A","severity":"error","message":"bad","location":{"line":1,"\\u006cine":2,"column":1}}\n',
+    '{"status":"verified","\\u0073tatus":"verified","path":"x","revision":"r"}\n',
+    '{"status":"verified","path":"x","revision":"r","extra":{"key":1,"key":2}}\n',
+    line({ ...verified, code: 'SPX-A', severity: 'warning', message: 'ambiguous' }),
+    line({ ...verified, name: 'project' }),
+    line({ code: 'SPX-A', severity: 'error', message: 'm', revision: 'r' })
+  ];
+  for (const stdout of duplicateRows) {
+    const result = checkOutcome(run(0, stdout), 'compiler');
+    assert.equal(result.status, 'failed', stdout);
+    assert.deepEqual(result.diagnostics, []);
+  }
+  assert.equal(checkOutcome(run(0, footer + warningLine), 'compiler').status, 'failed');
+  assert.equal(checkOutcome(run(0, warningLine + footer), 'compiler').status, 'verified');
+  assert.equal(checkOutcome(run(1, errorLine), 'compiler').status, 'diagnostics');
+});
+
+test('rejected ambiguous check output does not replace existing subject diagnostics', () => {
+  const subject = at('app', MANIFEST), ledger = new DiagnosticLedger();
+  const saved = { path: at('app', 'a.spx'), severity: 'error', code: 'A', range: { startLine: 0, startColumn: 0, endLine: 0, endColumn: 1 }, message: 'A' };
+  ledger.apply(subject, [saved]);
+  const invalid = '{"status":"verified","path":"x","revision":"r","revision":"other"}\n';
+  const outcome = checkOutcome(run(0, invalid), 'compiler');
+  if (outcome.status !== 'failed') ledger.apply(subject, outcome.diagnostics);
+  assert.deepEqual(ledger.subjects(), [subject]);
+  assert.deepEqual(ledger.release(subject).clear, [saved.path]);
+});
+
+function memoryFile(initial) {
+  let bytes = Buffer.from(initial), readable = true, closes = 0;
+  return {
+    replace(value) { bytes = Buffer.from(value); },
+    unreadable() { readable = false; },
+    closeCount() { return closes; },
+    openSync() { if (!readable) throw Error('unreadable'); return 3; },
+    fstatSync() { return { size: bytes.length, isFile: () => true }; },
+    readSync(fd, target, offset, length) { const part = bytes.subarray(this.position || 0, (this.position || 0) + length); part.copy(target, offset); this.position = (this.position || 0) + part.length; return part.length; },
+    closeSync() { this.position = 0; closes++; }
+  };
+}
+
+test('standalone checks reject disk drift and preserve old diagnostics', async () => {
+  const checks = require('../diagnostics');
+  const subject = at('lone','main.spx'), fs = memoryFile('module old;');
+  const ledger = new DiagnosticLedger();
+  const old = { path: subject, severity: 'error', code: 'OLD', range: { startLine: 0, startColumn: 0, endLine: 0, endColumn: 1 }, message: 'old' };
+  ledger.apply(subject, [old]);
+  const snapshot = checks.beginStandalone(fs, subject, null);
+  assert.ok(snapshot);
+  const child = new Child();
+  const pending = runCheck(spawnInto([], child), at('bin','semaprax'), subject);
+  fs.replace('module new;');
+  child.stdout.emit('data', Buffer.from(line({ status: 'verified', path: subject, revision: 'sha256:' + 'b'.repeat(64) })));
+  child.emit('close', 0);
+  const result = await pending;
+  assert.equal(checkOutcome(result, 'compiler').status, 'verified');
+  if (checks.standaloneUnchanged(fs, subject, snapshot, null)) ledger.apply(subject, []);
+  assert.deepEqual(ledger.subjects(), [subject]);
+  assert.deepEqual(ledger.release(subject).clear, [subject]);
+  assert.equal(fs.closeCount(), 2);
+});
+
+test('standalone capture rejects unreadable, oversize and changing files and document lifecycle', () => {
+  const checks = require('../diagnostics');
+  const fs = memoryFile('😀x\n');
+  const document = { version: 3, isDirty: false };
+  const snapshot = checks.beginStandalone(fs, 'file', document);
+  assert.ok(checks.standaloneUnchanged(fs, 'file', snapshot, document));
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, { version: 3, isDirty: false }), false);
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, null), false);
+  document.version = 4;
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, document), false);
+  document.version = 3; document.isDirty = true;
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, document), false);
+  assert.equal(checks.beginStandalone(fs, 'file', document), null);
+  document.isDirty = false;
+  fs.unreadable();
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, document), false);
+  assert.equal(checks.beginStandalone(fs, 'file', null), null);
+  const huge = memoryFile(''); huge.fstatSync = () => ({ size: checks.MAX_STANDALONE_BYTES + 1, isFile: () => true });
+  assert.equal(checks.beginStandalone(huge, 'file', null), null);
+  assert.equal(huge.closeCount(), 1);
+  const newOpen = memoryFile('abc');
+  const closed = checks.beginStandalone(newOpen, 'file', null);
+  assert.equal(checks.standaloneUnchanged(newOpen, 'file', closed, { version: 1, isDirty: false }), false);
+  assert.equal(checks.standaloneUnchanged(newOpen, 'file', closed, null), true);
+});

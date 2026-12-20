@@ -10,11 +10,46 @@
 const path = require('node:path');
 const { TextDecoder } = require('node:util');
 const { SourceIndex, locationRange } = require('./positions');
+const { parse: parseStrictJson } = require('./protocol');
 
 const MANIFEST = 'semaprax.toml';
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const TIMEOUT_MS = 30 * 1000;
 const SEVERITIES = new Set(['error', 'warning']);
+
+// A standalone check must compare the exact saved bytes around the child run.
+// This is a bounded before/after check and does not attest the child's read.
+const MAX_STANDALONE_BYTES = 16 * 1024 * 1024;
+function readStandaloneSnapshot(fs, file) {
+  let fd;
+  try {
+    const flags = (fs.constants?.O_RDONLY || 0) | (fs.constants?.O_NONBLOCK || 0);
+    fd = fs.openSync(file, flags);
+    const info = fs.fstatSync(fd);
+    if (!info.isFile() || !Number.isSafeInteger(info.size) || info.size < 0 || info.size > MAX_STANDALONE_BYTES) return null;
+    const buffer = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = fs.readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (!count) break;
+      offset += count;
+    }
+    if (offset !== info.size || fs.fstatSync(fd).size !== info.size) return null;
+    return buffer.subarray(0, offset);
+  } catch { return null; }
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+function beginStandalone(fs, file, document) {
+  if (document?.isDirty) return null;
+  const bytes = readStandaloneSnapshot(fs, file);
+  return bytes === null ? null : { bytes, document: document || null, version: document?.version };
+}
+function standaloneUnchanged(fs, file, snapshot, current) {
+  if (!snapshot || (current || null) !== snapshot.document || current?.isDirty ||
+      (current && current.version !== snapshot.version)) return false;
+  const bytes = readStandaloneSnapshot(fs, file);
+  return bytes !== null && bytes.equals(snapshot.bytes);
+}
 
 // Nearest `semaprax.toml` at or above the saved file's directory, or null.
 // `existing` is either a predicate over absolute paths or an iterable of the
@@ -42,6 +77,7 @@ function checkSubject(file, existing) {
 // One compiler diagnostic, or null when the value is not one.
 function toDiagnosticRow(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (Object.hasOwn(value, 'status') || Object.hasOwn(value, 'revision')) return null;
   if (typeof value.code !== 'string' || typeof value.message !== 'string' || !SEVERITIES.has(value.severity)) return null;
   const location = value.location && typeof value.location === 'object' && !Array.isArray(value.location) ? value.location : null;
   return {
@@ -61,6 +97,8 @@ function toDiagnosticRow(value) {
 // the checked project `name`, always with the revision it verified.
 function toVerifiedRecord(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (['code', 'severity', 'message', 'location', 'help'].some(key => Object.hasOwn(value, key))) return null;
+  if (Object.hasOwn(value, 'path') && Object.hasOwn(value, 'name')) return null;
   if (value.status !== 'verified' || typeof value.revision !== 'string' || !value.revision) return null;
   const subject = typeof value.path === 'string' && value.path ? { path: value.path } : typeof value.name === 'string' && value.name ? { name: value.name } : null;
   return subject ? { ...subject, revision: value.revision } : null;
@@ -79,9 +117,9 @@ function parseCheckOutput(text) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     let value;
-    try { value = JSON.parse(trimmed); } catch { malformed++; continue; }
+    try { value = parseStrictJson(trimmed, MAX_OUTPUT_BYTES); } catch { malformed++; continue; }
     const row = toDiagnosticRow(value);
-    if (row) { diagnostics.push(row); continue; }
+    if (row) { if (verified.length) malformed++; else diagnostics.push(row); continue; }
     const record = toVerifiedRecord(value);
     if (record) { verified.push(record); continue; }
     malformed++;
@@ -293,5 +331,6 @@ function runCheck(spawnFn, compiler, subject, options = {}) {
 
 module.exports = {
   MANIFEST, MAX_OUTPUT_BYTES, TIMEOUT_MS,
+  MAX_STANDALONE_BYTES, readStandaloneSnapshot, beginStandalone, standaloneUnchanged,
   findManifest, checkSubject, parseDiagnosticLines, parseCheckOutput, checkOutcome, toDiagnosticRecords, DiagnosticLedger, obsoleteSubjects, runCheck, SourceIndex
 };

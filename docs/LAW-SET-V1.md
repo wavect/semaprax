@@ -217,3 +217,118 @@ The additive [Protected Law Intent v1](PROTECTED-LAW-INTENT-V1.md) profile binds
 an independently held base revision and the conservative specification closure,
 separates editable implementation bodies, and requires exact host approval for
 unknown intent changes at configured managed publication boundaries.
+
+## Experimental strict comparison
+
+`workflow::StrictSnapshot::capture` requires byte equality with a newly
+derived strict report. The host retains the complete diagnostic inventory
+and exact report digest. `changes_from` requires both held snapshots, both
+expected digests and one policy identity. It walks the union of stable law
+IDs in order. Changed semantic digests emit removal followed by addition. An absent law is
+an addition or removal. Expression IDs never establish correspondence.
+
+Each `semaprax.strict-law-delta.v1` page retains the current verdict and
+counts, both revisions, policy and handles, unchanged count, total changes,
+number omitted from this page and next offset. Invalid offsets and page
+sizes fail. A byte budget applies to the whole response. Witness values and
+proof handles stay out of the comparison. A detail read still requires
+normal replay. This library experiment adds no mutation or publication route.
+
+### Held context and local transport
+
+`installed_workflow::check_with_snapshot` uses the ordinary strict evaluator.
+It first matches a selected source postcondition to the retained declaration,
+file, exact predicate and clause position. It binds the installed disposition
+to the snapshot ID. A concrete refutation, inconclusive query, unsupported
+subject, timeout and missing proof remain distinct when the installed tool
+can distinguish them. Capturing a snapshot does not confer any proof token.
+Protected intent drift is rejected upstream. A deleted protected law remains
+a failing requirement, even when it disappears from the current source.
+
+`expand` requires the exact laws, revision, snapshot handle and stable law ID.
+A unique contract supplies the canonical predicate, relevant declaration's
+typed parameters, postcondition result, prior preconditions in execution
+order and a location for editing the implementation. A relational law has
+no editable implementation. Ambiguous source correspondence supplies no
+guessed context. The comparison hashes the typed contract and guards
+separately from source coordinates. Reordering clauses can change the
+obligation ID. Renaming a stable owner cannot silently retarget protected
+intent. No expression identity is used as a cross-revision key.
+
+`guarded_call_detail` is an explicit, additional solver request for an open
+postcondition. It explains the first failure in the entire caller proof.
+The returned path identifies an argument or precondition when applicable.
+A callee or final caller failure has no guessed branch. The strict acceptance
+bit remains unchanged. An abstract counterexample still requires separate
+concrete replay.
+
+The [local NDJSON example](../examples/strict_delta.rs) takes an absolute
+manifest with installed host policy, an absolute Z3 path, its exact version
+line, law ID, source path, declaration and zero-based ensures index. Use
+`cargo run --locked --offline --example strict_delta --` followed by those
+seven arguments. Each request is one JSON line, limited to 8192 bytes.
+For the first two requests use the current revision from `law/status`
+before and after the edit. Substitute the corresponding returned handles.
+
+```json
+{"method":"capture","revision":"REVISION_A"}
+{"method":"capture","revision":"REVISION_B"}
+{"method":"delta","base":"HANDLE_A","current":"HANDLE_B","offset":0,"limit":50,"max_bytes":8192}
+{"method":"expand","current":"HANDLE_B","law":"fresh.law.seventeen","max_bytes":4096}
+```
+
+The example keeps only the two latest successful captures, reopens the host
+policy on every request and exits on a stale or malformed request. Restart
+with a new authenticated base. The legacy CLI and daemon response formats
+are unchanged. The example uses explicit local solver authority. It offers
+no editing, approval or publication operation.
+
+### Experimental verdicts, restart and witness pages
+
+The local example accepts the following additional commands. One JSON
+object occupies a line, including its terminating newline. Request lines
+are limited to 8192 bytes and response budgets to 256 through 65536 bytes.
+Use the larger `delta` view when changes to context or evidence matter.
+The following handles are placeholders.
+
+```json
+{"method":"full","current":"HANDLE_A","max_bytes":65536}
+{"method":"update","base":"HANDLE_A","current":"HANDLE_B","max_bytes":65536}
+{"method":"resume","revision":"REVISION_B","checkpoint":"CHECKPOINT_B"}
+{"method":"witness","current":"HANDLE_B","law":"fresh.law.seventeen","token":"MODEL_B","offset":0,"limit":8,"max_bytes":4096}
+```
+
+`full_verdicts` establishes a map from stable law ID to the tuple
+`[satisfied, failure, obligation_id, attempt]`. Missing attempts are null.
+After the next capture, `update_from` chooses the shorter complete
+`semaprax.strict-verdicts.v1` document by encoded bytes. A tie favors
+`replace`. Discard the previous map on replacement. For `patch`, check the
+base and policy, erase the IDs in `removed`, then assign each returned
+tuple. The host compares the original retained rows, so a change can
+invalidate a prior expansion even if its compact tuple is identical.
+Never carry a prior expansion into a new revision. Both modes return the
+current counts, verdict, policy, revisions and snapshot IDs. An oversized
+result refuses with SPX-LW130. Library callers can retry with paged
+`changes_from`. The example exits on a refusal, so choose the paged
+method up front for large inventories.
+
+Capture and resume return a redacted `semaprax.held-check.v1` expansion
+with a checkpoint. Preserve that checkpoint and revision outside the
+process for restart. Resume requires the same pinned source goal and
+rechecks the current project through the installed evaluator. It compares
+the resulting snapshot, laws, policy, goal, package version, tool version,
+proof options and executable digest with the checkpoint. A changed
+binding refuses with SPX-LW104. Replay reconstructs one snapshot only.
+No stored proof or previous session is loaded.
+
+Only the explicit startup switch `--allow-witness-values`, before the
+manifest path, enables model retention. It applies to the whole process.
+Use it only for clients permitted to read local input values. A checked
+concrete replay may then add a model token and count to the receipt.
+The token binds the checkpoint and exact validated model. Refresh the
+token from the new receipt after restart. A model may differ between runs.
+The host retains only models that fit the evaluator's 65536-byte envelope.
+Witness pages contain lexically sorted name and typed value pairs with
+a zero-based offset, total, omitted count and next offset or null. Use
+limits 1 through 64. No values are returned by ordinary expansion or
+verdict delivery. These data have no proof or write authority.

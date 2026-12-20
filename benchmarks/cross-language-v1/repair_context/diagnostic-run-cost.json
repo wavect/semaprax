@@ -1,0 +1,338 @@
+{
+  "cases": [
+    {
+      "case": "verified",
+      "complete": {
+        "bytes": 277,
+        "calls": 1,
+        "cl100k_base": 125,
+        "o200k_base": 124,
+        "wire": "sha256:f1280b725294e9f2810ac5319de4a5fed3faf78901e9c009945e56418bc7a7ab"
+      },
+      "diagnostics": 0,
+      "grouped": 0,
+      "json": {
+        "bytes": 125,
+        "calls": 1,
+        "cl100k_base": 56,
+        "o200k_base": 56,
+        "wire": "sha256:0d1072d05dfbb285d9e54a444e275d8e26076d69d627cdb4e33d96d69017a697"
+      },
+      "page128": {
+        "bytes": 277,
+        "calls": 1,
+        "cl100k_base": 128,
+        "o200k_base": 128,
+        "wire": "sha256:b820f095bcb7a699cbb75daebd78747e68fd3daad2bb4d06f17d2de45299087a"
+      },
+      "page4": {
+        "bytes": 277,
+        "calls": 1,
+        "cl100k_base": 128,
+        "o200k_base": 128,
+        "wire": "sha256:b820f095bcb7a699cbb75daebd78747e68fd3daad2bb4d06f17d2de45299087a"
+      },
+      "runs": 0,
+      "selected": {
+        "bytes": 277,
+        "calls": 1,
+        "cl100k_base": 123,
+        "o200k_base": 123,
+        "wire": "sha256:3e1da2f400a36ce16beb1591016b3f98acec7a01ddb4d04401646b5bbcdeaf11"
+      },
+      "selection_count": 0,
+      "source": "sha256:e782cc379841e0a62c92b0ff8cb3525a8864f547f4966f2ad260c066a6438d3d"
+    },
+    {
+      "case": "parse_error",
+      "complete": {
+        "bytes": 425,
+        "calls": 1,
+        "cl100k_base": 159,
+        "o200k_base": 160,
+        "wire": "sha256:ece3d7a387f9ec4bcb1a70aa7d4440786bd74ba4ebd6a0ce7c28c1d1b21c958d"
+      },
+      "diagnostics": 1,
+      "grouped": 0,
+      "json": {
+        "bytes": 280,
+        "calls": 1,
+        "cl100k_base": 83,
+        "o200k_base": 83,
+        "wire": "sha256:2f01a8367e56f6b722cdbad7b863e0c925d418a578cd451294bb81c7c2e77c73"
+      },
+      "page128": {
+        "bytes": 425,
+        "calls": 1,
+        "cl100k_base": 153,
+        "o200k_base": 155,
+        "wire": "sha256:94b2905a9adbed1f4f2c4bc8bbc3db260ac88eaf9d16e7eacd35508e31f000f0"
+      },
+      "page4": {
+        "bytes": 425,
+        "calls": 1,
+        "cl100k_base": 153,
+        "o200k_base": 155,
+        "wire": "sha256:94b2905a9adbed1f4f2c4bc8bbc3db260ac88eaf9d16e7eacd35508e31f000f0"
+      },
+      "runs": 0,
+      "selected": {
+        "bytes": 220,
+        "calls": 1,
+        "cl100k_base": 84,
+        "o200k_base": 84,
+        "wire": "sha256:51e843305f3fd8bbb2c6e9ba1b711d63578f16bf11e46292b0fe86f3effab926"
+      },
+      "selection_count": 0,
+      "source": "sha256:15fedfce5dcacda9032cf9feeeef869f13fda893f6110da05c5264f50a2ea850"
+    },
+    {
+      "case": "repeat_8",
+      "complete": {
+        "bytes": 455,
+        "calls": 1,
+        "cl100k_base": 189,
+        "o200k_base": 190,
+        "wire": "sha256:adc6634d83667fec7e78d81eafb3dbf982ff4695931f0abe550851a8013066ab"
+      },
+      "diagnostics": 9,
+      "grouped": 8,
+      "json": {
+        "bytes": 1738,
+        "calls": 1,
+        "cl100k_base": 508,
+        "o200k_base": 508,
+        "wire": "sha256:743a27dcdddffc476f1bf3be8ac7290f13d2ab5bfd917ca8c35f1b93c661955a"
+      },
+      "page128": {
+        "bytes": 1131,
+        "calls": 1,
+        "cl100k_base": 420,
+        "o200k_base": 422,
+        "wire": "sha256:e44b8d3d67d06a0fd518f9fb64ee35bb3d243222fdba746854dc0da78dda7b69"
+      },
+      "page4": {
+        "bytes": 1618,
+        "calls": 3,
+        "cl100k_base": 625,
+        "o200k_base": 631,
+        "wire": "sha256:92a5efcf0f6615795c0573b0f3789d3fe0222fea48caeceb24a4d54a8fa5537c"
+      },
+      "runs": 1,
+      "selected": {
+        "bytes": 325,
+        "calls": 1,
+        "cl100k_base": 129,
+        "o200k_base": 131,
+        "wire": "sha256:d7bbf7efc0f135c860abf599b98c2b8b0bd44215f8a2cc8f7c3657de16289b69"
+      },
+      "selection_count": 1,
+      "source": "sha256:809a4022c70a5d4fdc85d6fc3062a151dd4c890d66077438ee12a4946010ee59"
+    },
+    {
+      "case": "repeat_32",
+      "complete": {
+        "bytes": 524,
+        "calls": 1,
+        "cl100k_base": 223,
+        "o200k_base": 224,
+        "wire": "sha256:162efde6c6ceb0ae2e55bfe16202b111abc77c316a17ec37d51f1e05dde3a172"
+      },
+      "diagnostics": 33,
+      "grouped": 32,
+      "json": {
+        "bytes": 6506,
+        "calls": 1,
+        "cl100k_base": 1894,
+        "o200k_base": 1894,
+        "wire": "sha256:5370405364772395bea9aed413e2ac8e8cac050cbe2f2cda7660445a3d0125d8"
+      },
+      "page128": {
+        "bytes": 3621,
+        "calls": 1,
+        "cl100k_base": 1277,
+        "o200k_base": 1278,
+        "wire": "sha256:0d0e912c10f32af3bf1e651615c383ae2f647a83d20203253f4413d7b2a3f74e"
+      },
+      "page4": {
+        "bytes": 5620,
+        "calls": 9,
+        "cl100k_base": 2104,
+        "o200k_base": 2113,
+        "wire": "sha256:4d3c14d3794d96749f370225ef212f4f3b87073801ac031aa251b05ec9626336"
+      },
+      "runs": 2,
+      "selected": {
+        "bytes": 330,
+        "calls": 1,
+        "cl100k_base": 136,
+        "o200k_base": 137,
+        "wire": "sha256:45da0b75ea5386736e84ab52219bfd33237e4b0c96415489206fc5f8f73c6f52"
+      },
+      "selection_count": 1,
+      "source": "sha256:117b2281e12b21275cb38667b8d048da92e6bd8d2fb18f6c65253eb54d1db2fd"
+    },
+    {
+      "case": "repeat_512",
+      "complete": {
+        "bytes": 600,
+        "calls": 1,
+        "cl100k_base": 267,
+        "o200k_base": 267,
+        "wire": "sha256:dc376876e6a79ef0cd4516fd247fc9bc2209aa2b39a9e922d326caa32ce04ed0"
+      },
+      "diagnostics": 513,
+      "grouped": 512,
+      "json": {
+        "bytes": 103950,
+        "calls": 1,
+        "cl100k_base": 30229,
+        "o200k_base": 30229,
+        "wire": "sha256:a0a6b4d23fcf864feb7db5a6cebf57c2fca97be7488fc8c3a51e84c35350ff3c"
+      },
+      "page128": {
+        "bytes": 57004,
+        "calls": 5,
+        "cl100k_base": 19458,
+        "o200k_base": 19463,
+        "wire": "sha256:d7962187c34ad5c862d5ccd9262a9a4031838b7c14d2d3c5988b72589fd59b9f"
+      },
+      "runs": 3,
+      "selected": {
+        "bytes": 337,
+        "calls": 1,
+        "cl100k_base": 137,
+        "o200k_base": 138,
+        "wire": "sha256:2f8feee10af867fa813a7d459571073e09b3396d7d8fe57fff29df3422408ce3"
+      },
+      "selection_count": 1,
+      "source": "sha256:ea918c6b9d26455ea7a9a7875e2c0313b57ca763c9e74e80e33ce2927f02933d"
+    },
+    {
+      "case": "alternating",
+      "complete": {
+        "bytes": 6061,
+        "calls": 1,
+        "cl100k_base": 2304,
+        "o200k_base": 2304,
+        "wire": "sha256:bf0eeea87527c57d7f4a4064e2074656e49f4e919ca19b41897c2885643657bf"
+      },
+      "diagnostics": 64,
+      "grouped": 0,
+      "json": {
+        "bytes": 11890,
+        "calls": 1,
+        "cl100k_base": 3602,
+        "o200k_base": 3602,
+        "wire": "sha256:d1e0da0c265dc7a3aab3d2513f61083b475d3ab5725d0eff792fd709ccd8941a"
+      },
+      "page128": {
+        "bytes": 6061,
+        "calls": 1,
+        "cl100k_base": 2301,
+        "o200k_base": 2303,
+        "wire": "sha256:4de13bade776d9e7f142799e4605e32312c713b9efd9fe25aa8474929e1358bd"
+      },
+      "page4": {
+        "bytes": 10005,
+        "calls": 16,
+        "cl100k_base": 3906,
+        "o200k_base": 3938,
+        "wire": "sha256:e52d841c54f315057ca8b915b4fdbed0ef5831d84ba7b4bb2e7d7e5401af5f75"
+      },
+      "runs": 0,
+      "selected": {
+        "bytes": 2715,
+        "calls": 1,
+        "cl100k_base": 1134,
+        "o200k_base": 1135,
+        "wire": "sha256:6d597223d339ae4de187df6e30e797aa14a5cda15bbb6cbd308cf60938aca680"
+      },
+      "selection_count": 32,
+      "source": "sha256:2bfe074d8bd318d1cc23bb7d1107c7431cffabe84c3a2f8481baafc548d48ebb"
+    },
+    {
+      "case": "unique",
+      "complete": {
+        "bytes": 44467,
+        "calls": 2,
+        "cl100k_base": 17941,
+        "o200k_base": 17943,
+        "wire": "sha256:56ac817b9613a72dec6603c7e0c341cd98ec9a1a73f21299512aa70c658ca8d5"
+      },
+      "diagnostics": 512,
+      "grouped": 0,
+      "json": {
+        "bytes": 91912,
+        "calls": 1,
+        "cl100k_base": 29015,
+        "o200k_base": 29015,
+        "wire": "sha256:ff16ff393a380a6a3b612ed54e0da75e97641a0028f7c775c9e1ef633efef038"
+      },
+      "page128": {
+        "bytes": 44749,
+        "calls": 4,
+        "cl100k_base": 18123,
+        "o200k_base": 18127,
+        "wire": "sha256:81b127cc59435e846efb913f84a2c3d3bf82ed4bc50bfe463c2e9fc289a565ae"
+      },
+      "runs": 0,
+      "selected": {
+        "bytes": 44467,
+        "calls": 2,
+        "cl100k_base": 17947,
+        "o200k_base": 17949,
+        "wire": "sha256:0e10a3e145cc8931988e8ea5ebcfe66f8003635beedca6085f5c16f7db356087"
+      },
+      "selection_count": 512,
+      "source": "sha256:7599c3de4beb6ccff50860caefc3acea410039624098310f9903e3f59d3f6773"
+    },
+    {
+      "case": "cross_limit",
+      "complete": {
+        "bytes": 1028,
+        "calls": 2,
+        "cl100k_base": 450,
+        "o200k_base": 452,
+        "wire": "sha256:751afac877a0215e7ff900af4812be5b8bc50a773a477decf610ec86c78ae0f6"
+      },
+      "diagnostics": 4097,
+      "grouped": 4095,
+      "json": {
+        "bytes": 845387,
+        "calls": 1,
+        "cl100k_base": 248359,
+        "o200k_base": 248359,
+        "wire": "sha256:8bb9d33f70878be29e106f476cd892dc5cdb1d7f7715599e26d89c54db560f36"
+      },
+      "page128": {
+        "bytes": 472700,
+        "calls": 33,
+        "cl100k_base": 164809,
+        "o200k_base": 164842,
+        "wire": "sha256:7c92028f1bc457ae734f12badd910bc252b257e5a49f1494899c7d32191d2039"
+      },
+      "runs": 4,
+      "selected": {
+        "bytes": 425,
+        "calls": 1,
+        "cl100k_base": 175,
+        "o200k_base": 177,
+        "wire": "sha256:705833316d22506edc80aaff74ca467dcf1bac1ad00510e638a6afb106671c51"
+      },
+      "selection_count": 2,
+      "source": "sha256:5e23a806445aaeb8e8018c4b34c82b7dfd9388a1ce9200d82724125b488021a1"
+    }
+  ],
+  "compiler": {
+    "agent_skill_digest": "sha256:9cf6f196776a0c648cc1cf570940d926d652ebfcbd6ce799f71f8c1ce8d7171c",
+    "commit": null,
+    "executable_sha256": "sha256:761dce02c7106b103c1d22cc81325973e94066047d869c3326e9ba02438efe15",
+    "version": "0.11.0"
+  },
+  "schema": "semaprax.diagnostic-run-cost.v1",
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+}

@@ -5,6 +5,32 @@ a cache that reuses checked compiler work. After this page you can produce a
 compact view, measure it, and warm a semantic cache. Measure the two
 separately so you know which change helped.
 
+## When asking for changes costs more
+
+Imagine asking what changed after editing a project with 100 rules.
+A **verdict** tells you whether a rule passed. Details explain why.
+Each cell counts **tokens sent and received** over five edits, including
+three follow-up requests for details and their replies. The tool already
+had the starting report. The [experiment](https://github.com/wavect/semaprax/blob/3c933a9b05df099a54ddee4c821993058b94d42e/benchmarks/cross-language-v1/repair_context/README.md#complete-compact-verdicts-1023)
+used simulated requests and the o200k tokenizer. It excluded setup and
+the work of obtaining the first report.
+
+| Affected rules | Fresh summaries | Detailed changes | Compact verdicts |
+| --- | ---: | ---: | ---: |
+| 1 | 31,311 | 3,532 | 3,092 |
+| 50 | 32,031 | 27,048 | 12,078 |
+| 100 | 32,777 | 52,784 | 21,286 |
+
+When all rules were affected, listing every change cost more than sending
+a fresh summary. Start with verdicts to locate a failure. Request the
+details before choosing a repair.
+
+For example, the compact approach in the last row sent 653 tokens and
+received 20,633. Together they account for the 21,286 tokens shown.
+The [recorded counts](https://github.com/wavect/semaprax/blob/3c933a9b05df099a54ddee4c821993058b94d42e/benchmarks/cross-language-v1/repair_context/update-tokens.json)
+separate both directions. These measurements do not establish execution
+time, total model cost or repair quality.
+
 ## Pick the smallest view
 
 1. Source, when the file is small.
@@ -60,7 +86,7 @@ Windows, give the absolute path to `semaprax`.
 
 Other subcommands: `compare` (two reports) and `session` (aggregate a recorded
 event stream; `show` renders it). The
-[MCP session recorder](https://github.com/wavect/semaprax/blob/main/scripts/token-report-mcp-session.mjs)
+[MCP session recorder](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token-report-mcp-session.mjs)
 is a recording example. VS Code shows a snapshot with **SEMAPRAX: Show Token
 Report**.
 
@@ -123,16 +149,16 @@ A compiler upgrade can invalidate an entry even when the version string is
 unchanged: compatibility includes the executable identity. For a fair cold and
 warm comparison, fix the compiler build, source revision, cache state and task.
 `retention-metadata-*` commands manage retention checkpoints for stores; see
-[Semantic Retention Metadata CLI v1](https://github.com/wavect/semaprax/blob/main/docs/SEMANTIC-RETENTION-METADATA-CLI-V1.md).
+[Semantic Retention Metadata CLI v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/SEMANTIC-RETENTION-METADATA-CLI-V1.md).
 
 ## Benchmark context size
 
 `semaprax context-benchmark <benchmark-manifest>` measures agent-context sizes
 from a tab-separated manifest that must start with
 `schema<TAB>semaprax.agent-context-benchmark.v1` (`SPX-G005` otherwise). See
-[Agent Context v1](https://github.com/wavect/semaprax/blob/main/benchmarks/agent-context-v1) for fixtures.
+[Agent Context v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/benchmarks/agent-context-v1) for fixtures.
 
 **Next:** [Configure the editor report view](../getting-started/editor.md).
-References: [token reporting](https://github.com/wavect/semaprax/blob/main/scripts/token_report.py),
-[Compact Projection v2](https://github.com/wavect/semaprax/blob/main/docs/COMPACT-SEMANTIC-PROJECTION-V2.md),
-[Persistent Semantic Cache v1](https://github.com/wavect/semaprax/blob/main/docs/PERSISTENT-SEMANTIC-CACHE-V1.md).
+References: [token reporting](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/scripts/token_report.py),
+[Compact Projection v2](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/COMPACT-SEMANTIC-PROJECTION-V2.md),
+[Persistent Semantic Cache v1](https://github.com/wavect/semaprax/blob/f76d70a561c95028a336f20f7c83df85c88710b2/docs/PERSISTENT-SEMANTIC-CACHE-V1.md).

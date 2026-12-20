@@ -1,0 +1,623 @@
+{
+  "cases": [
+    {
+      "case": "v011",
+      "fixture_sha256": "sha256:4696a1647914cd0e52d668f3ecfdb76826626b3b008702c6ace4b866434ed28f",
+      "prompt_values": [
+        15,
+        60
+      ],
+      "source": "v011.spx",
+      "task_sha256": "sha256:b0ff5ef407f74b01f126e6732b1a6844488f5e220e51ec4434cfcc3886d5336b",
+      "vectors": [
+        {
+          "input": [
+            [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          ],
+          "output": [
+            15
+          ]
+        },
+        {
+          "input": [
+            [
+              10,
+              20,
+              30
+            ]
+          ],
+          "output": [
+            60
+          ]
+        },
+        {
+          "input": [
+            [
+              0
+            ]
+          ],
+          "output": [
+            0
+          ]
+        },
+        {
+          "input": [
+            [
+              -3,
+              3
+            ]
+          ],
+          "output": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v012",
+      "fixture_sha256": "sha256:39d1063998c34c123402d181860414c076091c3ef147fc4845f6748edbc66a70",
+      "prompt_values": [
+        1,
+        7
+      ],
+      "source": "v012.spx",
+      "task_sha256": "sha256:cb4d5898ce389f1a5bd8d4127c38dfedf1e44678277a0586a663e450a01c4977",
+      "vectors": [
+        {
+          "input": [
+            [
+              5,
+              3,
+              8,
+              1,
+              9
+            ]
+          ],
+          "output": [
+            1
+          ]
+        },
+        {
+          "input": [
+            [
+              42,
+              7,
+              13
+            ]
+          ],
+          "output": [
+            7
+          ]
+        },
+        {
+          "input": [
+            [
+              -8
+            ]
+          ],
+          "output": [
+            -8
+          ]
+        },
+        {
+          "input": [
+            [
+              4,
+              4
+            ]
+          ],
+          "output": [
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v013",
+      "fixture_sha256": "sha256:b02d513d3987e1fc0865b48045229b40cecc8bd69d22f714eaece81f4140265f",
+      "prompt_values": [
+        9,
+        42
+      ],
+      "source": "v013.spx",
+      "task_sha256": "sha256:c1cec81c6b6bddacb979b29a30eff7a8b706a8a90ee34c04fa088dbe9190d284",
+      "vectors": [
+        {
+          "input": [
+            [
+              5,
+              3,
+              8,
+              1,
+              9
+            ]
+          ],
+          "output": [
+            9
+          ]
+        },
+        {
+          "input": [
+            [
+              42,
+              7,
+              13
+            ]
+          ],
+          "output": [
+            42
+          ]
+        },
+        {
+          "input": [
+            [
+              -8
+            ]
+          ],
+          "output": [
+            -8
+          ]
+        },
+        {
+          "input": [
+            [
+              4,
+              4
+            ]
+          ],
+          "output": [
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v014",
+      "fixture_sha256": "sha256:7f26d3b9e8ad2d18f19dfdaa2d8ecf88d3521f0e42be884d24c6ca0b0b0cd16f",
+      "prompt_values": [
+        1,
+        -1
+      ],
+      "source": "v014.spx",
+      "task_sha256": "sha256:67e3b88c24da7d6d7e8da821ecf0a3eefc43dc7eb96b00d3851b6d9cf008c710",
+      "vectors": [
+        {
+          "input": [
+            [
+              3,
+              1,
+              4,
+              1,
+              5
+            ],
+            1
+          ],
+          "output": [
+            1
+          ]
+        },
+        {
+          "input": [
+            [
+              1,
+              2,
+              3
+            ],
+            9
+          ],
+          "output": [
+            -1
+          ]
+        },
+        {
+          "input": [
+            [],
+            2
+          ],
+          "output": [
+            -1
+          ]
+        },
+        {
+          "input": [
+            [
+              2,
+              2
+            ],
+            2
+          ],
+          "output": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v015",
+      "fixture_sha256": "sha256:8c31753ab939b3c7afd61f78f30972f07b2501c59f938301b1f8b8599931bdb0",
+      "prompt_values": [
+        3,
+        0
+      ],
+      "source": "v015.spx",
+      "task_sha256": "sha256:4e797ec5a1ffa15a1e6e3403d9b0692936364e2348a875906ce7055898af94d2",
+      "vectors": [
+        {
+          "input": [
+            [
+              -1,
+              2,
+              -3,
+              4,
+              5
+            ]
+          ],
+          "output": [
+            3
+          ]
+        },
+        {
+          "input": [
+            [
+              -1,
+              -2,
+              -3
+            ]
+          ],
+          "output": [
+            0
+          ]
+        },
+        {
+          "input": [
+            []
+          ],
+          "output": [
+            0
+          ]
+        },
+        {
+          "input": [
+            [
+              0,
+              1
+            ]
+          ],
+          "output": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v016",
+      "fixture_sha256": "sha256:e80a0f00ae8370bcfb8da870af4984ac89d81c492d00433540ea3750a2f92a88",
+      "prompt_values": [
+        5,
+        10,
+        0
+      ],
+      "source": "v016.spx",
+      "task_sha256": "sha256:203b9cf9eaa12ec4a359db86330a2394d9196cce408d5218df2b8e55454d28d8",
+      "vectors": [
+        {
+          "input": [
+            5,
+            3
+          ],
+          "output": [
+            5
+          ]
+        },
+        {
+          "input": [
+            5,
+            10
+          ],
+          "output": [
+            10
+          ]
+        },
+        {
+          "input": [
+            0,
+            0
+          ],
+          "output": [
+            0
+          ]
+        },
+        {
+          "input": [
+            -9,
+            -4
+          ],
+          "output": [
+            -4
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v017",
+      "fixture_sha256": "sha256:365ee66446b6400373ffd45ef7e987ffbf842976ba8cb0f14bf3c653bacd050b",
+      "prompt_values": [
+        10,
+        40
+      ],
+      "source": "v017.spx",
+      "task_sha256": "sha256:f209b89fa95737b95f357be3ac0a1d60f2c043bb3dffefbde6072895d5f528d4",
+      "vectors": [
+        {
+          "input": [
+            [
+              10,
+              20,
+              30,
+              40
+            ],
+            0
+          ],
+          "output": [
+            10
+          ]
+        },
+        {
+          "input": [
+            [
+              10,
+              20,
+              30,
+              40
+            ],
+            3
+          ],
+          "output": [
+            40
+          ]
+        },
+        {
+          "input": [
+            [
+              -5
+            ],
+            0
+          ],
+          "output": [
+            -5
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v018",
+      "fixture_sha256": "sha256:215937961cbab0458e5b8ae6ecbeae1a197807b91e5cd63619b4eabb3bc002c9",
+      "prompt_values": [
+        2,
+        -1
+      ],
+      "source": "v018.spx",
+      "task_sha256": "sha256:b6237da1327e275180bf30dbc47eb805125d6ff4383f73a2264f904c6cf0e8e9",
+      "vectors": [
+        {
+          "input": [
+            [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            5
+          ],
+          "output": [
+            2
+          ]
+        },
+        {
+          "input": [
+            [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            4
+          ],
+          "output": [
+            -1
+          ]
+        },
+        {
+          "input": [
+            [],
+            4
+          ],
+          "output": [
+            -1
+          ]
+        },
+        {
+          "input": [
+            [
+              1,
+              1,
+              1
+            ],
+            1
+          ],
+          "output": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v019",
+      "fixture_sha256": "sha256:cccaf6fee0787e4d955083d46d2cb27809b8e0a51a4f116c5a4011188d289d98",
+      "prompt_values": [
+        1,
+        3,
+        5,
+        8,
+        9,
+        1,
+        2
+      ],
+      "source": "v019.spx",
+      "task_sha256": "sha256:e5a7c5b8c751ce55e7e43d6c18d6b0d0d08a29718a07da937366026c01bfd2be",
+      "vectors": [
+        {
+          "input": [
+            [
+              5,
+              3,
+              8,
+              1,
+              9
+            ]
+          ],
+          "output": [
+            1,
+            3,
+            5,
+            8,
+            9
+          ]
+        },
+        {
+          "input": [
+            [
+              2,
+              1
+            ]
+          ],
+          "output": [
+            1,
+            2
+          ]
+        },
+        {
+          "input": [
+            []
+          ],
+          "output": []
+        },
+        {
+          "input": [
+            [
+              3,
+              -1,
+              3
+            ]
+          ],
+          "output": [
+            -1,
+            3,
+            3
+          ]
+        },
+        {
+          "input": [
+            [
+              7
+            ]
+          ],
+          "output": [
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v020",
+      "fixture_sha256": "sha256:b20f5a42b6cf1b0e1af2362dd0a767d09c635607509af563a442a6638491b6ac",
+      "prompt_values": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "source": "v020.spx",
+      "task_sha256": "sha256:fd1062773405d90d18142ff61cd0f546ee651d914789cad6d26ec79659167d68",
+      "vectors": [
+        {
+          "input": [
+            [
+              1,
+              3,
+              5
+            ],
+            [
+              2,
+              4,
+              6
+            ]
+          ],
+          "output": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        {
+          "input": [
+            [],
+            []
+          ],
+          "output": []
+        },
+        {
+          "input": [
+            [
+              -2,
+              1
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "output": [
+            -2,
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "input": [
+            [
+              1,
+              4,
+              8
+            ],
+            [
+              2
+            ]
+          ],
+          "output": [
+            1,
+            2,
+            4,
+            8
+          ]
+        }
+      ]
+    }
+  ],
+  "compiler_sha256": "sha256:01a9e08c4298e0eeb3f6d5b2d7d2e78ae02709f600c310d133645fc05c07ab54",
+  "schema": "semaprax.kodo-collection-check.v1"
+}

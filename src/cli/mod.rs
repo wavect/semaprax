@@ -9,6 +9,7 @@ pub(crate) mod compact;
 pub(crate) mod context;
 pub(crate) mod doc;
 pub(crate) mod draft_archive;
+pub(crate) mod editor_buffer;
 pub(crate) mod execution;
 pub(crate) mod explain;
 pub(crate) mod explore;

@@ -1,0 +1,236 @@
+//! Invocation-local, host-selected limits for the hosted language-command lane.
+//! No source authority or ambient host capability is introduced here.
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct EffectLimit {
+    pub minimum: u64,
+    /// `None` leaves this counter unlimited; zero forbids any operation.
+    pub maximum: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CommandEffectLimits {
+    pub arguments_read: EffectLimit,
+    pub stdin_read: EffectLimit,
+    pub stdout_write: EffectLimit,
+    pub stderr_write: EffectLimit,
+}
+
+impl CommandEffectLimits {
+    pub(crate) fn as_array(&self) -> [EffectLimit; 4] {
+        [
+            self.arguments_read,
+            self.stdin_read,
+            self.stdout_write,
+            self.stderr_write,
+        ]
+    }
+    pub(crate) fn valid(&self) -> bool {
+        self.as_array()
+            .iter()
+            .all(|l| l.maximum.is_none_or(|max| l.minimum <= max))
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct HostedCommandBudget {
+    /// One fresh frame for the whole command invocation.
+    pub invocation: CommandEffectLimits,
+    /// Optional fresh frames for calls to the selected persistent function IDs.
+    pub functions: BTreeMap<String, CommandEffectLimits>,
+    /// Maximum retained redacted events (0..=256).
+    pub max_events: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommandEffect {
+    ArgumentsRead,
+    StdinRead,
+    StdoutWrite,
+    StderrWrite,
+}
+impl CommandEffect {
+    fn index(self) -> usize {
+        match self {
+            Self::ArgumentsRead => 0,
+            Self::StdinRead => 1,
+            Self::StdoutWrite => 2,
+            Self::StderrWrite => 3,
+        }
+    }
+    fn all() -> [Self; 4] {
+        [
+            Self::ArgumentsRead,
+            Self::StdinRead,
+            Self::StdoutWrite,
+            Self::StderrWrite,
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BudgetFailureKind {
+    Maximum,
+    Minimum,
+    CounterOverflow,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BudgetFailure {
+    pub kind: BudgetFailureKind,
+    /// `None` is the enclosing invocation; otherwise a selected stable ID.
+    pub function: Option<String>,
+    pub effect: CommandEffect,
+    pub used: u64,
+    pub limit: u64,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BudgetEvent {
+    pub effect: CommandEffect,
+    /// Invocation-wide successful charges, not the value of an operation.
+    pub used: u64,
+    pub denied: bool,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HostedBudgetObservation {
+    pub limits: HostedCommandBudget,
+    pub used: [u64; 4],
+    pub failure: Option<BudgetFailure>,
+    pub events: Vec<BudgetEvent>,
+    pub dropped_events: u64,
+    pub events_truncated: bool,
+}
+
+struct Frame {
+    function: Option<String>,
+    limits: CommandEffectLimits,
+    used: [u64; 4],
+}
+pub(super) struct Meter {
+    spec: HostedCommandBudget,
+    frames: Vec<Frame>,
+    failure: Option<BudgetFailure>,
+    events: Vec<BudgetEvent>,
+    dropped: u64,
+}
+impl Meter {
+    pub(super) fn validate(spec: &HostedCommandBudget) -> bool {
+        spec.max_events <= 256
+            && spec.functions.len() <= 256
+            && spec.invocation.valid()
+            && spec
+                .functions
+                .iter()
+                .all(|(id, limits)| !id.is_empty() && id.len() <= 4096 && limits.valid())
+    }
+    pub(super) fn new(spec: HostedCommandBudget) -> Self {
+        let frame = Frame {
+            function: None,
+            limits: spec.invocation.clone(),
+            used: [0; 4],
+        };
+        Self {
+            spec,
+            frames: vec![frame],
+            failure: None,
+            events: Vec::new(),
+            dropped: 0,
+        }
+    }
+    pub(super) fn enter(&mut self, id: &str) -> bool {
+        if let Some(limits) = self.spec.functions.get(id) {
+            self.frames.push(Frame {
+                function: Some(id.to_owned()),
+                limits: limits.clone(),
+                used: [0; 4],
+            });
+            true
+        } else {
+            false
+        }
+    }
+    fn record(&mut self, effect: CommandEffect, denied: bool) {
+        let event = BudgetEvent {
+            effect,
+            used: self.frames[0].used[effect.index()],
+            denied,
+        };
+        if self.events.len() < self.spec.max_events {
+            self.events.push(event);
+        } else {
+            self.dropped = self.dropped.saturating_add(1);
+        }
+    }
+    pub(super) fn charge(&mut self, effect: CommandEffect) -> Result<(), ()> {
+        // A selected budget failure is sticky even if settlement reaches a
+        // later operation; it cannot be replaced or charge another counter.
+        if self.failure.is_some() {
+            return Err(());
+        }
+        let index = effect.index();
+        for frame in self.frames.iter().rev() {
+            let limit = frame.limits.as_array()[index];
+            let used = frame.used[index];
+            let reason = if used == u64::MAX {
+                Some((BudgetFailureKind::CounterOverflow, u64::MAX))
+            } else {
+                limit
+                    .maximum
+                    .filter(|max| used >= *max)
+                    .map(|max| (BudgetFailureKind::Maximum, max))
+            };
+            if let Some((kind, limit)) = reason {
+                self.failure = Some(BudgetFailure {
+                    kind,
+                    function: frame.function.clone(),
+                    effect,
+                    used,
+                    limit,
+                });
+                self.record(effect, true);
+                return Err(());
+            }
+        }
+        for frame in &mut self.frames {
+            frame.used[index] += 1;
+        }
+        self.record(effect, false);
+        Ok(())
+    }
+    fn minimum_failure(frame: &Frame) -> Option<BudgetFailure> {
+        CommandEffect::all().into_iter().find_map(|effect| {
+            let used = frame.used[effect.index()];
+            let minimum = frame.limits.as_array()[effect.index()].minimum;
+            (used < minimum).then(|| BudgetFailure {
+                kind: BudgetFailureKind::Minimum,
+                function: frame.function.clone(),
+                effect,
+                used,
+                limit: minimum,
+            })
+        })
+    }
+    pub(super) fn leave(&mut self, normal: bool) -> Result<(), ()> {
+        let frame = self.frames.pop().expect("selected function budget frame");
+        if normal {
+            if let Some(failure) = Self::minimum_failure(&frame) {
+                self.failure = Some(failure);
+                return Err(());
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn finish(mut self, normal: bool) -> HostedBudgetObservation {
+        if normal && self.failure.is_none() {
+            self.failure = Self::minimum_failure(&self.frames[0]);
+        }
+        HostedBudgetObservation {
+            limits: self.spec,
+            used: self.frames[0].used,
+            failure: self.failure,
+            events: self.events,
+            dropped_events: self.dropped,
+            events_truncated: self.dropped != 0,
+        }
+    }
+}

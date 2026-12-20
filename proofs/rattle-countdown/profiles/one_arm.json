@@ -1,0 +1,13 @@
+{
+  "schema": "semaprax.rattle-countdown.profile.v1",
+  "function": "countdown.alternating",
+  "counter": "n",
+  "accumulator": "total",
+  "invariant": [
+    {"name": "counter_nonnegative", "term": [">=", ["var", "n"], ["int", 0]]},
+    {"name": "counter_at_most_start", "term": ["<=", ["var", "n"], ["var", "start"]]},
+    {"name": "total_lower", "term": [">=", ["var", "total"], ["-", ["*", ["int", 2], ["-", ["var", "start"], ["var", "n"]]], ["int", 1]]]},
+    {"name": "total_upper", "term": ["<=", ["var", "total"], ["*", ["int", 2], ["-", ["var", "start"], ["var", "n"]]]]}
+  ],
+  "rank": ["var", "n"]
+}

@@ -2,6 +2,12 @@
 
 All notable changes to the Semaprax Visual Studio Code extension are documented here.
 
+## Unreleased
+
+- Allow optional reuse of a private verifier across explicit previews of the same dirty document.
+- Preview proof and contract changes in unsaved standalone files with explicit local tool settings.
+- Offer a checked Quick Fix for the complete unsaved standalone buffer when live diagnostics are enabled. Recheck the compiler preview before exposing edits.
+
 ## 0.1.0
 
 Initial Marketplace-ready preview release.

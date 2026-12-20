@@ -8,6 +8,8 @@ use function @id("std.bytes.trim_start") from std.bytes as trim_start;
 use function @id("std.bytes.ends_with") from std.bytes as ends_with;
 use function @id("std.bytes.is_ascii") from std.bytes as is_ascii;
 use function @id("std.bytes.read_u16_le") from std.bytes as read_u16_le;
+use function @id("std.bytes.strided_layout") from std.bytes as strided_layout;
+use function @id("std.bytes.read_strided_i64_le") from std.bytes as read_strided_i64_le;
 
 // One comma-separated record walked field by field, with the padding around
 // the second field trimmed.  Nothing is copied and no buffer is allocated.
@@ -25,11 +27,20 @@ fn record() -> i64
     if field_count(view, 44u8) == 3usize && first == 1usize && second == 2usize && third == 6usize && padded { 0 } else { 1 }
 }
 
+// Two 12-byte rows carry a four-byte tag and an eight-byte signed ID.
+@id("std.bytes.examples.rows")
+fn rows() -> i64
+{
+    let data = [1u8, 0u8, 0u8, 0u8, 42u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 0u8, 0u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8];
+    let view = array_as_slice(data);
+    if strided_layout(view, 4usize, 12usize, 2usize, 8usize) && read_strided_i64_le(view, 4usize, 12usize, 2usize, 0usize) == 42 && read_strided_i64_le(view, 4usize, 12usize, 2usize, 1usize) == -1 { 0 } else { 1 }
+}
+
 @id("std.bytes.examples.main")
 fn main() -> i64
 {
     let frame = [104u8, 101u8, 108u8, 108u8, 111u8, 1u8, 2u8];
     let view = array_as_slice(frame);
     let suffix = [1u8, 2u8];
-    if is_ascii(view) && count(view, 108u8) == 2usize && read_u16_le(view, 5usize) == 513 && ends_with(view, array_as_slice(suffix)) { record() } else { 1 }
+    if is_ascii(view) && count(view, 108u8) == 2usize && read_u16_le(view, 5usize) == 513 && ends_with(view, array_as_slice(suffix)) { record() + rows() } else { 1 }
 }

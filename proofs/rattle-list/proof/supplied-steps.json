@@ -1,0 +1,6 @@
+{
+  "schema": "semaprax.rattle-list-supplied-steps.v1",
+  "steps": {
+    "reverse_onto_eq": "induction input generalizing acc with\n| nil => simp [reverse_onto, reverse_eq]\n| cons item rest ih => simp [reverse_onto, reverse_eq, ih]"
+  }
+}

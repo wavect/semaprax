@@ -1,0 +1,88 @@
+name: OPT postfix translation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/shifted-wasm
+            proofs/postfix
+            proofs/rattle-list
+            scripts
+            benchmarks/cross-language-v1/repair_context
+      - name: Acquire the pinned verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Check and translate the walkthrough in isolation
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --setenv=PATH="$PATH" --working-directory="$PWD/proofs/postfix" \
+            /bin/bash ./walkthrough.sh "$RUNNER_TEMP/verified/semaprax"
+      - name: Verify the independent reader and trace
+        if: ${{ !cancelled() }}
+        working-directory: benchmarks/cross-language-v1/repair_context
+        run: python3 -B -m unittest test_postfix_oracle test_postfix_trace test_postfix_cost test_postfix_grammar test_postfix_recipe test_postfix_evidence
+      - name: Check the finite grammar against the native translator
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/postfix_grammar.py \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" > "$RUNNER_TEMP/grammar.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/grammar.json" | sed 's/^/GRAMMAR_TRACE /'
+      - name: Provision the pinned vocabularies before isolation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tokens"
+          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
+          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
+      - name: Validate translations, execute the checked corpus and measure response framing
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
+            "$RUNNER_TEMP/tokens/bin/python" -B benchmarks/cross-language-v1/repair_context/postfix_cost.py \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" > "$RUNNER_TEMP/observations.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/observations.json" | sed 's/^/POSTFIX_TRACE /'
+      - name: Check published grammar, semantic results and token counts
+        run: |
+          python3 -B benchmarks/cross-language-v1/repair_context/postfix_evidence.py \
+            "$RUNNER_TEMP/grammar.json" "$RUNNER_TEMP/observations.json"
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: proofs/postfix
+      - name: Verify the pinned Lean distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          grep -Fx 'leanprover/lean4:v4.34.0' proofs/postfix/lean-toolchain
+          cd "$RUNNER_TEMP"
+          gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
+          echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.34.0-linux.tar.zst
+      - name: Check expression semantics and integer bounds offline
+        run: |
+          set -eo pipefail
+          for file in Model.lean Registers.lean Bindings.lean; do
+            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+              --working-directory="$PWD/proofs/postfix" --setenv=LEAN_PATH=. \
+              "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" -j1 -o "${file%.lean}.olean" "$file" 2>&1 | tee "$RUNNER_TEMP/$file.log"
+            if grep -E 'sorryAx|declaration uses .sorry.' "$RUNNER_TEMP/$file.log"; then exit 1; fi
+          done

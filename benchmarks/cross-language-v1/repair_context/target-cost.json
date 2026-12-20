@@ -1,0 +1,218 @@
+{
+  "cases": [
+    {
+      "all_individual": {
+        "bytes": 1076,
+        "calls": 5,
+        "cl100k_base": 385,
+        "o200k_base": 385
+      },
+      "individual": {
+        "native": {
+          "bytes": 219,
+          "calls": 1,
+          "cl100k_base": 76,
+          "o200k_base": 76
+        },
+        "npm": {
+          "bytes": 214,
+          "calls": 1,
+          "cl100k_base": 77,
+          "o200k_base": 77
+        },
+        "oci": {
+          "bytes": 214,
+          "calls": 1,
+          "cl100k_base": 77,
+          "o200k_base": 77
+        },
+        "wasm": {
+          "bytes": 215,
+          "calls": 1,
+          "cl100k_base": 78,
+          "o200k_base": 78
+        },
+        "web": {
+          "bytes": 214,
+          "calls": 1,
+          "cl100k_base": 77,
+          "o200k_base": 77
+        }
+      },
+      "inventory": {
+        "bytes": 308,
+        "calls": 1,
+        "cl100k_base": 109,
+        "o200k_base": 109
+      },
+      "manifest": "sha256:ab735d860a8cdf0ab1ac9386f1f1df54820130f4e0d66e3591418862a5ccaf88",
+      "matrix": null,
+      "revision": "sha256:7903c86ce8294aa327a256e76996b877b961b641bc1b7c57a539400c18f781d3"
+    },
+    {
+      "all_individual": {
+        "bytes": 1140,
+        "calls": 5,
+        "cl100k_base": 412,
+        "o200k_base": 417
+      },
+      "individual": {
+        "native": {
+          "bytes": 227,
+          "calls": 1,
+          "cl100k_base": 79,
+          "o200k_base": 80
+        },
+        "npm": {
+          "bytes": 228,
+          "calls": 1,
+          "cl100k_base": 83,
+          "o200k_base": 84
+        },
+        "oci": {
+          "bytes": 228,
+          "calls": 1,
+          "cl100k_base": 83,
+          "o200k_base": 84
+        },
+        "wasm": {
+          "bytes": 229,
+          "calls": 1,
+          "cl100k_base": 84,
+          "o200k_base": 85
+        },
+        "web": {
+          "bytes": 228,
+          "calls": 1,
+          "cl100k_base": 83,
+          "o200k_base": 84
+        }
+      },
+      "inventory": {
+        "bytes": 340,
+        "calls": 1,
+        "cl100k_base": 124,
+        "o200k_base": 128
+      },
+      "manifest": "sha256:087239133d5e40f4c08513d00f210b33e34b9a69678ec94f4c72b161f1b47702",
+      "matrix": [
+        "native64"
+      ],
+      "revision": "sha256:a01a117a6b88740198e93830e5b14a74ed2a1b6546dcf2395269dd116382a4e8"
+    },
+    {
+      "all_individual": {
+        "bytes": 1112,
+        "calls": 5,
+        "cl100k_base": 413,
+        "o200k_base": 418
+      },
+      "individual": {
+        "native": {
+          "bytes": 231,
+          "calls": 1,
+          "cl100k_base": 84,
+          "o200k_base": 85
+        },
+        "npm": {
+          "bytes": 220,
+          "calls": 1,
+          "cl100k_base": 82,
+          "o200k_base": 83
+        },
+        "oci": {
+          "bytes": 220,
+          "calls": 1,
+          "cl100k_base": 82,
+          "o200k_base": 83
+        },
+        "wasm": {
+          "bytes": 221,
+          "calls": 1,
+          "cl100k_base": 83,
+          "o200k_base": 84
+        },
+        "web": {
+          "bytes": 220,
+          "calls": 1,
+          "cl100k_base": 82,
+          "o200k_base": 83
+        }
+      },
+      "inventory": {
+        "bytes": 320,
+        "calls": 1,
+        "cl100k_base": 117,
+        "o200k_base": 119
+      },
+      "manifest": "sha256:afd5251124cc7e03be4bd2dd20cbd58dfb1f44bdda8f78a3c59027cfa3ec733b",
+      "matrix": [
+        "wasm32"
+      ],
+      "revision": "sha256:2029cdeb49ce1521eb7fa6d6a20a9ab81383b3278ba129b8c19a9c26faff9848"
+    },
+    {
+      "all_individual": {
+        "bytes": 1161,
+        "calls": 5,
+        "cl100k_base": 395,
+        "o200k_base": 405
+      },
+      "individual": {
+        "native": {
+          "bytes": 236,
+          "calls": 1,
+          "cl100k_base": 78,
+          "o200k_base": 80
+        },
+        "npm": {
+          "bytes": 231,
+          "calls": 1,
+          "cl100k_base": 79,
+          "o200k_base": 81
+        },
+        "oci": {
+          "bytes": 231,
+          "calls": 1,
+          "cl100k_base": 79,
+          "o200k_base": 81
+        },
+        "wasm": {
+          "bytes": 232,
+          "calls": 1,
+          "cl100k_base": 80,
+          "o200k_base": 82
+        },
+        "web": {
+          "bytes": 231,
+          "calls": 1,
+          "cl100k_base": 79,
+          "o200k_base": 81
+        }
+      },
+      "inventory": {
+        "bytes": 325,
+        "calls": 1,
+        "cl100k_base": 111,
+        "o200k_base": 113
+      },
+      "manifest": "sha256:1510db18b0c15ab87258944773e14d6895c999ade894c1a80d6ca6a694ed7048",
+      "matrix": [
+        "native64",
+        "wasm32"
+      ],
+      "revision": "sha256:bfc976aeda87c1d234d762d070433d72c9087852cebb1aeeb248811cbd57ab4d"
+    }
+  ],
+  "compiler": {
+    "agent_skill_digest": "sha256:9cf6f196776a0c648cc1cf570940d926d652ebfcbd6ce799f71f8c1ce8d7171c",
+    "commit": null,
+    "executable_sha256": "sha256:8e460743230cda18f58736051016bdfac2ff33ac94d3395e1aa13c9996ad69e9",
+    "version": "0.11.0"
+  },
+  "schema": "semaprax.target-cost.v1",
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+}

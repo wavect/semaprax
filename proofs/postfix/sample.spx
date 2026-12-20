@@ -1,0 +1,13 @@
+module compiled;
+
+@id("compiled.main")
+fn main() -> i64
+{
+    let v0 = 1;
+    let v1 = 2;
+    let v2 = v0 + v1;
+    let v3 = 7;
+    let v4 = v2 * v3;
+    let v5 = 0 - v4;
+    v5
+}

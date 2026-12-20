@@ -36,7 +36,18 @@ impl Evaluator<'_> {
         self.set_trace_phase(ResolvedTracePhase::Requires);
         for (index, clause) in function.requires.iter().enumerate() {
             self.charge()?;
-            match self.evaluate(clause, &mut frame, depth)? {
+            let checked = self.evaluate(clause, &mut frame, depth);
+            super::contract_trace::record(
+                function.id.as_str(),
+                "requires",
+                clause.id.as_str(),
+                match &checked {
+                    Ok(Value::Bool(true)) => "passed",
+                    Ok(Value::Bool(false)) => "failed",
+                    _ => "aborted",
+                },
+            );
+            match checked? {
                 Value::Bool(true) => {}
                 Value::Bool(false) => {
                     return Err(self.contract_failure(
@@ -95,7 +106,18 @@ impl Evaluator<'_> {
         self.set_trace_phase(ResolvedTracePhase::Ensures);
         for (index, clause) in function.ensures.iter().enumerate() {
             self.charge()?;
-            match self.evaluate(clause, &mut frame, depth)? {
+            let checked = self.evaluate(clause, &mut frame, depth);
+            super::contract_trace::record(
+                function.id.as_str(),
+                "ensures",
+                clause.id.as_str(),
+                match &checked {
+                    Ok(Value::Bool(true)) => "passed",
+                    Ok(Value::Bool(false)) => "failed",
+                    _ => "aborted",
+                },
+            );
+            match checked? {
                 Value::Bool(true) => {}
                 Value::Bool(false) => {
                     let failure =

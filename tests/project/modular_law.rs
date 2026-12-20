@@ -919,3 +919,374 @@ fn installed_modular_cache_reuses_logical_work_and_rebinds_current_project() {
     );
     assert!(load_modular_proofs(&cancel_root, before_cancel.entry_digest()).is_ok());
 }
+
+#[test]
+#[ignore = "requires explicitly provisioned installed Z3"]
+fn real_z3_guarded_summary_checks_only_reached_calls_and_replays() {
+    use semaprax::assurance_manifest::modular_law::certificate::{export_guarded, replay_guarded};
+    use semaprax::assurance_manifest::smt_discharge::{provision_from_env, RunLimits};
+    let solver = provision_from_env().unwrap();
+    let limits = RunLimits::default();
+    for (n, (body, valid)) in [
+        ("value < 0 || base(value) > value", true),
+        ("if value >= 0 { base(value) > value } else { true }", true),
+        (
+            "if value >= 0 { base(value) > value } else { base(0) == 1 }",
+            true,
+        ),
+        ("value < 0 || (value <= 100 && base(value) > value)", true),
+        ("value >= 0 || base(value) > value", false),
+        ("!(value >= 0) || base(value) > value", true),
+        ("if value < 0 { true } else { base(value) > value }", true),
+        (
+            "if value >= 0 { base(value) > value } else { false }",
+            false,
+        ),
+        (
+            "if value + 9223372036854775807 > 0 { base(0) == 1 } else { true }",
+            false,
+        ),
+        (
+            "value < 0 || (value < 1 || (value < 2 || base(value) > value))",
+            false,
+        ),
+        ("value >= 0 && base(value) > value", false),
+        ("if value < 0 { true } else { base(value) == value }", false),
+        (
+            "value < 0 || base(value + 9223372036854775807) > value",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let extra = format!("@id(\"accounting.guarded\")\nfn guarded(value: i64) -> bool\n requires value <= 100\n ensures result == true\n{{ {body} }}\n");
+        let fixture = Fixture::with_main(
+            &format!("guarded-{n}"),
+            CORE,
+            &extra,
+            "if guarded(1) { total(1) } else { 0 }",
+        );
+        let revision = fixture.project.revision();
+        let exported = export_guarded(&revision, "accounting.guarded", &solver, &limits);
+        assert_eq!(exported.is_ok(), valid, "{body}: {exported:?}");
+        if let Ok(doc) = exported {
+            let proof =
+                replay_guarded(&doc, &revision, "accounting.guarded", &solver, &limits).unwrap();
+            assert!(proof.caller_precondition_scripts.len() >= 3);
+            let tampered = doc.replacen("accounting.guarded", "accounting.changed", 1);
+            assert!(
+                replay_guarded(&tampered, &revision, "accounting.guarded", &solver, &limits)
+                    .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "requires explicitly provisioned installed Z3"]
+fn opaque_caller_requires_fresh_callee_and_matches_cold_replay() {
+    use semaprax::agent_runtime::AgentCancellation;
+    use semaprax::assurance_manifest::modular_law::cache::{
+        prove_with_opaque_callees_cached, ProofTaskCache,
+    };
+    use semaprax::proof_export::installed::{HostProfile, InstalledProofTool, Limits};
+    let fixture = Fixture::with_repeat("opaque-cache", CORE, REPEATED_CALLS);
+    let path = std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").unwrap());
+    let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").unwrap();
+    let prove = |cache: &mut ProofTaskCache| {
+        let tool = InstalledProofTool::open_modular_scalar(
+            &path,
+            fixture.path(),
+            &version,
+            HostProfile::TrustedLocal,
+            Limits::default(),
+            AgentCancellation::new(),
+        )
+        .unwrap();
+        prove_with_opaque_callees_cached(
+            fixture.path(),
+            &fixture.project.revision(),
+            "accounting.repeat",
+            &tool,
+            cache,
+        )
+    };
+    let mut cache = ProofTaskCache::for_project(fixture.path()).unwrap();
+    let baseline = prove(&mut cache).unwrap();
+    let change = |body: &str| {
+        fixture
+            .project
+            .write_source("src/core.spx", &CORE.replace("{ value + 1 }", body))
+    };
+    change("{ 1 + value }");
+    let warm = prove(&mut cache).unwrap();
+    let cold = prove(&mut ProofTaskCache::for_project(fixture.path()).unwrap()).unwrap();
+    assert_eq!(warm.work.fresh, 1, "only the callee needs new proof work");
+    assert!(warm.work.reused > 0 && cold.work.fresh > warm.work.fresh);
+    assert_ne!(
+        baseline.proof.plan.project_revision,
+        warm.proof.plan.project_revision
+    );
+    assert_eq!(warm.proof.plan, cold.proof.plan);
+    assert_eq!(
+        warm.proof.caller_postcondition_scripts,
+        cold.proof.caller_postcondition_scripts
+    );
+    change("{ value + 2 }");
+    assert!(
+        prove(&mut cache).is_err(),
+        "an unchanged interface cannot mask a wrong body"
+    );
+    fixture.project.write_source(
+        "src/core.spx",
+        &CORE.replace("requires value >= 0", "requires value >= 1"),
+    );
+    assert!(
+        prove(&mut cache).is_err(),
+        "a stronger precondition must be rechecked"
+    );
+    change("{ 1 + value }");
+    assert_eq!(prove(&mut cache).unwrap().work.fresh, 0);
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "100 callers, explicit local Z3, measures elapsed time without timing assertions"]
+fn one_hundred_opaque_callers_recheck_the_leaf_before_reuse() {
+    use semaprax::agent_runtime::AgentCancellation;
+    use semaprax::assurance_manifest::modular_law::cache::{
+        prove_with_opaque_callees_cached, ProofTaskCache,
+    };
+    use semaprax::proof_export::installed::{HostProfile, InstalledProofTool, Limits};
+    use std::fmt::Write;
+    let mut extra = String::new();
+    let mut entry = String::new();
+    for n in 0..100 {
+        writeln!(extra, "@id(\"accounting.client{n}\") fn client{n}(x: i64) -> i64 requires x >= 0 requires x <= 100 ensures result == x + 1 {{ base(x) }}").unwrap();
+        writeln!(entry, "let observed{n} = client{n}(1);").unwrap();
+    }
+    entry.push_str("total(1)");
+    let fixture = Fixture::with_main("opaque-fanout", CORE, &extra, &entry);
+    let path = std::path::PathBuf::from(std::env::var("SEMAPRAX_LAW_Z3").unwrap());
+    let version = std::env::var("SEMAPRAX_LAW_Z3_VERSION").unwrap();
+    // Every caller is a separate proof request with the standard host budget.
+    let open_tool = || {
+        InstalledProofTool::open_modular_scalar(
+            &path,
+            fixture.path(),
+            &version,
+            HostProfile::TrustedLocal,
+            Limits::default(),
+            AgentCancellation::new(),
+        )
+        .unwrap()
+    };
+    let run = |cache: &mut ProofTaskCache, label: &str| {
+        let start = std::time::Instant::now();
+        let revision = fixture.project.revision();
+        let mut fresh = 0;
+        let mut reused = 0;
+        let mut queries = 0;
+        let mut plans = Vec::new();
+        for n in 0..100 {
+            let tool = open_tool();
+            let proof = prove_with_opaque_callees_cached(
+                fixture.path(),
+                &revision,
+                &format!("accounting.client{n}"),
+                &tool,
+                cache,
+            )
+            .unwrap();
+            queries += tool.work_snapshot().reserved_solver_queries;
+            fresh += proof.work.fresh;
+            reused += proof.work.reused;
+            plans.push(proof.proof.plan);
+        }
+        eprintln!(
+            "fanout={label} fresh={fresh} reused={reused} reserved_queries={queries} elapsed_ms={}",
+            start.elapsed().as_millis()
+        );
+        (plans, fresh, queries)
+    };
+    let mut cache = ProofTaskCache::for_project(fixture.path()).unwrap();
+    let (before, _, _) = run(&mut cache, "initial");
+    fixture.project.write_source(
+        "src/core.spx",
+        &CORE.replace("{ value + 1 }", "{ 1 + value }"),
+    );
+    let (warm, changed, warm_queries) = run(&mut cache, "equivalent");
+    let (cold, isolated, cold_queries) = run(
+        &mut ProofTaskCache::for_project(fixture.path()).unwrap(),
+        "cold",
+    );
+    assert_ne!(before[0].project_revision, warm[0].project_revision);
+    assert_eq!(cold, warm);
+    assert_eq!(changed, 1);
+    assert!(isolated >= 100);
+    assert!(warm_queries > 0 && warm_queries < cold_queries);
+    fixture
+        .project
+        .write_source("src/core.spx", &CORE.replace("{ value + 1 }", "{ value }"));
+    let revision = fixture.project.revision();
+    use semaprax::assurance_manifest::modular_law::summary::ModularFailure;
+    // The installed tool only accepts the complete expected proof transcript.
+    // It reports the same refusal for SAT and inconclusive solver output.
+    let refusal = "installed proof tool refused: solver returned false, unknown, malformed or partial evidence";
+    let mut cold_cache = ProofTaskCache::for_project(fixture.path()).unwrap();
+    for n in 0..100 {
+        for candidate in [&mut cache, &mut cold_cache] {
+            let failure = prove_with_opaque_callees_cached(
+                fixture.path(),
+                &revision,
+                &format!("accounting.client{n}"),
+                &open_tool(),
+                candidate,
+            )
+            .err();
+            assert!(
+                matches!(&failure, Some(ModularFailure::CalleeProof(reason)) if reason == refusal),
+                "client{n}: {failure:?}"
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[path = "modular_law/opaque_edits.rs"]
+mod opaque_edits;
+
+#[test]
+#[cfg(unix)]
+#[ignore = "focused guarded path and query inventory, explicit Z3"]
+fn guarded_inventory_and_cache_replay() {
+    use semaprax::agent_runtime::AgentCancellation;
+    use semaprax::assurance_manifest::modular_law::{
+        cache::{prove_guarded_cached, ProofTaskCache},
+        certificate::{export_guarded, replay_guarded},
+        inline::inline_subject,
+    };
+    use semaprax::assurance_manifest::smt_discharge as smt;
+    use semaprax::proof_export::installed::{HostProfile, InstalledProofTool, Limits};
+    let solver = smt::provision_from_env().unwrap();
+    let limits = smt::RunLimits::default();
+    let id = "accounting.paths";
+    for n in [1, 2, 4] {
+        let terms = vec!["(if value >= 0 { base(value) } else { base(0) })"; n].join(" + ");
+        let extra=format!("@id(\"{id}\") fn paths(value: i64) -> i64 requires value <= 100 ensures result >= 1 {{ {terms} }}\n");
+        let f = Fixture::with_main("guard-inventory", CORE, &extra, "paths(0) + total(1)");
+        let rev = f.project.revision();
+        let doc = export_guarded(&rev, id, &solver, &limits).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&doc).unwrap();
+        let inventory = &value["payload"]["guarded"];
+        let paths = inventory["paths"].as_array().unwrap();
+        assert_eq!(paths.len(), 2 * n);
+        assert_ne!(paths[0]["path_id"], paths[1]["path_id"]);
+        assert_ne!(paths[0]["guards"], paths[1]["guards"]);
+        let changed = doc.replacen("accounting.paths/call/0", "accounting.paths/call/1", 1);
+        assert_ne!(doc, changed);
+        assert!(replay_guarded(&changed, &rev, id, &solver, &limits).is_err());
+        let inline = inline_subject(&rev, id).unwrap();
+        let encoding = smt::translate_function(&inline).unwrap();
+        let bytes = smt::render_postcondition_script(&encoding, 0, 5000).len();
+        assert!(matches!(
+            smt::discharge_postcondition(&inline, 0, Some(&solver), &limits),
+            smt::DischargeOutcome::Proved { .. }
+        ));
+        eprintln!(
+            "fanout={n} guarded_bytes={} guarded_queries={} inline_bytes={bytes} inline_queries=1",
+            inventory["query_bytes"], inventory["queries"]
+        );
+        if n != 1 {
+            continue;
+        }
+        let mut cache = ProofTaskCache::for_project(f.path()).unwrap();
+        let verify = |cache: &mut ProofTaskCache| {
+            let tool = InstalledProofTool::open_modular_scalar(
+                &solver.binary,
+                f.path(),
+                &std::env::var("SEMAPRAX_LAW_Z3_VERSION").unwrap(),
+                HostProfile::TrustedLocal,
+                Limits::default(),
+                AgentCancellation::new(),
+            )
+            .unwrap();
+            prove_guarded_cached(f.path(), &f.project.revision(), id, &tool, cache)
+        };
+        assert!(verify(&mut cache).unwrap().work.fresh > 0);
+        assert_eq!(verify(&mut cache).unwrap().work.fresh, 0);
+        f.project
+            .write_source("src/core.spx", &CORE.replace("{ value + 1 }", "{ value }"));
+        assert!(verify(&mut cache).is_err());
+        assert!(replay_guarded(&doc, &f.project.revision(), id, &solver, &limits).is_err());
+    }
+}
+
+#[test]
+#[ignore = "guarded read-only failure path, requires provisioned Z3"]
+fn guarded_inventory_explains_first_call_without_satisfying_the_law() {
+    use semaprax::assurance_manifest::{
+        law_set::{
+            self as l,
+            strict::{self, RequiredLawEvidence, StrictLawPolicy},
+            workflow::StrictSnapshot,
+        },
+        smt_discharge as smt,
+    };
+    let solver = smt::provision_from_env().unwrap();
+    let extra="@id(\"accounting.unreached\") fn unreached(value: i64) -> bool requires value <= 100 ensures result == true { value >= 1 || base(value) > value }\n";
+    let f = Fixture::with_main(
+        "first-reached",
+        &CORE.replace("requires value >= 0", "requires value >= 1"),
+        extra,
+        "if unreached(1) { total(1) } else { 0 }",
+    );
+    let rev = f.project.revision();
+    let law = "accounting.reached";
+    let group = l::LawModule {
+        module_id: "accounting.laws".into(),
+        source_path: "src/app.spx".into(),
+        assumptions: vec![],
+        laws: vec![l::LawDefinition {
+            law_id: law.into(),
+            selector: l::LawSelector::Contract {
+                declaration_id: "accounting.unreached".into(),
+                clause: l::ContractKind::Postcondition,
+                proposition: "result == true".into(),
+            },
+            assumption_ids: vec![],
+            requires_laws: vec![],
+            evidence: l::EvidenceRequirement::SmtProved,
+        }],
+    };
+    let laws = l::LawSet::derive(&rev, "checked-v1", vec![group]).unwrap();
+    let policy = StrictLawPolicy::new(
+        laws.clone(),
+        std::collections::BTreeMap::from([(law.into(), RequiredLawEvidence::SmtSource)]),
+    )
+    .unwrap();
+    let report = strict::derive(&rev, &laws, &policy, &[]).unwrap();
+    let state = StrictSnapshot::capture(&report, &rev, &laws, &policy, &[], &[]).unwrap();
+    let view = state
+        .guarded_call_detail(
+            &rev,
+            &laws,
+            state.id(),
+            law,
+            &solver,
+            &smt::RunLimits::default(),
+            8192,
+        )
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&view).unwrap();
+    assert_eq!(value["accepted"], false);
+    assert_eq!(value["goal"]["guards"][0], "value <= 100");
+    let failure = &value["first_function_failure"];
+    assert_eq!(failure["stage"], "call", "{value}");
+    assert_eq!(failure["path"]["path_id"], "accounting.unreached/call/0");
+    assert_eq!(failure["path"]["guards"][0][1], false);
+    assert_eq!(failure["disposition"], "abstract_counterexample");
+    assert_eq!(value["witness_values"], "redacted");
+}

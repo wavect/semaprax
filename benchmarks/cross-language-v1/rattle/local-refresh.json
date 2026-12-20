@@ -1,0 +1,570 @@
+{
+  "schema": "semaprax.refresh-benchmark.v1",
+  "operation": "workspace/refresh shared helper",
+  "host": [
+    "Darwin",
+    "25.5.0",
+    "arm64"
+  ],
+  "compiler_sha256": "6c4e1b6fdba4e1fb4e772554bd357769410e85c8bfec0212d6d0cfa6c3894db0",
+  "units": "microseconds",
+  "retained_setup": 1898453,
+  "warmup": {
+    "index": 0,
+    "initialization": 630715,
+    "fresh": {
+      "serialize": 31,
+      "roundtrip": 72523,
+      "total": 72555
+    },
+    "retained": {
+      "serialize": 24,
+      "roundtrip": 72530,
+      "total": 72555
+    },
+    "revision": "sha256:432c26d407eece70b8a13627d6e8ac6fa68090f9f1957644ef528dc49d06f703"
+  },
+  "samples": [
+    {
+      "index": 1,
+      "initialization": 654411,
+      "retained": {
+        "serialize": 42,
+        "roundtrip": 74887,
+        "total": 74929
+      },
+      "fresh": {
+        "serialize": 22,
+        "roundtrip": 90839,
+        "total": 90861
+      },
+      "revision": "sha256:0b642a30935c79c908ad0d7e5f44cf87fd24cd82b75896f0f8130fdfa2c0f292"
+    },
+    {
+      "index": 2,
+      "initialization": 546239,
+      "fresh": {
+        "serialize": 38,
+        "roundtrip": 68180,
+        "total": 68219
+      },
+      "retained": {
+        "serialize": 20,
+        "roundtrip": 65752,
+        "total": 65773
+      },
+      "revision": "sha256:5bd8915acbae91ed02c845bfec5c1b336080779b75f1d553d0e08a2c187d19cb"
+    },
+    {
+      "index": 3,
+      "initialization": 516341,
+      "retained": {
+        "serialize": 29,
+        "roundtrip": 92540,
+        "total": 92569
+      },
+      "fresh": {
+        "serialize": 23,
+        "roundtrip": 78928,
+        "total": 78952
+      },
+      "revision": "sha256:a0bbc48122b3ddf6732dfaf524705992fbf706a5535ee83d73963b5806676326"
+    },
+    {
+      "index": 4,
+      "initialization": 566952,
+      "fresh": {
+        "serialize": 42,
+        "roundtrip": 88743,
+        "total": 88786
+      },
+      "retained": {
+        "serialize": 19,
+        "roundtrip": 63065,
+        "total": 63084
+      },
+      "revision": "sha256:9828677c5472a67c48ad672c4ef901c864ac200ed2e1b306161f985a66310d76"
+    },
+    {
+      "index": 5,
+      "initialization": 502346,
+      "retained": {
+        "serialize": 25,
+        "roundtrip": 62846,
+        "total": 62872
+      },
+      "fresh": {
+        "serialize": 19,
+        "roundtrip": 69445,
+        "total": 69465
+      },
+      "revision": "sha256:3b49db87e155436458b6805b3c9f07134849e1441d42d0ea94cece4ffe2fa351"
+    },
+    {
+      "index": 6,
+      "initialization": 512994,
+      "fresh": {
+        "serialize": 25,
+        "roundtrip": 63800,
+        "total": 63826
+      },
+      "retained": {
+        "serialize": 20,
+        "roundtrip": 63980,
+        "total": 64001
+      },
+      "revision": "sha256:5e7d15dd4188207181616dfd5e1d31764890891e0cd9d6f34411ee8471ed3725"
+    },
+    {
+      "index": 7,
+      "initialization": 497944,
+      "retained": {
+        "serialize": 25,
+        "roundtrip": 62554,
+        "total": 62580
+      },
+      "fresh": {
+        "serialize": 21,
+        "roundtrip": 63475,
+        "total": 63497
+      },
+      "revision": "sha256:2e8194617c28cb83b5bd5232e0078f155dcf5018aba69e5f683bf856ae3e369c"
+    },
+    {
+      "index": 8,
+      "initialization": 500664,
+      "fresh": {
+        "serialize": 31,
+        "roundtrip": 69248,
+        "total": 69279
+      },
+      "retained": {
+        "serialize": 24,
+        "roundtrip": 66338,
+        "total": 66362
+      },
+      "revision": "sha256:925ac1288ba8e132191a12082b76d81f784576d7253a9691b50bfe19207f258c"
+    },
+    {
+      "index": 9,
+      "initialization": 12441684,
+      "retained": {
+        "serialize": 32,
+        "roundtrip": 69557,
+        "total": 69589
+      },
+      "fresh": {
+        "serialize": 21,
+        "roundtrip": 68552,
+        "total": 68573
+      },
+      "revision": "sha256:98922a2ea1d947e499388ca34e676e74de8575cee34621c4876a60f4b7098fd9"
+    },
+    {
+      "index": 10,
+      "initialization": 545384,
+      "fresh": {
+        "serialize": 28,
+        "roundtrip": 75812,
+        "total": 75841
+      },
+      "retained": {
+        "serialize": 27,
+        "roundtrip": 78664,
+        "total": 78692
+      },
+      "revision": "sha256:7c9bef8105041903700f150d6c125e9609599348eae0b6483019299db6be752d"
+    },
+    {
+      "index": 11,
+      "initialization": 557359,
+      "retained": {
+        "serialize": 28,
+        "roundtrip": 71611,
+        "total": 71639
+      },
+      "fresh": {
+        "serialize": 19,
+        "roundtrip": 76807,
+        "total": 76827
+      },
+      "revision": "sha256:70ced4e63cf50308fe0e959619b1d668516e010e3bfcc0c924b0ba08c0f0f72d"
+    },
+    {
+      "index": 12,
+      "initialization": 578314,
+      "fresh": {
+        "serialize": 30,
+        "roundtrip": 72349,
+        "total": 72380
+      },
+      "retained": {
+        "serialize": 24,
+        "roundtrip": 72082,
+        "total": 72106
+      },
+      "revision": "sha256:01a40d84390bd6b4190c3bc0048c3bd3bec44c9bdcae57672ac52632df321f9c"
+    },
+    {
+      "index": 13,
+      "initialization": 554291,
+      "retained": {
+        "serialize": 26,
+        "roundtrip": 66534,
+        "total": 66561
+      },
+      "fresh": {
+        "serialize": 21,
+        "roundtrip": 69477,
+        "total": 69498
+      },
+      "revision": "sha256:15529660c0467bd7b4b945f1bce0b5d56a91d86f2dbc9d010c6f6179df15b72e"
+    },
+    {
+      "index": 14,
+      "initialization": 537956,
+      "fresh": {
+        "serialize": 33,
+        "roundtrip": 73182,
+        "total": 73216
+      },
+      "retained": {
+        "serialize": 21,
+        "roundtrip": 71436,
+        "total": 71458
+      },
+      "revision": "sha256:547329cf5667ac25e53c622b13c7c83bc25ca63b300a2df2c7e12b9cb10d365f"
+    },
+    {
+      "index": 15,
+      "initialization": 548581,
+      "retained": {
+        "serialize": 28,
+        "roundtrip": 68389,
+        "total": 68418
+      },
+      "fresh": {
+        "serialize": 21,
+        "roundtrip": 70536,
+        "total": 70558
+      },
+      "revision": "sha256:86eb834d79083b3f0ea6045ae20fad81f5d0372d4efeb740da1594e48b1e2123"
+    },
+    {
+      "index": 16,
+      "initialization": 544258,
+      "fresh": {
+        "serialize": 32,
+        "roundtrip": 70396,
+        "total": 70428
+      },
+      "retained": {
+        "serialize": 19,
+        "roundtrip": 66781,
+        "total": 66801
+      },
+      "revision": "sha256:e803e86324769a32a4edf82694b2f548d58f9752aa9305c3cc5f71a0f0d526e4"
+    },
+    {
+      "index": 17,
+      "initialization": 561727,
+      "retained": {
+        "serialize": 30,
+        "roundtrip": 68894,
+        "total": 68924
+      },
+      "fresh": {
+        "serialize": 19,
+        "roundtrip": 69721,
+        "total": 69741
+      },
+      "revision": "sha256:cad3cc5c77fb8a420dcdaf40ecd105b062da7bb0defd7d13c3cd129aa64b032d"
+    },
+    {
+      "index": 18,
+      "initialization": 551721,
+      "fresh": {
+        "serialize": 29,
+        "roundtrip": 72198,
+        "total": 72228
+      },
+      "retained": {
+        "serialize": 20,
+        "roundtrip": 68544,
+        "total": 68565
+      },
+      "revision": "sha256:a078d2dd1ec514e4ce95c5dbf754ec0797ff5d8262647f06259661b7f026d82a"
+    },
+    {
+      "index": 19,
+      "initialization": 550718,
+      "retained": {
+        "serialize": 30,
+        "roundtrip": 70172,
+        "total": 70203
+      },
+      "fresh": {
+        "serialize": 20,
+        "roundtrip": 73783,
+        "total": 73803
+      },
+      "revision": "sha256:71a6c0a6cd97e66c00146de18a871076ccdc20dd2c07ad3d0ed904030cee14bc"
+    },
+    {
+      "index": 20,
+      "initialization": 624966,
+      "fresh": {
+        "serialize": 31,
+        "roundtrip": 71210,
+        "total": 71241
+      },
+      "retained": {
+        "serialize": 21,
+        "roundtrip": 68584,
+        "total": 68605
+      },
+      "revision": "sha256:168acba2726f9a2fd9fcf46612c317044d563bc3f7978bb4633cdc7cd9f70774"
+    },
+    {
+      "index": 21,
+      "initialization": 541147,
+      "retained": {
+        "serialize": 25,
+        "roundtrip": 66727,
+        "total": 66753
+      },
+      "fresh": {
+        "serialize": 19,
+        "roundtrip": 69725,
+        "total": 69745
+      },
+      "revision": "sha256:34bf03aedc55a45338e6f49fac213f007330c00b3884574dd064700c2ccda806"
+    },
+    {
+      "index": 22,
+      "initialization": 540227,
+      "fresh": {
+        "serialize": 28,
+        "roundtrip": 71459,
+        "total": 71487
+      },
+      "retained": {
+        "serialize": 26,
+        "roundtrip": 67190,
+        "total": 67217
+      },
+      "revision": "sha256:9b4f3a25d087d482b9943cf698b0aa2492382d8ba0067908e7d95ef4fdf32959"
+    },
+    {
+      "index": 23,
+      "initialization": 542009,
+      "retained": {
+        "serialize": 29,
+        "roundtrip": 69311,
+        "total": 69340
+      },
+      "fresh": {
+        "serialize": 21,
+        "roundtrip": 73873,
+        "total": 73895
+      },
+      "revision": "sha256:1696eb64f6aac825f262ac7084ea4317f5e3c2f45d2368135703b0e66338003d"
+    },
+    {
+      "index": 24,
+      "initialization": 560847,
+      "fresh": {
+        "serialize": 27,
+        "roundtrip": 68388,
+        "total": 68416
+      },
+      "retained": {
+        "serialize": 21,
+        "roundtrip": 65140,
+        "total": 65161
+      },
+      "revision": "sha256:3e64719b6e410102366d814f8e3131a8686af0883337cc4a311af4d15c7dbbb4"
+    },
+    {
+      "index": 25,
+      "initialization": 527945,
+      "retained": {
+        "serialize": 33,
+        "roundtrip": 67445,
+        "total": 67479
+      },
+      "fresh": {
+        "serialize": 26,
+        "roundtrip": 69615,
+        "total": 69642
+      },
+      "revision": "sha256:cb1861ce8213786ce1f71934ff1d73306f4dd3156d33337c18f6f1ee882af9d8"
+    },
+    {
+      "index": 26,
+      "initialization": 534471,
+      "fresh": {
+        "serialize": 35,
+        "roundtrip": 71480,
+        "total": 71516
+      },
+      "retained": {
+        "serialize": 23,
+        "roundtrip": 68607,
+        "total": 68630
+      },
+      "revision": "sha256:bdbf7bd7990107ee9a7e31637183a3d5cb2af6f216c3866ad188394d54d810a4"
+    },
+    {
+      "index": 27,
+      "initialization": 521020,
+      "retained": {
+        "serialize": 27,
+        "roundtrip": 65131,
+        "total": 65158
+      },
+      "fresh": {
+        "serialize": 21,
+        "roundtrip": 66590,
+        "total": 66611
+      },
+      "revision": "sha256:11ac169f1b7bc75f2a6b61dd4894e60711522bbc894747466d4b75a527ba423f"
+    },
+    {
+      "index": 28,
+      "initialization": 534598,
+      "fresh": {
+        "serialize": 31,
+        "roundtrip": 69401,
+        "total": 69432
+      },
+      "retained": {
+        "serialize": 20,
+        "roundtrip": 68521,
+        "total": 68541
+      },
+      "revision": "sha256:91221b450c850bb23a56d91a10d1d002d8f89b9080353d9dca05a13db94879ed"
+    },
+    {
+      "index": 29,
+      "initialization": 534242,
+      "retained": {
+        "serialize": 30,
+        "roundtrip": 64889,
+        "total": 64920
+      },
+      "fresh": {
+        "serialize": 20,
+        "roundtrip": 68112,
+        "total": 68133
+      },
+      "revision": "sha256:be113a21c2cf225d1dad5e8026bac7620b6b8ff569fb711af667e5e16be7eb96"
+    },
+    {
+      "index": 30,
+      "initialization": 533180,
+      "fresh": {
+        "serialize": 28,
+        "roundtrip": 69154,
+        "total": 69183
+      },
+      "retained": {
+        "serialize": 21,
+        "roundtrip": 66748,
+        "total": 66769
+      },
+      "revision": "sha256:eb52e2f4fba65932678973b4440670f81cda9d517bf9b13a34c025cb0911e73d"
+    }
+  ],
+  "summary": {
+    "fresh_startup": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 542009,
+      "p95_us": 654411,
+      "min_us": 497944,
+      "max_us": 12441684,
+      "goal_100ms_met": "0/30",
+      "regression_budget_us": 710860,
+      "status": "ok"
+    },
+    "fresh_including_startup": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 614458,
+      "p95_us": 745272,
+      "min_us": 561441,
+      "max_us": 12510257,
+      "goal_100ms_met": "0/30",
+      "regression_budget_us": 805094,
+      "status": "ok"
+    },
+    "fresh_serialize": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 25,
+      "p95_us": 38,
+      "min_us": 19,
+      "max_us": 42,
+      "goal_100ms_met": "30/30",
+      "regression_budget_us": 58,
+      "status": "ok"
+    },
+    "fresh_roundtrip": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 69725,
+      "p95_us": 88743,
+      "min_us": 63475,
+      "max_us": 90839,
+      "goal_100ms_met": "30/30",
+      "regression_budget_us": 96644,
+      "status": "ok"
+    },
+    "fresh_total": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 69745,
+      "p95_us": 88786,
+      "min_us": 63497,
+      "max_us": 90861,
+      "goal_100ms_met": "30/30",
+      "regression_budget_us": 96654,
+      "status": "ok"
+    },
+    "retained_serialize": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 25,
+      "p95_us": 33,
+      "min_us": 19,
+      "max_us": 42,
+      "goal_100ms_met": "30/30",
+      "regression_budget_us": 50,
+      "status": "ok"
+    },
+    "retained_roundtrip": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 67445,
+      "p95_us": 78664,
+      "min_us": 62554,
+      "max_us": 92540,
+      "goal_100ms_met": "30/30",
+      "regression_budget_us": 87125,
+      "status": "ok"
+    },
+    "retained_total": {
+      "n": 30,
+      "n_unknown": 0,
+      "p50_us": 67479,
+      "p95_us": 78692,
+      "min_us": 62580,
+      "max_us": 92569,
+      "goal_100ms_met": "30/30",
+      "regression_budget_us": 87178,
+      "status": "ok"
+    }
+  },
+  "publication_authority": false
+}

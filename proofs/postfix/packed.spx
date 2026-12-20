@@ -1,0 +1,143 @@
+module postfix.packed;
+
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+
+@id("postfix.packed.byte")
+fn byte(value: i64) -> string
+{
+    let digits = "0123456789abcdef";
+    let high = value / 16;
+    let low = value % 16;
+    let a = string_slice(digits, high, high + 1);
+    let b = string_slice(digits, low, low + 1);
+    string_concat(a, b)
+}
+
+@id("postfix.packed.word")
+fn word(value: i64) -> string
+{
+    let mut remaining = value;
+    let mut at = 0;
+    let mut encoded = "";
+    while at < 8 {
+        let part = byte(remaining % 256);
+        encoded = string_concat(encoded, part);
+        remaining = remaining / 256;
+        at = at + 1;
+        0
+    }
+    encoded
+}
+
+@id("postfix.packed.header")
+fn header(size: i64) -> string
+{
+    let pages = (8 * size / 4096 + 1) * 4096;
+    let stack_start = 93824992231424 - pages;
+    let base = "7f454c4602010100000000000000000002003e0001000000b00040000000000040000000000000000000000000000000000000004000380002000000000000000100000005000000000000000000000000004000000000000000400000000000";
+    let size1 = word(size);
+    let size2 = word(size);
+    let x1 = string_concat(base, size1);
+    let x2 = string_concat(x1, size2);
+    let x3 = string_concat(x2, "001000000000000001000000060000000000000000000000");
+    let start1 = word(stack_start);
+    let start2 = word(stack_start);
+    let x4 = string_concat(x3, start1);
+    let x5 = string_concat(x4, start2);
+    let x6 = string_concat(x5, "0000000000000000");
+    let stack_bytes = word(pages);
+    let x7 = string_concat(x6, stack_bytes);
+    string_concat(x7, "0010000000000000")
+}
+
+@id("postfix.packed.stack_start")
+fn stack_start(text: string, end: i64) -> i64
+{
+    let mut at = end - 1;
+    while at >= 0 && string_byte_at(text, at) != 124 {
+        at = at - 1;
+        0
+    }
+    at + 1
+}
+
+@id("postfix.packed.number")
+fn number(text: string, start: i64, end: i64) -> i64
+{
+    let negative = string_byte_at(text, start) == 45;
+    let mut pos = if negative { start + 1 } else { start };
+    let mut acc = 0;
+    while pos < end {
+        acc = acc * 10 + string_byte_at(text, pos) - 48;
+        pos = pos + 1;
+        0
+    }
+    if negative { 0 - acc } else { acc }
+}
+
+@id("postfix.packed.write_loop")
+fn write_loop(length: i64) -> string
+{
+    let prefix = "4889e648c7c2";
+    let length_byte = byte(length);
+    let begin = string_concat(prefix, length_byte);
+    let begin_full = string_concat(begin, "000000");
+    let loop1 = string_concat(begin_full, "48c7c0010000004889c70f05");
+    let loop2 = string_concat(loop1, "4829f84885c0791048c7c0e700000048c7c7010000000f05");
+    let loop3 = string_concat(loop2, "4801f84801c64829c24885d275ce");
+    string_concat(loop3, "48c7c0e700000048c7c7000000000f05")
+}
+
+@id("postfix.packed.reject")
+fn reject() -> i64
+    uses { process.stderr.write }
+{
+    let text = "invalid plan\n";
+    let view = string_as_str(text);
+    let ignored = stderr_write(str_as_bytes(view));
+    2
+}
+
+@id("postfix.packed.translate")
+fn translate() -> i64
+    uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    let path = arg_utf8(0usize);
+    let input = file_read_text(path);
+    let size = string_len(input);
+    let mut valid = size >= 2 && size <= 62;
+    let mut pos = 0;
+    let mut depth = 0;
+    let mut count = 0;
+    let mut live = false;
+    let mut pending = false;
+    let mut ax = 0;
+    let mut cx = 0;
+    let mut stack = "";
+    while valid && pos < size - 1 {
+        let tag = string_byte_at(input, pos);
+        let digit = tag >= 48 && tag <= 57;
+        let push = tag == 112;
+        let pop = tag == 114;
+        let unary = tag == 126;
+        let binary = tag == 43 || tag == 45 || tag == 42;
+        let admitted = digit && !live && !pending || push && live && !pending && depth < 15 || pop && live && !pending && depth > 0 || unary && live && !pending || binary && live && pending;
+        valid = admitted;
+        if admitted { if digit { ax = tag - 48; 0 } else { if push { let value = string_from_i64(ax); let entry = string_concat(value, "|"); stack = string_concat(stack, entry); 0 } else { if pop { let stack_size = string_len(stack); let start = stack_start(string_slice(stack, 0, stack_size), stack_size - 1); cx = number(string_slice(stack, 0, stack_size), start, stack_size - 1); stack = string_slice(stack, 0, start); 0 } else { if unary { ax = 0 - ax; 0 } else { ax = if tag == 43 { ax + cx } else { if tag == 45 { ax - cx } else { ax * cx } }; 0 } } } } } else { 0 };
+        depth = if push { depth + 1 } else { if pop { depth - 1 } else { depth } };
+        live = if digit { true } else { if push { false } else { live } };
+        pending = if pop { true } else { if binary { false } else { pending } };
+        count = if digit || unary || binary { count + 1 } else { count };
+        valid = valid && count <= 31;
+        pos = pos + 1;
+        0
+    }
+    if valid && string_byte_at(input, size - 1) == 10 && live && !pending && depth == 0 { let text = string_from_i64(ax); let message = string_concat(text, "\n"); let length = string_len(message); let mut chunk = (length + 7) / 8; let mut pushes = ""; while chunk > 0 { chunk = chunk - 1; let start = chunk * 8; let remaining = length - start; let width = if remaining < 8 { remaining } else { 8 }; let immediate_size = if width <= 4 { 4 } else { 8 }; let mut offset = 0; let mut immediate = ""; while offset < immediate_size { let value = if offset < width { string_byte_at(message, start + offset) } else { 0 }; let field = byte(value); immediate = string_concat(immediate, field); offset = offset + 1; 0 } let opcode = if width <= 4 { "48c7c2" } else { "48ba" }; let mov = string_concat(opcode, immediate); let push_code = string_concat(mov, "52"); pushes = string_concat(pushes, push_code); 0 } let code_size = string_len(pushes) / 2; let file_size = 262 + code_size; let prefix = header(file_size); let with_stack = string_concat(prefix, "48bc0040555555550000"); let with_pushes = string_concat(with_stack, pushes); let loop_code = write_loop(length); let image = string_concat(with_pushes, loop_code); let line = string_concat(image, "\n"); let view = string_as_str(line); let written = stdout_write(str_as_bytes(view)); 0 } else { reject() }
+}
+
+@id("postfix.packed.main")
+fn main() -> i64
+    uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize { translate() } else { reject() }
+}

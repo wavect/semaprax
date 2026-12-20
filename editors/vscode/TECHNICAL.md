@@ -10,6 +10,17 @@ VS Code APIs and Node built-ins. No npm dependencies, bundling, telemetry,
 webviews, language server, automatic process startup, or publication command.
 It is not a packaged or marketplace release. The exact local execution claim is bounded by the evidence contract below.
 
+## Local proof command
+
+`proof-preview.js` captures and rechecks the active document and saved
+file. `proof-process.js` frames the bytes and validates the bounded reply
+from an isolated Python invocation with a private working directory.
+The command runs fresh by default. With machine-scoped `proofReuse`
+enabled, `proof-worker.js` serializes requests on a private channel,
+checks input writes, reply bounds and versions, and retires the process
+group when document ownership changes. See the [wire contract](../../docs/VSCODE-SAVED-SOURCE-ADAPTER-V1.md#unsaved-proof-preview)
+and [development host trial](../../benchmarks/cross-language-v1/vera/editor_host.py).
+
 ## Syntax highlighting
 
 Opening a `.spx` file gives SEMAPRAX highlighting, `//` comment toggling,
@@ -48,7 +59,11 @@ positions: the run is reported as failed and the previous diagnostics stay. `SEM
 same check explicitly for the active file's project or the first workspace
 folder, and names the setting to fill when `semaprax.compilerPath` is empty.
 `semaprax.checkOnSave` (default `true`, machine scope) turns the save trigger
-off. With an empty `semaprax.compilerPath` nothing runs. The binary is invoked
+off. Unsaved standalone checks have a separate machine-scoped opt-in,
+`semaprax.checkWhileEditing` (default `false`), independent of the save
+trigger. Enabling it schedules eligible dirty documents. Disabling it aborts
+in-flight checks and clears their transient diagnostics without changing the
+saved-file ledger. With an empty `semaprax.compilerPath` nothing runs. The binary is invoked
 directly, never through a shell, never discovered, and never taken from
 workspace settings; the child's combined output is capped at 4 MiB and its run
 at 30 seconds, after which it is killed and the failure is written to the
@@ -74,7 +89,10 @@ failure, and the byte and time bounds against a scripted child.
 
 With `semaprax.compilerPath` set, three commands and one code-lens provider
 read the saved active `.spx` file through the compiler's read-only `query` and
-`doc` routes; nothing runs on a dirty buffer. The query subject is resolved
+`doc` routes. Dirty standalone documents support lenses, outline, declaration
+hover and stable-ID navigation via `editor-buffer query`. The digest, document
+identity, version and current bytes must match at publication. Unsaved Project
+members are excluded. For saved files the query subject is resolved
 exactly as check-on-save resolves one: the nearest `semaprax.toml` walking up
 from the file, or the file alone. A module with `use` imports has no standalone
 meaning — the compiler answers `SPX-G172` — so a project-owned file is read
@@ -289,3 +307,74 @@ must be reported only for the exact clean subject it succeeded on.
 Implementation references: [VS Code workspace trust](https://code.visualstudio.com/api/extension-guides/workspace-trust),
 [virtual documents](https://code.visualstudio.com/api/extension-guides/virtual-documents),
 and [configuration contributions](https://code.visualstudio.com/api/references/contribution-points#contributes.configuration).
+
+### Check stream integrity
+
+Each nonempty check line is parsed with the bounded strict JSON reader shared
+with the editor protocol. Duplicate object members, including escaped spellings
+and members in nested values, cause the check to fail. The reader limits line
+bytes, nesting and value count before parsing. A record cannot combine verified
+footer fields with diagnostic fields or identify both a source path and a
+Project name. Diagnostics after a verified footer also fail the check. The
+controller retains the previous diagnostic ledger on these failures. Ordinary
+warnings before the footer and error-only streams retain their existing behavior.
+
+Hot reload acknowledgements use the editor's bounded strict JSON parser,
+including duplicate-member detection in nested objects. Each response event
+must belong to the pending operation. An uncertainty flag, failed or stopped
+watch state, or terminal event ends the session before a later frame can update
+the active revision. Contradictory activation fields are rejected, leaving the
+last observed revision in place while the state is reported as unknown.
+
+Each hot reload request has a 30-second deadline from dispatch, matching
+the default MCP request timeout. Receiving part of a line does not extend
+the deadline. Timeout, unexpected EOF or a pipe error stops the session
+and leaves the active state unknown. The editor never resends an activation.
+It drains stderr without displaying or retaining the bytes. A new session
+cannot consume an acknowledgement or timeout from its predecessor.
+
+Project declaration navigation snapshots the manifest, declared local sources,
+`[dependency-sources]` subject files, and any strict-law selection's exact
+marker and selected revision files before a read-only query. It checks private
+file identities, bounded selected-entry inventory and content-addressed digests,
+then compares the captured inputs and clean document identities after the query
+and at reveal. It never reads unselected revision entries. Lens query sharing
+includes this snapshot fingerprint. These before/after checks are not a
+filesystem lock and do not detect an input changed and restored between reads.
+Rust crate declarations and compiler-bundled packages are selected by the
+manifest; these navigation queries do not fetch or build external Rust dependencies.
+
+For a selected strict-law root, declaration navigation and lenses request
+`query <project> --inspect-project --json`. This restricted read returns
+declarations only. Generic queries still refuse the selection. No solver runs
+and a failed inspection never falls back to generic access. The
+[installed-policy regression](test/strict-law/README.md) exercises the real
+compiler and the adapter together.
+
+## Checked Quick Fix
+
+With live diagnostics enabled, a manual Quick Fix on a matching SEMAPRAX
+diagnostic asks the selected compiler for `editor-buffer suggest 65536`.
+A trusted, dirty standalone buffer up to 256 KiB is required. Automatic
+requests are ignored. The provider stores an offer against the returned
+action object. The initial action carries no command or workspace edit.
+
+On resolution, the extension rechecks the document identity, version, dirty
+state, compiler selection, project status and source bytes. It regenerates
+`editor-buffer preview` using both hashes. [The decoder](checked-fixes.js)
+independently reconstructs the candidate at original UTF-8 byte offsets.
+The extension also reconstructs it with VS Code's UTF-16 offsets. Both must
+agree with the preview. The editor decides whether to apply the entire
+workspace edit. No save, build or source transaction runs. A valid candidate
+can still change behavior. The user-selected compiler must be trusted.
+
+Run `node --test --test-concurrency=1 test/checked-fixes.test.js` from this
+directory. For [the integration test](test/extension-host/checked-fixes.js)
+use an isolated extension host, a fresh user-data directory, an empty
+extensions directory, a disposable workspace, and private scratch on the SSD.
+Set `SPX` to the absolute compiler binary and `SEMAPRAX_EDITOR_BUFFER_TMP`
+to the scratch directory. Pass this directory as `--extensionDevelopmentPath`
+and the absolute test file as `--extensionTestsPath`. The test sets and
+restores the isolated profile's compiler and diagnostic settings. It asks
+VS Code's registered provider for a resolved action before testing direct
+cancellation, stale input and a checked dirty-buffer application.

@@ -1550,7 +1550,18 @@ impl WorkspaceGraphBuild {
             }
         }
         .map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        if profile == crate::project::ProjectProfile::ScalarV1 {
+            // Both scalar linker variants returned a validated program. Still
+            // perform the paid selection, then reuse that validation only if
+            // attaching the selected inventory cannot change the program.
+            let selected = retained_vectors::project_agents(&self.hir.modules, &linked)?;
+            if !linked.agents.is_empty() || !selected.is_empty() {
+                linked.agents = selected;
+                hir::validate(&linked).map_err(|error| vec![error])?;
+            }
+        } else {
+            self.attach_project_agents(&mut linked)?;
+        }
         Ok(linked)
     }
     fn attach_project_agents(
@@ -1560,13 +1571,31 @@ impl WorkspaceGraphBuild {
         linked.agents = retained_vectors::project_agents(&self.hir.modules, linked)?;
         hir::validate(linked).map_err(|error| vec![error])
     }
-    /// Link the entry closure plus exact persistent additional roots.
+    /// Standalone projection for tests which do not build a Project entry first.
+    #[cfg(test)]
     pub(crate) fn linked_scalar_program_with_roots(
         &self,
         entry_module: &str,
         additional_roots: &[String],
-        profile: crate::project::ProjectProfile,
+        profile: P,
         dependency_anchors: bool,
+    ) -> Result<hir::ResolvedProgram, Vec<Diagnostic>> {
+        self.link_web_roots(
+            entry_module,
+            additional_roots,
+            profile,
+            dependency_anchors,
+            None,
+        )
+    }
+
+    fn link_web_roots(
+        &self,
+        entry_module: &str,
+        additional_roots: &[String],
+        profile: P,
+        dependency_anchors: bool,
+        checked_entry: Option<&hir::ResolvedProgram>,
     ) -> Result<hir::ResolvedProgram, Vec<Diagnostic>> {
         if profile.is_owned_api() {
             return self.linked_owned_data_api_program_with_roots(entry_module, additional_roots);
@@ -1580,9 +1609,19 @@ impl WorkspaceGraphBuild {
         )? {
             return Ok(linked);
         }
-        let base = self.linked_project_program(entry_module, profile, dependency_anchors)?;
+        // The Project caller just linked this entry from the same immutable
+        // graph and profile. Reuse it only as input to root selection. The Web
+        // linker still rebuilds cleanup metadata and checks the resulting HIR.
+        let base = match checked_entry {
+            Some(entry) => std::borrow::Cow::Borrowed(entry),
+            None => std::borrow::Cow::Owned(self.linked_project_program(
+                entry_module,
+                profile,
+                dependency_anchors,
+            )?),
+        };
         if additional_roots.is_empty() {
-            return Ok(base);
+            return Ok(base.into_owned());
         }
         let natives = retained_validation::scalar_native_imports(profile, base.interfaces.iter());
 
@@ -1673,23 +1712,32 @@ impl WorkspaceGraphBuild {
             }
         }
 
+        // Command profiles still need the exact identity backing below.
+        // Capture the held key before moving its body out of the inventory.
+        let selected_key = match additional_roots {
+            [root] => available
+                .get_key_value(root.as_str())
+                .map(|(key, _)| key.clone()),
+            _ => None,
+        };
+        let command_identity = |root: &str| {
+            selected_key
+                .clone()
+                .unwrap_or_else(|| hir::DeclarationId::new_unfunded_borrowed(root))
+        };
         let functions = retained
             .into_iter()
             .map(|id| {
-                available
-                    .get(&id)
-                    .map(|linked| hir::LinkedScalarFunction {
-                        function: linked.function.clone(),
-                        origin: linked.origin,
-                    })
-                    .ok_or_else(|| {
-                        vec![graph_error(
-                            "SPX-G173",
-                            "entry-provider closure names an unauthenticated function",
-                        )]
-                    })
+                available.remove(&id).ok_or_else(|| {
+                    vec![graph_error(
+                        "SPX-G173",
+                        "entry-provider closure names an unauthenticated function",
+                    )]
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let module = base.module.clone();
+        let entrypoint = base.entrypoint.clone();
         match profile {
             crate::project::ProjectProfile::ScalarV1 => {
                 let closure = scalar_closure
@@ -1700,10 +1748,10 @@ impl WorkspaceGraphBuild {
                     &self.hir.declarations,
                     &functions,
                     closure,
-                    base.types,
+                    base.types.clone(),
                 )?;
                 natives.link(
-                    base.module,
+                    module,
                     web_entrypoint,
                     functions,
                     scalar,
@@ -1712,17 +1760,17 @@ impl WorkspaceGraphBuild {
                 )
             }
             crate::project::ProjectProfile::UsefulTextConsumerV1 => {
-                hir::link_useful_text_workspace(base.module, base.entrypoint, functions)
+                hir::link_useful_text_workspace(module, entrypoint, functions)
             }
             crate::project::ProjectProfile::UsefulDataV1
             | crate::project::ProjectProfile::UsefulDataV2 => {
-                hir::link_useful_data_workspace(base.module, base.entrypoint, functions)
+                hir::link_useful_data_workspace(module, entrypoint, functions)
             }
             crate::project::ProjectProfile::UsefulDataCommandV1 => {
-                hir::link_useful_data_command_workspace(base.module, base.entrypoint, functions)
+                hir::link_useful_data_command_workspace(module, entrypoint, functions)
             }
             crate::project::ProjectProfile::UsefulDataCommandV2 => {
-                hir::link_useful_data_command_workspace(base.module, base.entrypoint, functions)
+                hir::link_useful_data_command_workspace(module, entrypoint, functions)
             }
             crate::project::ProjectProfile::LanguageCommandIoV1
             | crate::project::ProjectProfile::StdinStreamCommandIoV1
@@ -1741,9 +1789,9 @@ impl WorkspaceGraphBuild {
                 };
                 retained_validation::command_link(
                     profile,
-                    base.module,
-                    base.entrypoint,
-                    owned_generics::selected_root_identity(&available, command_id),
+                    module,
+                    entrypoint,
+                    command_identity(command_id),
                     functions,
                 )
             }
@@ -1755,9 +1803,9 @@ impl WorkspaceGraphBuild {
                     )]);
                 };
                 hir::link_line_command_io_workspace(
-                    base.module,
-                    base.entrypoint,
-                    owned_generics::selected_root_identity(&available, command_id),
+                    module,
+                    entrypoint,
+                    command_identity(command_id),
                     functions,
                 )
             }
@@ -1769,9 +1817,9 @@ impl WorkspaceGraphBuild {
                     )]);
                 };
                 hir::link_network_command_io_workspace(
-                    base.module,
-                    base.entrypoint,
-                    owned_generics::selected_root_identity(&available, command_id),
+                    module,
+                    entrypoint,
+                    command_identity(command_id),
                     functions,
                 )
             }
@@ -1783,9 +1831,9 @@ impl WorkspaceGraphBuild {
                     )]);
                 };
                 hir::link_https_command_io_workspace(
-                    base.module,
-                    base.entrypoint,
-                    owned_generics::selected_root_identity(&available, command_id),
+                    module,
+                    entrypoint,
+                    command_identity(command_id),
                     functions,
                 )
             }
@@ -1886,11 +1934,12 @@ impl WorkspaceGraphBuild {
             web_roots.profile,
             web_roots.dependency_anchors,
         )?;
-        let mut web_program = self.linked_scalar_program_with_roots(
+        let mut web_program = self.link_web_roots(
             entry_module,
             web_roots.stable_ids,
             web_roots.profile,
             web_roots.dependency_anchors,
+            Some(&entry_program),
         )?;
         self.attach_project_agents(&mut web_program)?;
         let test_program = retained_validation::stream_test_program(

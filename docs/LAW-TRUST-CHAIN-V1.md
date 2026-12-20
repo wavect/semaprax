@@ -69,3 +69,13 @@ unexecuted for them. The scalar differential fixture exercises retained
 precondition and postcondition guards plus checked arithmetic failures in
 actual emitted Wasm. Its hand-written reference and interpreter results agree
 with the observed failures; no accepted source theorem removes those guards.
+
+## Separate local scalar experiment
+
+The [shifted consumer](../proofs/shifted-wasm/README.md) checks one exact
+module envelope and supplies its code bytes to Lean. The local receipt
+identifies the subject, tools, artifact and proof. Its theorem relates
+reviewed blocks to a source model under explicit host assumptions. The
+translation from HIR and the meaning assigned to those blocks remain
+trusted. The receipt is separate from the v1 trust-chain bytes and confers
+no new release, native-code or engine assurance.

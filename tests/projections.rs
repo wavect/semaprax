@@ -13,6 +13,8 @@
 
 #[path = "projections/assurance_manifest.rs"]
 mod assurance_manifest;
+#[path = "projections/build_matrix.rs"]
+mod build_matrix;
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
 #[path = "projections/capability_manifest.rs"]
@@ -21,8 +23,12 @@ mod capability_manifest;
 mod cxx_package;
 #[path = "projections/cxx_shim_projection.rs"]
 mod cxx_shim_projection;
+#[path = "projections/diagnostic_pages.rs"]
+mod diagnostic_pages;
 #[path = "projections/doc_projection.rs"]
 mod doc_projection;
+#[path = "projections/editor_buffer.rs"]
+mod editor_buffer;
 #[path = "projections/fmt_comments.rs"]
 mod fmt_comments;
 #[path = "projections/freestanding_object.rs"]

@@ -1,0 +1,154 @@
+{
+  "budget": 700,
+  "cases": [
+    {
+      "ailang": {
+        "ai_check": {
+          "bytes": 546,
+          "cl100k_base": 174,
+          "o200k_base": 175,
+          "sha256": "sha256:54cfdfd42ea7b2b592c7862ccb5078fded9f582c1005f82320d2f8dab7884745"
+        },
+        "exit": 1,
+        "reported": 1,
+        "source": "sha256:3490c820b175ff43e87f1627cc6a46c16d846b20bca32cc60b24cc68fe3f5849"
+      },
+      "injected_errors": 1,
+      "semaprax": {
+        "check": {
+          "bytes": 330,
+          "cl100k_base": 106,
+          "o200k_base": 110,
+          "sha256": "sha256:b26c3c4312536dc1439d1838265c27a2a6a94e1b541a6ab5dffdf6a938c6c1fa"
+        },
+        "exit": 0,
+        "explain": {
+          "bytes": 574,
+          "cl100k_base": 196,
+          "o200k_base": 201,
+          "sha256": "sha256:6801396fcfebae8c8c4f2bf6d0d9ecc81671fa8df7a08ab7926975d34a806bb3"
+        },
+        "reported": 1,
+        "source": "sha256:356cbdca0d4bf4b9711b3788635587e9a51077a5783361e2267705644d0f1d0c",
+        "triage": {
+          "bytes": 426,
+          "cl100k_base": 139,
+          "o200k_base": 142,
+          "sha256": "sha256:d147d16d524969cdf9c873a65b5e6e2461384d4cc14cd8b83ff1f8486501d2e3"
+        },
+        "triage_then_explain": {
+          "bytes": 1000,
+          "cl100k_base": 335,
+          "o200k_base": 343
+        }
+      }
+    },
+    {
+      "ailang": {
+        "ai_check": {
+          "bytes": 546,
+          "cl100k_base": 174,
+          "o200k_base": 175,
+          "sha256": "sha256:54cfdfd42ea7b2b592c7862ccb5078fded9f582c1005f82320d2f8dab7884745"
+        },
+        "exit": 1,
+        "reported": 1,
+        "source": "sha256:9b7ae097dfb6fe976a134966dd42cb30bb2091fd9e03edc030b89049db4bec0e"
+      },
+      "injected_errors": 16,
+      "semaprax": {
+        "check": {
+          "bytes": 2316,
+          "cl100k_base": 643,
+          "o200k_base": 646,
+          "sha256": "sha256:c4eca76bce17b6766a056a86a83d520e258fa1832d784703bd537b47cfbdb4f9"
+        },
+        "exit": 0,
+        "explain": {
+          "bytes": 606,
+          "cl100k_base": 210,
+          "o200k_base": 213,
+          "sha256": "sha256:7a0b7cf86b31f8bad36755ae539fb57cd028c77aac52238d66c698d67fbaebf1"
+        },
+        "reported": 16,
+        "source": "sha256:838f656159d4d669b579f00bfb649656579aa294cb5fda12d1131f0fb4276dc5",
+        "triage": {
+          "bytes": 429,
+          "cl100k_base": 136,
+          "o200k_base": 138,
+          "sha256": "sha256:ccd704f63ea3de732ae71ebdbc110dfeb0ef63bc7754012ffd92714ca0897bc1"
+        },
+        "triage_then_explain": {
+          "bytes": 1035,
+          "cl100k_base": 346,
+          "o200k_base": 351
+        }
+      }
+    },
+    {
+      "ailang": {
+        "ai_check": {
+          "bytes": 546,
+          "cl100k_base": 174,
+          "o200k_base": 175,
+          "sha256": "sha256:54cfdfd42ea7b2b592c7862ccb5078fded9f582c1005f82320d2f8dab7884745"
+        },
+        "exit": 1,
+        "reported": 1,
+        "source": "sha256:eda2823c89bef6fdec8daa0ac9c72d551c956365359841d2f9fd10681ca844e5"
+      },
+      "injected_errors": 128,
+      "semaprax": {
+        "check": {
+          "bytes": 17450,
+          "cl100k_base": 4892,
+          "o200k_base": 4896,
+          "sha256": "sha256:ca00d058e96d42feb15869d15cb249ec9bee086408b40770aa0984707e24cc42"
+        },
+        "exit": 0,
+        "explain": {
+          "bytes": 608,
+          "cl100k_base": 217,
+          "o200k_base": 221,
+          "sha256": "sha256:0afc4cab0c62339006bd954214c00723ecf4564e0b8df3d7a1ba6211e1af3f22"
+        },
+        "reported": 128,
+        "source": "sha256:eedfdb02d72655d70c2f5e5d02f4f80c4bf1da62d24db22a7f5e718364e5ba36",
+        "triage": {
+          "bytes": 432,
+          "cl100k_base": 143,
+          "o200k_base": 146,
+          "sha256": "sha256:a39d988ebcbba0637ccd6c71a0397aae66de4ec2cca11b569730caa2f72bf073"
+        },
+        "triage_then_explain": {
+          "bytes": 1040,
+          "cl100k_base": 360,
+          "o200k_base": 367
+        }
+      }
+    }
+  ],
+  "empty_stderr": true,
+  "schema": "semaprax.ailang-triage.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:f90a8245cd5866602f268c3306bbd7d861551765a76bb60ad26853247816275d",
+    "script": "sha256:e170e84bde7bd0ef275c033f24a1d6e3012cc634414311e26a42fd3f3aeea8c8",
+    "validator": "sha256:03a4500884254ecad68d8ac23ea9968fa8ac81722c7cd233a6f3b96d99f8f22a"
+  },
+  "version": "sha256:92c41364403177d8f7c3df66405cd8c6d4c7fb4d95ee04190cd7f32844d0510a"
+}

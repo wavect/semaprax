@@ -286,6 +286,14 @@ pub struct ProjectInspection<'a> {
     snapshot: &'a ProjectSnapshot,
 }
 impl ProjectInspection<'_> {
+    /// Return the ordinary owned declaration projection without releasing the
+    /// held executable revision or granting execution or publication authority.
+    pub fn query(
+        &self,
+        filters: &crate::query::QueryFilters,
+    ) -> Result<crate::query::ProjectQueryResult> {
+        crate::query::run_project(&self.snapshot.revision, filters)
+    }
     pub fn project_revision(&self) -> &str {
         self.snapshot.project_revision()
     }

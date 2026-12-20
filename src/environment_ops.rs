@@ -27,6 +27,9 @@ pub(crate) fn by_name(value: &str) -> Option<Op> {
     OPERATIONS.into_iter().find(|op| name(*op) == value)
 }
 pub(crate) fn by_id(value: &str) -> Option<Op> {
+    if !value.starts_with("core.host.env-") {
+        return None;
+    }
     OPERATIONS.into_iter().find(|op| id(*op) == value)
 }
 pub(crate) const fn name(op: Op) -> &'static str {

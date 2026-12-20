@@ -37,3 +37,22 @@ test('current explorer source reveal rejects dirty buffers, traversal, and symli
     assert.throws(() => checkedSource(vscode(), value.root, { ...value.reference, path: 'src/escape.spx' }), /symlink/);
   } finally { fs.rmSync(value.root, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); }
 });
+
+test('explorer does not select a source changed during showTextDocument', async () => {
+  const { revealCurrentSource } = require('../explorer-reveal');
+  const value = fixture();
+  try {
+    const file = fs.realpathSync(value.file);
+    const doc = { uri: { scheme: 'file', fsPath: file }, isDirty: false, version: 1, getText: () => value.bytes.toString('utf8') };
+    let selected = false;
+    const editor = { document: doc, set selection(value) { selected = true; }, revealRange() { selected = true; } };
+    const app = {
+      workspace: { textDocuments: [doc], openTextDocument: async () => doc },
+      window: { showTextDocument: async () => { fs.writeFileSync(file, 'changed'); return editor; } },
+      Uri: { file: name => name }, Range: class { constructor(...args) { this.start = args.slice(0, 2); this.end = args.slice(2); } },
+      Selection: class {}, TextEditorRevealType: { InCenter: 0 }
+    };
+    await assert.rejects(revealCurrentSource(app, value.root, value.reference), /changed while showing/);
+    assert.equal(selected, false);
+  } finally { fs.rmSync(value.root, { recursive: true, force: true }); }
+});

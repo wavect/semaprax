@@ -362,6 +362,17 @@ process.on('SIGTERM',()=>{if(lastPlan)output({schema:'semaprax.hot-reload-contro
     assert.equal(probeText.slice(33, 49), 'undefined_call()');
     assert.equal(api.checks.collection.get(vscode.Uri.file(probe)).length, 1);
 
+    // A successful reply for a closed standalone file cannot clear an old
+    // diagnostic if the file changed on disk before the reply arrived.
+    const originalProbe = fs.readFileSync(probe);
+    const driftCompiler = path.join(probeDirectory, 'drift-compiler');
+    fs.writeFileSync(driftCompiler, `#!/bin/sh\nprintf '%s\\n' modified > "$2"\nprintf '%s\\n' '${JSON.stringify({ status: 'verified', path: probe, revision: 'sha256:' + '1'.repeat(64) })}'\n`, { mode: 0o700 });
+    const drifted = await api.checks.check(probe, driftCompiler);
+    assert.match(drifted.failure, /changed or could not be read/);
+    assert.equal(drifted.retained, true);
+    assert.equal(api.checks.collection.get(vscode.Uri.file(probe)).length, 1);
+    fs.writeFileSync(probe, originalProbe);
+
     // A run whose output the adapter cannot classify must not clear it.
     const broken = path.join(probeDirectory, 'broken-compiler');
     fs.writeFileSync(broken, "#!/bin/sh\necho '{broken json'\nexit 1\n", { mode: 0o700 });

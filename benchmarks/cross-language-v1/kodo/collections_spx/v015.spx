@@ -1,0 +1,23 @@
+module kodo.v015;
+
+@id("v015.count_positive")
+fn count_positive(values: borrow Vec<i64>) -> i64
+    ensures result >= 0
+{
+    let n = vec_len<i64>(values);
+    let mut i = 0usize;
+    let mut count = 0;
+    while i < n {
+        if vec_get<i64>(values, i) > 0 { count = count + 1; }
+        i = i + 1usize;
+        0
+    }
+    count
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let values = vec_of<i64>(-1, 2, -3, 4, 5);
+    count_positive(values)
+}

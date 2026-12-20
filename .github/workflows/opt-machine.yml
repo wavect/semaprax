@@ -1,0 +1,73 @@
+name: OPT x86 process and memory
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/postfix
+            proofs/shifted-wasm
+            benchmarks/cross-language-v1/repair_context
+            scripts
+      - name: Build the unchanged upstream expression CLI in isolation
+        run: |
+          bash proofs/postfix/build-exprc.sh "$RUNNER_TEMP/rattle"
+          echo "624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d  $RUNNER_TEMP/rattle/out/exprc" | sha256sum -c -
+      - name: Verify the pinned community build of the x86 user model
+        run: |
+          cd "$RUNNER_TEMP"
+          pkg=x86-run-3237c14-linux-x86_64
+          curl -fsSL --retry 3 "https://github.com/mikamika06/rattleup/releases/download/x86-run-3237c14/$pkg.tar.gz" -o runner.tar.gz
+          echo '1d419a92a1f742a33b39fe442ee5ff79b6cacd874c6ba266f2ca203ef5053112  runner.tar.gz' | sha256sum -c -
+          tar xzf runner.tar.gz "$pkg/bin/x86-run"
+          echo "c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b  $pkg/bin/x86-run" | sha256sum -c -
+      - name: Check both compilers on the independent x86 model
+        run: |
+          cd benchmarks/cross-language-v1/repair_context
+          python3 -B -m unittest test_model_guest test_checked_kernel test_x86_image test_model_evidence
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            /usr/bin/python3 -B model_pair.py --exprc "$RUNNER_TEMP/rattle/out/exprc" \
+            --runner "$RUNNER_TEMP/x86-run-3237c14-linux-x86_64/bin/x86-run" > "$RUNNER_TEMP/model.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/model.json" | sed 's/^/MODEL_TRACE /'
+      - name: Provision verified SEMAPRAX release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Verify the pinned Lean distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          grep -Fx 'leanprover/lean4:v4.34.0' proofs/postfix/lean-toolchain
+          cd "$RUNNER_TEMP"
+          gh release download v4.34.0 -R leanprover/lean4 -p lean-4.34.0-linux.tar.zst
+          echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean-4.34.0-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.34.0-linux.tar.zst
+      - name: Validate the stack frame and exit code of each complete image
+        run: |
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=1400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=64 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            /usr/bin/python3 -B benchmarks/cross-language-v1/repair_context/checked_replay.py \
+            --semaprax "$RUNNER_TEMP/verified/semaprax" --lean "$RUNNER_TEMP/lean-4.34.0-linux/bin/lean" \
+            --runner "$RUNNER_TEMP/x86-run-3237c14-linux-x86_64/bin/x86-run" > "$RUNNER_TEMP/write.json"
+          python3 -m json.tool --compact "$RUNNER_TEMP/write.json" | sed 's/^/WRITE_TRACE /'
+      - name: Require both recorded inventories and all output and failure controls
+        run: |
+          python3 -B benchmarks/cross-language-v1/repair_context/model_evidence.py \
+            "$RUNNER_TEMP/model.json" "$RUNNER_TEMP/write.json"

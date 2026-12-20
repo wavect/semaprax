@@ -1,0 +1,126 @@
+# Static body checks for scalar functions
+
+[prove_body.py](prove_body.py) checks whether each admitted input can
+execute the body safely and satisfy every declared postcondition. Supply
+a trusted reference to check whether the specification changed as well.
+This is opt-in local analysis. Compiler admission and backend code
+generation are unchanged.
+
+## Run
+
+Use the trusted project checkout and a private Python environment with
+`z3-solver==5.5.0.0`. The measured configuration used CPython 3.13.13
+and the library bundled with the wheel. The solver is optional for the
+rest of SEMAPRAX. This command installs nothing and needs no network.
+Run from the repository root, with absolute paths and private scratch
+space on the SSD.
+
+```sh
+D=scripts/graph_review
+"$PYTHON" -I -B "$D/prove_body.py" --compiler "$SPX" --scratch "$TMPDIR" \
+  --source "$AFTER" --baseline "$BEFORE" > "$TMPDIR/body.json"
+"$PYTHON" -I -B "$D/prove_body.py" --compiler "$SPX" --scratch "$TMPDIR" \
+  --source "$AFTER" --baseline "$BEFORE" --verify "$TMPDIR/body.json" \
+  --compact --max-bytes 4096
+```
+
+Omit `--baseline` on both runs for a body-only check. Review the exit
+code even when a command produced a receipt.
+
+| Exit | Decision |
+| --- | --- |
+| 0 | All function rows proved, with compatible reference contracts if requested. |
+| 2 | Refusal, including invalid source or CLI, unsupported module inventory, failed replay, changed tools, stale evidence or insufficient output space. No partial receipt. |
+| 3 | At least one counterexample reproduced or a reference comparison reported a break. Other rows may still be open. |
+| 4 | Incomplete, with no established break. |
+
+A `proved` body under `ensures true` establishes no useful constraint on
+its result. The command cannot infer intent. Select a reference independently.
+The [comparison](AGAINST.md) additionally checks lost inputs, newly
+permitted results, interfaces and effects. Its logical fragment is narrower
+than the body check. Arithmetic involving parameters can leave a baseline
+comparison incomplete even if the body alone passes.
+
+## Reading the obligations
+
+Each source is checked as an independent snapshot. The command enumerates
+all checked persistent function IDs in lexical order, including helpers
+unreachable from `main`. For each function, read the obligations in order.
+
+1. Each `requires` expression must evaluate safely when previous requirements
+   hold. A false requirement excludes the input.
+2. The `domain` row needs at least one admitted input. Its arguments are
+   a satisfiability witness. Impossible premises cannot earn a passing verdict.
+3. The `body` row checks for arithmetic failures over all admitted inputs.
+4. Each `ensures` expression must evaluate safely and hold with the actual
+   symbolic result. A function without a guarantee stays incomplete.
+
+The checker searches for a violation using quantifier-free bit-vector
+and Boolean formulas. A trusted solver's unsatisfiable answer discharges
+a search for a counterexample. An unanswered query is incomplete. A refutation
+or uncertainty blocks dependent rows. An unsupported translation marks
+that function's rows incomplete. The checker does not discard other
+functions because one failed.
+
+Before creating a solver, the checker recognizes a literal false conjunct
+or the negation of literal true as unsatisfiable, after validating all
+conjuncts' types and contexts. Other queries use the ordinary bounded
+solver, including domain witnesses and counterexamples. This shortcut does
+not reuse solver state or replace independent counterexample replay.
+
+[Lowering](body_terms.py) uses 64-bit signed values and sign extension to
+128 bits to detect overflow of addition, subtraction and multiplication.
+Division truncates toward zero and remainder follows the dividend. Both
+reject zero divisors and minimum signed integer divided by −1. Negation
+of the minimum fails. Blocks include safety of every initializer, even
+unused ones. Only the selected branch or required Boolean operand contributes
+its safety condition. Binding lookup uses resolved IDs.
+
+When the lowered operands of division or remainder are structurally
+identical Z3 terms, the value on every defined input is 1 or 0 respectively.
+The scalar lowering uses these constants while retaining both evaluation
+conditions and the checks for zero and signed overflow. For example, an
+unused initializer in just one operand can still fail before the operator.
+Term identity is a structural check and requires no solver query. This
+simplification affects only local proof formulas.
+
+## Independent replay
+
+For each refutation the command runs the original source through
+[ordinary interpretation](../../docs/INTERPRETER-V1.md), checking the
+source, revision, function, typed arguments, envelope and failure class.
+The detailed trace command requires a zero-argument `i64` root. A second
+private copy adds that caller with the same arguments. A Boolean result is
+converted to 0 or 1 only in the caller. The target's checked graph must
+remain identical. The trace must bind the second source and revision,
+reproduce the status and report exactly the completed prefix, with no
+dropped events. False clauses fail, interrupted ones abort. A body fault
+has no clause ID. Any disagreement refuses the report.
+
+## Limits and trust
+
+The profile admits pure, call-free value expressions over `i64` and
+`bool`, comparisons, lazy operators, checked arithmetic, immutable local
+bindings and conditionals. It excludes loops, calls, mutation, ownership
+transfers, effect handlers, floating point and aggregate types.
+
+- At most 1 MiB per source, 16 MiB per graph, 32 functions and 128 total
+  obligations per module. Each function has up to four parameters, eight
+  requirements, eight guarantees, 64 bindings, 512 expression visits
+  and nesting depth 80 counting the root at zero.
+- Each query has a 1,000 ms timeout and 100,000 Z3 resource units. Timeout
+  and solver resource limits can make results machine-dependent.
+- Full reports are bounded at 4 MiB. `--max-bytes` covers the complete
+  selected JSON and newline. Compact output retains all obligation rows
+  as `[phase, index, status, reason, args]` under `[id, status, rows]`.
+  Use the full receipt for traces and replay. A compact receipt cannot
+  serve as verification input.
+
+Trust the compiler graph and interpreter, Python environment, verifier,
+solver and local filesystem. The receipt binds tool and source hashes.
+These detect persistent drift, without authenticating the publisher or
+preventing a substitution followed by restoration. Exact replay runs
+the analysis again. A solver change, timeout or different witness can
+invalidate a receipt. No independently checked proof certificate, native
+code guarantee, Wasm guard coverage or deployment authority is produced.
+See the [threat model](THREAT_MODEL.md) and [paired study](../../docs/VERA-BODY-REVIEW.md).

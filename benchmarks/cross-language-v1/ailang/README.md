@@ -1,0 +1,111 @@
+# AILANG comparisons
+
+[Review, observations and limits](../../../docs/AILANG-REVIEW.md)
+
+The [calendar](calendar/README.md) runs matched programs, guarded failures
+and contract checks. The [diagnostic trial](diagnostics/README.md) checks
+valid and invalid sources, including response costs for a full multi-error
+module. The [discovery trial](discovery/README.md) records real example
+queries before and after the guide change. Each directory has its own focused
+commands, controls and saved observations.
+
+The [second review](../../../docs/AILANG-SECOND-REVIEW.md) adds four trials.
+
+| Trial | Question |
+| --- | --- |
+| [Contract changes](contracts/README.md) | Can an existing caller lose a guarantee after verification passes? |
+| [Branch mutation](mutation/README.md) | Which assertion catches the surviving branch change? |
+| [Operation budgets](budgets/README.md) | What happens when a minimum stands alone? |
+| [Grouped diagnostics](diagnostics/README.md#repeated-return-mismatches) | When is grouping worth a second request? |
+
+The [third review](../../../docs/AILANG-THIRD-REVIEW.md) follows the agent through a repair or execution.
+
+| Trial | Question |
+| --- | --- |
+| [Checked repairs](repairs/README.md) | What happens if an error remains after several edits? |
+| [Hosted budgets](hosted/README.md) | What gets charged and which output reaches the caller? |
+| [Condition controls](conditions/README.md) | Can each execution path distinguish a reached failure from a skipped one? |
+| [Dependency review](../../../scripts/project_dependency_review/README.md) | Can implementation bytes change under a fixed range? |
+
+The [fourth review](../../../docs/AILANG-FOURTH-REVIEW.md) measures [matched repairs](repairs/README.md).
+The [fifth review](../../../docs/AILANG-FIFTH-REVIEW.md) adds paired
+[comment-preserving formatter trials](formatting/README.md) and
+[teaching context measurements](teaching/README.md).
+
+The [sixth review](../../../docs/AILANG-SIXTH-REVIEW.md) measures
+[width, depth and batched checks](nesting/README.md) and
+[raw and reversible source costs](compact-context/README.md).
+
+The [seventh review](../../../docs/AILANG-SEVENTH-REVIEW.md) compares
+[declaration diagnostics](declarations/README.md) and
+[check sessions and runnable source costs](sessions/README.md).
+
+The [eighth review](../../../docs/AILANG-EIGHTH-REVIEW.md) extends
+[executable comparisons](sessions/README.md) to all twelve cases and adds
+[matched startup checks](startup/README.md) and a
+[client for sequences of edits](edits/README.md).
+
+The [ninth review](../../../docs/AILANG-NINTH-REVIEW.md) compares
+[rename and repair sequences](rename/README.md) with a locally held base
+and [foreign syntax diagnostics](dialect/README.md).
+
+The [tenth review](../../../docs/AILANG-TENTH-REVIEW.md) compares
+[initial transfers](transfer/README.md), [interactive response times](feedback/README.md)
+and [filesystem declarations](fs_policy/README.md).
+
+The [eleventh review](../../../docs/AILANG-ELEVENTH-REVIEW.md) measures
+[complete warm editor sessions](editor/README.md), including two AILANG
+save variants, full SEMAPRAX replacements and ranged changes.
+
+The [twelfth review](../../../docs/AILANG-TWELFTH-REVIEW.md) compares
+[declaration coverage and repeated queries](outline/README.md) and repeats
+the 32-state study alongside the previous SEMAPRAX server.
+
+The [thirteenth review](../../../docs/AILANG-THIRTEENTH-REVIEW.md)
+compares [navigation after a rename](navigation/README.md) with a clean
+server on identical final bytes. It also measures semantic highlighting,
+compact call context and the cost of starting the editor.
+
+The [fourteenth review](../../../docs/AILANG-FOURTEENTH-REVIEW.md)
+compares navigation across two modules after saved and unsaved edits.
+The [module experiments](modules/README.md) include source bindings, full
+transport charges, compact context costs and a paired startup control.
+
+The [fifteenth review](../../../docs/AILANG-FIFTEENTH-REVIEW.md)
+compares prepare-rename, versioned workspace edits and semantic tokens.
+[Refactoring experiments](refactor/README.md) include packed rename plans
+and replay against independently constructed candidates.
+
+The [sixteenth review](../../../docs/AILANG-SIXTEENTH-REVIEW.md)
+compares [signature help, parameter hints and completion](assistance/README.md)
+and counts both sides of single and batched argument queries.
+
+## Local setup
+
+Use Python 3.11 or later with trusted, explicitly provisioned local tools.
+The token measurements need `tiktoken==0.12.0` and both recorded
+vocabularies already available in `TIKTOKEN_CACHE_DIR`. Keep `TMPDIR` and
+the private `SSD_TMP` scratch directory on an executable SSD. Use absolute
+paths. On this host the processes ran one at a time with memory and swap
+monitoring. External language trials ran with network access denied, private
+home and scratch directories, and writes restricted to scratch. Reproduce
+these limits using your platform's sandbox before running any outside code.
+The scripts themselves do not establish an OS sandbox.
+
+| Variable | Local input |
+| --- | --- |
+| `SPX` | SEMAPRAX executable compiled from this branch |
+| `AILANG_SOURCE` | [Development checkout](https://github.com/sunholo-data/ailang/tree/9fad89efdb6eb53162d8a55c8551a0a13762613b) with the pinned calendar task |
+| `AILANG` | [v1.1.0 release](https://github.com/sunholo-data/ailang/releases/tag/v1.1.0), commit `154bc3aa5df701f331cfe7da7e44038e5060b26a` |
+| `NODE` | Local Node with Core Wasm support |
+| `Z3` | Local Z3 executable named `z3`. Also include its directory on `PATH` for the diagnostics trial. |
+
+For the observed darwin/arm64 release the archive `darwin.arm64.ailang.tar.gz`
+matched GitHub's published SHA-256
+`c8596325eecbcce7bc874a9e3ab4ac37e88dd763961f3f15135d8cc3b5ddc532`.
+The unpacked executable's SHA-256 appears in each report. Digests identify
+observed bytes. They do not prove build provenance. Nothing here changes
+SEMAPRAX build dependencies, its existing comparison adapter scope or
+the language support matrix. Whole receipts can vary with paths, solver
+witnesses, native artifact bytes and timing fields. Recompute the checked
+outcomes before drawing conclusions on another host.

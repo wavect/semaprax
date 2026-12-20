@@ -18,6 +18,10 @@ static RENDERER: renderer::ScalarRenderer<bool> =
         Ok(Value::Bool(value))
     });
 
+pub(super) fn component() -> &'static renderer::Component {
+    RENDERER.component()
+}
+
 pub(crate) fn render(value: bool) -> Result<String, RendererRefusal> {
     RENDERER.render(value)
 }

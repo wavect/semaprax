@@ -262,3 +262,14 @@ The additive [Semantic Workspace Patch Evidence
 v1](SEMANTIC-WORKSPACE-PATCH-EVIDENCE-V1.md) admits child Evidence v1 only and
 explicitly excludes Target Evidence and Evidence v2 aggregation. No v2
 artifact, KAT, command, API, or nonclaim changes.
+
+## Identity assignment and comments
+
+For v3, the capsule binds the exact **input** source and patch digests and
+the candidate semantic revision. A comment-only source change keeps that
+revision but invalidates exact replay (`SPX-G132`). The current compiler
+reconstructs the candidate with canonical comments before publication.
+The capsule has no separate candidate text field. A previous capsule whose
+facts still match can therefore replay with the updated rendering. Regenerate
+the [repair preview](DIAGNOSTIC-REPAIR-V1.md) to compare the candidate byte
+digest, especially when upgrading from a compiler that dropped comments.

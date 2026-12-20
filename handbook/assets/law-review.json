@@ -1,0 +1,112 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "What changed after the edit?",
+    "locale": "en",
+    "output": "law-review.html",
+    "quality_profile": "standard"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "lanes": [
+    {
+      "id": "dev",
+      "label": "Developer"
+    },
+    {
+      "id": "host",
+      "label": "Local host"
+    },
+    {
+      "id": "fail",
+      "label": "Refusal",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "edit",
+    "capture",
+    "match",
+    "diff",
+    "read"
+  ],
+  "nodes": [
+    {
+      "id": "edit",
+      "lane": "dev",
+      "type": "external",
+      "label": "Edit source",
+      "sublabel": "Change one law",
+      "detail": "A law states a rule the program must satisfy. Keep the previous snapshot."
+    },
+    {
+      "id": "capture",
+      "lane": "host",
+      "type": "backend",
+      "label": "Capture again",
+      "sublabel": "Run strict checks",
+      "detail": "Recompute the current report before comparing anything."
+    },
+    {
+      "id": "match",
+      "lane": "host",
+      "type": "security",
+      "label": "Same policy?",
+      "sublabel": "Verify both reports",
+      "detail": "Check the two saved snapshots and their expected digests under one policy."
+    },
+    {
+      "id": "diff",
+      "lane": "host",
+      "type": "backend",
+      "label": "Compare by ID",
+      "sublabel": "Find changed laws",
+      "detail": "A changed semantic digest yields a removal and an addition."
+    },
+    {
+      "id": "read",
+      "lane": "dev",
+      "type": "frontend",
+      "label": "Read verdict",
+      "sublabel": "Then page changes",
+      "detail": "Every page carries the current verdict and counts, even when changes are omitted."
+    },
+    {
+      "id": "stop",
+      "lane": "fail",
+      "type": "security",
+      "label": "Stop comparison",
+      "sublabel": "Refresh the inputs",
+      "detail": "A stale handle or policy mismatch cannot justify a delta. Capture a valid pair."
+    }
+  ],
+  "edges": [
+    {
+      "from": "edit",
+      "to": "capture",
+      "label": "Save edit"
+    },
+    {
+      "from": "capture",
+      "to": "match",
+      "label": "Pair snapshots"
+    },
+    {
+      "from": "match",
+      "to": "diff",
+      "label": "Valid pair"
+    },
+    {
+      "from": "diff",
+      "to": "read",
+      "label": "Return page"
+    },
+    {
+      "from": "match",
+      "to": "stop",
+      "label": "Mismatch"
+    }
+  ]
+}

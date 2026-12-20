@@ -154,3 +154,11 @@ existing `string_take` card's compiler identity. Library-only `find:` behavior,
 ordering and continuation stay unchanged. This additive search is inert and
 does not establish live-agent token savings; executable qualification is pending
 the grouped owning CLI checks.
+
+## Machine-readable formatter checks
+
+The explicit `fmt` usages accept `[--check [--json]]` for a source, project
+or manifest-only operation. The final JSON flag requires check mode.
+[Canonical Comments v1](CANONICAL-COMMENTS-V1.md#read-only-edit-preview)
+defines the response, byte offsets and outcomes. The short overview still
+shows the common human form.

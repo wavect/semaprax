@@ -18,6 +18,13 @@ use function @id("std.bytes.read_u16_be") from std.bytes as read_u16_be;
 use function @id("std.bytes.read_u16_le") from std.bytes as read_u16_le;
 use function @id("std.bytes.read_u32_be") from std.bytes as read_u32_be;
 use function @id("std.bytes.read_u32_le") from std.bytes as read_u32_le;
+use function @id("std.bytes.read_i64_le") from std.bytes as read_i64_le;
+use function @id("std.bytes.read_i64_be") from std.bytes as read_i64_be;
+use function @id("std.bytes.strided_layout") from std.bytes as strided_layout;
+use function @id("std.bytes.read_strided_u32_le") from std.bytes as read_strided_u32_le;
+use function @id("std.bytes.read_strided_u32_be") from std.bytes as read_strided_u32_be;
+use function @id("std.bytes.read_strided_i64_le") from std.bytes as read_strided_i64_le;
+use function @id("std.bytes.read_strided_i64_be") from std.bytes as read_strided_i64_be;
 use function @id("std.bytes.starts_with") from std.bytes as starts_with;
 
 @id("std.bytes.tests.access")
@@ -105,6 +112,33 @@ fn fields() -> bool
     classified && trimmed && counted && first && middle && last
 }
 
+@id("std.bytes.tests.signed_words")
+fn signed_words() -> bool
+{
+    let data = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 127u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8];
+    let view = array_as_slice(data);
+    let minimum = read_i64_le(view, 0usize) == -9223372036854775808;
+    let maximum = read_i64_le(view, 8usize) == 9223372036854775807;
+    let negative_one = read_i64_le(view, 16usize) == -1 && read_i64_be(view, 16usize) == -1;
+    let reversed = [128u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 127u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8];
+    let big = array_as_slice(reversed);
+    let zero = [0u8; 8];
+    let zeros = array_as_slice(zero);
+    minimum && maximum && negative_one && read_i64_le(zeros, 0usize) == 0 && read_i64_be(zeros, 0usize) == 0 && read_i64_be(big, 0usize) == -9223372036854775808 && read_i64_be(big, 8usize) == 9223372036854775807
+}
+
+@id("std.bytes.tests.strided_words")
+fn strided_words() -> bool
+{
+    let records = [1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 2u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8];
+    let view = array_as_slice(records);
+    let layout = strided_layout(view, 4usize, 12usize, 2usize, 8usize);
+    let little = read_strided_u32_le(view, 0usize, 12usize, 2usize, 0usize) == 1 && read_strided_i64_le(view, 4usize, 12usize, 2usize, 0usize) == 1;
+    let big = read_strided_u32_be(view, 0usize, 12usize, 2usize, 1usize) == 2 && read_strided_i64_be(view, 4usize, 12usize, 2usize, 1usize) == -1;
+    let bad = !strided_layout(view, 4usize, 12usize, 3usize, 8usize) && !strided_layout(view, 0usize, 0usize, 1usize, 4usize) && !strided_layout(view, 25usize, 1usize, 0usize, 4usize);
+    layout && little && big && bad && strided_layout(view, 24usize, 1usize, 0usize, 8usize)
+}
+
 @id("std.bytes.tests.main")
 fn main() -> i64
 {
@@ -116,5 +150,7 @@ fn main() -> i64
     failed = failed + if endian() { 0 } else { 16 };
     failed = failed + if suffixes() { 0 } else { 32 };
     failed = failed + if fields() { 0 } else { 64 };
+    failed = failed + if signed_words() { 0 } else { 128 };
+    failed = failed + if strided_words() { 0 } else { 256 };
     failed
 }

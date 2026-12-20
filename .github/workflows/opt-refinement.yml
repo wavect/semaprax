@@ -1,0 +1,43 @@
+name: OPT production scalar proofs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            proofs/postfix
+            proofs/shifted-wasm
+            benchmarks/cross-language-v1/repair_context
+            scripts
+      - name: Provision verified SEMAPRAX release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/verified"
+          proofs/shifted-wasm/provision-release.sh "$RUNNER_TEMP/verified"
+      - name: Verify Lean
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v4.33.1 -R leanprover/lean4 -p lean-4.33.1-linux.tar.zst
+          echo '890afd185370f85666025b883914ab4f4b339136f8c96167b69cfb62aecaf235  lean-4.33.1-linux.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean-4.33.1-linux.tar.zst
+          echo "$RUNNER_TEMP/lean-4.33.1-linux/bin" >> "$GITHUB_PATH"
+      - name: Check both production backends against the same source
+        run: |
+          cd benchmarks/cross-language-v1/repair_context
+          /usr/bin/python3 -B -m unittest test_scalar_wasm_check
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=2200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=96 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            --working-directory="$PWD" --setenv=PATH="/usr/bin:/bin:$PATH" \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
+            /usr/bin/python3 -B refinement_replay.py "$(which lean)" "$RUNNER_TEMP/verified/semaprax"

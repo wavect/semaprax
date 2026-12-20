@@ -1,0 +1,15 @@
+{
+  "commit": "1c01243ea3963fec077919ad7c83bc27b3d09bf1",
+  "hashes": {
+    "scripts/check_edits/resident.py": "sha256:982b4f920171170d7807c8f611fdcf6d7b4f7b3a9758e82a98becdef5215ab72",
+    "scripts/editor_lsp/actions.py": "sha256:9a110af839309f4aa854d60e643c5e8bd5421c63aad0ebe51daf6a9312d1794e",
+    "scripts/editor_lsp/formatting.py": "sha256:733ce22b2597fe2a760b9ee4b33aeacdd69b5c92d5372551403374bb51f7d7e2",
+    "scripts/editor_lsp/navigation.py": "sha256:106706d3e5178135867c97e6e8660ff16ef392ca9690226f7d2677f429ce5985",
+    "scripts/editor_lsp/positions.py": "sha256:74df6c64cd09672b20b56f4c0f478965901a94ac32783f4347adbb7436124e41",
+    "scripts/editor_lsp/projection.py": "sha256:b037f8795d329982ef8f5ac644569ecd43487e18b67af49ab48de943236f59f9",
+    "scripts/editor_lsp/server.py": "sha256:083d79840dc67b7bde582df2cbc9030ffed5b7efe87ddde1ebac838f71373a31",
+    "scripts/editor_lsp/session.py": "sha256:d989d038b40549363b193eee723854e73ec9aa08619e1c61049d2d57ca54d67b",
+    "scripts/editor_lsp/wire.py": "sha256:8bf062f7793a4e09ce3cfea3327cb15cc31be18e64f3ae09e0be7cd1bc70a653",
+    "scripts/editor_lsp/worker.py": "sha256:14db4fcaf4565c6fb6d83bcb92115955f4e52d8068ac2f67486a877528fe4563"
+  }
+}

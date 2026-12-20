@@ -313,3 +313,187 @@ fn main() -> i64 { 42 }
     assert!(found.iter().any(|item| item.code == "SPX-T211"));
     assert!(found.iter().any(|item| item.code == "SPX-S109"));
 }
+
+#[test]
+fn nesting_width_and_generic_qualifiers_are_independent() {
+    // All unpaired '<' tokens share a comma list and a single enclosing call.
+    for width in [128, 129, 160] {
+        let params = (0..width)
+            .map(|i| format!("v{i}: bool"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let args = vec!["a < b"; width].join(", ");
+        let source = format!(
+            r#"module wide;
+@id("wide.pick") fn pick({params}) -> bool {{ v0 }}
+@id("wide.test") fn test(a: i64, b: i64) -> bool {{ pick({args}) }}
+@id("app.main") fn main() -> i64 {{ if test(1,2) {{ 1 }} else {{ 0 }} }}
+"#
+        );
+        let path = "wide.spx";
+        let checked = semaprax::check(&source, path).unwrap();
+        let (_, canonical) = semaprax::parse_canonical(&source, path).unwrap();
+        assert_eq!(canonical.matches("a < b").count(), width);
+        let round_trip = semaprax::check(&canonical, path).unwrap();
+        assert_eq!(format::canonical(&round_trip), canonical);
+        assert_eq!(
+            graph::to_json(&checked).unwrap(),
+            graph::to_json(&round_trip).unwrap()
+        );
+    }
+    let body = r#"module mixed;
+@id("mixed.id") fn id<T>(v: T) -> T { v }
+@id("app.main") fn main() -> i64 {
+    let a = 1;
+    let b = 2;
+    if a < b && id<bool>(a < b) { 1 } else { 0 }
+}
+"#;
+    let program = semaprax::check(body, "mixed.spx").unwrap();
+    assert!(format::canonical(&program).contains("id<bool>(a < b)"));
+    for malformed in ["id<bool,>", "id<>"] {
+        let diagnostic = parse(&body.replace("id<bool>", malformed), "mixed.spx").unwrap_err();
+        assert_eq!(diagnostic.code, "SPX-P106", "{diagnostic}");
+        assert!(diagnostic.message.contains("generic"), "{diagnostic}");
+    }
+}
+
+#[test]
+fn nesting_type_depth_includes_function_results_and_mixed_types() {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(|| {
+            let source = |ty: String| {
+                format!("module nested;\n@id(\"app.main\") fn main() -> {ty} {{ 0 }}\n")
+            };
+            for prefix in ["T<", "T<A,", "fn() -> "] {
+                let suffix = if prefix == "fn() -> " { "" } else { ">" };
+                let at_limit = source(format!("{}i64{}", prefix.repeat(128), suffix.repeat(128)));
+                parse(&at_limit, "nested.spx").unwrap();
+                let too_deep = source(format!("{}i64{}", prefix.repeat(129), suffix.repeat(129)));
+                let error = parse(&too_deep, "nested.spx").unwrap_err();
+                assert_eq!(error.code, "SPX-P207");
+                assert!(error.span.is_some() && error.help.is_some());
+                let retained = semaprax::parse_with_comments(&too_deep, "nested.spx").unwrap_err();
+                assert_eq!((retained.code, retained.span), (error.code, error.span));
+            }
+            let mixed = source(format!(
+                "{}{}i64{}",
+                "T<".repeat(65),
+                "fn() -> ".repeat(64),
+                ">".repeat(65)
+            ));
+            assert_eq!(parse(&mixed, "nested.spx").unwrap_err().code, "SPX-P207");
+            let unfinished = source(format!("{}i64", "T<A,".repeat(130)));
+            assert_eq!(
+                parse(&unfinished, "nested.spx").unwrap_err().code,
+                "SPX-P207"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn lazy_chain(op: &str, leaves: &[&str]) -> String {
+    leaves.join(&format!(" {op} "))
+}
+
+fn lazy_module(condition: &str) -> String {
+    format!(
+        "module lazy; @id(\"app.main\") fn main() -> i64 {{ if {condition} {{ 42 }} else {{ 42 }} }}"
+    )
+}
+
+#[test]
+fn long_flat_lazy_chains_round_trip_and_keep_the_depth_bound() {
+    for op in ["&&", "||"] {
+        for count in [128, 129, 160, 1024] {
+            let source = lazy_module(&lazy_chain(op, &vec!["true"; count]));
+            let program = semaprax::check(&source, "lazy.spx").unwrap();
+            let canonical = format::canonical(&program);
+            let round = semaprax::check(&canonical, "lazy.spx").unwrap();
+            assert_eq!(format::canonical(&round), canonical);
+            assert_eq!(
+                graph::to_json(&program).unwrap(),
+                graph::to_json(&round).unwrap()
+            );
+        }
+        let source = lazy_module(&lazy_chain(op, &vec!["true"; 1025]));
+        let error = parse(&source, "lazy.spx").unwrap_err();
+        assert_eq!(error.code, "SPX-P207");
+        assert!(error.span.is_some());
+    }
+}
+
+#[test]
+fn admitted_lazy_trees_keep_their_association_and_mixed_grouping() {
+    // A contract root can contain 128 terms without exceeding the old limit.
+    let chain = lazy_chain("&&", &vec!["true"; 128]);
+    let source =
+        format!("module lazy; @id(\"app.main\") fn main() -> i64 requires {chain} {{ 42 }}");
+    let program = parse(&source, "lazy.spx").unwrap();
+    assert!(format::canonical(&program).contains(&chain));
+    let mixed = lazy_module("true || false && (false || true)");
+    let program = semaprax::check(&mixed, "lazy.spx").unwrap();
+    let canonical = format::canonical(&program);
+    assert!(canonical.contains("true || false && (false || true)"));
+    let round = semaprax::check(&canonical, "lazy.spx").unwrap();
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&round).unwrap()
+    );
+}
+
+#[test]
+fn long_lazy_chains_preserve_short_circuit_failure_across_backends() {
+    for (op, neutral, decisive) in [("&&", "true", "false"), ("||", "false", "true")] {
+        for skip in [true, false] {
+            let mut leaves = vec![neutral; 160];
+            if skip {
+                leaves[79] = decisive;
+            }
+            leaves[80] = "1 / 0 == 0";
+            let source = lazy_module(&lazy_chain(op, &leaves));
+            let program = semaprax::check(&source, "lazy.spx").unwrap();
+            let dir = crate::temp_dir::TempDir::new("long-lazy");
+            let path = dir.join("lazy.spx");
+            std::fs::write(&path, &source).unwrap();
+            let interpreted = semaprax::interpreter::interpret(
+                &path,
+                "app.main",
+                &[],
+                &semaprax::interpreter::InterpreterOptions::default(),
+            )
+            .unwrap();
+            let envelope: serde_json::Value = serde_json::from_str(&interpreted.envelope).unwrap();
+            let outcome = &envelope["payload"]["outcome"];
+            if skip {
+                assert_eq!(outcome["kind"], "returned");
+                assert_eq!(outcome["value"], "42");
+            } else {
+                assert_eq!(outcome["status"]["domain_id"], "semaprax.arithmetic.v1");
+                assert_eq!(outcome["status"]["code"], 4);
+            }
+            if command_available("clang") {
+                let result = crate::probes::run_native(&program);
+                assert_eq!(result.status.success(), skip);
+                if skip {
+                    assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "42");
+                } else {
+                    assert!(String::from_utf8_lossy(&result.stderr).contains("invalid division"));
+                }
+            }
+            if command_available("node") {
+                let expected = if skip { "42" } else { "error:invalid division" };
+                let result = crate::probes::verify_web(&program, &[expected]);
+                assert!(
+                    result.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), expected);
+            }
+        }
+    }
+}

@@ -64,7 +64,7 @@ fn report_is_exact_typed_and_read_only() {
     assert_eq!(value["capabilities"]["added"], serde_json::json!([]));
     assert_eq!(value["capabilities"]["removed"], serde_json::json!([]));
     assert_eq!(value["targets"][1]["validation"], "wasmparser_structural");
-    assert_eq!(value["targets"][1]["validator_version"], "0.263.0");
+    assert_eq!(value["targets"][1]["validator_version"], "0.264.0");
     // Keep report metadata tied to the actual pinned dependency.
     assert!(include_str!("../../Cargo.toml").contains(&format!(
         "wasmparser = {{ version = \"={}\"",
@@ -488,7 +488,7 @@ fn whole_report_sha_kats_cover_patch_v1_v2_v3() {
     assert_eq!(
         reports
             .each_ref()
-            .map(|report| sha256(&report.replace("0.263.0", "0.256.0"))),
+            .map(|report| sha256(&report.replace("0.264.0", "0.256.0"))),
         [
             "b3d6417d4ebdd50c007405030b60d7ddc26e05e7bf503c2a469c46d82f8bd3c0".to_owned(),
             "5051b9c342761cf3990a1078adc50a81c044fe108e3c64ba40a3eba02b5461d3".to_owned(),
@@ -499,7 +499,7 @@ fn whole_report_sha_kats_cover_patch_v1_v2_v3() {
     // Restore that fact alone to replay all three complete prior report KATs.
     assert_eq!(
         reports.each_ref().map(|report| sha256(&report.replace(
-            "\"validator_version\":\"0.263.0\"",
+            "\"validator_version\":\"0.264.0\"",
             "\"validator_version\":\"0.261.0\"",
         ))),
         [
@@ -509,11 +509,22 @@ fn whole_report_sha_kats_cover_patch_v1_v2_v3() {
         ]
     );
     assert_eq!(
-        reports.each_ref().map(|report| sha256(report)),
+        reports.each_ref().map(|report| sha256(&report.replace(
+            "\"validator_version\":\"0.264.0\"",
+            "\"validator_version\":\"0.263.0\"",
+        ))),
         [
             "fb58e6a11e3f5e6f471ae4867f2f5b4e1e33267ddb0126aa72950da1e1f2cb60".to_owned(),
             "af3afe349cea53c2d80f48ec161fccb06a03906a73b8d9d6c5729fe86e198db1".to_owned(),
             "17d73e1cef511bb3e6b156d405a2d5750635fe04ef2c1bc17f70cf5b95a93fa6".to_owned(),
+        ]
+    );
+    assert_eq!(
+        reports.each_ref().map(|report| sha256(report)),
+        [
+            "3f6878c06972c0b51ce51162dae154acca4c02ca5b52b139b6ac50b8a6870178".to_owned(),
+            "ee0e562a28760698e34cd32dc5c7e93ea5eaaddb2ab31b3b9f04efa50d527503".to_owned(),
+            "3bfb8803ff30b920db58a6f98ff25986a155d74526ef2060afd8ae982b99f849".to_owned(),
         ]
     );
 }

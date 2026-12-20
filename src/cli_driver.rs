@@ -2,8 +2,7 @@
     clippy::result_large_err,
     reason = "the CLI preserves structured Diagnostic values across command boundaries"
 )]
-
-use semaprax::diagnostic::{Diagnostic, Severity};
+use semaprax::diagnostic::{terminal_field, Diagnostic, Severity};
 use semaprax::{
     abi_report, agent_economics, agent_transport, c_header, capability_manifest, codegen, cxx_shim,
     freestanding_object, graph, hir, hosted_interpreter, hygienic, impact, interpreter, openapi,
@@ -16,7 +15,8 @@ use semaprax::{
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-
+#[path = "cli_driver/check_batch.rs"]
+mod check_batch;
 #[path = "cli/mod.rs"]
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
@@ -25,6 +25,9 @@ mod context_dispatch;
 mod help_dispatch;
 #[path = "cli_driver/hot_reload.rs"]
 mod hot_reload;
+#[cfg(test)]
+#[path = "cli/native_output_tests.rs"]
+mod native_output_tests;
 #[path = "native_scratch.rs"]
 mod native_scratch;
 #[path = "cli_driver/native_test.rs"]
@@ -41,10 +44,6 @@ mod report_options;
 mod source_execution;
 #[path = "cli_driver/supply_chain.rs"]
 mod supply_chain;
-
-#[cfg(test)]
-#[path = "cli/native_output_tests.rs"]
-mod native_output_tests;
 use help_dispatch::{print_help, print_scoped_help};
 use options::*;
 use report_options::*;
@@ -145,6 +144,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
     use cli::help::CommandId;
     match command_id {
         CommandId::Dev => hot_reload::run(&args[1..], host.and_then(|host| host.source_agent_dev)),
+        CommandId::EditorBuffer => cli::editor_buffer::run(&args[1..]),
         CommandId::SourceLive => {
             let host = require_private_host(host, "source-live")?;
             let output = (host.source_live)(&args[1..]).map_err(|(error, code)| {
@@ -167,6 +167,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             print!("{output}");
             Ok(())
         }
+        CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
+        CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
+        CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check => {
             let options = cli::project::parse_check_options(&args[1..])?;
             let json = options.json;
@@ -213,11 +216,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                         semaprax::diagnostic::quote_json(&graph::revision(&program))
                     );
                 } else {
-                    println!(
-                        "verified {} ({})",
-                        path.display(),
-                        graph::revision(&program)
-                    );
+                    let name = path.to_string_lossy();
+                    let name = terminal_field(&name);
+                    println!("verified {name} ({})", graph::revision(&program));
                 }
                 Ok(())
             }
@@ -781,8 +782,8 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             }
         }
         CommandId::Fmt => {
-            let options = cli::fmt::parse(&args[1..])?;
-            cli::fmt::run(options, |errors| report(errors, false))
+            let (options, mode) = cli::fmt::invocation(&args[1..])?;
+            cli::fmt::run(options, mode, |errors| report(errors, mode.json()))
         }
         CommandId::Patch => {
             if args.len() != 3 {
@@ -1283,23 +1284,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             println!("{envelope}");
             Ok(())
         }
-        CommandId::Interpret | CommandId::InterpretStrings => {
-            let path = required_path(&args, 1)?;
-            let (function, arguments, options) = interpret_options(&args)?;
-            let interpret = if args[0] == "interpret-strings" {
-                interpreter::internal_strings::interpret
-            } else {
-                interpreter::interpret
-            };
-            let interpretation = interpret(&path, &function, &arguments, &options)
-                .map_err(|errors| report(&errors, false))?;
-            println!("{}", interpretation.envelope);
-            if interpretation.returned {
-                Ok(())
-            } else {
-                Err(1)
-            }
-        }
+        CommandId::Interpret | CommandId::InterpretStrings => run_interpret(&args),
         CommandId::PluginManifest => {
             let path = required_path(&args, 1)?;
             let options = plugin_manifest_options(&args)?;

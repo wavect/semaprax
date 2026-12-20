@@ -1486,6 +1486,102 @@
         },
         {
           "description": [
+            "Reconstruct signed two's-complement values without an overflowing unsigned",
+            "intermediate. The two 32-bit halves are already representable as i64."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_i64_le(view: borrow Slice<u8>, offset: usize) -> i64",
+            "    requires offset <= byte_len(view) && 8usize <= byte_len(view) - offset"
+          ],
+          "id": "std.bytes.read_i64_le",
+          "kind": "function",
+          "name": "read_i64_le",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_i64_be(view: borrow Slice<u8>, offset: usize) -> i64",
+            "    requires offset <= byte_len(view) && 8usize <= byte_len(view) - offset"
+          ],
+          "id": "std.bytes.read_i64_be",
+          "kind": "function",
+          "name": "read_i64_be",
+          "requires": 1
+        },
+        {
+          "description": [
+            "A count of zero selects no elements but still requires an in-range origin.",
+            "Division bounds the final offset without multiplying untrusted inputs."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn strided_layout(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, width: usize) -> bool"
+          ],
+          "id": "std.bytes.strided_layout",
+          "kind": "function",
+          "name": "strided_layout",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_u32_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 4usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_u32_le",
+          "kind": "function",
+          "name": "read_strided_u32_le",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_u32_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 4usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_u32_be",
+          "kind": "function",
+          "name": "read_strided_u32_be",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_i64_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 8usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_i64_le",
+          "kind": "function",
+          "name": "read_strided_i64_le",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_i64_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 8usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_i64_be",
+          "kind": "function",
+          "name": "read_strided_i64_be",
+          "requires": 1
+        },
+        {
+          "description": [
             "ASCII whitespace: space, horizontal tab, carriage return, line feed.  No",
             "Unicode class is implied."
           ],

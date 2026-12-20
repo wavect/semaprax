@@ -1,5 +1,38 @@
 //! Bounded explicit-generic lookahead shared by expression parsing.
 use super::*;
+/// A balanced angle list inside the token alphabet used by generic
+/// lookahead. The parser still validates every argument. In particular,
+/// malformed `f<A,>(x)` must select the generic diagnostic, as before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GenericClose {
+    Unmatched,
+    Other,
+    Variant,
+    Record,
+    Call,
+}
+
+/// Mark only matched openers in the generic fallback alphabet. Counting
+/// backwards needs one integer even for a million sibling comparisons.
+/// The forward depth check resolves the qualifier following each close
+/// with a stack bounded by MAX_SOURCE_NESTING.
+pub(super) fn generic_closes(tokens: &[Token]) -> Vec<GenericClose> {
+    let mut closes = vec![GenericClose::Unmatched; tokens.len()];
+    let mut available = 0usize;
+    for (token, close) in tokens.iter().zip(&mut closes).rev() {
+        match token.kind {
+            TokenKind::Gt => available += 1,
+            TokenKind::Lt if available != 0 => {
+                *close = GenericClose::Other;
+                available -= 1;
+            }
+            TokenKind::Ident(_) | TokenKind::Dot | TokenKind::Comma => {}
+            _ => available = 0,
+        }
+    }
+    closes
+}
+
 impl Parser {
     /// Whether the `{` after `Type::Case` opens a payload: it does when the
     /// next token closes it or names a field with `:`.
@@ -12,94 +45,14 @@ impl Parser {
     }
 
     pub(super) fn looks_like_generic_variant_qualifier(&self) -> bool {
-        self.looks_like_generic_qualifier(TokenKind::ColonColon)
+        self.generic_closes.get(self.cursor) == Some(&GenericClose::Variant)
     }
 
     pub(super) fn looks_like_generic_record_qualifier(&self) -> bool {
-        self.looks_like_generic_qualifier(TokenKind::LBrace)
+        self.generic_closes.get(self.cursor) == Some(&GenericClose::Record)
     }
 
     pub(super) fn looks_like_generic_function_call(&self) -> bool {
-        self.looks_like_generic_qualifier(TokenKind::LParen)
-    }
-
-    fn looks_like_generic_qualifier(&self, terminator: TokenKind) -> bool {
-        if self.tokens.get(self.cursor).map(|token| &token.kind) != Some(&TokenKind::Lt) {
-            return false;
-        }
-        let malformed_qualifier = self.looks_like_malformed_generic_qualifier(&terminator);
-        let mut cursor = self.cursor + 1;
-        if self.tokens.get(cursor).map(|token| &token.kind) == Some(&TokenKind::Gt) {
-            return malformed_qualifier;
-        }
-        loop {
-            let Some(next) = self.generic_type_end(cursor) else {
-                return malformed_qualifier;
-            };
-            cursor = next;
-            match self.tokens.get(cursor).map(|token| &token.kind) {
-                Some(TokenKind::Comma) => cursor += 1,
-                Some(TokenKind::Gt) => {
-                    return self
-                        .tokens
-                        .get(cursor + 1)
-                        .is_some_and(|next| next.kind == terminator);
-                }
-                _ => return malformed_qualifier,
-            }
-        }
-    }
-
-    fn looks_like_malformed_generic_qualifier(&self, terminator: &TokenKind) -> bool {
-        let mut depth = 0_usize;
-        for (offset, token) in self.tokens[self.cursor..].iter().enumerate() {
-            match token.kind {
-                TokenKind::Lt => depth += 1,
-                TokenKind::Gt => {
-                    let Some(next_depth) = depth.checked_sub(1) else {
-                        return false;
-                    };
-                    depth = next_depth;
-                    if depth == 0 {
-                        return self
-                            .tokens
-                            .get(self.cursor + offset + 1)
-                            .is_some_and(|next| &next.kind == terminator);
-                    }
-                }
-                TokenKind::Ident(_) | TokenKind::Dot | TokenKind::Comma => {}
-                _ => return false,
-            }
-        }
-        false
-    }
-
-    fn generic_type_end(&self, mut cursor: usize) -> Option<usize> {
-        if !matches!(self.tokens.get(cursor)?.kind, TokenKind::Ident(_)) {
-            return None;
-        }
-        cursor += 1;
-        while self.tokens.get(cursor).map(|token| &token.kind) == Some(&TokenKind::Dot) {
-            cursor += 1;
-            if !matches!(self.tokens.get(cursor)?.kind, TokenKind::Ident(_)) {
-                return None;
-            }
-            cursor += 1;
-        }
-        if self.tokens.get(cursor).map(|token| &token.kind) != Some(&TokenKind::Lt) {
-            return Some(cursor);
-        }
-        cursor += 1;
-        if self.tokens.get(cursor).map(|token| &token.kind) == Some(&TokenKind::Gt) {
-            return None;
-        }
-        loop {
-            cursor = self.generic_type_end(cursor)?;
-            match self.tokens.get(cursor).map(|token| &token.kind) {
-                Some(TokenKind::Comma) => cursor += 1,
-                Some(TokenKind::Gt) => return Some(cursor + 1),
-                _ => return None,
-            }
-        }
+        self.generic_closes.get(self.cursor) == Some(&GenericClose::Call)
     }
 }

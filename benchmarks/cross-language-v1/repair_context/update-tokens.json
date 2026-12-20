@@ -1,0 +1,283 @@
+{
+  "baseline": "sha256:12fb7758d99ddd28481fc0cae2dda8947b40acdfe70d48a546ecb7d93fa4f02b",
+  "densities": [
+    {
+      "cl100k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 2820,
+          "sent": 691,
+          "total": 3511
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 31453,
+          "sent": 791,
+          "total": 32244
+        },
+        "update": {
+          "calls": 8,
+          "received": 2424,
+          "sent": 651,
+          "total": 3075
+        }
+      },
+      "density": 1,
+      "modes": {
+        "patch": 5
+      },
+      "o200k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 2838,
+          "sent": 694,
+          "total": 3532
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 30510,
+          "sent": 801,
+          "total": 31311
+        },
+        "update": {
+          "calls": 8,
+          "received": 2438,
+          "sent": 654,
+          "total": 3092
+        }
+      }
+    },
+    {
+      "cl100k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 3297,
+          "sent": 714,
+          "total": 4011
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 31424,
+          "sent": 791,
+          "total": 32215
+        },
+        "update": {
+          "calls": 8,
+          "received": 2603,
+          "sent": 674,
+          "total": 3277
+        }
+      },
+      "density": 2,
+      "modes": {
+        "patch": 5
+      },
+      "o200k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 3303,
+          "sent": 717,
+          "total": 4020
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 30474,
+          "sent": 801,
+          "total": 31275
+        },
+        "update": {
+          "calls": 8,
+          "received": 2605,
+          "sent": 677,
+          "total": 3282
+        }
+      }
+    },
+    {
+      "cl100k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 7207,
+          "sent": 696,
+          "total": 7903
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 31579,
+          "sent": 791,
+          "total": 32370
+        },
+        "update": {
+          "calls": 8,
+          "received": 4105,
+          "sent": 656,
+          "total": 4761
+        }
+      },
+      "density": 10,
+      "modes": {
+        "patch": 5
+      },
+      "o200k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 7200,
+          "sent": 706,
+          "total": 7906
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 30629,
+          "sent": 801,
+          "total": 31430
+        },
+        "update": {
+          "calls": 8,
+          "received": 4090,
+          "sent": 666,
+          "total": 4756
+        }
+      }
+    },
+    {
+      "cl100k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 14444,
+          "sent": 707,
+          "total": 15151
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 31805,
+          "sent": 791,
+          "total": 32596
+        },
+        "update": {
+          "calls": 8,
+          "received": 6944,
+          "sent": 667,
+          "total": 7611
+        }
+      },
+      "density": 25,
+      "modes": {
+        "patch": 5
+      },
+      "o200k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 14363,
+          "sent": 707,
+          "total": 15070
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 30855,
+          "sent": 801,
+          "total": 31656
+        },
+        "update": {
+          "calls": 8,
+          "received": 6859,
+          "sent": 667,
+          "total": 7526
+        }
+      }
+    },
+    {
+      "cl100k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 26546,
+          "sent": 695,
+          "total": 27241
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 32190,
+          "sent": 791,
+          "total": 32981
+        },
+        "update": {
+          "calls": 8,
+          "received": 11616,
+          "sent": 655,
+          "total": 12271
+        }
+      },
+      "density": 50,
+      "modes": {
+        "patch": 5
+      },
+      "o200k_base": {
+        "delta": {
+          "calls": 8,
+          "received": 26353,
+          "sent": 695,
+          "total": 27048
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 31230,
+          "sent": 801,
+          "total": 32031
+        },
+        "update": {
+          "calls": 8,
+          "received": 11423,
+          "sent": 655,
+          "total": 12078
+        }
+      }
+    },
+    {
+      "cl100k_base": {
+        "delta": {
+          "calls": 12,
+          "received": 52007,
+          "sent": 1099,
+          "total": 53106
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 32929,
+          "sent": 791,
+          "total": 33720
+        },
+        "update": {
+          "calls": 8,
+          "received": 21022,
+          "sent": 649,
+          "total": 21671
+        }
+      },
+      "density": 100,
+      "modes": {
+        "patch": 1,
+        "replace": 4
+      },
+      "o200k_base": {
+        "delta": {
+          "calls": 12,
+          "received": 51677,
+          "sent": 1107,
+          "total": 52784
+        },
+        "ordinary": {
+          "calls": 13,
+          "received": 31976,
+          "sent": 801,
+          "total": 32777
+        },
+        "update": {
+          "calls": 8,
+          "received": 20633,
+          "sent": 653,
+          "total": 21286
+        }
+      }
+    }
+  ],
+  "updates": "sha256:3dc0ca4840174fd44725dbc0d60d6c9a50191644d4a9a9684bf59b328c44c173"
+}

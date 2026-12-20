@@ -115,6 +115,7 @@ pub(crate) fn evaluate_profile(
         arguments: Vec::new(),
         stdin: Arc::from([]),
         stdin_consumed: false,
+        hosted_budget: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

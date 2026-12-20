@@ -385,6 +385,7 @@ pub(in crate::wasm) fn emit(
             None,
             true,
             toolkit_byte_get.then_some(selected_import_count - 1),
+            None,
         )?;
         append_body(&mut code, body)?;
     }

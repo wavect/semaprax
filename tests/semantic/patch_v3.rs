@@ -372,3 +372,96 @@ fn patch_cli_applies_v3_and_reports_the_bound_candidate_revision() {
     );
     assert_no_a0_artifacts(&fixture);
 }
+
+fn commented_source() -> String {
+    format!(
+        "// header λ\n{}// tail\n",
+        SOURCE
+            .replace("fn helper", "// keep\nfn helper")
+            .replace("value+1", "value+ // inside\n1")
+            .replace("@id(\"patch.caller\")", "// keep\n@id(\"patch.caller\")")
+    )
+    .replace('\n', "\r\n")
+}
+
+fn assert_commented_candidate(fixture: &Fixture, preview: &serde_json::Value) {
+    let applied = std::fs::read_to_string(&fixture.source).unwrap();
+    let (candidate, canonical) = semaprax::parse_canonical(&applied, &fixture.source).unwrap();
+    assert_eq!(applied, canonical);
+    assert_eq!(
+        applied
+            .lines()
+            .filter_map(|line| line.split_once("//").map(|(_, text)| text))
+            .collect::<Vec<_>>(),
+        [" header λ", " keep", " inside", " keep", " tail"]
+    );
+    assert_eq!(
+        preview["candidate_source"]["digest"],
+        super::report_support::domain_digest(
+            b"semaprax.diagnostic-repair.source-digest.v1\0",
+            applied.as_bytes()
+        )
+    );
+    let independent = parse(EXPLICIT_SOURCE, &fixture.source).unwrap();
+    assert_eq!(
+        graph::to_json(&candidate).unwrap(),
+        graph::to_json(&independent).unwrap()
+    );
+    assert_eq!(preview["candidate_revision"], graph::revision(&candidate));
+    assert_no_a0_artifacts(fixture);
+}
+
+#[test]
+fn v3_comments_survive_preview_and_apply() {
+    let original = commented_source();
+    let fixture = Fixture::repair("comments", &original);
+    let (patch, preview) = generated_patch(&fixture.source);
+    assert_eq!(std::fs::read_to_string(&fixture.source).unwrap(), original);
+    std::fs::write(&fixture.patch, patch).unwrap();
+    patch::apply(&fixture.source, &fixture.patch).unwrap();
+    assert_commented_candidate(&fixture, &preview);
+    assert_eq!(
+        patch::apply(&fixture.source, &fixture.patch).unwrap_err()[0].code,
+        "SPX-G409"
+    );
+    assert_commented_candidate(&fixture, &preview);
+}
+
+#[test]
+fn v3_comments_bind_evidence_before_publication() {
+    use semaprax::patch_evidence::{apply_v2, generate_v2, verify_v2};
+    let original = commented_source();
+    let fixture = Fixture::repair("comments-evidence", &original);
+    let (patch, preview) = generated_patch(&fixture.source);
+    std::fs::write(&fixture.patch, patch).unwrap();
+    let evidence = fixture.directory.join("proof.json");
+    let capsule = generate_v2(&fixture.source, &fixture.patch).unwrap();
+    std::fs::write(&evidence, &capsule).unwrap();
+    verify_v2(&fixture.source, &fixture.patch, &evidence).unwrap();
+
+    let drift = original.replace("// tail", "// different");
+    std::fs::write(&fixture.source, &drift).unwrap();
+    for error in [
+        verify_v2(&fixture.source, &fixture.patch, &evidence).unwrap_err(),
+        apply_v2(&fixture.source, &fixture.patch, &evidence).unwrap_err(),
+    ] {
+        assert_eq!(error[0].code, "SPX-G132");
+        assert_eq!(std::fs::read_to_string(&fixture.source).unwrap(), drift);
+    }
+    let stale = generate_v2(&fixture.source, &fixture.patch).unwrap();
+    assert_ne!(capsule, stale);
+    std::fs::write(&fixture.source, &original).unwrap();
+    std::fs::write(&evidence, stale).unwrap();
+    assert_eq!(
+        apply_v2(&fixture.source, &fixture.patch, &evidence).unwrap_err()[0].code,
+        "SPX-G132"
+    );
+    assert_eq!(std::fs::read_to_string(&fixture.source).unwrap(), original);
+    std::fs::write(&evidence, capsule).unwrap();
+    assert_eq!(
+        apply_v2(&fixture.source, &fixture.patch, &evidence).unwrap(),
+        preview["candidate_revision"]
+    );
+    std::fs::remove_file(evidence).unwrap();
+    assert_commented_candidate(&fixture, &preview);
+}

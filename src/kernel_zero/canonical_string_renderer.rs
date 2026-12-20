@@ -20,6 +20,10 @@ const MAX_RENDERED_BYTES: usize = 10;
 static RENDERER: renderer::ScalarRenderer<u32> =
     renderer::ScalarRenderer::new(SOURCE, 1..=MAX_RENDERED_BYTES, renderer::unicode_scalar);
 
+pub(super) fn component() -> &'static renderer::Component {
+    RENDERER.component()
+}
+
 pub(crate) fn render(value: u32) -> Result<String, RendererRefusal> {
     RENDERER.render(value)
 }

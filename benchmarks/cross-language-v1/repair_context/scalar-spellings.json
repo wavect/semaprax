@@ -1,0 +1,244 @@
+{
+  "cases": [
+    {
+      "canonical": "sha256:d9890cc0e8f5ed8df1bebe217a8f815331aafdef8f7c0b535fd8f9dc9c25d3c0",
+      "expected": 1,
+      "graph": "sha256:08e77a3c33efe86e5403026908b5cf1f5c2b67cb0ea2d0c23a810ff51d3560fe",
+      "native": "sha256:d34354f54b1883f0dd187173478611315ac9947657fb09cd62b7f356c50dec19",
+      "source": "sha256:4c515d385bd420d8c029ba013e566586daa58d02350d785e9807ad60b34841e5",
+      "spelling": "raw",
+      "value": 0,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:c81de379249aeb9388a50157c0b68d6291006c7d52946f242e0cf1e20ab2f527"
+    },
+    {
+      "canonical": "sha256:d9890cc0e8f5ed8df1bebe217a8f815331aafdef8f7c0b535fd8f9dc9c25d3c0",
+      "expected": 1,
+      "graph": "sha256:08e77a3c33efe86e5403026908b5cf1f5c2b67cb0ea2d0c23a810ff51d3560fe",
+      "native": "sha256:d34354f54b1883f0dd187173478611315ac9947657fb09cd62b7f356c50dec19",
+      "source": "sha256:dfc20abd856c7d3e42e96299d13683f2fc1101e0da0b59037c15584014b95a85",
+      "spelling": "escaped",
+      "value": 0,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:c81de379249aeb9388a50157c0b68d6291006c7d52946f242e0cf1e20ab2f527"
+    },
+    {
+      "canonical": "sha256:11a9c7aa0f779896d586e6e151d2dd6c6edc53976478487760e5a8ec20075f83",
+      "expected": 10,
+      "graph": "sha256:963b5267ac4896192a014ef3dce57c292e3167df219b7f001eac280e3fdd22f1",
+      "native": "sha256:19f301bd59bb819ba1e9436d698e59a886c72b79adebba40e9cd585505385a4c",
+      "source": "sha256:338125395e3ca58c1c8a3431ff7ca096daa1e2441f39304675332065a21bb549",
+      "spelling": "raw",
+      "value": 9,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:f81248d26eb7f46d657de273ca3e52a2e11a82d4750594266842a2146e2164c5"
+    },
+    {
+      "canonical": "sha256:11a9c7aa0f779896d586e6e151d2dd6c6edc53976478487760e5a8ec20075f83",
+      "expected": 10,
+      "graph": "sha256:963b5267ac4896192a014ef3dce57c292e3167df219b7f001eac280e3fdd22f1",
+      "native": "sha256:19f301bd59bb819ba1e9436d698e59a886c72b79adebba40e9cd585505385a4c",
+      "source": "sha256:3372a2d0739d14f0065bee908ce64619a6167b2dcf4bd4d7743405c270339a1d",
+      "spelling": "escaped",
+      "value": 9,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:f81248d26eb7f46d657de273ca3e52a2e11a82d4750594266842a2146e2164c5"
+    },
+    {
+      "canonical": "sha256:2122ce2169e60be89c46a8f00fd38a4fd504497230af9c6da28f6a76630f8602",
+      "expected": 11,
+      "graph": "sha256:d1b3dab90ef0f268d6bbae1f21298c35e1e7a22870cd0c54e28aa8abfca32d94",
+      "native": "sha256:ce185abf7216b5a15627805557a9ff04c61cdb71076b74e06003d781fd1a008d",
+      "source": "sha256:8280440620d351617ca1f1ea05c7822c8c5e68dd1d5df5385db61faa02e6d011",
+      "spelling": "raw",
+      "value": 10,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:bddc0d0ed8d35ccd74b5a52233921a102d6528b26a933ba921476d91cf8025aa"
+    },
+    {
+      "canonical": "sha256:2122ce2169e60be89c46a8f00fd38a4fd504497230af9c6da28f6a76630f8602",
+      "expected": 11,
+      "graph": "sha256:d1b3dab90ef0f268d6bbae1f21298c35e1e7a22870cd0c54e28aa8abfca32d94",
+      "native": "sha256:ce185abf7216b5a15627805557a9ff04c61cdb71076b74e06003d781fd1a008d",
+      "source": "sha256:c361695919c95088934a6b0dfc1cd08219c7a29844c60393f9d54652583ede3c",
+      "spelling": "escaped",
+      "value": 10,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:bddc0d0ed8d35ccd74b5a52233921a102d6528b26a933ba921476d91cf8025aa"
+    },
+    {
+      "canonical": "sha256:3a112bd4b9cc9144d6bc9df507ad138a17a025fe8809fcae1116e086aacd77f4",
+      "expected": 14,
+      "graph": "sha256:3b15908272011c658b3fd75a9c2546b43f89bd85a375106037c41e07df188d68",
+      "native": "sha256:f8721a81327fd53b8b247c9d1fcc13d239c847a3da948278c9dc845b032aa129",
+      "source": "sha256:413af3e3f9937abe8a6709ada6b6b85d06df69da91a05b9d5eb43e9283d4a310",
+      "spelling": "raw",
+      "value": 13,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:4e49592765eb89f41ce30cda2255b11c0a6498088554c729b59dd5522c0b9978"
+    },
+    {
+      "canonical": "sha256:3a112bd4b9cc9144d6bc9df507ad138a17a025fe8809fcae1116e086aacd77f4",
+      "expected": 14,
+      "graph": "sha256:3b15908272011c658b3fd75a9c2546b43f89bd85a375106037c41e07df188d68",
+      "native": "sha256:f8721a81327fd53b8b247c9d1fcc13d239c847a3da948278c9dc845b032aa129",
+      "source": "sha256:83c8e0633c17123e543aafa3fa5f11f6697db81e0d8493454c79afa58db9a787",
+      "spelling": "escaped",
+      "value": 13,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:4e49592765eb89f41ce30cda2255b11c0a6498088554c729b59dd5522c0b9978"
+    },
+    {
+      "canonical": "sha256:f99ae8d554a0eae2f3882ec32b29e9c4ee79b64ad5510ba540ccadf727c8184a",
+      "expected": 770,
+      "graph": "sha256:9865cc4bee6a587c262227f1e899207b46e2452842217b11aab91ffd3004d353",
+      "native": "sha256:5f2da206d4dcc36684c2297dd9a874079d4fe3d1fb6e24b393cdcd94a1ba3ae0",
+      "source": "sha256:f792d29b1bcf5366edfc0848c9b3a96494d1d89090780e3a5f32f18e4fbbc1e4",
+      "spelling": "raw",
+      "value": 769,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:ed702b428cdb7018779a4a028e9e6645dc4f978c00ba1a8caf8475a3ea895085"
+    },
+    {
+      "canonical": "sha256:f99ae8d554a0eae2f3882ec32b29e9c4ee79b64ad5510ba540ccadf727c8184a",
+      "expected": 770,
+      "graph": "sha256:9865cc4bee6a587c262227f1e899207b46e2452842217b11aab91ffd3004d353",
+      "native": "sha256:5f2da206d4dcc36684c2297dd9a874079d4fe3d1fb6e24b393cdcd94a1ba3ae0",
+      "source": "sha256:ddec4dcaa75f45494ca0c76abc83ffe52091d1a11b59bc81f0d465794e98132c",
+      "spelling": "escaped",
+      "value": 769,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:ed702b428cdb7018779a4a028e9e6645dc4f978c00ba1a8caf8475a3ea895085"
+    },
+    {
+      "canonical": "sha256:3f64d8d6c45fcbe1c999c5ed3f41817ac0eefaabe8295b43a8032791c0489a75",
+      "expected": 128513,
+      "graph": "sha256:86efd01f8570ccadaf076fbb11d83419b83d788b32c2a20d4b291b65f232dfc8",
+      "native": "sha256:08de50a681178b41928738c11ba2a5de77ef1831dad1a742c1409bdf7cf75c6f",
+      "source": "sha256:164ff28a5de89bf0728bb11d66b9d740f159e48267b703b812abfd8b9839aeb3",
+      "spelling": "raw",
+      "value": 128512,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:e117b539f5f255ef23a05fab8a8efd2284f4e233c53364c9305d0489d42faf4c"
+    },
+    {
+      "canonical": "sha256:3f64d8d6c45fcbe1c999c5ed3f41817ac0eefaabe8295b43a8032791c0489a75",
+      "expected": 128513,
+      "graph": "sha256:86efd01f8570ccadaf076fbb11d83419b83d788b32c2a20d4b291b65f232dfc8",
+      "native": "sha256:08de50a681178b41928738c11ba2a5de77ef1831dad1a742c1409bdf7cf75c6f",
+      "source": "sha256:9b753a5280e112a001cf011de64cc70528a3cb97a4cdca7e928cc42861e2eb9d",
+      "spelling": "escaped",
+      "value": 128512,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:e117b539f5f255ef23a05fab8a8efd2284f4e233c53364c9305d0489d42faf4c"
+    },
+    {
+      "canonical": "sha256:c9180ee084c0c1ad84c1c30c67e7897a30b96ba7764255e8c196b56494baa60b",
+      "expected": 1114112,
+      "graph": "sha256:3ba95df642ac322df2275cf87b4b0a973a6ee7ffeb15707f5ff4a7303250cb06",
+      "native": "sha256:a321093558bda188f00dca95525f4fa0eaebba8514290c1f1db617970d17bdcd",
+      "source": "sha256:e25af39e5671c1fa78223d3c20c87d91f8281db917bdfdfdc7438fe9583644c7",
+      "spelling": "raw",
+      "value": 1114111,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:7eaefe2974156d764bc1d2cda535aae9a140b0d97f2a6148797be84093b77040"
+    },
+    {
+      "canonical": "sha256:c9180ee084c0c1ad84c1c30c67e7897a30b96ba7764255e8c196b56494baa60b",
+      "expected": 1114112,
+      "graph": "sha256:3ba95df642ac322df2275cf87b4b0a973a6ee7ffeb15707f5ff4a7303250cb06",
+      "native": "sha256:a321093558bda188f00dca95525f4fa0eaebba8514290c1f1db617970d17bdcd",
+      "source": "sha256:c357a0bde3d0845b4071aa439299985a1780f2eac5c4c603a4b4f6db1442c07c",
+      "spelling": "escaped",
+      "value": 1114111,
+      "verified": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "wasm": "sha256:7eaefe2974156d764bc1d2cda535aae9a140b0d97f2a6148797be84093b77040"
+    }
+  ],
+  "refusals": {
+    "": "SPX-P008",
+    "\\q": "SPX-P007",
+    "\\u{0000041}": "SPX-P007",
+    "\\u{110000}": "SPX-P007",
+    "\\u{D800}": "SPX-P007",
+    "\\u{}": "SPX-P007",
+    "ab": "SPX-P008",
+    "a\u0301": "SPX-P008"
+  },
+  "tools": {
+    "clang": "sha256:8ef402d453d1ba4902e4ee0f0f847f6cfa01400c95aa43c24e97818b9c0e3f45",
+    "clang_version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+    "compiler": {
+      "agent_skill_digest": "sha256:89909e579b00a06fde3e5e1fc8e5f800b0ff8bc718fa42a308559d70a8941f92",
+      "commit": null,
+      "executable_sha256": "sha256:8c59937a122bb800da4b18c0002ee172221452b329b1eec892db9fd07abaf3b1",
+      "version": "0.11.0"
+    },
+    "node": "sha256:2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
+    "node_flag": "--disable-wasm-trap-handler",
+    "node_version": "v22.23.5",
+    "runner": "sha256:8649345c601cbe3fe84505c93d1d1663cfc457ce26daa455245650cfa206109b",
+    "system": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39"
+  },
+  "wrong_value_rejected": [
+    "interpreter",
+    "native",
+    "wasm"
+  ]
+}

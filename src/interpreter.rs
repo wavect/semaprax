@@ -68,7 +68,10 @@ mod checked_allocation;
 mod closures;
 mod command_state;
 pub(crate) mod construction_fusion;
+pub mod contract_trace;
 mod copy_projection;
+pub(crate) mod hosted_batch;
+pub mod hosted_budget;
 pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
@@ -3011,7 +3014,80 @@ pub(crate) fn evaluate_resolved_language_command(
     stdin: &[u8],
     max_steps: usize,
 ) -> Result<(CommandEvaluation, Vec<u8>, Vec<u8>), Vec<Diagnostic>> {
-    hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
+    let (evaluation, stdout, stderr, _) =
+        evaluate_language_command_inner(program, entry_id, arguments, stdin, max_steps, None)?;
+    Ok((evaluation, stdout, stderr))
+}
+
+pub(crate) fn evaluate_resolved_language_command_budgeted(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+    budget: hosted_budget::HostedCommandBudget,
+) -> Result<
+    (
+        CommandEvaluation,
+        Vec<u8>,
+        Vec<u8>,
+        hosted_budget::HostedBudgetObservation,
+    ),
+    Vec<Diagnostic>,
+> {
+    let (evaluation, stdout, stderr, report) = evaluate_language_command_inner(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        max_steps,
+        Some(budget),
+    )?;
+    Ok((
+        evaluation,
+        stdout,
+        stderr,
+        report.expect("budgeted command has a meter"),
+    ))
+}
+
+fn evaluate_language_command_inner(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+    budget: Option<hosted_budget::HostedCommandBudget>,
+) -> Result<
+    (
+        CommandEvaluation,
+        Vec<u8>,
+        Vec<u8>,
+        Option<hosted_budget::HostedBudgetObservation>,
+    ),
+    Vec<Diagnostic>,
+> {
+    let prepared = prepare_hosted_command(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        max_steps,
+        budget.as_ref(),
+    )?;
+    execute_prepared_hosted_command(program, &prepared, arguments, stdin, max_steps, budget)
+}
+
+struct PreparedHostedCommand<'a> {
+    admitted: BTreeMap<&'a str, &'a ResolvedFunction>,
+    entry: &'a ResolvedFunction,
+}
+
+fn validate_hosted_input(
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+) -> Result<(), Vec<Diagnostic>> {
     if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
         return Err(vec![option_error(format!(
             "hosted command max_steps must be between 1 and {MAX_STEPS_LIMIT}"
@@ -3042,6 +3118,28 @@ pub(crate) fn evaluate_resolved_language_command(
             crate::command_io_ops::MAX_INPUT_BYTES
         ))]);
     }
+
+    Ok(())
+}
+
+fn prepare_hosted_command<'a>(
+    program: &'a hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+    budget: Option<&hosted_budget::HostedCommandBudget>,
+) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
+    if budget
+        .as_ref()
+        .is_some_and(|budget| !hosted_budget::Meter::validate(budget))
+    {
+        return Err(vec![option_error(
+            "invalid hosted command budget".to_owned(),
+        )]);
+    }
+    hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
+    validate_hosted_input(arguments, stdin, max_steps)?;
 
     let required_effects = [
         crate::command_io_ops::ARGS_READ_EFFECT,
@@ -3089,7 +3187,36 @@ pub(crate) fn evaluate_resolved_language_command(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
+    if budget.as_ref().is_some_and(|budget| {
+        budget
+            .functions
+            .keys()
+            .any(|id| !admitted.contains_key(id.as_str()))
+    }) {
+        return Err(vec![option_error(
+            "budget function is not an admitted persistent function".to_owned(),
+        )]);
+    }
 
+    Ok(PreparedHostedCommand { admitted, entry })
+}
+
+fn execute_prepared_hosted_command(
+    program: &hir::ResolvedProgram,
+    prepared: &PreparedHostedCommand<'_>,
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+    budget: Option<hosted_budget::HostedCommandBudget>,
+) -> Result<
+    (
+        CommandEvaluation,
+        Vec<u8>,
+        Vec<u8>,
+        Option<hosted_budget::HostedBudgetObservation>,
+    ),
+    Vec<Diagnostic>,
+> {
     let command_input = CommandInputState {
         arguments: arguments
             .iter()
@@ -3101,9 +3228,10 @@ pub(crate) fn evaluate_resolved_language_command(
         filesystem: None,
         environment: None,
         process: None,
+        hosted_budget: budget.map(hosted_budget::Meter::new),
     };
     let mut evaluator = Evaluator {
-        admitted: FunctionLookup::Borrowed(&admitted),
+        admitted: FunctionLookup::Borrowed(&prepared.admitted),
         closure_functions: closures::checked_functions(program).map_err(|error| vec![error])?,
         declarations: &program.declarations,
         steps: 0,
@@ -3130,7 +3258,19 @@ pub(crate) fn evaluate_resolved_language_command(
         string_condition_reads: Default::default(),
         checked_allocation: None,
     };
-    let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+    let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
+    let budget_report = evaluator
+        .command_input
+        .as_mut()
+        .and_then(|input| input.hosted_budget.take())
+        .map(|meter| meter.finish(evaluated.is_ok()));
+    if evaluated.is_ok()
+        && budget_report
+            .as_ref()
+            .is_some_and(|report| report.failure.is_some())
+    {
+        evaluated = Err(Flow::Guard("hosted command budget exhausted"));
+    }
     let outcome = match evaluated {
         Ok(Value::Bool(value)) => CommandEvaluationOutcome::ReturnedBool(value),
         Ok(_) => CommandEvaluationOutcome::GuardError(
@@ -3164,6 +3304,7 @@ pub(crate) fn evaluate_resolved_language_command(
         },
         stdout,
         stderr,
+        budget_report,
     ))
 }
 
@@ -3549,6 +3690,19 @@ struct Evaluator<'a> {
 use function_values::{evaluate_resolved_entry, evaluate_resolved_entry_with_utf8_budget};
 
 impl Evaluator<'_> {
+    fn charge_hosted_effect(&mut self, effect: hosted_budget::CommandEffect) -> Result<(), Flow> {
+        if let Some(meter) = self
+            .command_input
+            .as_mut()
+            .and_then(|state| state.hosted_budget.as_mut())
+        {
+            meter
+                .charge(effect)
+                .map_err(|()| Flow::Guard("hosted command budget exhausted"))?;
+        }
+        Ok(())
+    }
+
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
         closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
@@ -3878,17 +4032,33 @@ impl Evaluator<'_> {
             }
             return Err(Flow::DepthExceeded);
         }
-        // Legacy evaluators do not record trace events. Keep their call path
-        // free of prepared-only identity allocation and trace-context writes.
-        if self.trace_limit == 0 {
-            return self.call_frame_inner(function, values, depth);
+        let selected = self
+            .command_input
+            .as_mut()
+            .and_then(|state| state.hosted_budget.as_mut())
+            .is_some_and(|meter| meter.enter(function.id.as_str()));
+        let result = if self.trace_limit == 0 {
+            self.call_frame_inner(function, values, depth)
+        } else {
+            let function_id = self.intern_trace_identity(function.id.as_str());
+            let previous_function = self.current_function.replace(function_id);
+            let previous_phase = self.trace_phase;
+            let result = self.call_frame_inner(function, values, depth);
+            self.current_function = previous_function;
+            self.trace_phase = previous_phase;
+            result
+        };
+        if selected
+            && self
+                .command_input
+                .as_mut()
+                .and_then(|state| state.hosted_budget.as_mut())
+                .expect("selected budget meter")
+                .leave(result.is_ok())
+                .is_err()
+        {
+            return Err(Flow::Guard("hosted command budget minimum not met"));
         }
-        let function_id = self.intern_trace_identity(function.id.as_str());
-        let previous_function = self.current_function.replace(function_id);
-        let previous_phase = self.trace_phase;
-        let result = self.call_frame_inner(function, values, depth);
-        self.current_function = previous_function;
-        self.trace_phase = previous_phase;
         result
     }
 

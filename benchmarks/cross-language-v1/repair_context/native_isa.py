@@ -62,6 +62,19 @@ CHAINS = {
 ADD_OFFSETS = [138, 185, 223, 261, 299]
 
 
+def printf_clear(entry, text, plt):
+    # Diagnostic calls can use the same variadic prefix later in main.
+    matches = [
+        i
+        for i in range(len(text) - 6)
+        if text[i : i + 3] == bytes.fromhex("31c0e8")
+        and entry + i + 7 + int.from_bytes(text[i + 3 : i + 7], "little", signed=True)
+        == plt
+    ]
+    require(len(matches) == 1, "missing or ambiguous printf")
+    return matches[0]
+
+
 def obligations(facts, source, answer, module, old):
     base, names = proof(facts, source, answer, module)
     require(sha256(base.encode()) == old["obligations"], "native proof drift")
@@ -126,12 +139,10 @@ def obligations(facts, source, answer, module, old):
             f"theorem step{k + 1} : {path} {k + 1} ({value}#64) := {term} arithmetic"
         )
     require(value == answer, "register chain")
-    clear = text.index(bytes.fromhex("31c0e8"))
-    require(text.count(bytes.fromhex("31c0e8")) == 1, "ambiguous printf")
+    clear = printf_clear(facts["main"][0], text, facts["printf"])
     effect("varargs", "textBytes", clear, 2, ".rax (fun _ => 0#64)", "clearVarargs")
-    off, width = loads[0][:2]
-    lines.append(f"""theorem badLoad : NativeISA.slice (textBytes.set {off} 0) {off} {width} ≠
-    NativeISA.slice textBytes {off} {width} := by decide +kernel
+    off = loads[0][0]
+    lines.append(f"""theorem badLoad : check (textBytes.set {off} 0) {facts["printf"]} = none := by decide +kernel
 theorem releaseResult : ∃ v : Int,
     ProductionWasm.meaning moduleBytes selectedOps exactModule = some v ∧
     check textBytes {facts["printf"]} = some v ∧

@@ -29,3 +29,28 @@ HOME/TMPDIR, inherited PATH and `GOMAXPROCS=1`; it invokes no full quality gate.
 python3 -I -B -m unittest discover -s benchmarks/cross-language-v1/ailang/diagnostics -p 'test_measure.py'
 python3 -I -B benchmarks/cross-language-v1/ailang/diagnostics/measure.py --compiler "$SPX" --ailang "$AILANG" --scratch "$SSD_SCRATCH"
 ```
+
+## Repeated return mismatches
+
+Run `triage.py` with the same `--compiler`, `--ailang` and `--scratch`
+arguments. [The captured run](triage-local.json) injects 1, 16 and 128
+independent bool returns in integer functions in each language. AILANG
+v1.1.0 `ai-check --no-verify` reports one failure in each file. The
+SEMAPRAX check reports every injected mismatch. Each group is reconciled
+against those rows, then its first ordinal is fetched with `explain`
+and checked against the exact source. The 700-byte cap applies per
+projection. The table counts complete stdout wires using `o200k_base`.
+All stderr streams were empty. The combined column sums two responses,
+excluding requests, source retransmission, tool wrappers and reasoning.
+
+| Injected | AILANG reported | AILANG tokens | SEMAPRAX check | Triage | Triage then explain |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 175 | 110 | 142 | 343 |
+| 16 | 1 | 175 | 646 | 138 | 351 |
+| 128 | 1 | 175 | 4,896 | 146 | 367 |
+
+Use `check` for a single small mismatch. Triage pays for itself when
+errors recur and one representative is useful. The grouped report omits
+individual locations beyond the first in each group. AILANG's single
+failure and the grouped count convey different information. This fixture
+cannot establish a general language or repair-cost ranking.

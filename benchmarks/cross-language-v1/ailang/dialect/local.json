@@ -1,0 +1,200 @@
+{
+  "ailang_version": "sha256:92c41364403177d8f7c3df66405cd8c6d4c7fb4d95ee04190cd7f32844d0510a",
+  "cases": [
+    {
+      "ailang": {
+        "embedded_errors": 0,
+        "error_count": 0,
+        "errors": [],
+        "first_hint": null,
+        "response": {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        "source": "sha256:62bd584b6aa47ed0c2cd7174876b78066ff2a56882c9ee51d93db99bbe2d5028",
+        "text_suggestions": []
+      },
+      "case": "function",
+      "invalid": false,
+      "semaprax": {
+        "diagnostics": [],
+        "error_count": 0,
+        "first_hint": null,
+        "response": {
+          "bytes": 126,
+          "cl100k_base": 56,
+          "o200k_base": 56,
+          "sha256": "sha256:dcf06199bbb5adaadd0752fed4cba2285bd433f570d6bb86eadddb684f177af0"
+        },
+        "source": "sha256:e2873756fef02c4f6dbf2bb1d1f44395035a2a7022d4febb548804f062ae79cb"
+      }
+    },
+    {
+      "ailang": {
+        "embedded_errors": 2,
+        "error_count": 1,
+        "errors": [
+          {
+            "code": "PAR_UNEXPECTED_TOKEN",
+            "column": 22,
+            "file": "probe.ail",
+            "line": 2,
+            "message": "module loading error: failed to load probe.ail: parse errors in probe.ail:\nPAR_UNEXPECTED_TOKEN at probe.ail:2:22: expected next token to be func, got IDENT instead\n  1 | module probe\n  2 | export pure function main() -> int { 0 }\n    |                      ^\n  3 | \n\nSuggestion: Add or correct the func token\n\nPAR_NO_PREFIX_PARSE at probe.ail:2:29: unexpected token in expression: ->\n\nSuggestion: This token cannot start an expression"
+          }
+        ],
+        "first_hint": null,
+        "response": {
+          "bytes": 674,
+          "cl100k_base": 203,
+          "o200k_base": 201,
+          "sha256": "sha256:f78a4227e5b4d31bc2e9b1e7a880f8af3b220c351df9bf64468ccb0b86dbf572"
+        },
+        "source": "sha256:fab69f7c2b9cdbd592051ff2db7f645adb01b97a4d759b323f0c3356455d66c4",
+        "text_suggestions": [
+          "Add or correct the func token",
+          "This token cannot start an expression"
+        ]
+      },
+      "case": "function",
+      "invalid": true,
+      "semaprax": {
+        "diagnostics": [
+          {
+            "code": "SPX-P104",
+            "help": "write a function as `fn name() -> i64 { value }`",
+            "location": {
+              "column": 17,
+              "end": 38,
+              "line": 2,
+              "start": 30
+            },
+            "message": "expected `fn`",
+            "path": "probe.spx",
+            "severity": "error"
+          }
+        ],
+        "error_count": 1,
+        "first_hint": "write a function as `fn name() -> i64 { value }`",
+        "response": {
+          "bytes": 196,
+          "cl100k_base": 61,
+          "o200k_base": 61,
+          "sha256": "sha256:3d38d8690cf7f442c92a1770899ca2e6878c50c5a83d3a93d3bb90e8330bc89e"
+        },
+        "source": "sha256:bfd0d6bf71974461e1cd9abe71a0e23cfc37bcec577d13455ac10d3fcb21f438"
+      }
+    },
+    {
+      "ailang": {
+        "embedded_errors": 0,
+        "error_count": 0,
+        "errors": [],
+        "first_hint": null,
+        "response": {
+          "bytes": 80,
+          "cl100k_base": 30,
+          "o200k_base": 30,
+          "sha256": "sha256:f3818b29d1c65e849ce6f69cd1310260474e88ba32586d091a38c4805c3c35fe"
+        },
+        "source": "sha256:82f89f30b3015de015c6dd34a7b23306d064427d4106dd8d7865d33ed1514235",
+        "text_suggestions": []
+      },
+      "case": "elif",
+      "invalid": false,
+      "semaprax": {
+        "diagnostics": [],
+        "error_count": 0,
+        "first_hint": null,
+        "response": {
+          "bytes": 126,
+          "cl100k_base": 51,
+          "o200k_base": 51,
+          "sha256": "sha256:6c339b4a301c16bb45c05f0f59cb77373f8d253c822ab181a653ffd9b0028e85"
+        },
+        "source": "sha256:fdd4bf4d54d6895fbbeaf9dc5345370cdccb92c57fbd0e31c6abf0baf67536fb"
+      }
+    },
+    {
+      "ailang": {
+        "embedded_errors": 5,
+        "error_count": 1,
+        "errors": [
+          {
+            "code": "PAR_UNEXPECTED_TOKEN",
+            "column": 49,
+            "file": "probe.ail",
+            "line": 2,
+            "message": "module loading error: failed to load probe.ail: parse errors in probe.ail:\nPAR_UNEXPECTED_TOKEN at probe.ail:2:49: expected next token to be else, got IDENT instead\n  1 | module probe\n  2 | export pure func main() -> int { if true then 1 elif false then 2 else 3 }\n    |                                                 ^\n  3 | \n\nSuggestion: Add or correct the else token\n\nPAR_UNEXPECTED_TOKEN at probe.ail:2:54: expected next token to be }, got false instead\n\nSuggestion: Add or correct the } token\n\nPAR_NO_PREFIX_PARSE at probe.ail:2:60: unexpected token in expression: then\n\nSuggestion: This token cannot start an expression\n\nPAR_NO_PREFIX_PARSE at probe.ail:2:67: unexpected token in expression: else\n\nSuggestion: This token cannot start an expression\n\nPAR_NO_PREFIX_PARSE at probe.ail:2:74: unexpected token in expression: }\n\nSuggestion: Check for unmatched delimiters or missing expression\n\nHint: Unexpected closing brace '}'.\n      - Check that all opening braces '{' have matching closing braces\n      - Verify match expressions and block statements are properly closed\n\nSuggested workaround: Try simplifying nested constructs or using let bindings."
+          }
+        ],
+        "first_hint": null,
+        "response": {
+          "bytes": 1408,
+          "cl100k_base": 362,
+          "o200k_base": 355,
+          "sha256": "sha256:b57cd78bd7b0b254c1fd6d9698c66bff25ae4b979a2f6270ed2cb55f47b41771"
+        },
+        "source": "sha256:fa5f5927f1548db1eeac3dbbd82766cd2560d57b0c8644dccaee45c37e68f372",
+        "text_suggestions": [
+          "Add or correct the else token",
+          "Add or correct the } token",
+          "This token cannot start an expression",
+          "This token cannot start an expression",
+          "Check for unmatched delimiters or missing expression"
+        ]
+      },
+      "case": "elif",
+      "invalid": true,
+      "semaprax": {
+        "diagnostics": [
+          {
+            "code": "SPX-P104",
+            "help": "write `else if condition { value } else { value }`",
+            "location": {
+              "column": 58,
+              "end": 75,
+              "line": 2,
+              "start": 71
+            },
+            "message": "expected `else`",
+            "path": "probe.spx",
+            "severity": "error"
+          }
+        ],
+        "error_count": 1,
+        "first_hint": "write `else if condition { value } else { value }`",
+        "response": {
+          "bytes": 200,
+          "cl100k_base": 59,
+          "o200k_base": 59,
+          "sha256": "sha256:d776b9dc340fc84f8d61abc2883cb290cf0bc5932e1618530e463d3a7a431a01"
+        },
+        "source": "sha256:345e7295c67abc288eba2783d9652d73befe0019b4dddee5edbf5521cebdaacc"
+      }
+    }
+  ],
+  "schema": "semaprax.ailang-dialect.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:020109e75e71e9bd102102e40d23324d933bcec554235adbe104c0705d7141bb",
+    "declarations": "sha256:fe319439697039fe306e27b9f9b56d25619fd0d5bf2e0bb6123202d7505e49c0",
+    "driver": "sha256:dc8ba396ccad4b32e5399ea2b25deb7c14255a2515716a0a700b1f0653eae752",
+    "validator": "sha256:03a4500884254ecad68d8ac23ea9968fa8ac81722c7cd233a6f3b96d99f8f22a"
+  }
+}

@@ -1367,7 +1367,9 @@ impl Parser {
     fn if_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         let condition = self.expression_with_record_literals(0, false)?;
         let then_branch = self.block("`if` condition")?;
-        self.keyword("else").map_err(Self::missing_else)?;
+        if let Err(diagnostic) = self.keyword("else") {
+            return Err(self.missing_else(diagnostic));
+        }
         // `else if` is sugar for `else { if … }`: the same block AST, so fmt
         // writes the nested spelling and graphs are unchanged.
         let else_branch = if self.at_keyword("if") {

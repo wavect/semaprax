@@ -191,8 +191,12 @@ impl Parser {
     }
 
     /// The `else` branch is missing from an `if`.
-    pub(super) fn missing_else(diagnostic: Diagnostic) -> Diagnostic {
-        diagnostic.with_help(MISSING_ELSE_HELP)
+    pub(super) fn missing_else(&self, diagnostic: Diagnostic) -> Diagnostic {
+        if self.at_keyword("elif") || self.at_keyword("elseif") {
+            diagnostic.with_help("write `else if condition { value } else { value }`")
+        } else {
+            diagnostic.with_help(MISSING_ELSE_HELP)
+        }
     }
 
     /// A bare binding pattern immediately followed by `(`: the Rust and ML
@@ -213,6 +217,7 @@ impl Parser {
             return None;
         };
         let help = match word.as_str() {
+            "func" | "function" | "def" => "write a function as `fn name() -> i64 { value }`",
             "struct" => "a product type is `record Name { @id(\"…\") field: Type, }`",
             "enum" => {
                 "a sum type is `variant Name { @id(\"…\") Case, @id(\"…\") Case { @id(\"…\") field: Type, }, }`"

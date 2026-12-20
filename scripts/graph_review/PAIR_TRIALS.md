@@ -30,3 +30,82 @@ accepts the full receipt only and regenerates all evidence before exact byte
 comparison. Exit 0 means sampled, 3 failure, 4 incomplete, 2 refusal; a report
 with an empty domain is incomplete overall. Neither report grants authority.
 Run focused tests with `SPX` and private SSD `TMPDIR` set.
+
+## Pack several targets into each execution
+
+Pass `--packed` to [pair_trials.py](pair_trials.py) when the sample cap
+leaves too many gaps. The default retains the original target-by-target
+strategy. In either mode, reuse the same flags for verification.
+
+```sh
+packed_pairs() {
+  "$PYTHON" -I -B scripts/graph_review/pair_trials.py \
+    --compiler "$SPX" --source "$SOURCE" --scratch "$SCRATCH" --packed "$@"
+}
+packed_pairs > "$SCRATCH/pairs.json"
+packed_pairs --compact --verify "$SCRATCH/pairs.json"
+```
+
+Exit 4 is expected when the budget leaves targets open. The result can
+still guide a reviewer to missing cases. Exit 2 discards the response.
+
+The packed strategy screens the Cartesian product of the boundary sets.
+This costs up to 625 concrete candidate checks per function in addition
+to the existing budgets. A candidate must satisfy each precondition's
+safety guard and predicate in order. A skipped tuple says nothing about
+the reachability of a partial assignment. For example, an argument
+required to equal 42 passes none of the five integer boundaries. The solver
+can still produce a domain witness at 42.
+
+At each step choose a safe vector covering the most currently uncovered
+targets. For integers, prefer the following order when gains tie. Index
+the five boundaries from 0 to 4. For shifts `s` from 0 to 4 and then
+indices `i` from 0 to 4, take the columns
+`(i, i + s, 2i + s, 3i + s)` modulo 5. Columns that are identical across
+the admissible boundary table share one index sequence. This affects
+priority only. Remaining candidates and mixed-type vectors follow the
+original Cartesian order.
+
+For four independent integers, any two of these columns determine both
+indices uniquely. Each of the first 16 vectors therefore adds six fresh
+pair targets. The first five cover all 20 single targets. Together with
+the domain this reaches 117 of 171 targets. No 16 executions can reach
+more, because each run covers at most six pairs. With `x == y`, only
+five values of that particular pair are possible, reducing this bound
+to 106. Arbitrary constrained or mixed tables have no optimality claim.
+
+Every selected vector is rechecked independently before interpretation.
+For remaining targets the solver can supply non-boundary completions
+within the original 96-query and 16-witness limits. Only an unsatisfiable
+solver query can mark a target unreachable. Solver unknowns stay visible
+even when later samples happen to cover the same target. If all slots
+are spent, remaining gaps are unattempted. This can leave more targets
+unclassified than a run that spends its budget resolving constraints.
+
+### Packed evidence
+
+The full schema is `semaprax.packed-pair-trials.v1`. Each supported row
+includes the ordered `parameters` type names and a `packing` record.
+
+| Field | Meaning |
+| --- | --- |
+| `candidates` | Number of complete boundary vectors |
+| `tested` | Vectors screened against the ordered preconditions, including vacuous checks |
+| `accepted` | Distinct vectors selected by packing, forming the prefix of the interpreter trials |
+| `solver_queries` | Residual solver requests, also marked by `queried` on individual targets |
+| `covered` | Number of targets reached by one or more interpreter inputs |
+
+Unsupported functions have null `parameters` and `packing`. Compact
+`semaprax.compact-packed-pair-trials.v1` rows keep both fields. Each
+remaining gap is `[zero_based_target_index, status]`. Reconstruct the
+inventory in the order at the start of this document. Pair positions
+are lexicographic, with the second value varying fastest. An unknown
+with an incidental hit still counts as unknown and has no uncovered gap.
+The receipt digest binds the full report including the strategy.
+Verification rejects ordinary evidence in packed mode and vice versa.
+
+[Independent accounting](pair_coverage.py) reconstructs all 171 four-integer
+targets, every hit and the solver budget from the ordered interpreter
+inputs and target decisions. The [focused tests](test_pair_packing.py)
+cover both bounds, constrained completions, unsupported witnesses, mixed
+parameters, compact indices and exact strategy replay.

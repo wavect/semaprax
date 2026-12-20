@@ -120,6 +120,14 @@ supply solver-selected inputs to the interpreter. [Filesystem topology](../scrip
 compares reachable edges and operation counts without executing the program.
 These local tools have no workspace write or publication authority.
 
+The explicit [VS Code preview](VSCODE-SAVED-SOURCE-ADAPTER-V1.md#unsaved-proof-preview)
+sends two bounded buffers to a machine-selected local proof driver. The
+extension discards stale results. A separate [session](../scripts/graph_review/SESSION.md)
+can reuse one proved baseline across requests. Explicit receipt replay
+always regenerates both sides. The [effect frontier](../scripts/graph_review/FRONTIER.md)
+walks checked local callers and stops at matching declarations. None of these
+reports can authorize an edit, effect or publication.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

@@ -65,6 +65,21 @@ class FrontierControls(unittest.TestCase):
         g["permits"].append("network.read")
         self.assertFalse(project(g)["missing_module_permit"])
 
+    def test_only_plain_places_and_no_builtin_shadowing(self):
+        g = fixture()
+        place = {"kind": "place", "place": {"root": "x", "projections": []}}
+        g["nodes"][-1]["body"] = place
+        self.assertTrue(project(g)["needs_effect"])
+        with self.assertRaises(ValueError):
+            frontier.paths.checked_graph(review.encode(g), b"source", "sha256:compiler")
+        place["place"]["projections"] = [{"kind": "field", "name": "y"}]
+        with self.assertRaises(ValueError):
+            project(g)
+        g = fixture()
+        g["nodes"].append(function("core.bytes.len"))
+        with self.assertRaises(ValueError):
+            project(g)
+
     def test_work_and_token_limits(self):
         with patch.object(frontier, "MAX_WORK", 1), self.assertRaises(ValueError):
             project(fixture())

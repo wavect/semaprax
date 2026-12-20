@@ -1,3 +1,9 @@
+## Editor proof preview and caller analysis (2026-12-20)
+
+- Preview unsaved proof losses separately from contract changes in VS Code.
+- Reuse one verified baseline in a bounded local [session](scripts/graph_review/SESSION.md).
+- Trace missing effect declarations to callers and check the proposed changes in the [Vera study](docs/VERA-SESSION-REVIEW.md).
+
 ## Proof changes during repairs (2026-12-20)
 
 - [Preview proof changes](scripts/graph_review/PREVIEW.md) with separate contract compatibility and obligation results.

@@ -214,3 +214,52 @@ languages. For SEMAPRAX it runs a fresh packet preview and checks
 the exact original compact response. Vera costs reuse the response
 to the identical full candidate. This models a transport outside Vera.
 The Vera server does not have to understand the packet.
+
+## Repeated edits, effect proposals and the editor
+
+[Study](../../../docs/VERA-SESSION-REVIEW.md) ·
+[Session measurements](session-local.json) · [Caller and compiler observations](effect-local.json) ·
+[Development host](editor-local.json)
+
+Use the same pinned environment, tokenizer cache, local compiler and private
+scratch as the speculative edit trial. `LSP_DIR` is the absolute trusted
+directory for the extra LSP packages. Omit `--lsp-dir "$LSP_DIR"` when the
+environment already includes them. Run each command separately.
+
+```sh
+base=benchmarks/cross-language-v1/vera
+"$PYTHON" -I -B "$base/session_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/session.json"
+"$PYTHON" -I -B "$base/session_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" --verify "$SCRATCH/session.json" > "$SCRATCH/session-repeat.json"
+"$PYTHON" -I -B "$base/effect_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/effects.json"
+"$PYTHON" -I -B "$base/effect_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" --verify "$SCRATCH/effects.json" > "$SCRATCH/effects-repeat.json"
+```
+
+Session replay checks input and tool hashes, snapshot counts, results,
+exits and token costs. It excludes elapsed time and Vera cache counters.
+The effect replay checks every byte. It calls Vera's local row-selection
+and rewrite functions and verifies hypothetical text without an LSP client.
+SEMAPRAX receives each controlled edit through `check --json`.
+
+For the host trial set `CODE` to an absolute VS Code application executable
+and `SHORT_SCRATCH` to a short private directory on the SSD so macOS can
+create its IPC sockets. The launcher creates a disposable profile with
+workspace trust prompts disabled for the generated fixture and a mock
+keychain. It opens a separate development window. Do not select your usual
+profile. The driver requires no npm packages or network installation.
+
+```sh
+"$PYTHON" -I -B "$base/editor_host.py" --code "$CODE" --compiler "$SPX" \
+  --python "$PYTHON" --scratch "$SHORT_SCRATCH"
+```
+
+The Node process tests use `SPX` and `SPX_PYTHON` to select live tools.
+From the repository root, run `node --test --test-concurrency=1` with
+`editors/vscode/test/proof-preview.test.js` or
+`editors/vscode/test/proof-process.test.js`. For Python controls use
+`"$PYTHON" -I -B -m unittest discover -s scripts/graph_review -p test_preview_session.py`.
+Select `test_buffer_preview.py` and `test_effect_frontier.py` separately.
+Export `SPX` and a private `TMPDIR` to enable the live cases.

@@ -2,6 +2,8 @@
 
 import importlib.util
 import io
+import json
+import subprocess
 import sys
 import contextlib
 import os
@@ -137,6 +139,50 @@ class SessionUnit(unittest.TestCase):
     "set SPX and install z3-solver",
 )
 class LiveSession(unittest.TestCase):
+    def test_live_stream_keeps_original_baseline_then_rejects_stale_version(self):
+        fixtures = runpy.run_path(str(VERA / "measure.py"))["fixtures"]("semaprax")
+        baseline = fixtures["identity"]
+        encode = preview_session.review.encode
+
+        def request(version, key):
+            packet = json.loads(edit_packet.pack(baseline, fixtures[key]))
+            return encode(["spx.preview-session.v1", version, packet, True, 4096, None])
+
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name).resolve()
+            source = root / "saved.spx"
+            source.write_bytes(baseline)
+            reply = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    preview_session.__file__,
+                    "--scratch",
+                    root,
+                    "--profile",
+                    "body",
+                    "--before",
+                    source,
+                    "--compiler",
+                    os.environ["SPX"],
+                ],
+                input=request(1, "wrong_body")
+                + request(2, "identity")
+                + request(2, "identity"),
+                capture_output=True,
+                timeout=90,
+            )
+            self.assertEqual(reply.returncode, 2)
+            self.assertIn(b"stale version", reply.stderr)
+            rows = [json.loads(line) for line in reply.stdout.splitlines()]
+            self.assertEqual(
+                [(v, code, r["status"]) for _, v, code, r in rows],
+                [(1, 3, "refuted"), (2, 0, "clear")],
+            )
+            self.assertEqual(list(root.iterdir()), [source])
+            self.assertEqual(source.read_bytes(), baseline)
+
     def test_all_profiles_equal_cold_and_replay(self):
         fixtures = runpy.run_path(str(VERA / "measure.py"))["fixtures"]("semaprax")
         cases = [("body", fixtures["identity"], fixtures["wrong_body"])]

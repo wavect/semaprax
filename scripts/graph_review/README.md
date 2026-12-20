@@ -1,5 +1,10 @@
 # Review one function and its transitive dependencies
 
+[Reuse a proved baseline](SESSION.md) for a stream of edit packets or
+[trace proposed effects](FRONTIER.md) back through checked callers.
+The [VS Code command](../../editors/vscode/README.md#preview-an-unsaved-proof-change)
+uses a fresh private proof run for each explicit preview.
+
 [Preview an edit](PREVIEW.md) to find lost or recovered proofs and changes
 to the declared contract. [Exercise checked inputs](TRIALS.md) in the
 interpreter. [Compare filesystem call edges](TOPOLOGY.md) when reachable

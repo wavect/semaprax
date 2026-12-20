@@ -38,6 +38,7 @@ impl<'a> PositionIndex<'a> {
         let mut lines = Vec::new();
         let mut points = Vec::new();
         let (mut start, mut first, mut units, mut count) = (0, 0, 0, 0);
+        let mut unicode = false;
         let mut chars = text.char_indices().peekable();
         while let Some((byte, c)) = chars.next() {
             if matches!(c, '\n' | '\r') {
@@ -53,7 +54,22 @@ impl<'a> PositionIndex<'a> {
                 first = points.len();
                 units = 0;
                 count = 0;
+                unicode = false;
             } else {
+                if !unicode {
+                    if c.is_ascii() {
+                        units += 1;
+                        continue;
+                    }
+                    unicode = true;
+                    // Defer the first checkpoint until the prefix ends. A
+                    // short prefix counts toward the first Unicode block.
+                    if units >= STRIDE {
+                        points.push(Point { byte, units });
+                    } else {
+                        count = units;
+                    }
+                }
                 units += c.len_utf16();
                 count += 1;
                 if count == STRIDE {
@@ -86,38 +102,59 @@ impl<'a> PositionIndex<'a> {
         self.lines.capacity() * std::mem::size_of::<Line>()
             + self.points.capacity() * std::mem::size_of::<Point>()
     }
-    fn anchor(
-        &self,
-        line: usize,
-        before: impl Fn(&Point) -> bool,
-    ) -> Option<(usize, usize, usize)> {
-        let row = self.lines.get(line)?;
+    fn line(&self, index: usize) -> Option<(&Line, &[Point], usize)> {
+        let row = self.lines.get(index)?;
         let last = self
             .lines
-            .get(line + 1)
+            .get(index + 1)
             .map_or(self.points.len(), |l| l.first);
         let points = &self.points[row.first..last];
-        Some(match points.partition_point(before) {
-            0 => (row.start, 0, row.end),
-            n => (points[n - 1].byte, points[n - 1].units, row.end),
-        })
+        // UTF-8 bytes and UTF-16 units coincide only throughout ASCII.
+        // Without any checkpoint, either the whole line is ASCII or it
+        // has fewer than STRIDE scalars. A bounded prefix distinguishes them.
+        let ascii_end = match points.first() {
+            Some(p) if p.byte - row.start == p.units => p.byte,
+            None if self.text.as_bytes()[row.start..row.end.min(row.start + STRIDE)].is_ascii() => {
+                row.end
+            }
+            _ => row.start,
+        };
+        Some((row, points, ascii_end))
     }
+
     /// Reject a split scalar and the boundary inside a CRLF terminator.
     pub fn byte_to_position(&self, byte: usize) -> Option<Position> {
         let line = self.lines.partition_point(|l| l.start <= byte) - 1;
-        let (start, units, end) = self.anchor(line, |p| p.byte <= byte)?;
-        if byte > end {
+        let (row, points, ascii_end) = self.line(line)?;
+        if byte > row.end {
             return None;
         }
-        Some(Position {
-            line,
-            character: units + self.text.get(start..byte)?.encode_utf16().count(),
-        })
+        let character = if byte <= ascii_end {
+            byte - row.start
+        } else {
+            let (start, units) = match points.partition_point(|p| p.byte <= byte) {
+                0 => (row.start, 0),
+                n => (points[n - 1].byte, points[n - 1].units),
+            };
+            units + self.text.get(start..byte)?.encode_utf16().count()
+        };
+        Some(Position { line, character })
     }
+
     /// Out-of-line offsets and the middle of a surrogate pair have no byte.
     pub fn position_to_byte(&self, pos: Position) -> Option<usize> {
-        let (mut byte, mut units, end) = self.anchor(pos.line, |p| p.units <= pos.character)?;
-        for c in self.text[byte..end].chars() {
+        let (row, points, ascii_end) = self.line(pos.line)?;
+        if pos.character > row.end - row.start {
+            return None;
+        }
+        if pos.character <= ascii_end - row.start {
+            return Some(row.start + pos.character);
+        }
+        let (mut byte, mut units) = match points.partition_point(|p| p.units <= pos.character) {
+            0 => (row.start, 0),
+            n => (points[n - 1].byte, points[n - 1].units),
+        };
+        for c in self.text[byte..row.end].chars() {
             if units >= pos.character {
                 break;
             }

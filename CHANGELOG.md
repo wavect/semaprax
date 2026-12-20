@@ -1,3 +1,9 @@
+## Direct call verification (2026-12-20)
+
+- [Check local scalar calls and concrete instances](scripts/graph_review/CALL_PROOF.md) and replay failing arguments through the interpreter.
+- Identify contradictory requirements by clause and retain inactive templates in the module verdict.
+- [Compare caller and callee results against Vera](docs/VERA-CALL-REVIEW.md) with paired token counts and separate native and Wasm controls.
+
 ## Static scalar body verification (2026-12-20)
 
 - [Check bodies and preserve a reference contract](scripts/graph_review/BODY_PROOF.md) in one opt-in command with a trusted local Z3 installation.

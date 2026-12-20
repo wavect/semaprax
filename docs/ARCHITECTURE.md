@@ -86,6 +86,16 @@ interpreter failure and a separate trace with the same checked target.
 Only the analyzer consumes solver answers. No proof certificate or
 runtime guard evidence enters the production compiler.
 
+[Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
+read-only graph consumer. `call_inventory.py` resolves direct targets and
+concrete generic execution identities. `call_terms.py` composes symbolic
+values and safety conditions. `call_proof.py` checks each root and isolates
+contradictory premises. `call_eval.py` independently executes witnesses.
+`call_replay.py` compares them with interpreter traces, using a private
+typed caller for concrete specializations. `prove_calls.py` binds the
+module inventory, tools and results to one receipt. This path grants no
+compilation, publication or runtime authority.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

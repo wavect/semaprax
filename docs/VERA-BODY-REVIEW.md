@@ -1,5 +1,8 @@
 # Vera II | Does the implementation keep the original promise?
 
+[Continue to Vera III](VERA-CALL-REVIEW.md) for checked call chains,
+concrete instances and contradictory requirements.
+
 The [first study](VERA-REVIEW.md) exposed a blind spot. A contract
 comparison accepted a constant-zero implementation of identity because
 the declaration was unchanged. [Static body verification](../scripts/graph_review/BODY_PROOF.md)

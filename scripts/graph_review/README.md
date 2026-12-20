@@ -1,5 +1,9 @@
 # Review one function and its transitive dependencies
 
+[Check scalar calls and concrete generic instances](CALL_PROOF.md) to
+find a broken call boundary, replay the selected failure or isolate
+contradictory requirements across a module.
+
 [Prove scalar bodies](BODY_PROOF.md) over the signed 64-bit and Boolean
 domains with an optional trusted Z3 installation. Supply a baseline to check
 both the implementation and contract preservation. Reproduce failures

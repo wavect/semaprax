@@ -68,7 +68,8 @@ def intent(args, work, case, enc):
         )
 
     cmd("check")
-    report = cmd("verify", code=0 if case == "empty" else 1)
+    verify_exit = 0 if case == "empty" else 1
+    report = cmd("verify", code=verify_exit)
     generated = cmd("test-gen")
     loop = re.search(rb"let mutable x: Int = (\d+);\s*while x <= (\d+) \{", generated)
     c.require(
@@ -84,8 +85,10 @@ def intent(args, work, case, enc):
         rb"^  step\.(requires|ensures)\s+(VERIFIED|UNVERIFIED)$", report, re.M
     )
     c.require(len(aggregate) == 2, "aggregate references")
-    cmd("build", "--target", "js")
     js = work / "step.js"
+    js.unlink(missing_ok=True)
+    cmd("build", "--target", "js")
+    c.require(js.is_file() and not js.is_symlink(), "missing JavaScript output")
     outcome = (
         "returned"
         if case in ("repaired", "intersect")
@@ -93,9 +96,8 @@ def intent(args, work, case, enc):
         if case == "faulty"
         else "precondition"
     )
-    raw = run_cmd(
-        work, [args.node, js], int(outcome != "returned"), stderr=outcome != "returned"
-    )
+    execution_exit = int(outcome != "returned")
+    raw = run_cmd(work, [args.node, js], execution_exit, stderr=bool(execution_exit))
     if outcome == "returned":
         c.require(raw == b"40003\n", "wrong Intent result")
     else:
@@ -104,6 +106,8 @@ def intent(args, work, case, enc):
             "unrelated JavaScript failure",
         )
     return dict(
+        verify_exit=verify_exit,
+        execution_exit=execution_exit,
         verify=c.measure(report, enc),
         test_gen=c.measure(generated, enc),
         bounds=list(map(int, loop.groups())),
@@ -181,6 +185,7 @@ def spx(args, work, case, enc):
         verdict=verdict,
         strict_exit=status,
         receipt=receipt,
+        execution_exit=expected,
         execution=result,
     )
 

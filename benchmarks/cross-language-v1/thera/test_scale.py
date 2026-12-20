@@ -12,7 +12,7 @@ import scale_rename
 
 
 PINS = {
-    "intent": "sha256:d15284ee53f30ec35987e1a57c3554700d2f446d4533bdcfe0dfc72b9a29d407",
+    "intent": "sha256:35a59f914155787903234e4c3e1c42a09b068adff683d4c38a2cf8921d9c102f",
     "scale": "sha256:978fd367d5d6a663589b27d962f439eca6379c6f6ee0d7dbcd9c04f1571f3525",
     "tenth": "sha256:caeb9c4897ddb82cd1fad8c82f5de1baea02ab09afa4314bc0cead3879422f75",
     "discovery": "sha256:a0aa86700ffee0dfb6f8c368bd6b5cc3c0d63e1b58a036e4d5b764a4c3164dd3",

@@ -15,7 +15,7 @@ class IntentComparison(unittest.TestCase):
         raw = (s.HERE / "intent.json").read_bytes()
         if (
             s.c.digest(raw)
-            != "sha256:d15284ee53f30ec35987e1a57c3554700d2f446d4533bdcfe0dfc72b9a29d407"
+            != "sha256:35a59f914155787903234e4c3e1c42a09b068adff683d4c38a2cf8921d9c102f"
         ):
             raise ValueError("archive drift")
         cls.archive = json.loads(raw)
@@ -82,6 +82,12 @@ class IntentComparison(unittest.TestCase):
     def test_execution_and_solver_are_separate(self):
         for key, row in self.rows.items():
             intent = row["intent"]
+            self.assertEqual(intent["verify_exit"], int(key != "empty"))
+            for language in ("spx", "intent"):
+                self.assertEqual(
+                    row[language]["execution_exit"],
+                    int(key not in ("repaired", "intersect")),
+                )
             self.assertEqual(
                 intent["bounds"],
                 {"empty": [40001, 40011], "intersect": [39998, 40005]}.get(
@@ -127,6 +133,23 @@ class IntentComparison(unittest.TestCase):
             self.assertEqual(spx["verdict"]["evidence"], spx["guided"]["sha256"])
             for cost in ("bytes", *self.enc):
                 self.assertLess(spx["brief"][cost], spx["guided"][cost])
+
+    def test_selective_recovery_cost(self):
+        for encoding, expected in (
+            ("o200k_base", (1188, 437, 732)),
+            ("cl100k_base", (1165, 430, 718)),
+        ):
+            reports = [r["spx"] for r in self.rows.values()]
+            full = sum(r["guided"][encoding] for r in reports)
+            brief = sum(r["brief"][encoding] for r in reports)
+            expanded = brief + sum(
+                r["guided"][encoding]
+                for r in reports
+                if r["verdict"]["outcome"] == "counterexample"
+            )
+            self.assertEqual((full, brief, expanded), expected)
+            self.assertLess(expanded, full)
+            self.assertGreater(brief + full, full)
 
     def test_coverage_and_minimum_class(self):
         goals = self.archive["goals"]

@@ -40,6 +40,7 @@ Audience: all documentation readers.
 - [Lossless diagnostics for agents and editors](RATTLE-SEVENTEENTH-REVIEW.md)
 - [Workspace feedback and editor reliability](RATTLE-EIGHTEENTH-REVIEW.md)
 - [Kōdo comparison, contract review and scalar execution](KODO-FIRST-REVIEW.md)
+- [Native Kōdo comparison and lossless source transport](KODO-SECOND-REVIEW.md)
 - [Short edit replies with retrievable evidence](RATTLE-TWENTY-FIRST-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)

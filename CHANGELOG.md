@@ -1,3 +1,9 @@
+## Native task comparison and editor consistency (2026-12-20)
+
+- [Compare all twenty Kōdo tasks](docs/KODO-SECOND-REVIEW.md) on native executables and cross-check interpreter results against the original examples.
+- Measure reversible source batches including decoder costs and preserve raw bytes on fallback.
+- Retain standalone VS Code diagnostics when saved bytes or document identity change during a compiler run.
+
 ## Compiler review and scalar benchmarks (2026-12-20)
 
 - Add replayable call-path reviews with byte budgets and a packed agent format.

@@ -1,8 +1,12 @@
-# Scalar vericoding comparison
+# Kōdo vericoding comparison
+
+The [native replay](NATIVE.md) executes both toolchains. See the [second review](../../../docs/KODO-SECOND-REVIEW.md) for all 20 tasks, [collection fixtures](collections_spx/README.md) for v011–020 and the [source packet](SOURCE-PACKET.md) for exact transport.
+
+## Scalar interpreter fixtures
 
 These independently written SEMAPRAX fixtures target the first ten
 [Kōdo tasks](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a/bench/vericoding/tasks).
-Python 3.11+ reads pinned Git blobs from a local checkout. No upstream
+The scalar scripts below use Python 3.11+ and read pinned Git blobs. No upstream
 compiler, runtime or script is loaded. Supply absolute paths to a trusted
 SEMAPRAX binary and a checkout containing the pinned objects.
 

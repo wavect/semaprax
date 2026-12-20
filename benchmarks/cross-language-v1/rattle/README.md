@@ -72,7 +72,11 @@ except for `off-by-one-repair-v1`, where it checks only both ends (0..200 and
   digest with `scoring_admitted`.
 - **Latency.** A warm cell needs at least 30 samples before it gets p95 or a
   regression budget (p95 + 3 × 1.4826 × MAD). Samples where a milestone never
-  appeared count against the 100 ms goal. Bottlenecks are ranked within one
+  appeared, timed out or had incomplete streams count against the 100 ms
+  goal. Each warm stage also needs 30 paired observations to enter the
+  ranking. Budgets use exact medians and floor once at whole microseconds.
+  Real sequence results require 64-digit lowercase hexadecimal SHA-256
+  values. A sequence verdict conveys no authority to publish an artifact. Bottlenecks are ranked within one
   host document only. Results for stale generations are dropped even if they
   arrive first. Only a `complete` check with every required law passing is
   publishable. Every sequence is compared with a fresh-process result.
@@ -94,7 +98,13 @@ python3 -I benchmarks/cross-language-v1/rattle/run.py time SPEC.json   # execute
 spec's explicit `env` and `cwd` and a required timeout. It records
 `time.monotonic_ns` offsets for the first line that matches each milestone
 regex, plus exit status, stream digests and peak RSS from `os.wait4`. Run it
-only on a provisioned worker against reviewed inputs.
+only on a provisioned worker against reviewed inputs. The deadline covers
+input backpressure, output through EOF and process exit. Expiry stops the local
+process group. Digests then describe only bytes collected up to cancellation.
+A pending milestone pattern needs a line of at most 4 MiB including LF.
+Use reviewed regexes because regex evaluation and process creation cannot
+be interrupted by a pipe deadline. RSS is for the waited process as reported
+by the host. A warm label alone cannot establish that a cache was populated.
 
 ## Not provided
 

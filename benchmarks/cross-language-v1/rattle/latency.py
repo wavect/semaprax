@@ -10,15 +10,17 @@ reports.
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import re
+import selectors
+import signal
 import statistics
 import subprocess
 import sys
-import threading
 import time
 
-from .common import EvidenceError, evidence_label, require
+from .common import EvidenceError, evidence_label, is_hex64, require
 
 ROUTES = ("cold_cli", "retained_service", "selected_law_daemon")
 PROJECTS = ("tiny-scalar", "many-caller", "multi-file-app")
@@ -39,64 +41,106 @@ def timed_run(argv: list, *, cwd: str, env: dict, timeout_s: float, milestones: 
     require(os.path.isabs(cwd) and os.path.isdir(cwd), "cwd_not_absolute_directory", cwd)
     require(isinstance(env, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()),
             "env_not_explicit")
-    require(isinstance(timeout_s, (int, float)) and timeout_s > 0, "timeout_required")
-    require(set(milestones) <= set(MILESTONES), "unknown_milestone", ",".join(sorted(milestones)))
+    require(type(timeout_s) in (int, float) and 0 < timeout_s and math.isfinite(timeout_s), "timeout_required")
+    require(stdin is None or isinstance(stdin, bytes), "stdin_not_bytes")
+    require(isinstance(milestones, dict) and set(milestones) <= set(MILESTONES), "unknown_milestone")
     require(hasattr(os, "wait4"), "wait4_unavailable", "peak memory needs os.wait4")
-    patterns = {k: re.compile(v.encode() if isinstance(v, str) else v) for k, v in milestones.items()}
-    hits: dict = {k: None for k in patterns}
-    lock = threading.Lock()
-    digests = {"stdout": hashlib.sha256(), "stderr": hashlib.sha256()}
-    sizes = {"stdout": 0, "stderr": 0}
+    try:
+        patterns = {k: re.compile(v.encode() if isinstance(v, str) else v) for k, v in milestones.items()}
+    except (TypeError, ValueError, re.error, OverflowError) as exc:
+        raise EvidenceError("invalid_milestone_pattern", str(exc)) from None
+    hits = dict.fromkeys(patterns)
+    digests = {key: hashlib.sha256() for key in ("stdout", "stderr")}
+    sizes = dict.fromkeys(digests, 0)
+    partial = {key: bytearray() for key in digests}
 
-    start = time.monotonic_ns()
-    proc = subprocess.Popen(argv, cwd=cwd, env=env, close_fds=True,
-                            stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-    def reader(name, stream):
-        for line in iter(stream.readline, b""):
+    def observe(name, block):
+        digests[name].update(block)
+        sizes[name] += len(block)
+        line = partial[name]
+        offset = 0
+        while patterns and (offset < len(block) or (not block and line)):
+            end = block.find(b"\n", offset) + 1
+            line.extend(block[offset:end or None])
+            require(len(line) <= 4 << 20, "milestone_line_too_long", name)
+            if block and not end:
+                return
             now = time.monotonic_ns()
-            digests[name].update(line)
-            sizes[name] += len(line)
-            with lock:
-                for key, pat in patterns.items():
-                    if hits[key] is None and pat.search(line):
-                        hits[key] = (now - start) // 1000
+            for key, pattern in list(patterns.items()):
+                if pattern.search(line):
+                    hits[key] = (now - start) // 1000
+                    del patterns[key]
+            line.clear()
+            offset = end
 
-    threads = [threading.Thread(target=reader, args=(n, getattr(proc, n)), daemon=True)
-               for n in ("stdout", "stderr")]
-    for t in threads:
-        t.start()
-    if stdin is not None:
+    # Keep the leader unreaped until the streams close. A descendant can
+    # keep a pipe open after the leader exits, so signal the entire group.
+    start = time.monotonic_ns()
+    deadline = start + int(timeout_s * 1_000_000_000)
+    pending = memoryview(stdin or b"")
+    timed_out = False
+    with selectors.DefaultSelector() as selector, subprocess.Popen(
+        argv, cwd=cwd, env=env, close_fds=True, start_new_session=True, bufsize=0,
+        stdin=subprocess.PIPE if pending else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as proc:
+        def collect():
+            nonlocal pending
+            for name in ("stdout", "stderr", "stdin"):
+                pipe = getattr(proc, name)
+                if pipe is not None:
+                    os.set_blocking(pipe.fileno(), False)
+                    event = selectors.EVENT_WRITE if name == "stdin" else selectors.EVENT_READ
+                    selector.register(pipe, event, name)
+            while True:
+                left = (deadline - time.monotonic_ns()) / 1e9
+                if left <= 0:
+                    return None
+                if not selector.get_map():
+                    pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
+                    if pid:
+                        proc.returncode = os.waitstatus_to_exitcode(status)
+                        return usage
+                    time.sleep(min(left, 0.001))
+                    continue
+                for key, _ in selector.select(min(left, 1)):
+                    try:
+                        if key.data == "stdin":
+                            pending = pending[os.write(key.fd, pending[:65536]):]
+                            if pending:
+                                continue
+                        else:
+                            chunk = os.read(key.fd, 65536)
+                            observe(key.data, chunk)
+                            if chunk:
+                                continue
+                    except BlockingIOError:
+                        continue
+                    except BrokenPipeError:
+                        pass
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+
         try:
-            proc.stdin.write(stdin)
-        except BrokenPipeError:
-            pass
-        proc.stdin.close()
-    timed_out = threading.Event()
+            usage = collect()
+            timed_out = usage is None
+            streams_complete = proc.stdout.closed and proc.stderr.closed
+        finally:
+            if proc.returncode is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                _, status, usage = os.wait4(proc.pid, 0)
+                proc.returncode = os.waitstatus_to_exitcode(status)
+        end = time.monotonic_ns()
 
-    def kill():
-        timed_out.set()
-        proc.kill()
-
-    timer = threading.Timer(timeout_s, kill)
-    timer.start()
-    _, status, usage = os.wait4(proc.pid, 0)
-    end = time.monotonic_ns()
-    timer.cancel()
-    proc.returncode = os.waitstatus_to_exitcode(status)
-    for t in threads:
-        t.join(timeout=5)
-    streams_complete = not any(t.is_alive() for t in threads)
-    if streams_complete:
-        proc.stdout.close()
-        proc.stderr.close()
     rss = usage.ru_maxrss // 1024 if sys.platform == "darwin" else usage.ru_maxrss
     return {
-        "exit_code": None if timed_out.is_set() else proc.returncode,
-        "timed_out": timed_out.is_set(),
+        "exit_code": None if timed_out else proc.returncode,
+        "timed_out": timed_out,
         "elapsed_us": (end - start) // 1000,
-        "milestones_us": dict(hits),  # None: the pattern never appeared
+        "milestones_us": hits,
         "peak_rss_kib": rss,
         "streams_complete": streams_complete,
         "stdout_sha256": digests["stdout"].hexdigest(), "stdout_bytes": sizes["stdout"],
@@ -110,63 +154,79 @@ def nearest_rank(sorted_values: list, percent: int):
 
 
 def _component_stats(values: list, warmth: str) -> dict:
+    from fractions import Fraction
+
     for v in values:
-        require(v is None or (isinstance(v, int) and not isinstance(v, bool) and v >= 0),
-                "bad_sample_value", repr(v))
+        require(v is None or (type(v) is int and v >= 0), "bad_sample_value", repr(v))
     known = sorted(v for v in values if v is not None)
     out = {"n": len(values), "n_unknown": len(values) - len(known)}
     if not known:
-        return dict(out, status="no_observation")
-    out.update(p50_us=nearest_rank(known, 50), p95_us=nearest_rank(known, 95),
-               min_us=known[0], max_us=known[-1],
+        return dict(out, status="no_observation", goal_100ms_met=f"0/{len(values)}")
+    out.update(p50_us=nearest_rank(known, 50), min_us=known[0], max_us=known[-1],
                goal_100ms_met=f"{sum(v <= GOAL_US for v in known)}/{len(values)}")
     if warmth == "warm" and len(known) < MIN_WARM_SAMPLES:
         return dict(out, status="insufficient_samples")
+    out["p95_us"] = nearest_rank(known, 95)
     if warmth == "warm":
-        med = statistics.median(known)
-        mad = statistics.median(abs(v - med) for v in known)
-        out["regression_budget_us"] = int(out["p95_us"] + 3 * 1.4826 * mad)
+        def median_exact(items):
+            ordered = sorted(items)
+            n = len(ordered)
+            return (Fraction(ordered[(n - 1) // 2]) + Fraction(ordered[n // 2])) / 2
+        median = median_exact(known)
+        mad = median_exact([abs(v - median) for v in known])
+        out["regression_budget_us"] = int(out["p95_us"] + Fraction(3 * 7413, 5000) * mad)
     return dict(out, status="ok")
 
 
 def resolve_sequence(seq: dict) -> dict:
-    """Keep only a result for the latest submitted edit; stale results are dropped."""
+    """Keep a validated result for the latest edit; stale results are dropped."""
+    require(isinstance(seq, dict), "bad_sequence")
     sid = seq.get("id")
-    events = seq.get("events") or []
-    require(all(isinstance(e.get("t_us"), int) for e in events), "event_time_missing", sid)
+    require(isinstance(sid, str) and bool(sid), "bad_sequence_id")
+    events = seq.get("events")
+    require(isinstance(events, list) and all(isinstance(e, dict) for e in events), "bad_events", sid)
+    require(all(type(e.get("t_us")) is int and e["t_us"] >= 0 for e in events), "event_time_missing", sid)
     require([e["t_us"] for e in events] == sorted(e["t_us"] for e in events), "events_out_of_order", sid)
-    submitted: list = []
-    current, dropped = {}, []
+    submitted, current, dropped = set(), {}, []
+    latest = -1
     for e in events:
-        require(isinstance(e.get("generation"), int), "event_generation_missing", sid)
+        gen = e.get("generation")
+        require(type(gen) is int and gen >= 0, "event_generation_missing", sid)
         if e.get("kind") == "edit":
-            require(not submitted or e["generation"] > submitted[-1], "edit_generation_not_increasing", sid)
-            submitted.append(e["generation"])
+            require(gen > latest, "edit_generation_not_increasing", sid)
+            submitted.add(gen)
+            latest = gen
         elif e.get("kind") == "result":
-            require(e.get("generation") in submitted, "result_before_edit", sid)
-            current.setdefault(e["generation"], []).append(e)
+            require(gen in submitted, "result_before_edit", sid)
+            require(gen not in current, "duplicate_result_for_generation", sid)
+            required = e.get("required_laws")
+            laws = e.get("laws")
+            require(isinstance(required, list) and all(isinstance(x, str) and x for x in required)
+                    and len(set(required)) == len(required), "bad_required_laws", sid)
+            require(isinstance(laws, dict) and all(isinstance(k, str) and k and v in ("pass", "fail", "unknown", "timeout", "error", "skipped", "pending")
+                    for k, v in laws.items()), "bad_laws", sid)
+            require(isinstance(e.get("status"), str) and isinstance(e.get("check_scope"), str),
+                    "bad_result_status", sid)
+            current[gen] = e
         else:
             raise EvidenceError("unknown_event", f"{sid}: {e.get('kind')!r}")
     require(submitted, "sequence_without_edit", sid)
-    latest = submitted[-1]
-    for gen, results in current.items():
+    for gen, result in current.items():
         if gen != latest:
-            dropped += [{"generation": gen, "t_us": r["t_us"]} for r in results]
-    finals = current.get(latest, [])
-    require(len(finals) <= 1, "duplicate_result_for_generation", sid)
-    if not finals:
+            dropped.append({"generation": gen, "t_us": result["t_us"]})
+    final = current.get(latest)
+    if final is None:
         return {"id": sid, "final": None, "dropped_stale": dropped, "publishable": False,
                 "verdict": "no_current_result"}
-    final = finals[0]
-    required = final.get("required_laws") or []
-    laws = final.get("laws") or {}
-    publishable = (final.get("status") == "pass" and final.get("check_scope") == "complete"
-                   and bool(required) and all(laws.get(l) == "pass" for l in required))
+    required, laws = final["required_laws"], final["laws"]
+    publishable = (final["status"] == "pass" and final["check_scope"] == "complete"
+                   and bool(required) and all(laws.get(law) == "pass" for law in required))
     fresh = seq.get("fresh_process")
     keys = ("status", "output_sha256", "diagnostics_sha256")
     if fresh is None:
         verdict = "fresh_process_missing"
-    elif any(not final.get(k) or fresh.get(k) != final.get(k) for k in keys):
+    elif not isinstance(fresh, dict) or any(not isinstance(final.get(k), str) or not final[k]
+                                              or fresh.get(k) != final[k] for k in keys):
         verdict = "fresh_process_mismatch"
     else:
         verdict = "consistent"
@@ -185,7 +245,9 @@ def summarize(doc: dict, input_sha256: str | None = None) -> dict:
     host = doc.get("host_id")
     require(isinstance(host, str) and host, "host_unrecorded")
     seen, cells = set(), []
+    require(isinstance(doc.get("cells", []), list), "bad_cells")
     for c in doc.get("cells") or []:
+        require(isinstance(c, dict), "bad_cell")
         key = tuple(c.get(k) for k in ("route", "project", "edit", "warmth"))
         require(key[0] in ROUTES and key[1] in PROJECTS and key[2] in EDITS and key[3] in WARMTH,
                 "unknown_cell_dimension", repr(key))
@@ -200,22 +262,34 @@ def summarize(doc: dict, input_sha256: str | None = None) -> dict:
         require(c.get("status") == "measured", "unknown_cell_status", repr(key))
         samples = c.get("samples") or []
         require(samples, "measured_cell_without_samples", repr(key))
+        require(isinstance(samples, list), "bad_samples", repr(key))
         for s in samples:
+            require(isinstance(s, dict), "bad_sample", repr(key))
+            require(type(s.get("timed_out", False)) is bool and type(s.get("streams_complete", True)) is bool, "bad_sample_status", repr(key))
             require(isinstance(s.get("milestones_us"), dict), "sample_without_milestones", repr(key))
             require(set(s["milestones_us"]) <= set(COMPONENTS), "unknown_milestone", repr(key))
-        comps = {m: _component_stats([(s.get("milestones_us") or {}).get(m) for s in samples], key[3])
-                 for m in COMPONENTS if any(m in (s.get("milestones_us") or {}) for s in samples)}
+            rss = s.get("peak_rss_kib")
+            require(rss is None or (type(rss) is int and rss >= 0), "bad_peak_rss", repr(key))
+            for v in s["milestones_us"].values():
+                require(v is None or (type(v) is int and v >= 0), "bad_sample_value", repr(v))
+            ordered = [s["milestones_us"].get(m) for m in MILESTONES]
+            known = [v for v in ordered if v is not None]
+            require(known == sorted(known), "milestones_out_of_order", repr(key))
+        # Retain every attempt in the denominator, even after an early hit.
+        observations = [s["milestones_us"] if not s.get("timed_out", False)
+                        and s.get("streams_complete", True) else {} for s in samples]
+        comps = {m: _component_stats([obs.get(m) for obs in observations], key[3])
+                 for m in COMPONENTS if any(m in s["milestones_us"] for s in samples)}
         stages = {}
         for a, b in _STAGES:
-            gaps = [s["milestones_us"][b] - (0 if a == "start" else s["milestones_us"][a])
-                    for s in samples
-                    if s["milestones_us"].get(b) is not None
-                    and (a == "start" or s["milestones_us"].get(a) is not None)]
+            gaps = [obs[b] - (0 if a == "start" else obs[a]) for obs in observations
+                    if obs.get(b) is not None and (a == "start" or obs.get(a) is not None)]
             if gaps:
                 stages[f"{a}->{b}"] = {"n": len(gaps), "median_us": statistics.median(gaps)}
         rss = [s.get("peak_rss_kib") for s in samples]
         cells.append(dict(name, status="measured", samples=len(samples),
                           timeouts=sum(bool(s.get("timed_out")) for s in samples),
+                          incomplete_streams=sum(not s.get("streams_complete", True) for s in samples),
                           components=comps, stages=stages,
                           peak_rss_kib_max=max(rss) if rss and None not in rss else "unknown",
                           solver_starts=c.get("solver_starts", "unknown"),
@@ -223,19 +297,26 @@ def summarize(doc: dict, input_sha256: str | None = None) -> dict:
     ranked = sorted(((st["median_us"], cell["route"], cell["project"], cell["edit"], name)
                      for cell in cells if cell["status"] == "measured" and cell["warmth"] == "warm"
                      and all(v.get("status") == "ok" for v in cell["components"].values())
-                     for name, st in cell["stages"].items()), reverse=True)
+                     for name, st in cell["stages"].items() if st["n"] >= MIN_WARM_SAMPLES), reverse=True)
     bottleneck = None
     if ranked:
         med, route, project, edit, stage = ranked[0]
         bottleneck = {"host_id": host, "route": route, "project": project, "edit": edit,
                       "stage": stage, "median_us": med,
                       "scope": "single host; stage medians compared only within this document"}
+    require(isinstance(doc.get("sequences", []), list), "bad_sequences")
     sequences = [resolve_sequence(s) for s in doc.get("sequences") or []]
+    if doc["evidence_class"] == "real":
+        for seq in sequences:
+            if seq["final"]:
+                require(all(is_hex64(seq["final"][key]) for key in ("output_sha256", "diagnostics_sha256")),
+                        "bad_result_digest", seq["id"])
+    require(len({s["id"] for s in sequences}) == len(sequences), "duplicate_sequence_id")
     return {
         "schema": "semaprax.rattle-latency-report.v1",
         "evidence_class": doc["evidence_class"], "evidence_label": label,
         "host_id": host, "inputs": {"samples_sha256": input_sha256},
         "environment": doc.get("environment", "unknown"),
         "cells": cells, "bottleneck": bottleneck, "sequences": sequences,
-        "all_sequences_consistent": all(s["verdict"] == "consistent" for s in sequences),
+        "all_sequences_consistent": bool(sequences) and all(s["verdict"] == "consistent" for s in sequences),
     }

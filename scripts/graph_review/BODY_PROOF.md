@@ -76,6 +76,14 @@ of the minimum fails. Blocks include safety of every initializer, even
 unused ones. Only the selected branch or required Boolean operand contributes
 its safety condition. Binding lookup uses resolved IDs.
 
+When the lowered operands of division or remainder are structurally
+identical Z3 terms, the value on every defined input is 1 or 0 respectively.
+The scalar lowering uses these constants while retaining both evaluation
+conditions and the checks for zero and signed overflow. For example, an
+unused initializer in just one operand can still fail before the operator.
+Term identity is a structural check and requires no solver query. This
+simplification affects only local proof formulas.
+
 ## Independent replay
 
 For each refutation the command runs the original source through

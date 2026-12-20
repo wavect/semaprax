@@ -170,6 +170,10 @@ class Lowerer:
             # both operands' safety and the divisor check even in this case.
             if z3.is_bv_value(a) and a.as_long() == 0:
                 return a, z3.And(safe, valid)
+            # Syntactically identical terms have equal values when defined.
+            # Their evaluation conditions can still differ (e.g. unused lets).
+            if z3.eq(a, b):
+                return z3.BitVecVal(1 if op == "/" else 0, 64), z3.And(safe, valid)
             return (a / b if op == "/" else z3.SRem(a, b)), z3.And(safe, valid)
         return {
             "<": lambda: a < b,

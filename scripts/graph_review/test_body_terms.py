@@ -84,6 +84,48 @@ class BodyTermsTests(unittest.TestCase):
             unsafe = body_terms.lower(function(binary(op, integer(0), bad)))
             self.assertTrue(z3.is_false(z3.simplify(unsafe.body[1])))
 
+    def test_identical_operand_division_and_remainder(self):
+        for op, expected in (("/", 1), ("%", 0)):
+            same = body_terms.lower(function(binary(op, place("x"), place("x"))))
+            self.assertTrue(z3.is_bv_value(same.body[0]))
+            self.assertEqual(same.body[0].as_signed_long(), expected)
+            for x in (body_terms.LO, -1, 0, 1, body_terms.HI):
+                safe = eval_term(same.body[1], same.args, x)
+                self.assertEqual(z3.is_true(safe), x != 0)
+
+            # Different terms can match the folded result only on some inputs.
+            right = binary("-", place("x"), integer(1))
+            different = body_terms.lower(function(binary(op, place("x"), right)))
+            self.assertTrue(
+                z3.is_false(eval_term(different.body[1], different.args, 1))
+            )
+            for x, result in ((2, 2 if op == "/" else 0), (3, 1)):
+                value = eval_term(different.body[0], different.args, x)
+                self.assertEqual(value.as_signed_long(), result)
+
+    def test_same_value_keeps_both_evaluation_conditions(self):
+        # The unused initializer can fail even though this block returns x.
+        guarded = expr(
+            "block",
+            "i64",
+            statements=[
+                dict(
+                    kind="let",
+                    mutable=False,
+                    binding=dict(id="unused", type_id="i64", ownership_mode="value"),
+                    value=binary("+", place("x"), integer(1)),
+                )
+            ],
+            tail=place("x"),
+        )
+        for op in ("/", "%"):
+            for a, b in ((guarded, place("x")), (place("x"), guarded)):
+                terms = body_terms.lower(function(binary(op, a, b)))
+                self.assertTrue(z3.is_bv_value(terms.body[0]))
+                for x in (body_terms.HI, 0, -1):
+                    safe = eval_term(terms.body[1], terms.args, x)
+                    self.assertEqual(z3.is_true(safe), x == -1)
+
     def test_lazy_and_result_binding(self):
         bad = binary("==", binary("/", integer(1), integer(0)), integer(0), "bool")
         cond = binary("&&", boolean(False), bad, "bool")
